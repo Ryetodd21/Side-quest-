@@ -1,0 +1,15 @@
+[package]
+name = "pixel"
+version = "0.2.0"
+edition = "2021"
+
+[dependencies]
+macroquad = { version = "0.4", features = ["audio"] }
+
+[package.metadata.android]
+label = "Muse N One"
+build_targets = ["aarch64-linux-android"]
+
+[package.metadata.android.activity_attributes]
+"android:exported" = "true"
+"android:screenOrientation" = "userLandscape"

@@ -1,0 +1,517 @@
+// Tes logika murni (tanpa perangkat): peta, FSM, combat, save, audio.
+use crate::*;
+#[test]
+fn peta_desa_masuk_akal() {
+    assert!(!blocked(vec2(5.0 * T, 2.0 * T))); // spawn pemimpin bebas
+    assert!(!blocked(vec2(4.0 * T, 2.0 * T))); // spawn pengikut bebas
+    assert!(solid(2, -2)); // badan rumah padat
+    assert!(solid(12, 2)); // sumur padat
+    assert!(!solid(5, -1) && !solid(5, 3)); // celah pagar di jalan setapak
+    assert_eq!(biome(0), 0);
+    assert_eq!(biome(70), 1);
+    assert_eq!(biome(280), 4); // Gunung Kuil
+    assert_eq!(biome(350), 0);
+}
+#[test]
+fn hit_stop_pulih_pakai_waktu_nyata() {
+    let mut stop = 0.0f32;
+    assert_eq!(hit_stop_step(&mut stop, 0.016), 0.016); // tanpa stop: dt utuh
+    stop = stop.max(0.06); // pukulan kena
+    // dua pukulan 30 ms terpisah tidak mengunci: pulih <= stop terpanjang + jeda
+    let mut elapsed = 0.0;
+    for i in 0..20 {
+        if i == 2 { stop = stop.max(0.06); }
+        let dt = hit_stop_step(&mut stop, 0.016);
+        elapsed += 0.016;
+        if stop == 0.0 {
+            assert_eq!(hit_stop_step(&mut stop, 0.016), 0.016);
+            break;
+        }
+        assert!(dt < 0.016, "selama freeze dt harus menyusut");
+        assert!(elapsed < 0.12, "freeze tidak boleh menggantung");
+    }
+    assert_eq!(stop, 0.0);
+}
+#[test]
+fn fsm_slime_transisi_dan_hysteresis() {
+    use SlimeState::*;
+    // wander: hanya sadar di dalam radius aggro
+    assert_eq!(slime_transition(Wander, 0.0, AGGRO_R - 1.0, true, windup_time(false)), Alert);
+    assert_eq!(slime_transition(Wander, 0.0, AGGRO_R + 1.0, true, windup_time(false)), Wander);
+    // alert: jeda reaksi dulu, baru chase; pemain kabur jauh -> wander
+    assert_eq!(slime_transition(Alert, 0.1, 300.0, true, windup_time(false)), Alert);
+    assert_eq!(slime_transition(Alert, 0.4, 300.0, true, windup_time(false)), Chase);
+    assert_eq!(slime_transition(Alert, 0.4, LEASH_R + 1.0, true, windup_time(false)), Wander);
+    // hysteresis: di antara AGGRO_R dan LEASH_R chase tidak flicker
+    assert_eq!(slime_transition(Chase, 1.0, (AGGRO_R + LEASH_R) / 2.0, false, windup_time(false)), Chase);
+    assert_eq!(slime_transition(Chase, 1.0, LEASH_R + 1.0, false, windup_time(false)), Wander);
+    // windup hanya dekat + cooldown serangan siap
+    assert_eq!(slime_transition(Chase, 1.0, WINDUP_R - 1.0, true, windup_time(false)), Windup);
+    assert_eq!(slime_transition(Chase, 1.0, WINDUP_R - 1.0, false, windup_time(false)), Chase);
+    assert_eq!(slime_transition(Chase, 1.0, WINDUP_R + 50.0, true, windup_time(false)), Chase);
+    // siklus serangan penuh
+    assert_eq!(slime_transition(Windup, 0.2, 80.0, false, windup_time(false)), Windup);
+    assert_eq!(slime_transition(Windup, 0.4, 80.0, false, windup_time(false)), Lunge);
+    assert_eq!(slime_transition(Lunge, 0.2, 40.0, false, windup_time(false)), Lunge);
+    assert_eq!(slime_transition(Lunge, 0.5, 40.0, false, windup_time(false)), Recover);
+    assert_eq!(slime_transition(Recover, 0.3, 60.0, false, windup_time(false)), Recover);
+    assert_eq!(slime_transition(Recover, 0.6, 60.0, false, windup_time(false)), Chase);
+}
+#[test]
+fn save_roundtrip_korup_dan_versi_asing() {
+    let d = SaveData { chapter: 7, kills: 23, hp: 6, bahan: 2, ikan: 1,
+        weapon: 3, leader: 1, mirror: true, btn_scale: 1.18,
+        pos: vec2(1234.0, -567.0) };
+    assert_eq!(save_parse(&save_serialize(&d)), Some(d));
+    assert_eq!(save_parse("bukan save sama sekali"), None);
+    assert_eq!(save_parse("version=99\nchapter=1\n"), None); // versi baru ditolak
+    assert_eq!(save_parse("version=1\nchapter=999\n"), None); // di luar rentang
+    // nilai liar di-clamp, bukan crash
+    let liar = save_parse("version=1\nchapter=2\nhp=999\nweapon=9\n").unwrap();
+    assert_eq!((liar.hp, liar.weapon), (10, 3));
+    // posisi liar di-clamp, pemain tidak terlempar tak bisa pulang
+    let jauh = save_parse("version=1\nchapter=2\nx=999999999\ny=-999999999\n").unwrap();
+    assert_eq!(jauh.pos, vec2(2_000_000.0, -2_000_000.0));
+    // tulis atomik + .bak: file utama korup -> jatuh ke cadangan
+    let dir = std::env::temp_dir().join("muse_n_one_test_save");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("save.txt");
+    assert!(save_write(&path, &d));
+    let mut d2 = d;
+    d2.hp = 4;
+    assert!(save_write(&path, &d2));
+    assert_eq!(save_read(&path), Some(d2));
+    std::fs::write(&path, "version=1\nchap").unwrap();
+    assert_eq!(save_read(&path), Some(d)); // .bak menyelamatkan
+    let _ = std::fs::remove_dir_all(&dir);
+}
+#[test]
+fn memancing_jendela_tarik() {
+    use FishState::*;
+    // menunggu: belum waktunya, tidak ada kejadian
+    assert_eq!(fish_step(Wait, 2.0, 0.5, false), (Wait, 1.5, ""));
+    // tarik terlalu cepat menakuti ikan
+    assert_eq!(fish_step(Wait, 2.0, 0.1, true), (Idle, 0.0, "scare"));
+    // waktu habis -> gigitan dengan jendela 0,9 dtk
+    assert_eq!(fish_step(Wait, 0.3, 0.5, false), (Bite, 0.9, "bite"));
+    // tarik di dalam jendela -> dapat
+    assert_eq!(fish_step(Bite, 0.5, 0.1, true), (Idle, 0.0, "catch"));
+    // jendela lewat -> lepas
+    assert_eq!(fish_step(Bite, 0.2, 0.5, false), (Idle, 0.0, "escape"));
+}
+#[test]
+fn avoidance_mengelilingi_rumah() {
+    // di barat rumah pertama (tile 1..4, -3..-1), menghadap timur:
+    // arah lurus terhalang, avoidance harus membelok dan bebas probe
+    let pos = vec2(0.5 * T, -1.5 * T);
+    let dir = steer_avoid(pos, vec2(1.0, 0.0));
+    assert!(dir.y.abs() > 0.3, "harus membelok, dapat {:?}", dir);
+    assert!(!blocked(pos + dir * 52.0));
+    // arah bebas tidak diubah
+    let bebas = vec2(5.0 * T, 6.0 * T);
+    assert_eq!(steer_avoid(bebas, vec2(0.0, 1.0)), vec2(0.0, 1.0));
+}
+#[test]
+fn brute_windup_lebih_lama_dan_wav_valid() {
+    use SlimeState::*;
+    assert!(windup_time(true) > windup_time(false));
+    // di 0,45 dtk slime biasa sudah menerjang, brute masih ancang-ancang
+    assert_eq!(slime_transition(Windup, 0.45, 80.0, false, windup_time(false)), Lunge);
+    assert_eq!(slime_transition(Windup, 0.45, 80.0, false, windup_time(true)), Windup);
+    assert_eq!(slime_transition(Windup, 0.6, 80.0, false, windup_time(true)), Lunge);
+    for i in 0..=SND_CUE_BRUTE {
+        let w = sfx_bytes(i);
+        assert_eq!(&w[0..4], b"RIFF");
+        assert_eq!(&w[8..12], b"WAVE");
+        assert!(w.len() > 44);
+    }
+    // noise harus dua arah [-1,1): bias satu arah = DC offset/thump
+    let n = noise_sfx(0.3, 0.65, 0.08, false);
+    assert!(n.iter().any(|&v| v > 0) && n.iter().any(|&v| v < 0));
+}
+
+#[test]
+fn gerakan_akselerasi_deselerasi_dan_analog() {
+    let dt = 1.0 / 60.0;
+    // dari diam: tidak langsung kecepatan penuh (tidak kaku), tapi
+    // responsif -- 0,25 dtk sudah >90% kecepatan penuh
+    let mut v = vec2(0.0, 0.0);
+    v = move_velocity(v, vec2(1.0, 0.0), dt);
+    assert!(v.x > 0.0 && v.x < MOVE_SPEED * 0.5);
+    for _ in 0..14 { v = move_velocity(v, vec2(1.0, 0.0), dt); }
+    assert!(v.x > MOVE_SPEED * 0.9, "akselerasi terlalu lambat: {}", v.x);
+    // analog: joystick setengah -> kecepatan target setengah
+    let mut half = vec2(0.0, 0.0);
+    for _ in 0..120 { half = move_velocity(half, vec2(0.5, 0.0), dt); }
+    assert!((half.x - MOVE_SPEED * 0.5).abs() < 2.0);
+    // lepas joystick: meluncur berhenti, bukan berhenti seketika,
+    // dan benar-benar nol (tidak meluncur selamanya seperti es)
+    let mut stop = vec2(MOVE_SPEED, 0.0);
+    stop = move_velocity(stop, vec2(0.0, 0.0), dt);
+    assert!(stop.x > MOVE_SPEED * 0.7 && stop.x < MOVE_SPEED);
+    for _ in 0..60 { stop = move_velocity(stop, vec2(0.0, 0.0), dt); }
+    assert_eq!(stop, vec2(0.0, 0.0));
+    // balik arah lebih cepat dari akselerasi biasa (rem ekstra)
+    let turn = move_velocity(vec2(MOVE_SPEED, 0.0), vec2(-1.0, 0.0), dt);
+    let accel = move_velocity(vec2(0.0, 0.0), vec2(1.0, 0.0), dt);
+    assert!(MOVE_SPEED - turn.x > accel.x);
+    // hadap berputar halus: satu frame tidak snap 90 derajat
+    let d = turn_toward(vec2(1.0, 0.0), vec2(0.0, 1.0), dt);
+    assert!(d.x > 0.5 && d.y > 0.0 && (d.length() - 1.0).abs() < 0.01);
+    // balik arah persis 180 derajat di semua dt: hadap tidak pernah
+    // nol (hadap nol membuat block menahan segala arah)
+    for ms in 1..60 {
+        let d = turn_toward(vec2(1.0, 0.0), vec2(-1.0, 0.0), ms as f32 / 1000.0);
+        assert!(d.length() > 0.99, "hadap nol di dt {ms}ms: {d:?}");
+    }
+    assert_eq!(turn_capped(vec2(0.0, 0.0), vec2(0.0, 1.0), 3.0, dt),
+        vec2(0.0, 1.0));
+}
+#[test]
+fn parry_jendela_dan_counter() {
+    use SlimeState::*;
+    // terjangan mendarat di dalam jendela -> tertangkis
+    assert!(parry_catches(Lunge, PARRY_WINDOW, 30.0, 0.0));
+    assert!(parry_catches(Lunge, 0.05, 39.0, 0.0));
+    // bukan terjangan: tekan Parry di dekat slime santai/mengejar/
+    // ancang-ancang tidak boleh memicu counter gratis
+    for st in [Wander, Alert, Chase, Windup, Recover] {
+        assert!(!parry_catches(st, PARRY_WINDOW, 30.0, 0.0), "{st:?}");
+    }
+    // jendela lewat / musuh masih jauh / sedang kebal -> tidak
+    assert!(!parry_catches(Lunge, 0.0, 30.0, 0.0));
+    assert!(!parry_catches(Lunge, PARRY_WINDOW, 80.0, 0.0));
+    assert!(!parry_catches(Lunge, PARRY_WINDOW, 30.0, 0.5));
+    // recovery lebih panjang dari jendela: spam dihukum
+    assert!(PARRY_RECOVERY > PARRY_WINDOW * 2.0);
+    // parry kini melukai penyerang; bonus counter turun supaya total
+    // burst tidak mengtrivialkan pacing
+    assert_eq!(PARRY_DAMAGE, 2);
+    assert_eq!(counter_damage(2), 3);
+}
+#[test]
+fn block_semua_kombinasi_stamina_arah_dan_combo() {
+    // damage ter-block jadi chip 1 berapa pun raw-nya
+    assert_eq!(blocked_damage(2), 1);
+    assert_eq!(blocked_damage(1), 1);
+    assert!(BLOCK_RECOVERY > 0.0 && BLOCK_RECOVERY < PARRY_RECOVERY);
+    // suara block + guard break valid dan bukan denting penanda parry
+    for snd in [SND_BLOCK, SND_GUARD_BREAK] {
+        let w = sfx_bytes(snd);
+        assert_eq!(&w[0..4], b"RIFF");
+        assert_eq!(cue_freq(snd), None);
+    }
+    // stamina: 4 hantaman slime / 2 brute + sisa sebelum guard pecah;
+    // hantaman pemecah tetap ter-block, stamina tidak negatif
+    let mut st = STAMINA_MAX;
+    for _ in 0..3 {
+        let (left, broken) = stamina_block_hit(st, false);
+        st = left;
+        assert!(!broken);
+    }
+    assert_eq!(st, 25.0);
+    let (st, broken) = stamina_block_hit(st, false);
+    assert!(broken && st == 0.0);
+    let (st2, br2) = stamina_block_hit(STAMINA_MAX, true);
+    assert!(!br2 && st2 == 50.0);
+    assert!(stamina_block_hit(st2, true).1); // brute kedua memecah
+    assert!(block_drain(true) > block_drain(false));
+    // regen: hanya setelah jeda dan saat tidak block; guard break
+    // mengisi penuh selama stagger; tidak melewati maksimum
+    assert_eq!(stamina_step(50.0, 1.0, 0.0, false, false), 50.0);
+    assert_eq!(stamina_step(50.0, 1.0, STAMINA_DELAY, true, false), 50.0);
+    assert_eq!(stamina_step(50.0, 0.5, STAMINA_DELAY, false, false), 70.0);
+    assert_eq!(stamina_step(95.0, 1.0, STAMINA_DELAY, false, false), STAMINA_MAX);
+    assert_eq!(stamina_step(0.0, GUARD_BREAK_T, 0.0, false, true), STAMINA_MAX);
+    // block berarah: depan + samping tertahan, belakang lolos
+    let f = vec2(1.0, 0.0);
+    assert!(block_covers(f, vec2(1.0, 0.0)));
+    assert!(block_covers(f, vec2(0.0, 1.0))); // samping persis
+    assert!(block_covers(f, vec2(-0.1, 1.0))); // samping-bahu
+    assert!(!block_covers(f, vec2(-1.0, 0.0))); // belakang persis
+    assert!(!block_covers(f, vec2(-0.7, 0.7))); // belakang-diagonal
+    // putar hadap saat block ber-cap: tidak snap 180 derajat seframe,
+    // tapi sampai tujuan dalam waktu wajar
+    let d = turn_capped(vec2(1.0, 0.0), vec2(-1.0, 0.0), 3.0, 1.0 / 60.0);
+    assert!(d.x > 0.99 && d.y.abs() > 0.0);
+    let mut d = vec2(1.0, 0.0);
+    for _ in 0..70 { d = turn_capped(d, vec2(-1.0, 0.0), 3.0, 1.0 / 60.0); }
+    assert!(d.x < -0.99, "berputar penuh ~1,05 dtk: {d:?}");
+    // combo 3 hit berurutan selama jendela hidup, lalu berputar;
+    // jeda melewati jendela = reset ke tebasan pertama
+    let (mut next, mut t) = (0u8, 0.0f32);
+    let mut steps = Vec::new();
+    for _ in 0..4 {
+        let step = combo_step_for(next, t);
+        steps.push(step);
+        next = (step + 1) % 3;
+        t = COMBO_WINDOW;
+        t -= combo_cooldown(step); // tahan Serang: serangan berikutnya
+        assert!(t > 0.0, "cooldown combo harus di dalam jendela");
+    }
+    assert_eq!(steps, vec![0, 1, 2, 0]);
+    assert_eq!(combo_step_for(2, 0.0), 0); // jeda lama: reset
+    // finisher paling berat + jangkauan terluas, tapi jeda pemulihan
+    // terlama; total combo tidak memangkas pacing 2-4 hit
+    assert!(combo_damage(2) > combo_damage(0));
+    assert!(combo_reach(2) > combo_reach(0));
+    assert!(combo_cooldown(2) > combo_cooldown(0));
+    assert!(combo_cooldown(1) < combo_cooldown(0)); // chaining makin cepat
+    let cycle: f32 = (0..3).map(combo_cooldown).sum();
+    let total: i32 = (0..3).map(combo_damage).sum();
+    assert_eq!(total, 7);
+    assert!(cycle > 0.85 && cycle < 1.05, "siklus combo {cycle}");
+}
+#[test]
+fn cue_parry_berbunyi_tetap_sebelum_mendarat() {
+    use SlimeState::*;
+    // simulasi terjangan lurus ke pemain diam dari jarak windup penuh:
+    // denting harus berbunyi PARRY_CUE_LEAD sebelum mendarat (dist<40),
+    // sama untuk slime, brute, dan slime bab akhir yang lebih cepat --
+    // walau windup + kecepatan mereka beda, ritmenya satu.
+    let simulate = |brute: bool, chapter: usize| -> (f32, f32) {
+        let (mut state, mut state_t, mut dist) = (Windup, 0.0f32, WINDUP_R);
+        let (mut vel, mut t, mut cue) = (0.0f32, 0.0f32, None);
+        let dt = 1.0 / 480.0;
+        loop {
+            let speed = if state == Lunge { vel } else { lunge_speed(brute, chapter) };
+            if cue.is_none()
+                && parry_cue_eta(state, state_t, dist, brute, speed)
+                    .map_or(false, |eta| eta <= PARRY_CUE_LEAD) {
+                cue = Some(t);
+            }
+            if dist < 40.0 { return (cue.expect("cue harus berbunyi"), t); }
+            match state {
+                Windup => {
+                    state_t += dt;
+                    if state_t >= windup_time(brute) {
+                        state = Lunge; state_t = 0.0;
+                        vel = lunge_speed(brute, chapter);
+                    }
+                }
+                _ => { dist -= vel * dt; vel *= (-1.1 * dt).exp(); state_t += dt; }
+            }
+            t += dt;
+            assert!(t < 3.0, "terjangan tidak pernah mendarat");
+        }
+    };
+    for (brute, chapter) in [(false, 0), (false, 10), (true, 6)] {
+        let (cue, impact) = simulate(brute, chapter);
+        assert!((impact - cue - PARRY_CUE_LEAD).abs() < 0.01,
+            "lead cue harus tetap: brute={brute} bab={chapter} \
+             cue={cue} mendarat={impact}");
+        // ritme pemain: tekan 0,10-0,32 dtk setelah denting = tertangkis
+        assert!(cue + 0.10 + PARRY_WINDOW >= impact - 0.01);
+        assert!(cue + PARRY_CUE_LEAD >= impact - 0.01);
+    }
+    // cue terlambat (throttle) di bawah lantai tidak berbunyi:
+    // denting sesudah serangan mendarat mengajarkan ritme salah
+    assert!(parry_cue_due(PARRY_CUE_LEAD));
+    assert!(parry_cue_due(0.10));
+    assert!(!parry_cue_due(0.09));
+    assert!(!parry_cue_due(0.0));
+    assert!(!parry_cue_due(PARRY_CUE_LEAD + 0.01));
+    // bukan fase menyerang / terjangan kehabisan tenaga: tidak ada cue
+    assert_eq!(parry_cue_eta(Chase, 0.0, 100.0, false, 330.0), None);
+    assert_eq!(parry_cue_eta(Lunge, 0.0, 400.0, false, 330.0), None);
+    // pemain sudah menghindar dari titik target: cue tidak berbunyi
+    assert!(lunge_will_near(vec2(0.0, 0.0), vec2(100.0, 0.0), vec2(100.0, 30.0)));
+    assert!(!lunge_will_near(vec2(0.0, 0.0), vec2(100.0, 0.0), vec2(100.0, 90.0)));
+}
+#[test]
+fn panah_skill_auto_aim_lalu_lurus_tanpa_homing() {
+    // auto-aim saat dilepas: arah ke musuh (+lead gerakannya)
+    let from = vec2(0.0, 0.0);
+    let dir = aim_direction(from, vec2(400.0, 0.0), vec2(0.0, 100.0), 840.0);
+    assert!(dir.x > 0.9 && dir.y > 0.0, "lead harus ke arah gerak musuh");
+    assert!((dir.length() - 1.0).abs() < 0.001);
+    // sesudah dilepas: kecepatan tetap, lintasan lurus sempurna walau
+    // musuh berbelok -- tidak ada homing sama sekali
+    let vel = dir * 840.0;
+    let mut pos = from;
+    let mut prev = pos;
+    for _ in 0..60 {
+        pos += vel * (1.0 / 60.0);
+        let step = pos - prev;
+        assert!((step.normalize() - dir).length() < 0.001);
+        prev = pos;
+    }
+    // cooldown skill masuk akal: momen kekuatan sesekali, bukan spam
+    for w in 0..4 {
+        assert!(skill_cooldown(w) >= 5.0 && skill_cooldown(w) <= 8.0);
+    }
+}
+#[test]
+fn auto_aim_panah_dan_sihir_biasa() {
+    // serangan biasa panah (540) + sihir (380): kunci musuh terdekat
+    // dalam jangkauan + kerucut hadap saat dilepas, lead gerakannya,
+    // lalu lurus tanpa homing. Di luar kerucut/jangkauan/tertutup
+    // rumah -> arah hadap.
+    let from = vec2(160.0, 54.0); // jalan desa, garis tembak bebas
+    let facing = vec2(1.0, 0.0);
+    let mut near = new_slime(vec2(320.0, 110.0), 5, 0.0, false);
+    near.vel = vec2(0.0, -100.0); // bergerak ke utara: lead ke utara
+    let slimes = vec![
+        new_slime(vec2(520.0, 64.0), 5, 0.0, false), // jauh, di kerucut
+        near,                                        // terdekat di kerucut
+        new_slime(vec2(80.0, 64.0), 5, 0.0, false),  // dekat tapi di belakang
+        new_slime(vec2(900.0, 64.0), 5, 0.0, false), // di luar jangkauan
+    ];
+    let bow = auto_aim_direction(&slimes, from, facing, 540.0, 620.0, -0.5);
+    let magic = auto_aim_direction(&slimes, from, facing, 380.0, 560.0, -0.5);
+    for dir in [bow, magic] {
+        assert!(dir.x > 0.85, "harus mengunci musuh terdekat: {dir:?}");
+        assert!((dir.length() - 1.0).abs() < 0.001);
+    }
+    // orb sihir lebih lambat -> lead lebih besar (arah lebih ke utara)
+    assert!(magic.y < bow.y, "lead sihir {magic:?} vs panah {bow:?}");
+    assert!(bow.y < 0.30, "lead harus menggeser bidikan ke utara: {bow:?}");
+    // sesudah dilepas kecepatan tetap: lintasan lurus, tanpa homing
+    let vel = magic * 380.0;
+    let mut pos = from;
+    for _ in 0..60 {
+        let prev = pos;
+        pos += vel * (1.0 / 60.0);
+        assert!(((pos - prev).normalize() - magic).length() < 0.001);
+    }
+    // hanya musuh di belakang / di luar jangkauan -> arah hadap persis
+    assert_eq!(auto_aim_direction(&slimes[2..], from, facing, 540.0, 620.0, -0.5),
+        facing);
+    assert_eq!(auto_aim_direction(&[], from, facing, 380.0, 560.0, -0.5), facing);
+    // musuh tertutup rumah tidak dikunci (panah akan mati di dinding)
+    let blocked_slime = vec![new_slime(vec2(160.0, -70.0), 5, 0.0, false)];
+    assert_eq!(auto_aim_direction(&blocked_slime, vec2(16.0, -48.0), facing,
+        540.0, 620.0, -1.0), facing);
+    // proyektil berhenti di rumah/pohon, melayang di atas air/pagar
+    assert!(proj_solid(2, -2)); // rumah
+    assert!(proj_solid(6, -5)); // pohon desa
+    assert!(!proj_solid(20, 5)); // air kolam
+    assert!(!proj_solid(0, -1)); // pagar desa
+}
+#[test]
+fn variasi_pitch_cue_kecil_dan_peringatan_kontak() {
+    use SlimeState::*;
+    // variasi pitch hanya +-3%: penanda tetap dikenali, langkah
+    // tengah = pitch dasar persis
+    assert_eq!(cue_pitch_factor(2), 1.0);
+    for step in 0..5 {
+        let f = cue_pitch_factor(step);
+        assert!(f >= 0.97 && f <= 1.03, "pitch step {step}: {f}");
+    }
+    // indeks varian unik dan frekuensinya sesuai langkah; nada slime
+    // terendah tetap jauh di atas nada brute tertinggi (tidak tertukar)
+    let mut seen = std::collections::HashSet::new();
+    for brute in [false, true] {
+        for step in 0..5 {
+            let idx = cue_sound_index(brute, step);
+            assert!(seen.insert(idx), "indeks cue dobel: {idx}");
+            let base = if brute { 1046.5 } else { 1568.0 };
+            let f = cue_freq(idx).expect("indeks cue harus punya frekuensi");
+            assert!((f - base * cue_pitch_factor(step)).abs() < 0.01);
+        }
+    }
+    assert!(cue_freq(cue_sound_index(false, 0)).unwrap()
+        > cue_freq(cue_sound_index(true, 4)).unwrap() * 1.3);
+    assert_eq!(cue_freq(SND_CONTACT), None); // ketuk kontak bukan denting
+    // peringatan kontak: hanya Chase yang benar-benar akan kena
+    assert!(contact_cue_due(Chase, 70.0, 120.0, 0.0)); // kontak ~0,33 dtk
+    assert!(!contact_cue_due(Chase, 70.0, 120.0, 0.5)); // pemain kebal
+    assert!(!contact_cue_due(Wander, 70.0, 120.0, 0.0)); // belum aggro
+    assert!(!contact_cue_due(Windup, 70.0, 120.0, 0.0)); // itu wilayah denting
+    assert!(!contact_cue_due(Chase, 70.0, -50.0, 0.0)); // menjauh
+    assert!(!contact_cue_due(Chase, 110.0, 60.0, 0.0)); // kontak masih >0,45 dtk
+    assert!(!contact_cue_due(Chase, 32.0, 120.0, 0.0)); // sudah kontak
+}
+#[test]
+fn lubang_galian_terbatas_yang_terjauh_dibuang() {
+    let mut edits = HashSet::new();
+    let player = vec2(0.0, 0.0);
+    for i in 0..DIG_CAP as i32 + 10 {
+        dig_insert(&mut edits, (i, 0), player);
+    }
+    assert_eq!(edits.len(), DIG_CAP);
+    assert!(edits.contains(&(0, 0))); // terdekat tetap ada
+    assert!(edits.contains(&(510, 0))); // gugus dekat pemain utuh
+    assert!(edits.contains(&(DIG_CAP as i32 + 9, 0))); // terbaru tetap ada
+    assert!(!edits.contains(&(511, 0))); // terjauh saat pertama penuh terbuang
+}
+
+#[test]
+fn pendamping_otomatis_hanya_musuh_terlibat_volley_bebas() {
+    use SlimeState::*;
+    // engaged = semua state tempur, bukan Wander yang santai
+    for st in [Alert, Chase, Windup, Lunge, Recover] {
+        assert!(companion_engaged(st));
+    }
+    assert!(!companion_engaged(Wander));
+    let mut slimes = vec![
+        new_slime(vec2(100.0, 0.0), 5, 0.0, false), // Wander terdekat
+        new_slime(vec2(200.0, 0.0), 5, 0.0, false), // Chase lebih jauh
+    ];
+    slimes[1].state = Chase;
+    // tembakan otomatis melewati yang santai, memilih yang terlibat
+    assert_eq!(companion_target(&slimes, vec2(0.0, 0.0), 350.0, true), Some(1));
+    // volley perintah pemain: terdekat terlihat apa pun state-nya
+    assert_eq!(companion_target(&slimes, vec2(0.0, 0.0), 820.0, false), Some(0));
+    // semua santai -> otomatis tidak menembak sama sekali
+    slimes[1].state = Wander;
+    assert_eq!(companion_target(&slimes, vec2(0.0, 0.0), 350.0, true), None);
+}
+#[test]
+fn ambient_loop_tanpa_klik_di_batas() {
+    let a = ambient_loop();
+    assert_eq!(a.len(), 8 * SAMPLE_RATE as usize);
+    // lompatan antar-sampel (termasuk sambungan loop akhir->awal) harus
+    // sekelas kemiringan sinus normal, bukan diskontinuitas klik
+    let max_delta = a.windows(2)
+        .map(|w| (w[1] as i32 - w[0] as i32).abs())
+        .max().unwrap();
+    let wrap_delta = (a[0] as i32 - a[a.len() - 1] as i32).abs();
+    assert!(max_delta < 3000, "delta maks {max_delta} = klik");
+    assert!(wrap_delta < 3000, "delta loop {wrap_delta} = klik");
+    // tetap bunyi (bukan senyap): ada energi di tengah loop
+    assert!(a.iter().map(|v| (*v as i32).abs()).max().unwrap() > 1000);
+}
+#[test]
+fn buffer_skill_menutup_recovery_block_tapi_tidak_basi() {
+    // tekan saat block, lepas segera: recovery 0,20 dtk terlewati
+    // dan buffer masih hidup untuk menyalakan skill
+    let mut buf = skill_buffer_step(0.0, 0.0, true);
+    for _ in 0..12 { buf = skill_buffer_step(buf, 1.0 / 60.0, false); } // 0,20 dtk
+    assert!(buf > 0.0, "buffer harus hidup melewati recovery block");
+    // menahan block lama: buffer kedaluwarsa, tidak menyimpan skill basi
+    for _ in 0..30 { buf = skill_buffer_step(buf, 1.0 / 60.0, false); }
+    assert_eq!(buf, 0.0);
+    // tekan ulang mengisi penuh lagi
+    assert_eq!(skill_buffer_step(0.0, 0.0, true), SKILL_BUFFER);
+}
+
+#[test]
+fn layout_tombol_sama_dengan_rumus_lama_dan_kidal_cermin() {
+    let (btns, btn_r, joy, joy_r) = button_layout(900.0, 2.0, 10.0, 1.0, false);
+    assert_eq!(btns[2], (900.0 * 2.0 - 110.0 * 2.0, 10.0 + VIEW_H * 2.0 - 108.0 * 2.0)); // Serang
+    assert_eq!(btns[5].0, 900.0 * 2.0 - 365.0 * 2.0); // Parry kolom ketiga
+    assert_eq!(joy, vec2(132.0 * 2.0, 10.0 + VIEW_H * 2.0 - 132.0 * 2.0));
+    assert_eq!((btn_r[2], joy_r), (62.0, 160.0));
+    let (mbtns, _, mjoy, _) = button_layout(900.0, 2.0, 10.0, 1.0, true);
+    for i in 0..7 { assert_eq!(mbtns[i].0, 900.0 * 2.0 - btns[i].0); assert_eq!(mbtns[i].1, btns[i].1); }
+    assert_eq!(mjoy.x, 900.0 * 2.0 - joy.x);
+}
+
+#[test]
+fn posisi_dukung_pendamping_hanya_musuh_terlibat() {
+    use SlimeState::*;
+    let mut slimes = vec![
+        new_slime(vec2(100.0, 0.0), 5, 0.0, false), // Wander santai terdekat
+        new_slime(vec2(200.0, 0.0), 5, 0.0, false), // Chase lebih jauh
+    ];
+    slimes[1].state = Chase;
+    // stance melewati yang santai, relatif ke yang terlibat
+    assert_eq!(companion_stance_target(&slimes, vec2(0.0, 0.0), 420.0), Some(1));
+    // semua santai -> tidak ada stance, pendamping mengikuti pemain
+    slimes[1].state = Wander;
+    assert_eq!(companion_stance_target(&slimes, vec2(0.0, 0.0), 420.0), None);
+    // musuh terlibat tapi di luar jangkauan stance -> tetap mengikuti
+    slimes[1].state = Alert;
+    assert_eq!(companion_stance_target(&slimes, vec2(0.0, 0.0), 150.0), None);
+}
