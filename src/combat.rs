@@ -25,18 +25,6 @@ pub(crate) fn slime_transition(state: SlimeState, state_t: f32, dist: f32, atk_r
     }
 }
 
-pub(crate) struct Slime {
-    pub(crate) pos: Vec2, pub(crate) vel: Vec2, pub(crate) hp: i32, pub(crate) max_hp: i32, pub(crate) flash: f32, pub(crate) hop: f32,
-    pub(crate) state: SlimeState, pub(crate) state_t: f32, pub(crate) home: Vec2, pub(crate) flank: f32,
-    pub(crate) atk_cd: f32, pub(crate) lunge_target: Vec2, pub(crate) brute: bool, pub(crate) cue_done: bool,
-    pub(crate) cue_mark_t: f32, pub(crate) warn_cd: f32,
-}
-pub(crate) fn new_slime(pos: Vec2, max_hp: i32, flank: f32, brute: bool) -> Slime {
-    Slime { pos, vel: vec2(0.0, 0.0), hp: max_hp, max_hp, flash: 0.0, hop: 0.5,
-        state: SlimeState::Wander, state_t: 0.0, home: pos, flank,
-        atk_cd: 0.6, lunge_target: pos, brute, cue_done: false,
-        cue_mark_t: 0.0, warn_cd: 0.0 }
-}
 // steering avoidance (gamedev-game-ai): probe ke depan, belok ke arah bebas
 // terdekat; cukup untuk rumah/pohon di dunia tak terbatas tanpa A*.
 pub(crate) fn steer_avoid(pos: Vec2, dir: Vec2) -> Vec2 {
@@ -48,8 +36,6 @@ pub(crate) fn steer_avoid(pos: Vec2, dir: Vec2) -> Vec2 {
     }
     dir
 }
-// power: 0 biasa, 1 tembakan skill, 2 counter hasil parry (jejak + hit-stop)
-pub(crate) struct Proj { pub(crate) pos: Vec2, pub(crate) vel: Vec2, pub(crate) dmg: i32, pub(crate) magic: bool, pub(crate) life: f32, pub(crate) ally: bool, pub(crate) power: u8 }
 // ---- gerakan karakter (game-feel + physics-tuning): akselerasi dan
 // deselerasi beda laju, belok balik arah dibantu rem ekstra supaya responsif
 // tanpa rasa es. Input analog: target kecepatan sebanding magnitudo joystick.
@@ -259,41 +245,45 @@ pub(crate) fn companion_engaged(state: SlimeState) -> bool {
 // slime Wander yang santai di dekat pemain tidak membuat pendamping
 // mengambil stance tempur/menghadapnya -- tanpa musuh terlibat ia
 // mengikuti pemain seperti eksplorasi biasa (ala Atreus di luar tempur).
-pub(crate) fn companion_stance_target(slimes: &[Slime], from: Vec2,
-                                       range: f32) -> Option<usize> {
-    slimes.iter().enumerate()
-        .map(|(i, sl)| (i, (sl.pos - from).length()))
-        .filter(|&(i, d)| d <= range && companion_engaged(slimes[i].state))
+// input = query join Position+Ai (pos, state) urut spawn; hasil =
+// indeks iterasi itu, pemanggil memetakannya ke Entity lewat storage Ai
+pub(crate) fn companion_stance_target(slimes: impl Iterator<Item = (Vec2, SlimeState)>,
+                                       from: Vec2, range: f32) -> Option<usize> {
+    slimes.enumerate()
+        .map(|(i, (pos, state))| (i, (pos - from).length(), state))
+        .filter(|&(_, d, state)| d <= range && companion_engaged(state))
         .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap())
-        .map(|(i, _)| i)
+        .map(|(i, _, _)| i)
 }
-pub(crate) fn companion_target(slimes: &[Slime], from: Vec2, range: f32,
-                    engaged_only: bool) -> Option<usize> {
-    slimes.iter().enumerate()
-        .map(|(i, sl)| (i, (sl.pos - from).length()))
-        .filter(|&(i, d)| d <= range
-            && (!engaged_only || companion_engaged(slimes[i].state))
-            && !shot_blocked(from, slimes[i].pos - vec2(0.0, 10.0)))
-        .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap())
-        .map(|(i, _)| i)
+pub(crate) fn companion_target(slimes: impl Iterator<Item = (Vec2, SlimeState)>,
+                    from: Vec2, range: f32, engaged_only: bool) -> Option<usize> {
+    slimes.enumerate()
+        .map(|(i, (pos, state))| (i, pos, (pos - from).length(), state))
+        .filter(|&(_, pos, d, state)| d <= range
+            && (!engaged_only || companion_engaged(state))
+            && !shot_blocked(from, pos - vec2(0.0, 10.0)))
+        .min_by(|a, b| a.2.partial_cmp(&b.2).unwrap())
+        .map(|(i, _, _, _)| i)
 }
 // auto-aim senjata jarak jauh (panah + sihir, serangan biasa maupun skill):
 // arah dikunci ke musuh terdekat dalam jangkauan + kerucut hadap yang
 // terlihat (tidak tertutup rumah/pohon) HANYA saat dilepas, dengan lead
 // gerakan target; sesudah itu proyektil terbang lurus, tanpa homing.
 // Tidak ada target layak -> tembak ke arah hadap seperti biasa.
-pub(crate) fn auto_aim_direction(slimes: &[Slime], from: Vec2, facing: Vec2, speed: f32,
+// input = query join Position+Velocity (pos, vel) urut spawn
+pub(crate) fn auto_aim_direction(slimes: impl Iterator<Item = (Vec2, Vec2)>,
+                      from: Vec2, facing: Vec2, speed: f32,
                       range: f32, min_dot: f32) -> Vec2 {
     let mut best: Option<(f32, Vec2)> = None;
-    for sl in slimes {
-        let center = sl.pos - vec2(0.0, 10.0);
+    for (pos, vel) in slimes {
+        let center = pos - vec2(0.0, 10.0);
         let to = center - from;
         let dist = to.length();
         if dist < 1.0 || dist > range { continue; }
         if (to / dist).dot(facing) < min_dot { continue; } // di luar kerucut
         if shot_blocked(from, center) { continue; } // tertutup rumah/pohon
         if best.map_or(true, |(d, _)| dist < d) {
-            best = Some((dist, aim_direction(from, center, sl.vel, speed)));
+            best = Some((dist, aim_direction(from, center, vel, speed)));
         }
     }
     match best {

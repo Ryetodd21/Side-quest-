@@ -1,7 +1,6 @@
 // Dunia: biome, tile solid, garis tembak, lubang galian, memancing.
 use crate::*;
 
-pub(crate) struct Particle { pub(crate) pos: Vec2, pub(crate) vel: Vec2, pub(crate) life: f32, pub(crate) color: Color }
 
 // biome berganti ke timur tiap 70 tile: 0 rumput, 1 hutan, 2 gurun, 3 salju, 4 gunung kuil
 pub(crate) fn biome(tx: i32) -> usize { tx.div_euclid(70).rem_euclid(5) as usize }

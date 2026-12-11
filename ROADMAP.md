@@ -346,3 +346,66 @@ Proyek: `~/workspace/your_files/pixel/` — APK hasil build: `~/workspace/your_f
   +-653 KB label Muse N One landscape arm64. PERLU CEK HP: rasa/layout
   identik akibat refactor (kritis), pendamping santai di dekat slime
   Wander. Cron tetap mati.
+- 2026-12-12 dini hari: item dilewati terakhir dikerjakan (skill
+  gamedev router, tidak ada skill arsitektur khusus Rust/macroquad +
+  Ponytail). REFACTOR behavior-preserving: field flat struct Game
+  dipecah jadi sub-struct per sistem mengikuti pengelompokan yang
+  sudah ada -- World (galian/urutan gambar), Player (hero/gerak/
+  kamera/joystick), Progress (cerita/HP/bahan/memancing/NPC),
+  Entities (slime/proyektil/partikel/cincin/spawn), Combat (cooldown/
+  buffer/banner/trauma/hit-stop/cue), Companion (tembakan/volley/
+  seruan), Guard (parry/block/stamina/combo/skill), Settings
+  (kidal/ukuran tombol/audio/cache teks); Game mengomposisi
+  kedelapannya. Tanpa ECS/framework/registry -- kepemilikan state
+  saja. 1.022 akses self.field diganti mekanis jadi self.grup.field;
+  bukti: sesudah prefix grup dilepas, diff vs sebelum hanya definisi
+  struct + konstruktor + komentar (nol logika/angka berubah). 20 tes
+  lulus tanpa diubah (termasuk tes layout tombol + cermin kidal),
+  0 warning, APK +-653 KB label Muse N One landscape arm64. Belum
+  di-push ke GitHub. PERLU CEK HP: rasa/layout identik akibat
+  refactor (kritis). Cron tetap mati.
+- 2026-12-12 dini hari: ECS dipasang atas kata user ("Pasang ecs"),
+  skill gamedev router->game-ai + Ponytail. ECS minimal hand-rolled
+  src/ecs.rs (143 baris, TANPA crate bevy_ecs/hecs/legion -- build
+  vendored/offline, entitas kecil): Entity id monoton tidak dipakai
+  ulang, Storage<T> kolom bertipe (insert/get/get_mut/remove/clear/
+  iter query/retain, urutan spawn dipertahankan saat despawn),
+  World { slimes, projs, particles, rings } + spawn_*/despawn/is_alive,
+  sistem lifetime particle_system/ring_system. Entitas dinamis migrasi
+  dari Vec Entities ke ECS World: slime/brute, proyektil, partikel,
+  cincin efek (tuple jadi struct Ring); sistem AI musuh + proyektil
+  mengiterasi query storage di update(), render y-sort urutan sama
+  persis. Hero/pendamping tetap singleton (logika bespoke), aturan
+  murni combat.rs tetap menerima &[Slime] dari storage.data().
+  Komponen = struct per archetype, belum dipecah per field (shortcut
+  tercatat di ecs.rs). Behavior-preserving: nol angka/urutan update/
+  layout berubah; 20 tes lama lulus tanpa diubah + 2 tes ECS baru
+  (spawn/despawn/komponen, query urutan + despawn tertunda) = 22 tes,
+  0 warning, APK +-653 KB label Muse N One landscape arm64. Belum
+  di-push ke GitHub. PERLU CEK HP: rasa/layout identik akibat ECS
+  (kritis), performa tempur ramai. Cron tetap mati.
+- 2026-12-12 dini hari: komponen ECS dipecah per field atas kata user
+  ("Lanjukan kerjaan yang di lewati"), skill gamedev game-ai +
+  Ponytail. Struct per archetype (Slime/Proj/Particle/Ring) dihapus;
+  komponen sejati per storage: bersama Position/Velocity (slime/proj/
+  partikel), Life countdown (proj/partikel), Tint (partikel/ring),
+  Age countup (ring, aritmetika render persis sama); slime Health,
+  Ai (FSM+timer), Brute, Feedback (flash/cue/warn); proj Shot
+  (dmg/magic/ally/power). Query join antar-storage per Entity:
+  join2/join3 (baca, iterator, driver urut spawn, entitas tanpa
+  komponen pasangan dilewati) + join3_mut (callback, dipakai
+  particle_system); sistem AI/proyektil/skill/melee = loop indeks
+  driver Ai/Shot + join get/get_mut per Entity dengan salinan lokal
+  komponen (spawn partikel di tengah iterasi aman, write-back di
+  akhir). Fungsi murni combat.rs (companion_target/stance, auto-aim)
+  kini menerima iterator query (pos,state)/(pos,vel), indeks hasil
+  berarti sama. Despawn melepas semua komponen; kematian/cull/
+  proyektil habis = kumpulkan Entity lalu despawn (urutan selamat
+  dipertahankan). Komentar shortcut: di ecs.rs dihapus. Behavior-
+  preserving: nol angka/urutan update/iterasi/layout berubah, RNG
+  spawn sama urutannya; 22 tes lama lulus (tes targeting/ECS
+  disesuaikan API-nya, asersi sama) + 1 tes join multi-komponen
+  baru = 23 tes, 0 warning, APK +-656 KB label Muse N One
+  landscape arm64. Belum di-push ke GitHub. PERLU CEK HP:
+  rasa/layout identik akibat pemecahan komponen (kritis), performa
+  tempur ramai. Cron tetap mati.

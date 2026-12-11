@@ -349,16 +349,16 @@ fn auto_aim_panah_dan_sihir_biasa() {
     // rumah -> arah hadap.
     let from = vec2(160.0, 54.0); // jalan desa, garis tembak bebas
     let facing = vec2(1.0, 0.0);
-    let mut near = new_slime(vec2(320.0, 110.0), 5, 0.0, false);
-    near.vel = vec2(0.0, -100.0); // bergerak ke utara: lead ke utara
+    // query join Position+Velocity: (pos, vel) per slime urut spawn
     let slimes = vec![
-        new_slime(vec2(520.0, 64.0), 5, 0.0, false), // jauh, di kerucut
-        near,                                        // terdekat di kerucut
-        new_slime(vec2(80.0, 64.0), 5, 0.0, false),  // dekat tapi di belakang
-        new_slime(vec2(900.0, 64.0), 5, 0.0, false), // di luar jangkauan
+        (vec2(520.0, 64.0), vec2(0.0, 0.0)),   // jauh, di kerucut
+        (vec2(320.0, 110.0), vec2(0.0, -100.0)), // terdekat, bergerak
+        // ke utara: lead ke utara
+        (vec2(80.0, 64.0), vec2(0.0, 0.0)),    // dekat tapi di belakang
+        (vec2(900.0, 64.0), vec2(0.0, 0.0)),   // di luar jangkauan
     ];
-    let bow = auto_aim_direction(&slimes, from, facing, 540.0, 620.0, -0.5);
-    let magic = auto_aim_direction(&slimes, from, facing, 380.0, 560.0, -0.5);
+    let bow = auto_aim_direction(slimes.iter().copied(), from, facing, 540.0, 620.0, -0.5);
+    let magic = auto_aim_direction(slimes.iter().copied(), from, facing, 380.0, 560.0, -0.5);
     for dir in [bow, magic] {
         assert!(dir.x > 0.85, "harus mengunci musuh terdekat: {dir:?}");
         assert!((dir.length() - 1.0).abs() < 0.001);
@@ -375,12 +375,12 @@ fn auto_aim_panah_dan_sihir_biasa() {
         assert!(((pos - prev).normalize() - magic).length() < 0.001);
     }
     // hanya musuh di belakang / di luar jangkauan -> arah hadap persis
-    assert_eq!(auto_aim_direction(&slimes[2..], from, facing, 540.0, 620.0, -0.5),
+    assert_eq!(auto_aim_direction(slimes[2..].iter().copied(), from, facing, 540.0, 620.0, -0.5),
         facing);
-    assert_eq!(auto_aim_direction(&[], from, facing, 380.0, 560.0, -0.5), facing);
+    assert_eq!(auto_aim_direction([].into_iter(), from, facing, 380.0, 560.0, -0.5), facing);
     // musuh tertutup rumah tidak dikunci (panah akan mati di dinding)
-    let blocked_slime = vec![new_slime(vec2(160.0, -70.0), 5, 0.0, false)];
-    assert_eq!(auto_aim_direction(&blocked_slime, vec2(16.0, -48.0), facing,
+    let blocked_slime = vec![(vec2(160.0, -70.0), vec2(0.0, 0.0))];
+    assert_eq!(auto_aim_direction(blocked_slime.iter().copied(), vec2(16.0, -48.0), facing,
         540.0, 620.0, -1.0), facing);
     // proyektil berhenti di rumah/pohon, melayang di atas air/pagar
     assert!(proj_solid(2, -2)); // rumah
@@ -444,18 +444,18 @@ fn pendamping_otomatis_hanya_musuh_terlibat_volley_bebas() {
         assert!(companion_engaged(st));
     }
     assert!(!companion_engaged(Wander));
+    // query join Position+Ai: (pos, state) per slime urut spawn
     let mut slimes = vec![
-        new_slime(vec2(100.0, 0.0), 5, 0.0, false), // Wander terdekat
-        new_slime(vec2(200.0, 0.0), 5, 0.0, false), // Chase lebih jauh
+        (vec2(100.0, 0.0), Wander), // Wander terdekat
+        (vec2(200.0, 0.0), Chase),  // Chase lebih jauh
     ];
-    slimes[1].state = Chase;
     // tembakan otomatis melewati yang santai, memilih yang terlibat
-    assert_eq!(companion_target(&slimes, vec2(0.0, 0.0), 350.0, true), Some(1));
+    assert_eq!(companion_target(slimes.iter().copied(), vec2(0.0, 0.0), 350.0, true), Some(1));
     // volley perintah pemain: terdekat terlihat apa pun state-nya
-    assert_eq!(companion_target(&slimes, vec2(0.0, 0.0), 820.0, false), Some(0));
+    assert_eq!(companion_target(slimes.iter().copied(), vec2(0.0, 0.0), 820.0, false), Some(0));
     // semua santai -> otomatis tidak menembak sama sekali
-    slimes[1].state = Wander;
-    assert_eq!(companion_target(&slimes, vec2(0.0, 0.0), 350.0, true), None);
+    slimes[1].1 = Wander;
+    assert_eq!(companion_target(slimes.iter().copied(), vec2(0.0, 0.0), 350.0, true), None);
 }
 #[test]
 fn ambient_loop_tanpa_klik_di_batas() {
@@ -502,16 +502,113 @@ fn layout_tombol_sama_dengan_rumus_lama_dan_kidal_cermin() {
 fn posisi_dukung_pendamping_hanya_musuh_terlibat() {
     use SlimeState::*;
     let mut slimes = vec![
-        new_slime(vec2(100.0, 0.0), 5, 0.0, false), // Wander santai terdekat
-        new_slime(vec2(200.0, 0.0), 5, 0.0, false), // Chase lebih jauh
+        (vec2(100.0, 0.0), Wander), // Wander santai terdekat
+        (vec2(200.0, 0.0), Chase),  // Chase lebih jauh
     ];
-    slimes[1].state = Chase;
     // stance melewati yang santai, relatif ke yang terlibat
-    assert_eq!(companion_stance_target(&slimes, vec2(0.0, 0.0), 420.0), Some(1));
+    assert_eq!(companion_stance_target(slimes.iter().copied(), vec2(0.0, 0.0), 420.0), Some(1));
     // semua santai -> tidak ada stance, pendamping mengikuti pemain
-    slimes[1].state = Wander;
-    assert_eq!(companion_stance_target(&slimes, vec2(0.0, 0.0), 420.0), None);
+    slimes[1].1 = Wander;
+    assert_eq!(companion_stance_target(slimes.iter().copied(), vec2(0.0, 0.0), 420.0), None);
     // musuh terlibat tapi di luar jangkauan stance -> tetap mengikuti
-    slimes[1].state = Alert;
-    assert_eq!(companion_stance_target(&slimes, vec2(0.0, 0.0), 150.0), None);
+    slimes[1].1 = Alert;
+    assert_eq!(companion_stance_target(slimes.iter().copied(), vec2(0.0, 0.0), 150.0), None);
+}
+
+#[test]
+fn ecs_spawn_despawn_dan_komponen() {
+    let mut w = World::new();
+    let a = w.spawn_slime(vec2(10.0, 0.0), 5, 0.0, false);
+    let b = w.spawn_proj(vec2(0.0, 0.0), vec2(1.0, 0.0), 2, false, 1.0, false, 0);
+    assert_ne!(a, b);
+    assert!(w.is_alive(a) && w.is_alive(b));
+    // komponen per field: slime punya Health/Ai/Brute/Feedback,
+    // proyektil punya Shot/Life; keduanya berbagi Position/Velocity
+    assert_eq!(w.health.get(a).map(|h| h.hp), Some(5));
+    assert_eq!(w.ai.get(a).map(|ai| ai.state), Some(SlimeState::Wander));
+    assert!(w.shot.get(a).is_none() && w.health.get(b).is_none());
+    assert!(w.pos.contains(a) && w.pos.contains(b));
+    // get_mut komponen lewat id
+    w.health.get_mut(a).unwrap().hp = 3;
+    assert_eq!(w.health.get(a).map(|h| h.hp), Some(3));
+    // insert mengganti komponen lama, remove melepasnya
+    let old = w.health.insert(a, Health { hp: 7, max_hp: 7 });
+    assert_eq!(old.map(|h| h.hp), Some(3));
+    assert_eq!(w.health.get(a).map(|h| h.hp), Some(7));
+    assert!(w.health.remove(a).is_some());
+    assert!(w.health.get(a).is_none());
+    // despawn melepas SEMUA komponen entitas dari semua storage
+    assert!(w.despawn(a));
+    assert!(!w.is_alive(a) && w.is_alive(b));
+    assert!(!w.pos.contains(a) && !w.vel.contains(a) && !w.ai.contains(a)
+        && !w.brute.contains(a) && !w.feedback.contains(a));
+    assert!(w.despawn(b));
+    assert!(!w.is_alive(b) && !w.despawn(b));
+    assert!(!w.pos.contains(b) && !w.shot.contains(b) && !w.life.contains(b));
+    // id tidak dipakai ulang
+    let c = w.spawn_particle(vec2(0.0, 0.0), vec2(0.0, 0.0), 0.5, WHITE);
+    assert!(c != a && c != b);
+}
+
+#[test]
+fn ecs_query_urutan_dan_despawn_tertunda() {
+    let mut w = World::new();
+    let ids: Vec<Entity> = (0..3)
+        .map(|i| w.spawn_slime(vec2(i as f32 * 10.0, 0.0), 5, 0.0, false))
+        .collect();
+    // query join Ai+Position = urutan spawn (y-sort render tidak berubah)
+    let seen: Vec<Entity> = join2(&w.ai, &w.pos).map(|(e, _, _)| e).collect();
+    assert_eq!(seen, ids);
+    // pola despawn tertunda: kumpulkan id mati selama iterasi,
+    // despawn sesudahnya -- aman, urutan yang selamat dipertahankan
+    w.health.get_mut(ids[1]).unwrap().hp = 0;
+    let dead: Vec<Entity> = join2(&w.health, &w.pos)
+        .filter(|(_, h, _)| h.hp <= 0).map(|(e, _, _)| e).collect();
+    for e in dead { assert!(w.despawn(e)); }
+    let left: Vec<f32> = join2(&w.ai, &w.pos).map(|(_, _, p)| p.0.x).collect();
+    assert_eq!(left, vec![0.0, 20.0]);
+    // sistem lifetime: partikel/cincin habis umur -> despawn semua
+    // komponennya; slime yang selamat tidak ikut terhapus
+    w.spawn_ring(vec2(0.0, 0.0), WHITE);
+    w.spawn_particle(vec2(0.0, 0.0), vec2(0.0, 0.0), 0.1, WHITE);
+    particle_system(&mut w, 0.2); // life habis -> despawn
+    ring_system(&mut w, 0.5); // age lewat 0,38 -> despawn
+    assert!(w.tint.is_empty() && w.age.is_empty());
+    assert_eq!(w.ai.len(), 2);
+}
+
+#[test]
+fn ecs_join_multi_komponen() {
+    let mut w = World::new();
+    let s1 = w.spawn_slime(vec2(10.0, 0.0), 5, 0.0, false);
+    let pr = w.spawn_proj(vec2(20.0, 0.0), vec2(1.0, 0.0), 2, false, 1.0, false, 0);
+    let pa = w.spawn_particle(vec2(30.0, 0.0), vec2(0.0, 0.0), 0.5, WHITE);
+    let s2 = w.spawn_slime(vec2(40.0, 0.0), 9, 0.0, true);
+    // join2 Ai+Position: hanya slime, urut spawn, entitas tanpa Ai
+    // (proyektil/partikel) dilewati walau punya Position
+    let joined: Vec<(Entity, f32)> = join2(&w.ai, &w.pos)
+        .map(|(e, _, p)| (e, p.0.x)).collect();
+    assert_eq!(joined, vec![(s1, 10.0), (s2, 40.0)]);
+    // join3 Shot+Position+Velocity: hanya proyektil
+    let shots: Vec<Entity> = join3(&w.shot, &w.pos, &w.vel)
+        .map(|(e, _, _, _)| e).collect();
+    assert_eq!(shots, vec![pr]);
+    // join3 Life+Tint+Position: hanya partikel (proyektil punya Life
+    // tanpa Tint, cincin punya Tint tanpa Life)
+    w.spawn_ring(vec2(50.0, 0.0), WHITE);
+    let parts: Vec<Entity> = join3(&w.life, &w.tint, &w.pos)
+        .map(|(e, _, _, _)| e).collect();
+    assert_eq!(parts, vec![pa]);
+    // join3_mut: mutasi tiga komponen sekaligus, entitas tanpa
+    // komponen pasangan tidak disentuh
+    join3_mut(&mut w.pos, &mut w.vel, &mut w.life, |e, p, v, l| {
+        if w.tint.contains(e) { p.0.x += 1.0; v.0.y -= 1.0; l.0 -= 0.1; }
+    });
+    assert_eq!(w.pos_of(pa), vec2(31.0, 0.0));
+    assert_eq!(w.pos_of(pr), vec2(20.0, 0.0)); // proyektil utuh
+    // despawn di tengah: urutan join yang selamat dipertahankan
+    assert!(w.despawn(s1));
+    let joined: Vec<Entity> = join2(&w.ai, &w.pos).map(|(e, _, _)| e).collect();
+    assert_eq!(joined, vec![s2]);
+    assert_eq!(w.health.get(s2).map(|h| h.hp), Some(9));
 }
