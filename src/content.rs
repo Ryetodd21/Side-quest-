@@ -1,115 +1,26 @@
-// Konten cerita: senjata, bab, pelajaran, dialog warga.
+// Konten grinding: senjata, dialog warga, ekonomi warung, quest.
 pub(crate) const WEAPONS: [(&str, &str); 4] = [
-    ("Pedang", "Keberanian: berani melangkah meski takut"),
-    ("Tombak", "Kesabaran & fokus: tepat sasaran, tidak tergesa"),
-    ("Panah", "Perencanaan: pikirkan dulu sebelum bertindak"),
-    ("Sihir", "Ilmu: pengetahuan adalah cahaya"),
+    ("Pedang", "combo 3 tebasan 2/2/3"),
+    ("Tombak", "tusukan jauh damage 3, lambat"),
+    ("Panah", "tahan-tarik: tap 1, penuh 2"),
+    ("Sihir", "orb 1 + slow, skill petir AoE"),
 ];
 pub(crate) const HEROES: [&str; 2] = ["Muse si Samurai", "Hana si Miko"];
-pub(crate) const LESSONS: [&str; 8] = [
-    "Jatuh itu biasa, yang penting bangun lagi.",
-    "Sabar: semua hal baik butuh waktu.",
-    "Berani mencoba adalah awal belajar.",
-    "Bersyukur membuat hati ringan melangkah.",
-    "Gagal bukan akhir, itu guru yang jujur.",
-    "Kebaikan kecil pun berarti besar.",
-    "Fokus pada satu langkah, lalu langkah berikutnya.",
-    "Ilmu yang dibagikan tidak pernah berkurang.",
-];
-pub(crate) const CHAPTERS: &[&[&str]] = &[
-    &[
-        "Narator: Di Kampus Hikari, Muse dan Hana tumbuh seperti mahasiswa lain: penasaran dan penuh tanya.",
-        "Kakek: Hidup ini perjalanan belajar. Bukan soal siapa paling kuat.",
-        "Kakek: Ambillah empat senjata ini. Tiap senjata mengajarkan satu pelajaran.",
-        "Warga: Tolong! Slime liar menyerang kebun kampus kami!",
-        "Muse: Aku bantu! Hana, ayo! Kalahkan 3 slime!",
-    ],
-    &[
-        "Warga: Terima kasih! Kebun kampus selamat.",
-        "Kakek: Kalian belajar keberanian hari ini. Tapi dunia lebih luas dari kampus ini.",
-        "Kakek: Kristal Cahaya di puncak berkabut timur mulai redup. Slime bermunculan di desa-desa barat.",
-        "Hana: Kami akan pergi melihatnya. Sambil jalan, kami belajar dari tiap tempat.",
-    ],
-    &[
-        "Narator: Jalan ke desa-desa barat mengajarkan kesabaran. Pohon besar pun tumbuh perlahan.",
-        "Muse: Tombakku butuh fokus. Hidup juga begitu: satu sasaran, hati tenang.",
-        "Narator: Di kejauhan, puncak berkabut di timur terlihat samar.",
-        "Hana: Terus jalan. Kalahkan slime yang menghalangi, kumpulkan pelajarannya.",
-    ],
-    &[
-        "Narator: Ladang dan sawah selatan hidup dari irigasi. Air harus direncanakan, langkah harus dipikir.",
-        "Hana: Seperti panah: bidik dulu, baru lepas. Rencana menyelamatkan tenaga.",
-        "Petani: Anak muda, kalian belajar cepat. Kristal itu menunggu orang seperti kalian.",
-        "Muse: Kami bukan yang terkuat. Kami hanya tidak berhenti belajar.",
-    ],
-    &[
-        "Narator: Sungai berkelok dan jembatan menguji ketekunan. Arus tidak bisa dilawan tergesa.",
-        "Hana: Sihir adalah ilmu. Makin dipelajari, makin terang jalan kita.",
-        "Kakek (surat): Ingat, merawat diri dan sesama juga bagian perjalanan.",
-        "Muse: Masak, istirahat, lalu lanjut. Pelan tapi pasti sampai.",
-    ],
-    &[
-        "Narator: Di desa-desa barat laut, slime makin besar dan berani. Dunia memang makin berat, seperti hidup.",
-        "Muse: Dulu aku gemetar melihat slime kecil. Sekarang aku tahu caranya.",
-        "Narator: Pengalaman adalah guru yang tidak pernah berbohong.",
-        "Hana: Ayo, sedikit lagi menuju puncak berkabut!",
-    ],
-    &[
-        "Narator: Di kaki Gunung Kuil, cahaya kristal berkedip lemah di balik kabut.",
-        "Hana: Kristal ini redup bukan karena musuh, tapi karena orang berhenti belajar.",
-        "Muse: Keberanian, kesabaran, rencana, ilmu... empat pelajaran itu kuncinya.",
-        "Narator: Muse dan Hana mengangkat senjata mereka. Cahaya mulai kembali.",
-    ],
-    &[
-        "Narator: Cahaya Kristal menyala lagi, menerangi kampus, desa-desa barat, dan ladang selatan.",
-        "Kakek: Kalian membuktikan: belajar kehidupan adalah perjalanan seumur hidup.",
-        "Hana: Kami akan terus berjalan, menolong, dan belajar. Dunia ini masih luas!",
-        "Narator: Petualangan bebas dimulai. Kumpulkan pelajaran sebanyak-banyaknya!",
-    ],
-    &[
-        "Narator: Di timur, Gunung Kuil menjulang di puncak berkabut. Tangga batunya sepi, lenteranya padam.",
-        "Hana: Kuil ini dulu tempat orang belajar diam dan mendengar diri sendiri.",
-        "Muse: Slime besar berkumpul di sini. Yang bertanduk itu... lebih sabar, lebih berat.",
-        "Narator: Musuh yang berat tidak dilawan dengan tergesa. Amati ancang-ancangnya.",
-    ],
-    &[
-        "Kakek (surat): Kalian sudah jauh. Ingat pulang: kampus dan desa juga guru yang baik.",
-        "Ibu Sari (surat): Ikan di kolam kampus sedang banyak. Memancing mengajarkan menunggu.",
-        "Muse: Menunggu, memasak, menolong warga... pelajaran kecil yang menguatkan.",
-        "Hana: Nyalakan lagi lentera kuil, lalu kita pulang membawa cahaya.",
-    ],
-    &[
-        "Narator: Lentera Gunung Kuil menyala. Cahaya kristal dan cahaya kuil saling menyapa.",
-        "Kakek: Kalian pulang bukan sebagai pahlawan, tapi sebagai murid kehidupan yang tekun.",
-        "Hana: Kami akan terus belajar: dari kampus, desa, sungai, ladang, dan gunung.",
-        "Narator: Petualangan bebas berlanjut. Dunia luas, pelajaran tidak habis.",
-    ],
-];
 pub(crate) const NPC_NAMES: [&str; 3] = ["Kakek Gen", "Ibu Sari", "Pak Bimo"];
-// dialog warga: petunjuk skill hidup + cerita, berubah setelah bab awal
-pub(crate) fn npc_lines(npc: usize, chapter: usize) -> &'static [&'static str] {
-    match (npc, chapter >= 4) {
-        (0, false) => &["Kakek Gen: Pedang bercombo tiga tebasan, tombak menusuk jauh tapi lambat. Keduanya paling berat.",
-            "Kakek Gen: Kumpulkan 3 bahan dari slime, masaklah. Merawat diri itu juga belajar.",
-            "Kakek Gen: Kalau lelah, pulang ke kampus. Istirahat bukan menyerah."],
-        (0, true) => &["Kakek Gen: Cahaya kristal makin terang. Kalian tumbuh tanpa kusadari.",
-            "Kakek Gen: Di timur ada Gunung Kuil di puncak berkabut. Slime bertanduk di sana berat, amati dulu.",
-            "Kakek Gen: Ilmu yang dibagikan tidak pernah berkurang. Ajari yang lain juga."],
-        (1, false) => &["Ibu Sari: Kolam di tenggara kampus ikannya banyak, Nak.",
-            "Ibu Sari: Dekati air, tekan tombol Pancing, tunggu sampai ada tanda seru, lalu tarik!",
-            "Ibu Sari: Dua ikan bisa dimasak jadi tenaga. Menunggu itu pelajaran juga."],
-        (1, true) => &["Ibu Sari: Kebun kampus aman berkat kalian. Warga desa-desa barat bangga sekali.",
-            "Ibu Sari: Kalau HP menipis, memancinglah sebentar. Tenang, lalu lanjut lagi.",
-            "Ibu Sari: Hana makin mahir sihirnya. Kamu juga, Muse. Terus belajar ya."],
-        (_, false) => &["Pak Bimo: Slime menginjak sawahku! Untung kalian datang.",
-            "Pak Bimo: Slime ancang-ancang oranye mau menerjang. Dengarkan dentingnya, lalu tekan Parry!",
-            "Pak Bimo: Panah ditahan dulu untuk menarik tali. Sihir melambatkan musuh, skill-nya petir!"],
-        (_, true) => &["Pak Bimo: Panen tahun ini bagus. Ladang selatan dan Kampus Hikari hidup lagi.",
-            "Pak Bimo: Ke timur terus: hutan, bukit, puncak berkabut, lalu Gunung Kuil. Jauh, tapi bisa.",
-            "Pak Bimo: Yang bertanduk jangan dilawan sendirian. Minta bantuan temanmu."],
+// dialog warga hub: petunjuk grinding (tanpa cerita/bab)
+pub(crate) fn npc_lines(npc: usize) -> &'static [&'static str] {
+    match npc {
+        0 => &["Kakek Gen: Monster dekat kampus Lv1-2. Makin jauh dan makin tinggi, level zona naik.",
+            "Kakek Gen: Elite emas sesekali muncul di zona Lv3+. Intinya untuk upgrade senjata di warung.",
+            "Kakek Gen: Di puncak ada Golem Puncak. Datang sesudah level dan upgrade cukup."],
+        1 => &["Ibu Sari: Kolam di tenggara kampus ikannya banyak, Nak. Ikan untuk masak dan jual.",
+            "Ibu Sari: Dekati air, tekan Pancing, tunggu tanda seru, lalu tarik!",
+            "Ibu Sari: Bahan monster dimasak otomatis saat HP kurang. Jaga bekalmu."],
+        _ => &["Pak Bimo: Monster ancang-ancang oranye mau menyerang. Dengarkan dentingnya, lalu Parry!",
+            "Pak Bimo: Tiap biome monsternya beda: babi di jati, ular di bambu, golem di gunung.",
+            "Pak Bimo: Panah ditahan untuk menarik tali. Sihir melambatkan, skill-nya petir!"],
     }
 }
-
 // nama desa node PCG (minimap + fast travel); indeks node deterministik
 // per seed, nama mengikuti urutan node supaya bisa dibagikan pemain
 pub(crate) const VILLAGE_NAMES: [&str; 17] = [
@@ -123,7 +34,7 @@ pub(crate) fn village_name(i: usize) -> &'static str {
 
 // ---- penghuni interior + toko (dialogue-systems: data, bukan kode;
 // rpg: harga dari pacing hasil masak/memancing yang sudah ada).
-// 3 bahan (3 slime) dimasak +3 HP, 2 ikan dimasak +4 HP, HP maks 10.
+// 3 bahan dimasak +3 HP, 2 ikan dimasak +4 HP, HP maks naik per level.
 // Koin hanya lahir dari menjual surplus; harga beli > harga jual item
 // yang sama dan makanan beli lebih mahal dari nilai jual bahannya,
 // jadi tidak ada putaran uang tak terbatas (dites).
@@ -135,6 +46,11 @@ pub(crate) const HARGA_NASI: i32 = 9; // +3 HP, nilai jual 3 bahan = 6
 pub(crate) const HARGA_IKAN_BAKAR: i32 = 12; // +4 HP, nilai jual 2 ikan = 6
 pub(crate) const STOK_MAKS: i32 = 99; // cap bahan/ikan yang bisa dibeli
 pub(crate) const KOIN_MAKS: i32 = 9999;
+// modal awal run baru (perintah user): cukup pacul+sekop (65)
+// atau outfit tier-2 (60) + bekal, belum cukup upgrade senjata
+// pertama (25 koin + 1 inti; inti tetap harus grinding) dan
+// tidak membuka arbitrase (semua harga beli > jual, dites)
+pub(crate) const KOIN_AWAL: i32 = 100;
 // reputasi desa memengaruhi harga BELI warung saja, terbatas:
 // rep >= 8 diskon 15%, rep <= -8 markup 25%, di antaranya normal.
 // Harga jual pemain TIDAK berubah, jadi harga beli termurah
@@ -156,7 +72,7 @@ pub(crate) fn rep_price_note(rep: i32) -> &'static str {
 // pacul/sekop terpasang dari Tas. Beli sekali di warung, tidak
 // bisa dijual (tanpa arbitrase), harga ikut diskon reputasi
 // warung seperti makanan/bahan. equipped: 0 tanpa, 1 pacul,
-// 2 sekop; owned mask bit0 pacul, bit1 sekop (tersimpan).
+// 2 sekop; owned mask bit0 pacul, bit1 sekop.
 pub(crate) const HARGA_PACUL: i32 = 25;
 pub(crate) const HARGA_SEKOP: i32 = 40;
 pub(crate) const TOOLS: [&str; 3] = ["Tanpa Alat", "Pacul", "Sekop"];
@@ -191,15 +107,16 @@ pub(crate) fn can_open_bag(slash: f32, dash_t: f32,
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum ShopAction {
     BeliNasi, BeliIkanBakar, BeliBahan, BeliIkan, JualBahan, JualIkan,
-    OutfitMuse, OutfitHana, BeliPacul, BeliSekop,
+    OutfitMuse, OutfitHana, BeliPacul, BeliSekop, UpgradeSenjata,
 }
 impl ShopAction {
-    pub(crate) const ALL: [ShopAction; 10] = [
+    pub(crate) const ALL: [ShopAction; 11] = [
         ShopAction::BeliNasi, ShopAction::BeliIkanBakar,
         ShopAction::BeliBahan, ShopAction::BeliIkan,
         ShopAction::JualBahan, ShopAction::JualIkan,
         ShopAction::OutfitMuse, ShopAction::OutfitHana,
         ShopAction::BeliPacul, ShopAction::BeliSekop,
+        ShopAction::UpgradeSenjata,
     ];
     pub(crate) fn label(self) -> String {
         match self {
@@ -223,6 +140,8 @@ impl ShopAction {
                 format!("Beli Pacul (alat gali) — {} koin", HARGA_PACUL),
             ShopAction::BeliSekop =>
                 format!("Beli Sekop (alat gali) — {} koin", HARGA_SEKOP),
+            ShopAction::UpgradeSenjata =>
+                "Upgrade senjata terpasang (+1 damage)".into(),
         }
     }
     // label baris toko + stok warung saat ini (game-ui-ux: stok
@@ -258,7 +177,8 @@ impl ShopAction {
             ShopAction::BeliIkan | ShopAction::JualIkan => s.ikan,
             // pakaian/alat: label dinamis di main.rs (nama/harga)
             ShopAction::OutfitMuse | ShopAction::OutfitHana
-            | ShopAction::BeliPacul | ShopAction::BeliSekop =>
+            | ShopAction::BeliPacul | ShopAction::BeliSekop
+            | ShopAction::UpgradeSenjata =>
                 return self.label(),
         };
         format!("{} - Stok {}", self.label(), stok)
@@ -312,7 +232,7 @@ pub(crate) fn restock_stock(s: ShopStock, cap: ShopStock) -> ShopStock {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Wallet {
     pub(crate) koin: i32, pub(crate) bahan: i32,
-    pub(crate) ikan: i32, pub(crate) hp: i32,
+    pub(crate) ikan: i32, pub(crate) hp: i32, pub(crate) max_hp: i32,
 }
 // satu transaksi: Ok(dompet baru) atau Err(pesan penolakan jelas).
 // Makanan beli langsung dimakan; HP penuh ditolak (aturan masak:
@@ -329,18 +249,21 @@ pub(crate) fn shop_trade_rep(w: Wallet, stock: ShopStock,
         ShopAction::BeliPacul | ShopAction::BeliSekop => {
             return Err("Alat dipilih dari baris alat warung.");
         }
+        ShopAction::UpgradeSenjata => {
+            return Err("Upgrade dipilih dari baris upgrade warung.");
+        }
         ShopAction::BeliNasi | ShopAction::BeliIkanBakar => {
             let (harga, heal) = if a == ShopAction::BeliNasi {
                 (rep_price(HARGA_NASI, rep), 3)
             } else { (rep_price(HARGA_IKAN_BAKAR, rep), 4) };
-            if o.hp >= 10 { return Err("Tenagamu sudah penuh, simpan koinmu."); }
+            if o.hp >= o.max_hp { return Err("Tenagamu sudah penuh, simpan koinmu."); }
             let slot = if a == ShopAction::BeliNasi {
                 &mut st.nasi } else { &mut st.ikan_bakar };
             if *slot <= 0 { return Err("Stok makanan warung habis. Kembali lagi nanti."); }
             if o.koin < harga { return Err("Koinmu tidak cukup."); }
             *slot -= 1;
             o.koin -= harga;
-            o.hp = (o.hp + heal).min(10);
+            o.hp = (o.hp + heal).min(o.max_hp);
         }
         ShopAction::BeliBahan => {
             if o.bahan >= STOK_MAKS { return Err("Bahanmu sudah penuh."); }
@@ -459,7 +382,7 @@ pub(crate) fn shopkeeper_lines(name: &str) -> Vec<String> {
 }
 
 // ---- quest sampingan penghuni (rpg: quest = state machine yang
-// disimpan di save, termasuk counter objektif; dialogue-systems:
+// state machine sesi (tanpa save); dialogue-systems:
 // pilihan terima/batal/selesai di transisi dialog, bukan di node
 // yang bisa dikunjungi ulang). Satu quest aktif dalam satu waktu.
 // Hadiah diseimbangkan ke ekonomi warung: antar bahan/ikan dibayar
@@ -550,7 +473,7 @@ pub(crate) fn quest_complete(q: &SideQuest, w: Wallet) -> Option<Wallet> {
     o.koin = (o.koin + q.reward_koin).min(KOIN_MAKS);
     // bahan dari buruan tidak ter-cap 99 (cap itu hanya untuk beli
     // di toko): min(STOK_MAKS) polos memotong bahan pemain di atas
-    // 99 jadi 99. Hadiah selalu ditambah; save yang meng-clamp 9999.
+    // 99 jadi 99. Hadiah selalu ditambah.
     o.bahan += q.reward_bahan;
     Some(o)
 }
@@ -647,6 +570,14 @@ pub(crate) fn outfit_next(cur: usize) -> usize {
 pub(crate) fn outfit_owned(mask: u8, idx: usize) -> bool {
     idx < OUTFIT_COUNT && mask & (1u8 << idx) != 0
 }
+// pakaian dimiliki berikutnya dalam siklus (Tas/tombol O/lemari):
+// satu loop bersama, bukan tiga salinan yang harus berubah bareng.
+// Mask selalu memuat outfit 0, jadi loop pasti berhenti.
+pub(crate) fn outfit_next_owned(cur: usize, mask: u8) -> usize {
+    let mut next = outfit_next(cur);
+    while !outfit_owned(mask, next) { next = outfit_next(next); }
+    next
+}
 // beli/pakai outfit: sudah punya = gratis ganti; belum = bayar
 // harga persis sekali (biaya di transisi, dialogue-systems).
 // Ok((koin baru, mask baru)) atau Err(pesan penolakan).
@@ -668,7 +599,7 @@ pub(crate) fn outfit_buy(koin: i32, mask: u8, idx: usize)
 //               lokasi persis, mood awal warga +1.
 //   rep <= -8 : warga kesal/kabur saat didekati, Sapa tidak menaikkan
 //               reputasi (harus Bantu dulu), toko/quest tetap buka
-//               (tidak ada soft-lock ekonomi/cerita).
+//               (tidak ada soft-lock ekonomi).
 pub(crate) const REP_MIN: i32 = -20;
 pub(crate) const REP_MAX: i32 = 20;
 #[derive(Clone, Copy, Debug, PartialEq)]

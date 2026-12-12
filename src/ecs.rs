@@ -1,4 +1,4 @@
-// ECS minimal hand-rolled untuk entitas dinamis (slime/brute, proyektil,
+// ECS minimal hand-rolled untuk entitas dinamis (monster, proyektil,
 // partikel, cincin efek). Tanpa crate ECS (bevy_ecs/hecs/legion): build
 // vendored/offline dan jumlah entitas game ini kecil (slime maks 3), jadi
 // framework penuh tidak sebanding. Hero/pendamping tetap singleton di
@@ -10,7 +10,7 @@
 //   bersama : Position (semua), Velocity (slime/proj/partikel),
 //             Life countdown (proj/partikel), Tint (partikel/ring),
 //             Age countup (ring; aritmetika rendernya beda dari Life)
-//   slime   : Health, Ai (FSM + timer), Brute, Feedback (flash/cue)
+//   monster : Health, Ai (FSM + timer), Brute, Monster, Feedback
 //   proj    : Shot (dmg/magic/ally/power, dibaca bersama saat tabrakan)
 // Storage kolom bertipe per komponen; urutan storage = urutan spawn dan
 // despawn mempertahankan urutan, jadi urutan iterasi dan y-sort render
@@ -45,14 +45,22 @@ pub(crate) struct Ai {
     pub(crate) state: SlimeState, pub(crate) state_t: f32, pub(crate) home: Vec2,
     pub(crate) flank: f32, pub(crate) atk_cd: f32, pub(crate) lunge_target: Vec2,
     pub(crate) hop: f32,
+    pub(crate) ability_t: f32, // timer kemampuan boss (Ponggo)
+    pub(crate) phase: u8, // siklus kemampuan boss
 }
 impl Default for Ai {
     fn default() -> Ai { Ai { state: SlimeState::Wander, state_t: 0.0,
         home: Vec2::ZERO, flank: 0.0, atk_cd: 0.0,
-        lunge_target: Vec2::ZERO, hop: 0.0 } }
+        lunge_target: Vec2::ZERO, hop: 0.0,
+        ability_t: 0.0, phase: 0 } }
 }
 #[derive(Clone, Copy, Default)]
-pub(crate) struct Brute(pub(crate) bool); // varian bertanduk
+pub(crate) struct Brute(pub(crate) bool); // berat: knockback/drain besar
+// identitas monster grinding: jenis + level zona + elite emas
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Monster {
+    pub(crate) kind: u8, pub(crate) lvl: i32, pub(crate) elite: bool,
+}
 // timer umpan balik slime: kilat kena, penanda cue parry, peringatan kontak
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Feedback {
@@ -79,7 +87,6 @@ pub(crate) struct Storage<T> {
 impl<T> Storage<T> {
     pub(crate) fn new() -> Storage<T> { Storage { ids: Vec::new(), data: Vec::new() } }
     pub(crate) fn len(&self) -> usize { self.data.len() }
-    pub(crate) fn is_empty(&self) -> bool { self.data.is_empty() }
     pub(crate) fn contains(&self, e: Entity) -> bool { self.ids.contains(&e) }
     pub(crate) fn ids(&self) -> &[Entity] { &self.ids }
     // entitas pada indeks iterasi (urutan spawn): indeks target dari
@@ -153,14 +160,6 @@ pub(crate) fn join3_mut<A, B, C>(a: &mut Storage<A>, b: &mut Storage<B>,
     }
 }
 
-// alokasi id dari counter lepas: dipakai saat storage lain sedang
-// diiterasi mut (borrow per-field, tanpa &mut World utuh)
-pub(crate) fn alloc_id(next: &mut u64) -> Entity {
-    let e = Entity(*next);
-    *next += 1;
-    e
-}
-
 // Dunia ECS: satu storage per tipe komponen.
 pub(crate) struct World {
     pub(crate) next_id: u64,
@@ -172,6 +171,7 @@ pub(crate) struct World {
     pub(crate) health: Storage<Health>,
     pub(crate) ai: Storage<Ai>,
     pub(crate) brute: Storage<Brute>,
+    pub(crate) monster: Storage<Monster>,
     pub(crate) feedback: Storage<Feedback>,
     pub(crate) shot: Storage<Shot>,
 }
@@ -182,20 +182,29 @@ impl World {
         World { next_id: 0, pos: Storage::new(), vel: Storage::new(),
             life: Storage::new(), age: Storage::new(), tint: Storage::new(),
             health: Storage::new(), ai: Storage::new(), brute: Storage::new(),
+            monster: Storage::new(),
             feedback: Storage::new(), shot: Storage::new() }
     }
-    pub(crate) fn spawn(&mut self) -> Entity { alloc_id(&mut self.next_id) }
+    pub(crate) fn spawn(&mut self) -> Entity {
+        let e = Entity(self.next_id);
+        self.next_id += 1;
+        e
+    }
     // bundle spawn per archetype: komponen yang sama persis seperti
     // struct lama, nilai awal sama persis
-    pub(crate) fn spawn_slime(&mut self, pos: Vec2, max_hp: i32, flank: f32,
-                              brute: bool) -> Entity {
+    pub(crate) fn spawn_monster(&mut self, pos: Vec2, max_hp: i32,
+                                flank: f32, kind: u8, lvl: i32,
+                                elite: bool) -> Entity {
+        let brute = monster_spec(kind).heavy;
         let e = self.spawn();
         self.pos.insert(e, Position(pos));
         self.vel.insert(e, Velocity(vec2(0.0, 0.0)));
         self.health.insert(e, Health { hp: max_hp, max_hp });
         self.ai.insert(e, Ai { state: SlimeState::Wander, state_t: 0.0,
-            home: pos, flank, atk_cd: 0.6, lunge_target: pos, hop: 0.5 });
+            home: pos, flank, atk_cd: 0.6, lunge_target: pos, hop: 0.5,
+            ability_t: 3.0, phase: 0 });
         self.brute.insert(e, Brute(brute));
+        self.monster.insert(e, Monster { kind, lvl, elite });
         self.feedback.insert(e, Feedback { flash: 0.0, cue_done: false,
             cue_mark_t: 0.0, warn_cd: 0.0, slow_t: 0.0 });
         e
@@ -236,16 +245,10 @@ impl World {
         any |= self.health.remove(e).is_some();
         any |= self.ai.remove(e).is_some();
         any |= self.brute.remove(e).is_some();
+        any |= self.monster.remove(e).is_some();
         any |= self.feedback.remove(e).is_some();
         any |= self.shot.remove(e).is_some();
         any
-    }
-    pub(crate) fn is_alive(&self, e: Entity) -> bool {
-        self.pos.contains(e) || self.vel.contains(e) || self.life.contains(e)
-            || self.age.contains(e) || self.tint.contains(e)
-            || self.health.contains(e) || self.ai.contains(e)
-            || self.brute.contains(e) || self.feedback.contains(e)
-            || self.shot.contains(e)
     }
     // posisi entitas (semua entitas dinamis punya Position)
     pub(crate) fn pos_of(&self, e: Entity) -> Vec2 { self.pos.get_or_default(e).0 }

@@ -9,15 +9,23 @@ pub(crate) enum SlimeState { Wander, Alert, Chase, Windup, Lunge, Recover }
 pub(crate) const AGGRO_R: f32 = 440.0; // radius slime menyadari pemain
 pub(crate) const LEASH_R: f32 = 760.0; // lepas aggro (hysteresis, jauh di atas AGGRO_R)
 pub(crate) const WINDUP_R: f32 = 96.0; // 3 m: mulai ancang-ancang menerjang
-pub(crate) fn windup_time(brute: bool) -> f32 { if brute { 0.55 } else { 0.38 } }
-pub(crate) fn slime_transition(state: SlimeState, state_t: f32, dist: f32, atk_ready: bool, windup_t: f32) -> SlimeState {
+pub(crate) fn windup_time(kind: u8) -> f32 { monster_spec(kind).windup }
+// jarak mulai ancang: ranged meludah dari jauh, babi charge dari
+// jarak menengah, sisanya terjangan dekat
+pub(crate) fn windup_range(kind: u8) -> f32 {
+    let sp = monster_spec(kind);
+    if sp.ranged { 230.0 } else if kind == MON_BOAR { 170.0 }
+    else if kind == MON_PONGGO { 200.0 } // menukik dari jauh
+    else if kind == MON_BOSS { 130.0 } else { WINDUP_R }
+}
+pub(crate) fn slime_transition(state: SlimeState, state_t: f32, dist: f32, atk_ready: bool, windup_t: f32, windup_r: f32) -> SlimeState {
     use SlimeState::*;
     match state {
         Wander if dist < AGGRO_R => Alert,
         Alert if dist > LEASH_R => Wander,
         Alert if state_t >= 0.35 => Chase, // jeda reaksi: pemain sempat bersiap
         Chase if dist > LEASH_R => Wander,
-        Chase if dist < WINDUP_R && atk_ready => Windup,
+        Chase if dist < windup_r && atk_ready => Windup,
         Windup if state_t >= windup_t => Lunge,
         Lunge if state_t >= 0.42 => Recover,
         Recover if state_t >= 0.55 => Chase,
@@ -80,12 +88,14 @@ pub(crate) const COMP_CATCHUP_SPEED: f32 = 160.0; // 5 m/dtk saat jauh
 pub(crate) const ESCORT_SPEED: f32 = 144.0; // 4,5 m/dtk mengejar
 pub(crate) const ESCORT_CROWDED_SPEED: f32 = 128.0; // 4 m/dtk mundur dikeroyok
 // kecepatan musuh diskala ke pemain 2/3,5 m/dtk: chase rata-rata
-// antar-hop = puncak * 0,5 (meluruh exp(-3,2t), hop 0,5 dtk), jadi
-// bab awal rata-rata 1 m/dtk (lari biasa bisa lepas), bab akhir
-// 2,25 m/dtk (harus sprint untuk lepas, sprint tetap menang)
+// antar-hop = puncak * 0,5 (meluruh exp(-3,2t), hop 0,5 dtk).
+// Zona Lv1 rata-rata ~1 m/dtk (lari biasa bisa lepas), zona tinggi
+// ~1,9 m/dtk (harus sprint untuk lepas, sprint tetap menang);
+// pengali per jenis monster dari tabel grind.
 pub(crate) fn slime_wander_speed() -> f32 { 42.0 } // puncak hop 1,3 m/dtk
-pub(crate) fn slime_chase_speed(chapter: usize, brute: bool) -> f32 {
-    (64.0 + chapter as f32 * 8.0) * if brute { 0.72 } else { 1.0 }
+pub(crate) fn monster_chase_speed(kind: u8, lvl: i32) -> f32 {
+    (64.0 + (lvl.max(1) - 1) as f32 * 6.0).min(124.0)
+        * monster_spec(kind).chase
 }
 pub(crate) fn move_velocity(vel: Vec2, input: Vec2, dt: f32) -> Vec2 {
     let target = input * MOVE_SPEED;
@@ -119,6 +129,14 @@ pub(crate) fn dash_ready(dash_cd: f32, dash_t: f32, blocking: bool,
                          guard_break_t: f32) -> bool {
     dash_cd <= 0.0 && dash_t <= 0.0 && !blocking && guard_break_t <= 0.0
 }
+// antrean dash: tekan Dash saat cooldown masih jalan tidak boleh
+// hilang (buffer lama 0,15 dtk kedaluwarsa jauh sebelum cooldown
+// 1,20 dtk siap = dash beruntun terasa freeze/mati di HP).
+// Buffer ditahan sampai cooldown siap (cap cooldown penuh),
+// jadi 3x tekan beruntun = dash berantai begitu siap.
+pub(crate) fn dash_queue(dash_cd: f32) -> f32 {
+    DASH_BUFFER.max(dash_cd).min(DASH_COOLDOWN)
+}
 pub(crate) fn dash_invulnerable(dash_t: f32) -> bool {
     dash_t > DASH_TIME - DASH_IFRAMES && dash_t <= DASH_TIME
 }
@@ -135,9 +153,14 @@ pub(crate) fn dash_step(pos: Vec2, dir: Vec2, dash_t: f32, dt: f32,
                         allow_door: bool) -> Vec2 {
     let delta = dir * dash_speed(dash_t) * dt;
     let steps = (delta.length() / 8.0).ceil().max(1.0) as i32;
-    let was_blocked = blocked_leader(pos, allow_door);
+    let mut was_blocked = blocked_leader(pos, allow_door);
     let mut p = pos;
     for _ in 0..steps {
+        // bebas dari tile awal = tabrakan berlaku lagi; dash
+        // keluar pagar tidak menembus rumah di belakangnya
+        if was_blocked && !blocked_leader(p, allow_door) {
+            was_blocked = false;
+        }
         let old = p;
         p.x += delta.x / steps as f32;
         if !was_blocked && blocked_leader(p, allow_door) { p.x = old.x; }
@@ -298,7 +321,7 @@ pub(crate) fn combo_reach(step: u8) -> f32 { [62.0, 66.0, 78.0][step.min(2) as u
 // ---- hierarki senjata (spek user): Pedang = Tombak > Panah > Sihir.
 // Pedang combo 2/2/3 (finisher setara tombak), tombak tusuk jauh
 // damage 3 tapi lambat, panah full-draw 2, sihir 1 + slow. Pacing
-// rpg: slime normal (HP 3-8) mati 2-4 hit pedang, brute tanky.
+// rpg: monster normal mati 2-4 hit pedang setara level, berat tanky.
 pub(crate) const SPEAR_DAMAGE: i32 = 3;
 pub(crate) const SPEAR_REACH: f32 = 150.0; // jauh di atas reach pedang 62-78
 pub(crate) const SPEAR_COOLDOWN: f32 = 0.62; // lambat: komitmen menusuk
@@ -380,6 +403,9 @@ pub(crate) fn lightning_target(positions: &[Vec2], from: Vec2, range: f32,
     for &p in positions {
         let dist = (p - from).length();
         if dist > range { continue; }
+        // klaster di balik rumah tidak dihitung: petir tidak
+        // menembus dinding dari caster ke titik sambaran
+        if blocked(from, p - vec2(0.0, 10.0)) { continue; }
         let hits = positions.iter()
             .filter(|&&q| (q - p).length() <= LIGHTNING_RADIUS
                 && !blocked(p, q - vec2(0.0, 10.0))).count();
@@ -391,7 +417,7 @@ pub(crate) fn lightning_target(positions: &[Vec2], from: Vec2, range: f32,
 }
 // penanda audio parry ala Clair Obscur: denting berbunyi tepat
 // PARRY_CUE_LEAD detik sebelum terjangan mendarat (jarak < 40), untuk
-// slime maupun brute -- satu ritme yang dihafal telinga: dengar denting,
+// monster apa pun -- satu ritme yang dihafal telinga: dengar denting,
 // langsung tekan Parry. Lead 0,32 = jendela 0,22 + ruang reaksi 0,10,
 // jadi tekan 0,10-0,32 dtk setelah bunyi tetap tertangkis.
 pub(crate) const PARRY_CUE_LEAD: f32 = 0.32;
@@ -399,24 +425,24 @@ pub(crate) const PARRY_CUE_LEAD: f32 = 0.32;
 // sesudah serangan mendarat/melewati pemain: ritme yang diajarkan rusak.
 // Di bawah lantai ini cue dilewati saja (terlalu mepet untuk ditekan).
 pub(crate) fn parry_cue_due(eta: f32) -> bool { (0.10..=PARRY_CUE_LEAD).contains(&eta) }
-pub(crate) fn lunge_speed(brute: bool, chapter: usize) -> f32 {
-    // ledakan serangan, bukan kecepatan jalan: dari WINDUP_R 3 m
+pub(crate) fn monster_lunge_speed(kind: u8, lvl: i32) -> f32 {
+    // ledakan serangan, bukan kecepatan jalan: dari jarak ancang
     // harus mendarat dalam durasi Lunge 0,42 dtk dan denting parry
-    // 0,32 dtk tetap terpicu; sprint menyamping 0,77 dtk ancang+
-    // terbang menggeser ~2,7 m, jauh di atas radius kontak 30 unit
-    if brute { 215.0 } else { (220.0 + chapter as f32 * 10.0).min(300.0) }
+    // 0,32 dtk tetap terpicu untuk terjangan dekat.
+    (220.0 + (lvl.max(1) - 1) as f32 * 7.0).min(300.0)
+        * monster_spec(kind).lunge
 }
 // ETA terjangan mendarat dari fisika lunge yang sebenarnya: kecepatan
 // meluruh exp(-1,1t), jadi jarak tempuh = speed/1,1 * (1 - exp(-1,1t)).
 // speed = kecepatan awal saat Windup, kecepatan saat ini saat Lunge.
-pub(crate) fn parry_cue_eta(state: SlimeState, state_t: f32, dist: f32, brute: bool,
+pub(crate) fn parry_cue_eta(state: SlimeState, state_t: f32, dist: f32, kind: u8,
                  speed: f32) -> Option<f32> {
     let travel = (dist - 40.0).max(0.0);
     let ratio = 1.1 * travel / speed.max(1.0);
     if ratio >= 1.0 { return None; } // terjangan kehabisan tenaga sebelum kena
     let flight = -(1.0 - ratio).ln() / 1.1;
     match state {
-        SlimeState::Windup => Some((windup_time(brute) - state_t).max(0.0) + flight),
+        SlimeState::Windup => Some((windup_time(kind) - state_t).max(0.0) + flight),
         SlimeState::Lunge => Some(flight),
         _ => None,
     }
@@ -438,9 +464,9 @@ pub(crate) fn lunge_will_near(pos: Vec2, target: Vec2, player: Vec2) -> bool {
 pub(crate) fn cue_pitch_factor(step: usize) -> f32 {
     1.0 + (step.min(4) as f32 - 2.0) * 0.015
 }
-pub(crate) fn cue_sound_index(brute: bool, step: usize) -> usize {
+pub(crate) fn cue_sound_index(heavy: bool, step: usize) -> usize {
     let step = step.min(4);
-    match (brute, step) {
+    match (heavy, step) {
         (false, 2) => SND_CUE,
         (true, 2) => SND_CUE_BRUTE,
         (false, s) => SND_CUE_VAR + if s < 2 { s } else { s - 1 },
@@ -620,6 +646,22 @@ pub(crate) fn npc_should_defend(provoke: u8, rep: i32, role: usize,
         age: u8) -> bool {
     age != 1 && (provoke >= 2 || rep <= -12
         || (role == 3 && provoke >= 1))
+}
+// anti-stuck warga berbasis PROGRES ke tujuan (game-ai: gagal
+// bila <0,5 unit progres dalam jendela waktu), bukan berbasis
+// gerak: meluncur di dinding rumah tetap bergerak tapi tidak
+// pernah tiba, deteksi lama (diam 6 dtk) tidak pernah menyerah.
+// Progres = jarak terbaik membaik >=16 unit (setengah tile);
+// tanpa progres 8 dtk (cukup untuk memutari rumah 7-10 m pada
+// 1,25 m/dtk) = menyerah. Kembalikan (best, stuck, menyerah).
+pub(crate) fn stuck_step(best: f32, stuck: f32, dist: f32,
+        dt: f32) -> (f32, f32, bool) {
+    if dist < best - 16.0 {
+        (dist, 0.0, false)
+    } else {
+        let stuck = stuck + dt;
+        (best, stuck, stuck > 8.0)
+    }
 }
 pub(crate) fn npc_combat_step(state: u8, timer: f32, dt: f32,
         dist: f32, hp: i32, max_hp: i32) -> (u8, f32, bool) {

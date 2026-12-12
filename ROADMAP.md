@@ -1,7 +1,94 @@
 # Muse N One — Roadmap
 
 Game pixel 2D RPG (JRPG) berbahasa Rust + macroquad, untuk Android (landscape).
-Tema: perjalanan belajar kehidupan. Judul: **Muse N One** (Muse, bukan Miss).
+Tema: grinding monster pixel open-world. Judul: **Muse N One** (Muse, bukan Miss).
+
+## Keadaan sekarang (2026-12-13, perintah user)
+"Audit masih AI slop Upgrade ke audio ala game RPG dengan
+skill game dev" — dilaksanakan, **belum di-build**:
+- **Audit audio**: satu loop pad Am-F-C-G 8 dtk untuk semua
+  keadaan (judul=desa=tempur=boss), volume musik 0,12 tetap,
+  jeritan Ponggo pinjam thunder/orb, monster tanpa suara,
+  variasi SFX hanya volume 0,92-1,0. Rekaman CC0/CC-BY +
+  ambient berlapis + bus/ducking sudah benar, dipertahankan.
+- **7 tema RPG terkomposisi** (sequencer sintesis orisinal,
+  BUKAN rekaman): judul 72bpm metalofon+gong, desa 96 petik+
+  kendang+arp, ladang 88 suling, hutan/malam 66 minor suling,
+  pesisir/perahu 92 petik, tempur 132 drum dorong, boss 140
+  phrygian+gong. Loop 4-bar progresi akor + melodi
+  pentatonik nuansa pelog, crossfade state/biome/waktu,
+  hysteresis tempur 4 dtk, ducking dialog 0,45x, volume tema
+  0,38-0,60. Jingle naik level + fanfare boss, jeritan
+  Ponggo khusus, suara monster 6 keluarga spasial saat Alert.
+- Terukur host: 102 suara, total WAV sintesis 13,48 MB,
+  generasi 731 ms, esensial startup 46 suara 291 ms; tema
+  12 kHz loop mulus + deterministik + puncak/RMS dites.
+  PERLU DENGAR SESUDAH BUILD: tema per tempat terbaca beda,
+  crossfade tempur tidak flip-flop, mix musik vs ambient/SFX
+  di speaker HP + headset, jeritan Ponggo, suara monster.
+
+## Sebelumnya (2026-12-13, perintah user)
+"Fix semua dan berikan 100 koin secara default" — dilaksanakan,
+**belum di-build** (perintah jangan build belum dicabut):
+- **Modal awal 100 koin** (`KOIN_AWAL`): run baru + Mulai Baru
+  mulai 100 koin, save lama mempertahankan koinnya. Cukup
+  pacul+sekop (65) atau outfit tier-2 (60) + bekal; upgrade
+  senjata tetap butuh inti grinding; tanpa arbitrase (dites).
+- **Sisa audit/review difix**: scratch Dijkstra puncak dipakai
+  ulang antar-puncak (reset hanya indeks tersentuh, hemat
+  alokasi+memset ~8 MB x 7 puncak), bitset authored
+  smooth_authored 1 MB -> 125 KB, budget bangun chunk
+  4 ms/frame terdekat-dulu (teleport tidak satu hitch; chunk
+  pertama selalu dibangun), unwrap runtime terakhir di HUD
+  dihapus (nol unwrap/expect di luar tes). Output dunia
+  identik (pin grid_hash tidak berubah), 79 tes lulus.
+- Bukan bug kode (menunggu build/verdict HP, bukan difix di
+  sini): FPS/panas HP, rasa kamera/input, audio Arch asli,
+  sync direktori filesystem Android, script packaging belum
+  dieksekusi ulang. Fitur yang pernah dilewati (cuaca per
+  biome, suara hewan/jeritan Ponggo khusus, loot titik minat,
+  interior lantai 2, kamera orbit, rebinding/gamepad, redraw
+  sprite judul) tetap fitur baru, bukan fix.
+
+## Sebelumnya (2026-12-12, perintah user)
+"Buat save progres baru, balance, berikan boss kuyang atau
+Gorontalo menyebut ponggo" — dilaksanakan:
+- **Cerita tetap dihapus** (perintah sebelumnya): sandbox
+  grinding terbuka, warga/warung/quest sampingan/perahu tetap.
+- **Save progres BARU** (`src/save.rs`, gamedev-save-systems):
+  format teks key=value berversi 1, tulis atomik tmp->.bak->
+  rename, muat defensif (versi lebih baru ditolak, .bak
+  cadangan, nilai di-clamp). Isi: seed, level/XP/HP/kill,
+  koin/bahan/ikan/inti, senjata + upgrade, pemimpin + posisi,
+  pakaian/alat, reputasi, visited, perahu, cooldown + rekor
+  boss, jam dunia, pengaturan (kidal/tombol/volume/mute/FPS).
+  Autosave tiap 15 dtk + saat naik level/boss tumbang/mulai;
+  judul Lanjut vs Mulai Baru (konfirmasi timpa); Pengaturan
+  Simpan sekarang + Hapus save (konfirmasi). Android folder
+  privat paket, Linux XDG.
+- **Balance** (gamedev-rpg, tabel terukur): kurva XP
+  24+(L-1)*22+(L-1)^2*3 (total 32.770 XP, ~720 kill ke Lv30,
+  ~1,6-2,4 jam); HP maks 10->29; damage monster +1/6 level
+  zona; elite HP x4 (XP x4, dmg +1); Golem Puncak HP dasar
+  70->85 (~27 hit pedang Lv12+1). Normal setara level 2-4 hit,
+  pemain tahan 5-8 hit, boss 25-45 hit. Ekonomi inti tertutup
+  (4% normal, 1 elite, 3 golem, 5 Ponggo; tidak bisa dibeli).
+- **Boss PONGGO** (kuyang Gorontalo, Codixel preview
+  `art-preview/ponggo.png`): hanya malam di mangrove/hutan
+  jati/bambu/dekat masjid, arena 30 m titik bangkit, respawn
+  600 dtk tersimpan. Kepala pucat melayang berambut panjang +
+  untaian usus pita merah (stilisasi, tidak gore berlebihan),
+  mata amber -> merah enrage HP<30%. Siklus kemampuan:
+  jeritan (slow takut 2,2 dtk radius 340, block 0,8, dash
+  lolos) -> cambuk usus proyektil -> panggil 2 kelelawar;
+  menukik windup 200 unit bisa di-parry/block/dash/lompat.
+  Drop inti 5 + koin 90+, XP 260+skala zona. Penanda PONGGO
+  di peta saat aktif. Suara aset lama (thunder/orb/spear).
+- **Monster 13 jenis** (12 lama + Ponggo); spawn zona maks 6
+  tiap 1,6 dtk, elite emas 1/14 zona Lv3+, Golem Puncak
+  respawn 180 dtk.
+- Riwayat di bawah adalah catatan lama; bagian cerita dan
+  save-lama di dalamnya sudah tidak berlaku.
 Proyek: `~/workspace/your_files/pixel/` — APK hasil build: `~/workspace/your_files/pixel.apk`
 
 ## Visi user (2026-12-11)
@@ -1525,3 +1612,77 @@ Proyek: `~/workspace/your_files/pixel/` — APK hasil build: `~/workspace/your_f
   PERLU CEK HP: tombol Lompat terjangkau jempol, lompat
   pagar, bandit/warga menyerang terbaca, hewan tidak hilang
   saat mendekat, FPS.
+
+- [x] Revisi world besar (2026-12-12): kamera rendah pitch
+  55,4->39,4 derajat (13,8/16,8 m, fovy 43, fog 30/68),
+  heightfield elevasi nyata per tile 0,45 m (bukit, punggungan
+  ridged, plateau, ngarai, saluran sungai/danau, teras sawah,
+  lereng pantai, pulau berkubah; seed default -1,3..15,8 m
+  rata 5,6, tebing 12.751 tile), gunung bisa dinaiki jalur
+  switchback ke 8 puncak 10,8-15,3 m + plaza/kuil/POI Vista
+  (jalan <=0,9 m, lompat <=2,25 m, tebing memblokir), bangunan
+  besar rumah 7-10x6-8/masjid 20x14/kampus 28x16 + interior
+  multi-area tamu-dapur-kamar, minimap kontur. Entitas/
+  proyektil/perahu duduk di elevasi tanah; save posisi lama
+  yang kini terblokir/tak terjangkau respawn hub, progres aman.
+  Preview art-preview/world-revisi.png + bangunan-besar.png.
+  PERLU CEK HP: kamera rendah tidak tertutup bangunan/pohon
+  selatan, naik gunung terasa, interior luas terbaca, FPS/heat.
+
+- [x] Grinding + monster, cerita + save dihapus (2026-12-12):
+  lihat "Keadaan sekarang" di atas. PERLU CEK HP+Linux: judul
+  tanpa save terbaca, bar XP/popup drop, monster tiap biome +
+  elite emas + boss puncak, upgrade di warung, tutup aplikasi =
+  mulai Lv1 lagi, FPS/heat.
+
+- [x] Save progres baru + balance + boss Ponggo (2026-12-12):
+  lihat "Keadaan sekarang" di atas. PERLU CEK HP+Linux: Lanjut
+  memulihkan level/posisi/perahu, Mulai Baru konfirmasi timpa,
+  tutup-buka aplikasi progres utuh, Ponggo muncul malam di
+  mangrove/jati/bambu/masjid + jeritan/cambuk/kelelawar/
+  enrage terbaca, balance grind terasa, FPS/heat.
+
+## Audio dilewati diperbaiki (2026-12-13, belum di-build)
+- Suara hewan ambient 8 jenis sintesis spasial per biome/waktu
+  (katak malam), cooldown anti-spam, tanpa pengulangan jenis.
+- Echo ruang interior/masjid/puncak: varian tap+reverb dibakar.
+- Varian pitch +/-6% pra-generate 8 SFX kunci, take acak.
+- Stem vertikal tempur sinkron, intensitas musuh/HP/boss.
+- Musik rekaman CC0 dicari tetapi tidak di-embed (gaya/loop/
+  ukuran tidak cocok, bukti di SOUNDS.md); instrumentasi
+  sintesis diperkaya. 130 suara, 80 tes, belum di-build.
+
+## Build APK + Linux (2026-12-13 00:28 WITA)
+- Larangan build dicabut user ("Dan build apk dan linux").
+  APK `../pixel.apk` 1.712.787 byte v0.5.0 versionCode 500,
+  signer debug sama (install-over aman), shader fog
+  `color0 / 255.0` terverifikasi di .so arm64.
+- Linux `../muse-n-one-0.5.0-linux-x86_64.tar.gz` 1.780.244
+  byte (binary + PKGBUILD + .desktop + README-LINUX +
+  SOUNDS.md), --help/--version jalan, ldd libasound/libc/libm,
+  smoke GUI Xvfb 1280x720 hidup 10 dtk tanpa crash.
+- 80 tes release lulus (sweep 200 seed), 0 warning.
+  Isi sejak build terakhir: kamera rendah + elevasi/gunung
+  bisa dinaiki + bangunan besar, grinding/monster, save
+  progres baru, boss Ponggo, fix review/audit, modal 100
+  koin, audio RPG 7 tema + audio dilewati (130 suara).
+  PERLU CEK HP+Linux: audio tema/hewan/echo/stem tempur,
+  save Lanjut, grind/balance, Ponggo malam, kamera rendah,
+  FPS/heat.
+
+## Fix dash freeze + seed tidak kepakai (2026-12-13)
+- Bug user: dash 3x beruntun freeze; seed pilihan tidak kepakai.
+- Dash: buffer antrean ditahan sampai cooldown siap
+  (dash_queue, dulu buffer 0,15 dtk hilang sebelum cooldown
+  1,20 dtk siap); generasi suara tertunda tidak jalan di
+  frame dash; budget bangun chunk 4 ms dihormati juga chunk
+  pertama (pengecualian chunk fokus tanpa mesh). Tes
+  dash_beruntun_tiga_kali_tidak_hilang.
+- Seed: tombol utama judul memakai seed pending bila beda
+  dari seed save ("Mulai Seed Ini", konfirmasi timpa;
+  tombol kedua Lanjut), dulu selalu Lanjut = seed diabaikan.
+  title_seed disinkronkan seed aktual dunia. Tes
+  seed_dipilih_kepakai_di_tombol_utama.
+- 82 tes release lulus (sweep 200 seed), 0 warning.
+  APK + Linux dibangun ulang. PERLU CEK HP: dash 3x+
+  beruntun, ganti seed di judul lalu Mulai Seed Ini.

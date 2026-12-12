@@ -15,6 +15,8 @@ BT="$ANDROID_HOME/build-tools/${BUILD_TOOLS:-37.0.0}"
 AJAR="$ANDROID_HOME/platforms/${ANDROID_PLATFORM:-android-37.1}/android.jar"
 NDKBIN="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
 VER=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+# versionCode dari versi yang sama: 0.5.0 -> 500, naik tiap rilis
+VCODE=$(echo "$VER" | awk -F. '{printf "%d", $1*10000+$2*100+$3}')
 OUT=target/manual-apk
 rm -rf "$OUT"; mkdir -p "$OUT/res/layout" "$OUT/gen" "$OUT/obj" "$OUT/apk/lib/arm64-v8a"
 
@@ -31,7 +33,7 @@ cat > "$OUT/AndroidManifest.xml" <<EOF
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
         package="rust.pixel"
-        android:versionCode="1"
+        android:versionCode="$VCODE"
         android:versionName="$VER">
     <uses-sdk android:targetSdkVersion="29" android:minSdkVersion="18" />
     <uses-feature android:glEsVersion="0x00020000" android:required="true"></uses-feature>
@@ -71,15 +73,18 @@ cp patches/miniquad/java/QuadNative.java "$OUT/java/quad_native/"
 "$JAVA_HOME/bin/javac" -source 8 -target 8 -cp "$AJAR" -d "$OUT/obj" \
     "$OUT/gen/rust/pixel/R.java" \
     "$OUT/java/rust/pixel/MainActivity.java" \
-    "$OUT/java/quad_native/QuadNative.java" 2>/dev/null
-"$BT/d8" --min-api 18 --lib "$AJAR" --output "$OUT/apk" \
-    $(find "$OUT/obj" -name '*.class')
+    "$OUT/java/quad_native/QuadNative.java"
+find "$OUT/obj" -name '*.class' -print0 | xargs -0 \
+    "$BT/d8" --min-api 18 --lib "$AJAR" --output "$OUT/apk"
 
 # 4. Gabung + align + sign (debug keystore sama seperti sebelumnya)
 cd "$OUT/apk" && unzip -o -q ../base.apk AndroidManifest.xml resources.arsc 'res/*' && cd - >/dev/null
 (cd "$OUT/apk" && zip -q -r ../unsigned.apk .)
 "$BT/zipalign" -f 4 "$OUT/unsigned.apk" "$OUT/aligned.apk"
-KS="${DEBUG_KEYSTORE:-$HOME/.android/debug.keystore}"
-"$BT/apksigner" sign --ks "$KS" --ks-pass pass:android --key-pass pass:android \
+# signing debug untuk build pribadi; rilis isi KEYSTORE +
+# KEYSTORE_PASS eksplisit (jangan andalkan default debug)
+KS="${KEYSTORE:-${DEBUG_KEYSTORE:-$HOME/.android/debug.keystore}}"
+KSP="${KEYSTORE_PASS:-android}"
+"$BT/apksigner" sign --ks "$KS" --ks-pass "pass:$KSP" --key-pass "pass:$KSP" \
     --out "$OUT/pixel.apk" "$OUT/aligned.apk"
-echo "APK: $OUT/pixel.apk ($(stat -c%s "$OUT/pixel.apk") byte, versionName $VER)"
+echo "APK: $OUT/pixel.apk ($(stat -c%s "$OUT/pixel.apk") byte, versionName $VER code $VCODE)"

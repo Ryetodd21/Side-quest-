@@ -12,7 +12,7 @@ sesudah konversi (byte hasil decode terverifikasi SHA-256
 identik 39/39 dengan OGG asli). Regenerasi:
 `tools/gen-sfx-data.py`, lihat `BUILD.md`. Kredit di bawah
 tetap berlaku penuh untuk byte yang ter-embed. Sisanya tetap sintesis orisinal di kode
-(`src/audio.rs`): musik ambient, cue denting parry (pitch
+(`src/audio.rs`): musik tema RPG, cue denting parry (pitch
 presisi gameplay), 36 suara warga forman (tidak ada sapaan
 generik berlisensi bebas yang cocok), dan ambient masjid
 (tanpa rekaman religi).
@@ -85,7 +85,42 @@ Kredit tidak wajib, dicantumkan sukarela.
 
 ## Yang tetap sintesis (dan kenapa)
 
-- Musik ambient (10): komposisi pad orisinal, bukan rekaman.
+- Musik tema RPG (87-93 + jingle 10/94): 7 tema loop 4-bar
+  terkomposisi di sequencer kode (judul/desa/ladang/hutan-
+  malam/pesisir/tempur/boss), progresi akor + melodi
+  pentatonik nuansa pelog, metalofon/kendang/suling/petik
+  SINTESIS orisinal -- bukan rekaman gamelan, tidak diklaim
+  rekaman. Crossfade per state/biome/waktu, hysteresis
+  tempur 4 dtk, ducking dialog 0,45x. Menggantikan pad
+  Am-F-C-G tunggal yang terbaca AI-slop (audit 2026-12-13).
+- Jeritan Ponggo (95) + suara monster 6 keluarga (96-101):
+  sintesis forman/noise/partial, spasial redaman jarak;
+  tidak ada rekaman monster berlisensi bebas yang cocok.
+- Suara hewan (102-109 ayam/bebek/kambing/kucing/anjing/
+  katak/burung/camar): sintesis forman/osc, spasial dari
+  anchor hewan render, cooldown anti-spam, katak malam
+  sisanya siang. Pencarian 2026-12-13: koleksi Animal
+  Sounds OpenGameArt campur lisensi per item (sebagian
+  CC-BY-SA, mis. Gull Sounds) sehingga tidak ada set
+  per-hewan CC0/CC-BY terverifikasi yang aman di-embed.
+- Stem intensitas tempur (110): lapisan vertikal sintesis
+  sinkron persis tema tempur (132 bpm 4 bar), volume dari
+  musuh terlibat + HP rendah + boss.
+- Varian pitch (111-126): take +/-6% pra-generate dari
+  buffer sintesis 8 SFX kunci (tebas/kena/UI/langkah),
+  dipilih acak tanpa pengulangan; take dasar tetap
+  rekaman asli. API macroquad tanpa pitch per-play.
+- Varian echo ruang (127-129): pantulan tap + reverb
+  dibakar untuk kena/UI/langkah kayu di interior, aula
+  masjid, dan biome puncak/gunung; bukan efek realtime.
+- Musik rekaman asli TIDAK di-embed: kandidat CC0 ada
+  (mis. Town Theme RPG cynicmusic, harpa/recorder Barat;
+  Kenney Music Loops) tetapi gaya tidak cocok identitas
+  pelog/metalofon game, loop/stem tidak tersedia, dan
+  ukuran track penuh tidak sebanding APK 1,7 MB.
+  Instrumentasi sintesis diperkaya sebagai gantinya:
+  napas suling, ketuk+oktaf detune metalofon, badan+pick
+  petik. Tidak ada klaim rekaman gamelan.
 - Cue denting parry (13-22): pitch presisi per varian adalah
   penanda gameplay; rekaman bel tidak menjaga frekuensinya.
 - Suara warga (42-77): tidak ditemukan sapaan manusia
@@ -98,11 +133,21 @@ Kredit tidak wajib, dicantumkan sukarela.
 
 ## Teknis
 
-87 suara; 39 rekaman asli OGG total 829.414 byte ter-embed
+130 suara; 39 rekaman asli OGG total 829.414 byte ter-embed
 (base64 di `src/sfx_data.rs`, ~1,2 MB teks source),
 APK 823.955 -> 1.516.179 byte. Bus master/musik/efek/suara
 + ducking + slider kuadrat utuh (skill audio-design:
 headroom puncak -1 dB, ducking terpisah dari slider).
-Suara warga + lapisan non-siang dimuat tertunda sesudah
-frame pertama; indeks tak dikenal senyap pendek. Loop
-ambient 8,5 dtk crossfade lipat 1,5 dtk.
+Suara warga + lapisan non-siang + tema selain judul + suara
+monster + hewan + stem + varian pitch/echo (84 suara)
+dimuat tertunda sesudah frame pertama (1/frame);
+indeks tak dikenal senyap pendek. Loop ambient crossfade
+lipat; tema 4-bar 12 kHz (isi <5,5 kHz) loop mulus dites,
+puncak tema -6 dBFS sebelum volume tema 0,38-0,60, stem
+puncak -7,5 dBFS supaya tumpukan tema+stem < -1 dB, SFX
+puncak <=-1 dB dites semua 130 suara. Total WAV sintesis
+terukur host 14,54 MB, esensial startup tetap 46 suara
+(4,88 MB; generasi host berisik 291-477 ms antar run).
+Variasi anti-repetisi: volume acak 0,88-1,0x + take pitch
+pra-generate; pan dibakar di suara warga, redaman jarak
+untuk suara dunia/hewan/monster.

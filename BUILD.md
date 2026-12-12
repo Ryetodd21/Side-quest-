@@ -122,8 +122,8 @@ Binary native x86_64 glibc, window 1280x720 resizable,
 F11/Alt+Enter layar penuh, vsync hint swap_interval=1.
 Keyboard primer (F1 bantuan di game, tabel di
 `README-LINUX.md`), mouse opsional menu, HUD desktop tanpa
-joystick/tombol sentuh. Save di
-`$XDG_DATA_HOME/muse-n-one` atau `~/.local/share/muse-n-one`.
+joystick/tombol sentuh. Save progres grinding atomik
+(src/save.rs) di folder data XDG/Android, autosave 15 dtk.
 
 ```sh
 cargo build --release --offline --bin pixel
@@ -136,3 +136,8 @@ Wayland lewat XWayland. Paket: tarball
 `muse-n-one-0.5.0-linux-x86_64.tar.gz` (binary + README +
 SOUNDS.md + .desktop + PKGBUILD); install Arch taruh
 PKGBUILD + tarball sefolder lalu `makepkg -si`.
+
+## Catatan build 2026-12-13
+APK 1.712.787 byte (v0.5.0, versionCode 500, signer debug
+sama) + tarball Linux 1.780.244 byte terbangun sesudah
+pass audio; 80 tes release lulus, smoke Xvfb hidup 10 dtk.

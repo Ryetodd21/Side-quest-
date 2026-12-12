@@ -1,6 +1,7 @@
 # Muse N One 0.5.0 — Linux (Arch)
 
-JRPG pixel open-world (Rust + macroquad). Versi desktop Linux
+JRPG pixel open-world grinding monster (Rust + macroquad).
+Versi desktop Linux
 x86_64, kontrol keyboard primer, mouse opsional untuk menu.
 
 ## Jalan cepat (tarball)
@@ -25,11 +26,16 @@ makepkg -si
 muse-n-one
 ```
 
-## Save
+## Save progres
 
-`$XDG_DATA_HOME/muse-n-one/` atau
-`~/.local/share/muse-n-one/` (`muse_n_one_save.txt` +
-`.bak`). Terpisah dari save Android.
+Save grinding baru: level/XP/HP/koin/inti/upgrade senjata/
+pakaian/alat/reputasi/posisi/perahu/rekor boss + pengaturan
+tersimpan otomatis tiap 15 detik (atomik + cadangan .bak) di
+`$XDG_DATA_HOME/muse-n-one/` atau `~/.local/share/muse-n-one/`.
+Layar judul: **Lanjut** meneruskan save, **Mulai Baru**
+menimpa sesudah konfirmasi. Pengaturan punya Simpan sekarang
+dan Hapus save. Boss malam **Ponggo** (kuyang Gorontalo)
+muncul di mangrove/hutan jati/bambu/dekat masjid.
 
 ## Kontrol keyboard
 
@@ -53,13 +59,13 @@ muse-n-one
 | 1–4 / 1–8 | Pilihan sosial / baris Tas |
 | Panah + Enter | Navigasi panel (Pengaturan/Tas/Toko/Suara) |
 | Y / N | Ya / tidak (quest, toko, peta) |
-| Enter / Space | Lanjut dialog/cerita |
+| Enter / Space | Lanjut dialog |
 | Esc | Tutup panel |
 | F1 | Bantuan kontrol di dalam game |
 | F3 | Overlay FPS |
 | F11 / Alt+Enter | Layar penuh |
 
-Judul: Enter mulai, N dunia baru, R seed acak, Panah kiri/kanan
+Judul: Enter mulai grinding, N acak+mulai, R seed acak, Panah kiri/kanan
 ganti seed, ketik angka untuk seed.
 
 ## Kredit suara

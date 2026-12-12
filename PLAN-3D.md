@@ -328,3 +328,15 @@ Migrasi save antar fase:
    tempelan; Fase 2 mengunci palet dan cahaya yang sama untuk keduanya.
 4. **Pacing perjalanan** di dunia 1 km dengan lari 2 m/dtk — angka tempuh di
    §1, fast travel menutup sisanya, verdict rasa di tangan user per fase.
+
+---
+
+## Addendum revisi world besar (2026-12-12)
+
+Kamera pitch 55,4 -> 39,4 derajat (tinggi 13,8 m, mundur
+16,8 m, fovy 43, fog 30/68); heightfield elevasi per tile
+0,45 m dengan slope jalan <=2 level, lompat <=5, tebing
+memblokir, jalur switchback Dijkstra ke puncak ber-POI;
+bangunan rumah 7-10x6-8, masjid 20x14, kampus 28x16,
+interior multi-area; minimap kontur. Detail + angka terukur
+di ART.md bagian "REVISI WORLD BESAR" dan ROADMAP.md.

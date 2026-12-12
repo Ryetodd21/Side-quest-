@@ -406,3 +406,78 @@ outline+rim, dither strip, ocean/waterfall band datar):
   bayangan blob, hadap arah jalan sebenarnya, fade skala
   halus 26-30 m bukan pop-out. Preview art-preview/gerakan.png
   (gen_gerakan.js, pixel.js).
+
+## REVISI WORLD BESAR: ELEVASI + BANGUNAN BESAR + KAMERA RENDAH (2026-12-12)
+Preview: art-preview/world-revisi.png (profil elevasi, tebing+
+air terjun, framing kamera 55 vs 39 derajat, peta kontur) +
+art-preview/bangunan-besar.png (rumah 9x7, masjid 20x14,
+kampus 28x16, denah interior multi-area), generator
+gen_world_revisi.js (pixel.js), diinspeksi 2 ronde.
+- KAMERA RENDAH: tinggi 21,0->13,8 m, mundur 14,5->16,8 m,
+  pitch 55,4->39,4 derajat, fovy 48->43, jarak 25,5->21,7 m.
+  Karakter/bangunan ~1,25x lebih besar di layar, horizon/
+  langit + siluet gunung terlihat. Fokus kamera mengikuti
+  elevasi tanah (halus, snap saat fast travel). Fog 34/74 ->
+  30/68 m. Interior kamera pitch sama ~39,8 derajat.
+- ELEVASI NYATA: heightfield per tile terkuantisasi 0,45 m
+  (noise lebar/bukit/detail + punggungan ridged timur +
+  mask biome + plateau + ngarai canyon + saluran sungai/
+  danau + teras sawah 0,9 m + lereng pantai ke laut +
+  pulau berkubah). Seed default elevasi darat -1,3..15,8 m
+  rata 5,6 m, tebing 12.751 tile. Muka tebing = quad sisi
+  ke tetangga lebih rendah (hidden-face), sel strata menurut
+  ketinggian absolut: puncak >11 m, tebing >7, tebing
+  bervegetasi >4, scree/pasir pantai/tanah teras di bawah.
+- GUNUNG BISA DINAIKI: 8 puncak seed default 10,8-15,3 m,
+  jalur switchback Dijkstra mengikuti kontur (hukuman slope
+  berat) ke rute authored, plaza puncak + batu kuil, POI
+  "Puncak Vista" di peta. Aturan jalan: beda <=2 level
+  (0,9 m) jalan kaki, 3-5 level hanya lompat, >5 tebing
+  memblokir. Rute authored tidak pernah >1 level/tile
+  (envelope Lipschitz), bahu tanah tepi rute <=2 level.
+- BANGUNAN BESAR: rumah 4-6x4-5 -> 7-10x6-8 m dinding
+  3,0-3,5 m; masjid 14x10 -> 20x14 dinding 4,2-4,8 kubah
+  2,8; kampus utama 21x12 -> 28x16 dinding 7,6, gedung
+  lain 20-22x12-13. Pintu 1,56x2,28 m, teras berskala
+  fasad, fondasi turun ke lereng. Jumlah rumah seed default
+  1.320->518, luas footprint setara (~27 rb m2).
+- INTERIOR LUAS MULTI-AREA: ruangan = footprint penuh,
+  partisi ruang tamu/kantor barat, dapur-makan timur laut,
+  kamar-belajar tenggara, celah pintu 2 tile; warung partisi
+  gudang + konter; masjid aula terbuka. Penghuni di zona
+  tamu/belakang konter/aula. Sirkulasi keset->tengah->
+  penghuni->kamar dites flood-fill.
+- MINIMAP KONTUR: darat makin terang menurut ketinggian,
+  garis kontur tiap 4 level; jalan/bangunan/air warna tetap.
+
+## Monster grinding (Codixel, 2026-12-12)
+- Preview sheet 12 monster: `art-preview/monster.png` dari
+  `art-preview/gen_monster.js` (pixel.js Codixel: ramp hue-shift,
+  outline selektif, dither hanya strip pertemuan, rim light).
+  Tanpa gambar referensi user, kemiripan persis tidak dijanjikan.
+- Model voxel per jenis di `src/render3d.rs`: slime/brute kubus +
+  wajah authored + tanduk; babi/hyena/serigala berkaki empat
+  (moncong/telinga/ekor, taring babi, totol hyena, abu serigala);
+  ular/lintah segmen bergelombang + lidah/mulut; golem/boss batu
+  berlumut mata menyala; kepiting cangkang lebar + capit +
+  tangkai mata; kelelawar sayap mengepak melayang; ubur kubah
+  tembus cahaya + tentakel. Elite = tint emas + mahkota emas +
+  skala 1,3x; bar HP di atas kepala bila terluka/elite/boss.
+  Telegraph ancang (cincin oranye + busur arah), cue parry, kilat
+  kena/slow tetap bahasa visual lama.
+
+## Boss Ponggo — kuyang Gorontalo (Codixel, 2026-12-12)
+- Preview `art-preview/ponggo.png` dari `gen_ponggo.js`
+  (pixel.js): melayang/menukik/jeritan/enrage + skala malam.
+  Dua ronde ditolak sendiri (mata bintang, untaian kisi belah
+  ketupat, wajah kotak) sebelum diterima. Tanpa referensi
+  user, kemiripan persis tidak dijanjikan.
+- Desain hormat folklor: kepala pucat melayang, rambut hitam
+  panjang belah tengah, mata amber menyala (merah enrage),
+  anting emas, untaian usus sebagai pita merah bergelombang
+  beruas — horor pixel terbaca, tidak gore berlebihan.
+  Ramp hue-shift kulit dingin/bayangan ungu, selective
+  outline ramp sendiri, rim kiri-atas.
+- Voxel di render3d: kepala berlapis dagu meruncing, rambut
+  sisi bergelombang, 4 pita usus segmen bergoyang, mulut
+  terbuka saat windup, bar HP boss, penanda peta ungu.

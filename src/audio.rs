@@ -1,6 +1,6 @@
 // Audio HD: 39 suara rekaman asli berlisensi bebas ter-embed
 // (base64 di sfx_data.rs, kredit SOUNDS.md) + sintesis di kode
-// untuk musik/cue/warga/masjid. Mesin: osilator harmonik, noise
+// untuk musik tema RPG/cue/warga/masjid/monster. Mesin: osilator harmonik, noise
 // terfilter (lowpass/highpass sweep), partial logam inharmonik,
 // suara vokal forman (suku kata), reverb ruang kecil (comb+allpass),
 // soft-clip + normalisasi puncak -1 dB (audio-design: headroom,
@@ -10,7 +10,8 @@
 // suara warga dibuat 3 posisi pan x 2 varian nada per jenis.
 // Rate: efek/tempur 44,1 kHz (transien + partial logam tinggi);
 // musik, lapisan ambient, dan suara warga 22,05 kHz -- isinya di
-// bawah ~6 kHz (pad, angin, air, forman <=5,2 kHz) jadi separuh
+// bawah ~6 kHz (angin, air, forman <=5,2 kHz) jadi separuh;
+// tema musik 12 kHz (isi <5,5 kHz).
 // memori + waktu generasi tanpa kehilangan yang terdengar.
 // Karakter bunyi ditargetkan ke referensi MyInstants terpilih
 // (SOUNDS.md): file situs TIDAK di-embed (lisensi personal
@@ -30,7 +31,7 @@ pub(crate) const SND_SPLASH: usize = 6;
 pub(crate) const SND_CATCH: usize = 7;
 pub(crate) const SND_VOLLEY: usize = 8;
 pub(crate) const SND_HURT: usize = 9;
-pub(crate) const SND_AMBIENT: usize = 10;
+pub(crate) const SND_LEVELUP: usize = 10; // jingle naik level (dulu pad ambient)
 pub(crate) const SND_PARRY: usize = 11;
 pub(crate) const SND_SKILL: usize = 12;
 pub(crate) const SND_CUE: usize = 13;
@@ -76,10 +77,54 @@ pub(crate) const SND_AMB_BAMBOO: usize = 83;
 pub(crate) const SND_AMB_FOREST: usize = 84;
 pub(crate) const SND_AMB_MOUNTAIN: usize = 85;
 pub(crate) const SND_AMB_FALLS: usize = 86;
-pub(crate) const SND_COUNT: usize = 87;
+// tema musik RPG terkomposisi (loop 4 bar, sequencer di bawah):
+// judul/desa/ladang/hutan-malam/pesisir/tempur/boss, crossfade
+// per state/biome/waktu oleh main.rs (audio-design: musik adaptif
+// segmen horizontal, bukan satu loop pad untuk semua keadaan)
+pub(crate) const SND_MUS_TITLE: usize = 87;
+pub(crate) const SND_MUS_VILLAGE: usize = 88;
+#[allow(dead_code)] // indeks terdokumentasi, diakses via rentang tema
+pub(crate) const SND_MUS_FIELD: usize = 89;
+#[allow(dead_code)] // indeks terdokumentasi, diakses via rentang tema
+pub(crate) const SND_MUS_FOREST: usize = 90;
+#[allow(dead_code)] // indeks terdokumentasi, diakses via rentang tema
+pub(crate) const SND_MUS_COAST: usize = 91;
+#[allow(dead_code)] // indeks terdokumentasi, diakses via rentang tema
+pub(crate) const SND_MUS_BATTLE: usize = 92;
+pub(crate) const SND_MUS_BOSS: usize = 93;
+pub(crate) const MUS_THEMES: usize = 7; // SND_MUS_TITLE..=SND_MUS_BOSS
+pub(crate) const SND_JINGLE_WIN: usize = 94; // fanfare boss tumbang
+pub(crate) const SND_PONGGO_SHRIEK: usize = 95; // jeritan kuyang
+// suara monster per keluarga (Alert/aggro, spasial): slime basah,
+// buas geram, ular desis, golem gemuruh, air klik, kelelawar
+pub(crate) const SND_MON_VOICE: usize = 96; // 96..=101
+pub(crate) const MON_VOICES: usize = 6;
+// suara hewan ambient sintesis: ayam/bebek/kambing/kucing/
+// anjing/katak/burung/camar (urutan AN_* render3d + burung/camar)
+pub(crate) const SND_ANIMAL: usize = 102; // 102..=109
+pub(crate) const ANIMAL_VOICES: usize = 8;
+// stem intensitas tempur vertikal: loop sama panjang/BPM tema
+// tempur, dimulai sinkron, volume dari intensitas (audio-design)
+pub(crate) const SND_BATTLE_STEM: usize = 110;
+// varian pitch pra-generate (+/-6%) untuk SFX kunci: API
+// macroquad tanpa pitch per-play, jadi take dipilih acak
+pub(crate) const SND_PITCH_VAR: usize = 111; // 8 suara x 2
+pub(crate) const PITCH_BASES: [usize; 8] = [
+    SND_SWING, SND_HIT, SND_BLIP, SND_STEP_GRASS, SND_STEP_DIRT,
+    SND_STEP_ASPHALT, SND_STEP_WOOD, SND_STEP_WATER];
+// varian echo ruang (interior/masjid/puncak): reverb + tap
+// pantulan dibakar ke sampel, bukan efek per-ruang realtime
+pub(crate) const SND_ECHO: usize = 127; // hit/blip/langkah kayu
+pub(crate) const ECHO_BASES: [usize; 3] =
+    [SND_HIT, SND_BLIP, SND_STEP_WOOD];
+pub(crate) const SND_COUNT: usize = 130;
 pub(crate) const AMB_LAYERS: usize = 9; // SND_AMB_DAY..=SND_AMB_FALLS
 pub(crate) const SAMPLE_RATE: u32 = 44100;
 pub(crate) const AMBIENT_RATE: u32 = 22050;
+// tema/jingle di 12 kHz: isinya <5,5 kHz (melodi/bass/drum
+// sintesis, partial metalofon tertinggi ~3,2 kHz), 7 loop 4-bar
+// tetap ramping memori; macroquad resample saat mix
+pub(crate) const MUSIC_RATE: u32 = 12000;
 
 // bus volume (audio-design: slider menggerakkan bus, bukan klip;
 // ducking ambient terpisah dari slider musik pemain)
@@ -98,22 +143,40 @@ pub(crate) fn bus_gain(slider: f32) -> f32 {
 // sisanya efek (termasuk UI). Tidak ada suara yang lolos bus.
 pub(crate) fn sfx_bus(i: usize) -> usize {
     if (SND_VOICE..SND_AMB_DAY).contains(&i) { BUS_VOICE }
-    else if i == SND_AMBIENT || (SND_AMB_DAY..=SND_AMB_FALLS).contains(&i) {
+    else if i == SND_LEVELUP || i == SND_JINGLE_WIN
+        || i == SND_BATTLE_STEM
+        || (SND_ANIMAL..SND_ANIMAL + ANIMAL_VOICES).contains(&i)
+        || (SND_MUS_TITLE..=SND_MUS_BOSS).contains(&i)
+        || (SND_AMB_DAY..=SND_AMB_FALLS).contains(&i) {
         BUS_MUSIC
     } else { BUS_SFX }
 }
 // rate sintesis per suara (lihat header): musik/ambient/warga
 // separuh rate, efek tetap penuh.
 pub(crate) fn sound_rate(i: usize) -> u32 {
-    if sfx_bus(i) == BUS_SFX { SAMPLE_RATE } else { AMBIENT_RATE }
+    if i == SND_BATTLE_STEM { 10000 } // drum/bass/metal <4 kHz
+    else if i == SND_LEVELUP || i == SND_JINGLE_WIN
+        || (SND_ANIMAL..SND_ANIMAL + ANIMAL_VOICES).contains(&i)
+        || (SND_MUS_TITLE..=SND_MUS_BOSS).contains(&i) { MUSIC_RATE }
+    else if (SND_MON_VOICE..SND_MON_VOICE + MON_VOICES).contains(&i)
+        || i >= SND_PITCH_VAR {
+        AMBIENT_RATE // isi <7 kHz, separuh memori
+    } else if sfx_bus(i) == BUS_SFX { SAMPLE_RATE }
+    else { AMBIENT_RATE }
 }
 // suara yang digenerasi tertunda sesudah frame pertama: 36 suara
 // warga + lapisan ambient selain siang (musik + siang + semua
 // efek siap sebelum judul tampil). Urutan: lapisan dulu supaya
 // ambient tempat lengkap lebih cepat, lalu warga.
 pub(crate) fn sfx_deferred() -> Vec<usize> {
+    // lapisan ambient + warga + tema selain judul + suara monster:
+    // tema judul/jingle/jeritan siap sebelum judul tampil
     let mut v: Vec<usize> = (SND_AMB_WATER..=SND_AMB_FALLS).collect();
     v.extend(SND_VOICE..SND_AMB_DAY);
+    v.extend(SND_MUS_VILLAGE..=SND_MUS_BOSS);
+    v.extend(SND_MON_VOICE..SND_MON_VOICE + MON_VOICES);
+    // hewan/stem/varian pitch/echo: semua tertunda, startup utuh
+    v.extend(SND_ANIMAL..SND_COUNT);
     v
 }
 
@@ -126,7 +189,7 @@ thread_local! {
 }
 fn rate() -> u32 { RATE.with(|r| r.get()) }
 fn rate_f() -> f32 { rate() as f32 }
-fn with_rate<T>(r: u32, f: impl FnOnce() -> T) -> T {
+pub(crate) fn with_rate<T>(r: u32, f: impl FnOnce() -> T) -> T {
     RATE.with(|cell| {
         let old = cell.replace(r);
         let out = f();
@@ -419,32 +482,472 @@ fn bird(b: &mut Buf, start: f32, f: f32, pan: f32, vol: f32, seed: u32) {
         t += d + rng.range(0.05, 0.14);
     }
 }
-// pad musik ambient: akor Am-F-C-G stereo detune + petikan + ruang
-pub(crate) fn ambient_loop() -> Vec<i16> {
-    let mut b = buf(8.8);
-    let chords = [[220.0f32, 261.63, 329.63], [174.61, 220.0, 261.63],
-                  [261.63, 329.63, 392.0], [196.0, 246.94, 293.66]];
-    let pluck = [440.0f32, 523.25, 587.33, 659.25, 587.33, 523.25,
-                 440.0, 392.0, 440.0, 523.25, 659.25, 783.99,
-                 659.25, 587.33, 523.25, 440.0];
-    for seg in 0..5 {
-        let chord = chords[seg % 4];
-        for (k, &f) in chord.iter().enumerate() {
-            // dua osilator detune +-4 sen, pan menyebar = lebar stereo
-            osc(&mut b, seg as f32 * 2.0, 2.3, f * 0.9977, f * 0.9977,
-                0.10, -0.45 + k as f32 * 0.45,
-                &[(1.0, 1.0), (2.0, 0.32), (3.0, 0.10)], 0.55);
-            osc(&mut b, seg as f32 * 2.0, 2.3, f * 1.0023, f * 1.0023,
-                0.10, 0.45 - k as f32 * 0.45,
-                &[(1.0, 1.0), (2.0, 0.32), (3.0, 0.10)], 0.55);
+// ---- musik RPG terkomposisi (sequencer sintesis orisinal) ----
+// Audit lama: satu loop pad Am-F-C-G 8 dtk untuk judul/desa/
+// tempur/boss = terbaca AI-slop. Kini 7 tema 4-bar berstruktur:
+// progresi akor per bar, melodi pentatonik (nuansa pelog:
+// metalofon + kendang sintesis, BUKAN rekaman gamelan), bass,
+// arpeggio, drum per intensitas. Semua sintesis di kode --
+// tidak ada klaim rekaman; aset rekaman tetap 39 CC0/CC-BY lama.
+pub(crate) const MUS_TITLE: usize = 0;
+pub(crate) const MUS_VILLAGE: usize = 1;
+pub(crate) const MUS_FIELD: usize = 2;
+pub(crate) const MUS_FOREST: usize = 3;
+pub(crate) const MUS_COAST: usize = 4;
+pub(crate) const MUS_BATTLE: usize = 5;
+pub(crate) const MUS_BOSS: usize = 6;
+// volume target per tema (mix: musik di depan ambient, di bawah
+// SFX tempur; ducking dialog 0,45x di main.rs)
+pub(crate) fn theme_vol(kind: usize) -> f32 {
+    [0.55f32, 0.48, 0.42, 0.38, 0.45, 0.58, 0.60][kind.min(6)]
+}
+// pilih tema dari state: judul > boss > tempur > perahu >
+// interior/desa > pesisir > hutan > malam > ladang
+pub(crate) fn music_theme(title: bool, boss: bool, battle: bool,
+                          aboard: bool, biome: u8, night: bool,
+                          interior: bool) -> usize {
+    if title { MUS_TITLE }
+    else if boss { MUS_BOSS }
+    else if battle { MUS_BATTLE }
+    else if aboard { MUS_COAST }
+    else if interior || matches!(biome, BI_DESA | BI_KAMPUS) {
+        MUS_VILLAGE
+    } else if matches!(biome, BI_PESISIR | BI_LAUT | BI_MANGROVE) {
+        MUS_COAST
+    } else if matches!(biome, BI_JATI | BI_BAMBU | BI_PINUS) || night {
+        MUS_FOREST
+    } else { MUS_FIELD }
+}
+// keluarga suara monster dari jenis (grind.rs MON_*)
+pub(crate) fn mon_voice_index(kind: u8) -> usize {
+    let fam = match kind {
+        MON_PONGGO => return SND_PONGGO_SHRIEK,
+        MON_BOAR | MON_HYENA | MON_WOLF => 1, // buas geram
+        MON_SNAKE => 2,                       // desis
+        MON_GOLEM | MON_BOSS => 3,            // gemuruh batu
+        MON_CRAB | MON_LEECH | MON_JELLY => 4, // klik basah
+        MON_BAT => 5,                         // pekik
+        _ => 0,                               // slime/brute basah
+    };
+    SND_MON_VOICE + fam
+}
+// intensitas tempur 0..1 untuk stem vertikal: jumlah musuh
+// terlibat + HP rendah + boss; dihaluskan+hysteresis di main
+pub(crate) fn battle_intensity(engaged: usize, hp_frac: f32,
+                               boss: bool) -> f32 {
+    let base = (engaged as f32 / 5.0).min(1.0) * 0.72
+        + (1.0 - hp_frac.clamp(0.0, 1.0)) * 0.28;
+    if boss { base.max(0.82) } else { base }
+}
+// take pitch berikutnya tanpa pengulangan langsung (roll 0..3:
+// 0 = rekaman/sintesis dasar, 1 = -6%, 2 = +6%)
+pub(crate) fn pitch_pick(last: usize, roll: usize) -> usize {
+    let r = roll % 3;
+    if r == last % 3 { (r + 1) % 3 } else { r }
+}
+pub(crate) fn pitch_variant_index(base: usize, pick: usize)
+    -> Option<usize> {
+    if pick == 0 { return None; }
+    PITCH_BASES.iter().position(|&b| b == base)
+        .map(|k| SND_PITCH_VAR + k * 2 + (pick - 1))
+}
+// varian echo hanya di ruang bergema: interior (termasuk aula
+// masjid TK_LANDMARK) atau biome puncak/gunung terbuka
+pub(crate) fn echo_index(base: usize, interior: bool, biome: u8)
+    -> Option<usize> {
+    if !interior && !matches!(biome, BI_PUNCAK | BI_GUNUNG) {
+        return None;
+    }
+    ECHO_BASES.iter().position(|&b| b == base)
+        .map(|k| SND_ECHO + k)
+}
+// hewan terdengar menurut waktu: katak malam/petang, sisanya
+// siang; camar/burung hanya siang (indeks SND_ANIMAL+k)
+pub(crate) fn animal_audible(kind: usize, night: bool) -> bool {
+    if kind == 5 { night } else { !night } // 5 = katak
+}
+fn scale_freq(root: f32, scale: &[f32; 5], deg: i32) -> f32 {
+    let oct = deg.div_euclid(5);
+    let semi = scale[deg.rem_euclid(5) as usize] + 12.0 * oct as f32;
+    root * (semi / 12.0).exp2()
+}
+// satu tema: (bpm, root, skala, akor/bar, melodi, lead, drum, arp)
+// melodi: (langkah-16, derajat skala, panjang langkah)
+#[allow(clippy::type_complexity)]
+fn theme_spec(kind: usize) -> (f32, f32, [f32; 5],
+    [(f32, bool); 4], &'static [(u8, i32, u8)], u8, u8, bool) {
+    const MAJ: [f32; 5] = [0.0, 2.0, 4.0, 7.0, 9.0];
+    const MIN: [f32; 5] = [0.0, 3.0, 5.0, 7.0, 10.0];
+    const PHR: [f32; 5] = [0.0, 1.0, 3.0, 7.0, 8.0]; // boss tegang
+    match kind {
+        MUS_TITLE => (72.0, 293.66, MAJ,
+            [(0.0, false), (9.0, true), (5.0, false), (7.0, false)],
+            &[(0, 4, 8), (8, 3, 4), (12, 2, 4), (16, 1, 8),
+              (24, 2, 4), (28, 3, 4), (32, 4, 8), (40, 5, 4),
+              (44, 4, 4), (48, 3, 8), (56, 2, 8)], 2, 0, false),
+        MUS_VILLAGE => (96.0, 196.0, MAJ,
+            [(0.0, false), (5.0, false), (7.0, false), (9.0, true)],
+            &[(0, 2, 4), (4, 3, 4), (8, 4, 4), (12, 3, 4),
+              (16, 2, 4), (20, 1, 4), (24, 2, 8), (32, 3, 4),
+              (36, 4, 4), (40, 5, 4), (44, 4, 4), (48, 3, 4),
+              (52, 2, 4), (56, 1, 4), (60, 0, 4)], 0, 1, true),
+        MUS_FIELD => (88.0, 293.66, MAJ,
+            [(0.0, false), (5.0, false), (9.0, true), (7.0, false)],
+            &[(0, 4, 12), (16, 3, 8), (24, 2, 8), (32, 1, 12),
+              (48, 2, 8), (56, 3, 8)], 1, 1, true),
+        MUS_FOREST => (66.0, 220.0, MIN,
+            [(0.0, true), (-4.0, false), (3.0, false), (-2.0, false)],
+            &[(0, 2, 12), (16, 1, 8), (28, 0, 4), (32, 3, 12),
+              (48, 2, 8), (60, 1, 4)], 1, 0, false),
+        MUS_COAST => (92.0, 174.61, MAJ,
+            [(0.0, false), (7.0, false), (9.0, true), (5.0, false)],
+            &[(0, 2, 6), (8, 3, 6), (16, 4, 8), (24, 3, 8),
+              (32, 2, 6), (40, 1, 6), (48, 2, 8), (56, 0, 8)],
+            0, 1, true),
+        MUS_BATTLE => (132.0, 146.83, MIN,
+            [(0.0, true), (0.0, true), (8.0, false), (10.0, false)],
+            &[(0, 0, 3), (4, 0, 3), (8, 2, 3), (12, 1, 3),
+              (16, 0, 3), (20, 0, 3), (24, 3, 3), (28, 2, 3),
+              (32, 0, 3), (36, 0, 3), (40, 2, 3), (44, 3, 3),
+              (48, 4, 6), (56, 3, 3), (60, 2, 3)], 2, 2, false),
+        _ => (140.0, 146.83, PHR, // MUS_BOSS
+            [(0.0, true), (1.0, false), (0.0, true), (8.0, false)],
+            &[(0, 4, 6), (8, 3, 6), (16, 4, 4), (20, 2, 4),
+              (24, 1, 8), (32, 4, 6), (40, 5, 6), (48, 3, 4),
+              (52, 2, 4), (56, 0, 8)], 2, 2, false),
+    }
+}
+pub(crate) fn theme_loop(kind: usize) -> Vec<i16> {
+    let (bpm, root, scale, chords, melody, lead, drum, arp) =
+        theme_spec(kind);
+    let beat = 60.0 / bpm;
+    let step = beat / 4.0; // langkah-16
+    let bar = beat * 4.0;
+    let total = bar * 4.0;
+    let mut b = buf(total + 0.8); // ekor dilipat loop_wrap
+    // gong pembuka judul/boss (metalofon rendah sintesis)
+    if matches!(kind, MUS_TITLE | MUS_BOSS) {
+        metal(&mut b, 0.0, root * 0.5, 0.30, 0.0, 2.2);
+    }
+    for (bi, &(off, minor)) in chords.iter().enumerate() {
+        let t0 = bi as f32 * bar;
+        let cr = root * (off / 12.0).exp2();
+        let third = if minor { 3.0 } else { 4.0 };
+        // pad akor: root+third+fifth detune tipis, pan menyebar
+        for (k, semi) in [0.0f32, third, 7.0].iter().enumerate() {
+            let f = cr * (semi / 12.0).exp2();
+            osc(&mut b, t0, bar * 1.08, f, f,
+                0.065, -0.4 + k as f32 * 0.4,
+                &[(1.0, 1.0), (2.0, 0.25)], 0.5);
+        }
+        // bass: drum2 = 8th mendorong, drum1 = ketuk 1+3,
+        // drum0 = nada panjang awal bar
+        let bass_steps: &[u8] = match drum {
+            2 => &[0, 2, 4, 6, 8, 10, 12, 14],
+            1 => &[0, 8],
+            _ => &[0],
+        };
+        for &st in bass_steps {
+            let fifth = drum == 2 && st % 8 == 6;
+            let f = cr * 0.5 * if fifth { 1.5 } else { 1.0 };
+            osc(&mut b, t0 + st as f32 * step, step * 3.2, f, f,
+                0.30, 0.0, &[(1.0, 1.0), (2.0, 0.30)], 3.0);
+        }
+        // arpeggio akor 8th (desa/ladang/pesisir): pola naik-turun
+        if arp {
+            let tones = [0.0f32, third, 7.0, 12.0, 7.0, third];
+            for st in (0..16).step_by(2) {
+                let semi = tones[(st / 2 + bi) % tones.len()];
+                let f = cr * 2.0 * (semi / 12.0).exp2();
+                osc(&mut b, t0 + st as f32 * step, step * 2.6, f, f,
+                    0.07, if st % 4 == 0 { -0.35 } else { 0.35 },
+                    &[(1.0, 1.0), (2.0, 0.35)], 5.0);
+            }
+        }
+        // drum: kendang sintesis (thump+slap) / dorongan tempur
+        if drum >= 1 {
+            for st in [0u8, 8] {
+                thump(&mut b, t0 + st as f32 * step, 150.0, 65.0,
+                    if drum == 2 { 0.55 } else { 0.30 }, 0.0, 0.16);
+            }
+            for st in [4u8, 12] { // slap kendang di ketuk 2+4
+                noise(&mut b, t0 + st as f32 * step, 0.09, 0.30,
+                      0.1, 0.25, 0.08, 0.45, 0, 0x6b1d + st as u32);
+                thump(&mut b, t0 + st as f32 * step, 230.0, 140.0,
+                      0.22, 0.1, 0.09);
+            }
+        }
+        if drum == 2 {
+            for st in [6u8, 14] { // sinkopasi kick tempur
+                thump(&mut b, t0 + st as f32 * step, 140.0, 60.0,
+                      0.45, 0.0, 0.14);
+            }
+            for st in (0..16).step_by(2) { // shaker 8th
+                noise(&mut b, t0 + st as f32 * step, 0.05, 0.10,
+                      if st % 4 == 0 { -0.3 } else { 0.3 },
+                      0.7, 0.5, 0.9, 0, 0x51e7 + st as u32);
+            }
         }
     }
-    for (i, &f) in pluck.iter().enumerate() {
-        osc(&mut b, i as f32 * 0.5, 0.55, f, f, 0.15,
-            ((i % 5) as f32 - 2.0) * 0.28,
-            &[(1.0, 1.0), (2.0, 0.45), (3.0, 0.18), (4.0, 0.06)], 5.5);
+    // melodi lead per instrumen: 0 petik, 1 suling, 2 metalofon
+    for &(st, deg, len) in melody {
+        let f = scale_freq(root * 2.0, &scale, deg);
+        let t0 = st as f32 * step;
+        let dur = len as f32 * step;
+        match lead {
+            1 => { // suling: nada + napas noise band + vibrato
+                osc(&mut b, t0, dur * 1.15, f, f * 1.004, 0.24, 0.0,
+                    &[(1.0, 1.0), (2.0, 0.18), (3.0, 0.05)], 1.1);
+                noise(&mut b, t0, dur, 0.045, 0.05, 0.35, 0.25,
+                      0.8, 2, 0x5011 + st as u32);
+            }
+            2 => { // metalofon: bilah + oktaf detune + ketuk kayu
+                metal(&mut b, t0, f, 0.20, 0.0, dur * 1.6);
+                metal(&mut b, t0 + 0.004, f * 2.003, 0.06, 0.12,
+                      dur * 0.9);
+                noise(&mut b, t0, 0.03, 0.10, 0.0, 0.5, 0.3, 0.6,
+                      0, 0x6e7a + st as u32);
+            }
+            _ => { // petik: senar + badan kayu + pick noise
+                osc(&mut b, t0, dur * 1.3, f, f, 0.26, 0.0,
+                    &[(1.0, 1.0), (2.0, 0.40), (3.0, 0.15)], 4.2);
+                thump(&mut b, t0, 180.0, 110.0, 0.08, 0.0, 0.09);
+                noise(&mut b, t0, 0.025, 0.08, -0.1, 0.6, 0.4, 0.7,
+                      0, 0x91c4 + st as u32);
+            }
+        }
     }
-    master(loop_wrap(b, 8.0), 0.42, 0.35)
+    master(loop_wrap(b, total), 0.50, 0.22)
+}
+// stem intensitas tempur: timeline persis tema tempur (132 bpm
+// 4 bar), lapisan tambahan saja -- kick 16th, bass ostinato,
+// shaker rapat, metal offbeat, pad tegang minor-2. Volume
+// mengikuti battle_intensity; puncak rendah supaya jumlah
+// dengan tema dasar tidak clipping (0,50x0,58 + 0,42x0,5 < -1dB)
+pub(crate) fn battle_stem_loop() -> Vec<i16> {
+    let beat = 60.0 / 132.0;
+    let step = beat / 4.0;
+    let total = beat * 16.0;
+    let mut b = buf(total + 0.8);
+    for bar_i in 0..4 {
+        let t0 = bar_i as f32 * beat * 4.0;
+        let root = if bar_i < 2 { 146.83f32 }
+            else if bar_i == 2 { 174.61 } else { 196.0 };
+        // pad tegang: root + minor-2 detune, sangat pelan
+        osc(&mut b, t0, beat * 4.1, root * 2.0, root * 2.0,
+            0.035, -0.3, &[(1.0, 1.0), (2.0, 0.2)], 0.5);
+        osc(&mut b, t0, beat * 4.1, root * 2.0 * 1.059,
+            root * 2.0 * 1.059, 0.028, 0.3,
+            &[(1.0, 1.0), (2.0, 0.2)], 0.5);
+        for st in 0..16u8 {
+            let t = t0 + st as f32 * step;
+            if st % 4 == 2 { // kick offbeat mendorong
+                thump(&mut b, t, 145.0, 58.0, 0.42, 0.0, 0.13);
+            }
+            // bass ostinato 16th root/root/fifth
+            let f = root * 0.5
+                * if st % 8 == 6 { 1.5 } else { 1.0 };
+            osc(&mut b, t, step * 1.7, f, f, 0.16, 0.0,
+                &[(1.0, 1.0), (2.0, 0.35)], 5.0);
+            // shaker 16th aksen ganjil
+            noise(&mut b, t, 0.04,
+                  if st % 2 == 1 { 0.11 } else { 0.05 },
+                  if st % 4 < 2 { -0.35 } else { 0.35 },
+                  0.75, 0.55, 0.9, 0, 0x57e3 + st as u32);
+            if st == 14 { // metal penanda akhir bar
+                metal(&mut b, t, root * 4.0, 0.10, 0.2, 0.5);
+            }
+        }
+    }
+    master(loop_wrap(b, total), 0.42, 0.18)
+}
+// suara hewan ambient sintesis (tidak ada rekaman per-hewan
+// CC0/CC-BY yang terverifikasi cocok; koleksi OGA campur
+// lisensi termasuk CC-BY-SA -- dinyatakan jujur di SOUNDS.md)
+fn animal_voice(kind: usize) -> (Buf, f32, f32) {
+    let mut b = buf(0.85);
+    match kind {
+        0 => { // ayam: kokok pendek naik + cluck
+            syllable(&mut b, 0.0, 0.16, 620.0, 880.0, 0.55, -0.1,
+                     1400.0, 2800.0, 0.7);
+            syllable(&mut b, 0.20, 0.28, 880.0, 520.0, 0.6, 0.1,
+                     1250.0, 2500.0, 0.8);
+            for st in [0.55f32, 0.68] {
+                osc(&mut b, st, 0.07, 950.0, 700.0, 0.35, 0.0,
+                    &[(1.0, 1.0), (2.6, 0.4)], 9.0);
+            }
+        }
+        1 => { // bebek: quack kasar dua kali
+            syllable(&mut b, 0.0, 0.20, 340.0, 260.0, 0.75, -0.1,
+                     900.0, 1900.0, 1.0);
+            syllable(&mut b, 0.28, 0.24, 310.0, 230.0, 0.7, 0.12,
+                     850.0, 1800.0, 1.0);
+            noise(&mut b, 0.0, 0.5, 0.18, 0.0, 0.2, 0.08, 0.5, 2,
+                  0xd00c);
+        }
+        2 => { // kambing: embik bergetar (vibrato kasar forman)
+            syllable(&mut b, 0.0, 0.62, 520.0, 430.0, 0.72, 0.0,
+                     1050.0, 2300.0, 1.0);
+            syllable(&mut b, 0.05, 0.55, 1040.0, 860.0, 0.22, 0.08,
+                     1500.0, 3000.0, 1.0);
+        }
+        3 => { // kucing: meong naik-turun
+            syllable(&mut b, 0.0, 0.55, 520.0, 760.0, 0.55, -0.08,
+                     1100.0, 2400.0, 0.25);
+            syllable(&mut b, 0.30, 0.35, 720.0, 480.0, 0.45, 0.05,
+                     1000.0, 2200.0, 0.25);
+        }
+        4 => { // anjing: gonggong dua hentakan
+            syllable(&mut b, 0.0, 0.16, 280.0, 190.0, 0.85, -0.1,
+                     750.0, 1600.0, 0.9);
+            syllable(&mut b, 0.24, 0.20, 300.0, 180.0, 0.8, 0.12,
+                     720.0, 1550.0, 0.9);
+            noise(&mut b, 0.0, 0.42, 0.22, 0.0, 0.12, 0.05, 0.4,
+                  2, 0xd06);
+        }
+        5 => { // katak: croak berdenyut rendah
+            for st in [0.0f32, 0.30, 0.58] {
+                osc(&mut b, st, 0.20, 210.0, 150.0, 0.65, 0.0,
+                    &[(1.0, 1.0), (2.0, 0.55), (3.0, 0.3)], 5.0);
+                noise(&mut b, st, 0.16, 0.2, 0.1, 0.08, 0.04, 0.3,
+                      0, 0xf206 + (st * 100.0) as u32);
+            }
+        }
+        6 => { // burung: kicau dua frasa (primitif bird lama)
+            bird(&mut b, 0.02, 2900.0, -0.35, 0.42, 701);
+            bird(&mut b, 0.45, 3400.0, 0.4, 0.36, 709);
+        }
+        _ => { // camar: jerit menurun panjang
+            syllable(&mut b, 0.0, 0.55, 1250.0, 720.0, 0.55, -0.15,
+                     1800.0, 3400.0, 0.75);
+            syllable(&mut b, 0.42, 0.38, 1050.0, 680.0, 0.42, 0.2,
+                     1650.0, 3200.0, 0.7);
+            noise(&mut b, 0.0, 0.7, 0.14, 0.0, 0.3, 0.12, 0.6, 1,
+                  0x6011);
+        }
+    }
+    (b, 0.72, 0.10)
+}
+// resample linear = pitch shift pra-generate (durasi berbanding
+// terbalik); dipakai varian +/-6% dari buffer sintesis dasar
+fn pitch_shift(b: &Buf, factor: f32) -> Buf {
+    let n = ((b.len() as f32 / factor) as usize).max(1);
+    (0..n).map(|i| {
+        let x = i as f32 * factor;
+        let j = (x as usize).min(b.len().saturating_sub(1));
+        let k = (j + 1).min(b.len().saturating_sub(1));
+        let f = x - j as f32;
+        [b[j][0] * (1.0 - f) + b[k][0] * f,
+         b[j][1] * (1.0 - f) + b[k][1] * f]
+    }).collect()
+}
+// echo ruang dibakar: dua tap pantulan kanal silang + ekor
+// (master menambah reverb Schroeder besar di sfx_bytes)
+fn echo_tail(b: &Buf) -> Buf {
+    let tail = (0.55 * rate_f()) as usize;
+    let mut out = vec![[0.0f32; 2]; b.len() + tail];
+    for (i, s) in b.iter().enumerate() { out[i] = *s; }
+    for (delay, gain) in [(0.17f32, 0.38f32), (0.34, 0.22),
+                          (0.50, 0.12)] {
+        let d = (delay * rate_f()) as usize;
+        for (i, s) in b.iter().enumerate() {
+            if let Some(o) = out.get_mut(i + d) {
+                o[0] += s[1] * gain; // pantulan menyilang kanal
+                o[1] += s[0] * gain;
+            }
+        }
+    }
+    out
+}
+// jingle RPG: naik level (arpeggio pentatonik naik + kilau) dan
+// kemenangan boss (fanfare akor + gong), bus musik
+fn jingle(win: bool) -> Vec<i16> {
+    let scale = [0.0f32, 2.0, 4.0, 7.0, 9.0];
+    let root = 293.66f32;
+    let notes: &[(u8, i32, u8)] = if win {
+        &[(0, 2, 4), (4, 3, 4), (8, 4, 4), (12, 5, 12),
+          (24, 4, 4), (28, 5, 16)]
+    } else {
+        &[(0, 0, 3), (3, 1, 3), (6, 2, 3), (9, 3, 3),
+          (12, 4, 10)]
+    };
+    let step = if win { 0.11 } else { 0.09 };
+    let mut b = buf(notes.iter().map(|n| (n.0 + n.2) as f32)
+        .fold(0.0f32, f32::max) * step + 0.5);
+    if win { metal(&mut b, 0.0, root * 0.5, 0.32, 0.0, 1.8); }
+    for &(st, deg, len) in notes {
+        let f = scale_freq(root * 2.0, &scale, deg);
+        metal(&mut b, st as f32 * step, f, 0.24, 0.0,
+              len as f32 * step * 1.8);
+        osc(&mut b, st as f32 * step, len as f32 * step * 1.4,
+            f * 0.5, f * 0.5, 0.16, 0.0,
+            &[(1.0, 1.0), (2.0, 0.3)], 3.0);
+    }
+    master(b, 0.62, 0.28)
+}
+// jeritan Ponggo: forman meluncur turun + partial disonan +
+// napas noise; horor terbaca, bukan thunder/orb pinjaman
+fn ponggo_shriek() -> (Buf, f32, f32) {
+    let mut b = buf(1.15);
+    syllable(&mut b, 0.0, 0.95, 880.0, 320.0, 0.85, 0.0,
+             1150.0, 2600.0, 0.85);
+    syllable(&mut b, 0.06, 0.85, 1320.0, 470.0, 0.45, 0.15,
+             1500.0, 3100.0, 0.9);
+    metal(&mut b, 0.0, 1244.0, 0.20, -0.2, 0.9);
+    metal(&mut b, 0.03, 1318.0, 0.16, 0.25, 0.8);
+    noise(&mut b, 0.0, 0.8, 0.30, 0.0, 0.35, 0.08, 0.7, 1, 0x90a6);
+    (b, 0.89, 0.35)
+}
+// suara monster per keluarga (sintesis; tidak ada rekaman
+// monster berlisensi bebas yang cocok -- dinyatakan jujur)
+fn monster_voice(fam: usize) -> (Buf, f32, f32) {
+    let mut b = buf(0.7);
+    match fam {
+        1 => { // buas: geram rendah kasar dua hentakan
+            syllable(&mut b, 0.0, 0.30, 95.0, 70.0, 0.9, 0.0,
+                     420.0, 900.0, 1.0);
+            syllable(&mut b, 0.32, 0.26, 105.0, 65.0, 0.8, 0.1,
+                     380.0, 820.0, 1.0);
+            noise(&mut b, 0.0, 0.55, 0.25, 0.0, 0.08, 0.04, 0.3, 2,
+                  0xb0a2);
+        }
+        2 => { // ular: desis panjang berdenyut
+            for st in [0.0f32, 0.22, 0.44] {
+                noise(&mut b, st, 0.20, 0.55, 0.0, 0.75, 0.6, 0.95,
+                      1, 0x51a3 + (st * 100.0) as u32);
+            }
+        }
+        3 => { // golem: gemuruh batu + retak
+            thump(&mut b, 0.0, 90.0, 38.0, 0.95, 0.0, 0.55);
+            noise(&mut b, 0.05, 0.5, 0.5, 0.0, 0.05, 0.015, 0.1, 0,
+                  0x901e);
+            metal(&mut b, 0.12, 392.0, 0.14, 0.2, 0.4);
+        }
+        4 => { // air: klik basah beruntun
+            for (st, f) in [(0.0f32, 950.0f32), (0.14, 780.0),
+                            (0.30, 1100.0)] {
+                osc(&mut b, st, 0.12, f, f * 0.45, 0.55, 0.0,
+                    &[(1.0, 1.0), (2.7, 0.35)], 10.0);
+            }
+            noise(&mut b, 0.0, 0.4, 0.3, 0.0, 0.2, 0.05, 0.4, 0,
+                  0xc4ab);
+        }
+        5 => { // kelelawar: pekik tinggi dua kali
+            osc(&mut b, 0.0, 0.16, 3400.0, 2100.0, 0.4, -0.2,
+                &[(1.0, 1.0), (2.0, 0.2)], 4.0);
+            osc(&mut b, 0.20, 0.20, 3600.0, 1900.0, 0.45, 0.2,
+                &[(1.0, 1.0), (2.0, 0.2)], 4.0);
+        }
+        _ => { // slime: squelch basah membal
+            osc(&mut b, 0.0, 0.28, 420.0, 180.0, 0.6, 0.0,
+                &[(1.0, 1.0), (2.4, 0.3)], 6.0);
+            noise(&mut b, 0.0, 0.3, 0.45, 0.1, 0.28, 0.06, 0.3, 0,
+                  0x5117);
+            osc(&mut b, 0.30, 0.22, 520.0, 240.0, 0.45, -0.1,
+                &[(1.0, 1.0), (2.4, 0.3)], 7.0);
+        }
+    }
+    (b, 0.82, 0.12)
 }
 fn amb_layer(i: usize) -> Vec<i16> {
     // lapisan alam baru loop 4 dtk (memori startup dijaga);
@@ -724,10 +1227,9 @@ pub(crate) fn sfx_samples(i: usize) -> (Buf, f32, f32) {
                      620.0, 1600.0, 0.5);
             (b, 0.85, 0.08)
         }
-        SND_AMBIENT => {
-            // ditangani ambient_loop; di sini senyap pendek aman
-            (buf(0.05), 0.4, 0.0)
-        }
+        SND_PONGGO_SHRIEK => ponggo_shriek(),
+        _ if (SND_MON_VOICE..SND_MON_VOICE + MON_VOICES)
+            .contains(&i) => monster_voice(i - SND_MON_VOICE),
         // parry berhasil: dentang baja kaya partial + kilat
         SND_PARRY => {
             let mut b = buf(0.65);
@@ -845,8 +1347,26 @@ pub(crate) fn sfx_samples(i: usize) -> (Buf, f32, f32) {
 }
 pub(crate) fn sfx_bytes(i: usize) -> Vec<u8> {
     let samples = with_rate(sound_rate(i), || {
-        if i == SND_AMBIENT {
-            ambient_loop()
+        if i == SND_BATTLE_STEM {
+            battle_stem_loop()
+        } else if (SND_ANIMAL..SND_ANIMAL + ANIMAL_VOICES)
+            .contains(&i) {
+            let (b, peak, rev) = animal_voice(i - SND_ANIMAL);
+            master(b, peak, rev)
+        } else if (SND_PITCH_VAR..SND_ECHO).contains(&i) {
+            let k = i - SND_PITCH_VAR;
+            let (b, peak, rev) = sfx_samples(PITCH_BASES[k / 2]);
+            let f = if k % 2 == 0 { 0.94 } else { 1.06 };
+            master(pitch_shift(&b, f), peak, rev)
+        } else if (SND_ECHO..SND_COUNT).contains(&i) {
+            let (b, peak, _) = sfx_samples(ECHO_BASES[i - SND_ECHO]);
+            master(echo_tail(&b), peak, 0.70)
+        } else if (SND_MUS_TITLE..=SND_MUS_BOSS).contains(&i) {
+            theme_loop(i - SND_MUS_TITLE)
+        } else if i == SND_LEVELUP {
+            jingle(false)
+        } else if i == SND_JINGLE_WIN {
+            jingle(true)
         } else if (SND_AMB_DAY..=SND_AMB_FALLS).contains(&i) {
             amb_layer(i)
         } else {
@@ -911,10 +1431,29 @@ pub(crate) async fn load_sfx() -> Vec<Option<Sound>> {
 pub(crate) async fn load_one_sfx(i: usize) -> Option<Sound> {
     load_sound_from_bytes(&load_bytes(i)).await.ok()
 }
+thread_local! {
+    static LAST_PITCH: std::cell::Cell<(usize, usize)> =
+        const { std::cell::Cell::new((usize::MAX, 0)) };
+}
 pub(crate) fn play_sfx(sounds: &[Option<Sound>], i: usize, vol: f32) {
+    // varian pitch pra-generate untuk SFX kunci bila sudah
+    // tergenerasi tertunda; belum siap = dasar rekaman/sintesis
+    let i = if PITCH_BASES.contains(&i) {
+        let pick = LAST_PITCH.with(|c| {
+            let (base, last) = c.get();
+            let p = pitch_pick(if base == i { last } else { 9 },
+                               rand::gen_range(0usize, 3));
+            c.set((i, p));
+            p
+        });
+        match pitch_variant_index(i, pick) {
+            Some(v) if sounds.get(v).map_or(false, |s| s.is_some()) => v,
+            _ => i,
+        }
+    } else { i };
     if let Some(Some(snd)) = sounds.get(i) {
         // variasi volume kecil anti repetisi (audio-design)
-        let v = (vol * rand::gen_range(0.92, 1.0)).clamp(0.0, 1.0);
+        let v = (vol * rand::gen_range(0.88, 1.0)).clamp(0.0, 1.0);
         play_sound(snd, PlaySoundParams { looped: false, volume: v });
     }
 }

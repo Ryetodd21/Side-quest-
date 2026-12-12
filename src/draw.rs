@@ -839,7 +839,7 @@ pub(crate) fn button_layout(view_w: f32, s: f32, oy: f32, btn_scale: f32,
 
 // Tombol pojok atas: [Peta, Pengaturan(roda gigi)] di pojok
 // berlawanan panel HP (normal kanan atas, kidal kiri atas).
-// Kidal/FPS/Tombol/Suara/bab hidup di panel Pengaturan;
+// Kidal/FPS/Tombol/Suara/grinding hidup di panel Pengaturan;
 // Peta tetap satu ketuk (sering dipakai, game-ui-ux).
 pub(crate) fn top_corner_layout(view_w: f32, s: f32, oy: f32,
                                 mirror: bool)
@@ -858,11 +858,11 @@ pub(crate) fn top_corner_layout(view_w: f32, s: f32, oy: f32,
     }
 }
 
-// Panel Pengaturan (modal pause lembut): info bab di kepala
+// Panel Pengaturan (modal pause lembut): info grinding di kepala
 // panel + 4 baris Kidal/Tombol/FPS/Suara. Murni, dites layout.
 pub(crate) struct SettingsLayout {
     pub(crate) panel: (f32, f32, f32, f32),
-    pub(crate) rows: [(f32, f32, f32, f32); 4],
+    pub(crate) rows: [(f32, f32, f32, f32); 6],
     pub(crate) close: (f32, f32, f32, f32),
 }
 pub(crate) fn settings_layout(view_w: f32, s: f32, oy: f32)
@@ -870,11 +870,12 @@ pub(crate) fn settings_layout(view_w: f32, s: f32, oy: f32)
     let w = (560.0 * s).min(view_w * s - 24.0 * s);
     let x = (view_w * s - w) / 2.0;
     let y = oy + 56.0 * s;
-    let h = (104.0 + 4.0 * 58.0 + 16.0) * s;
-    let mut rows = [(0.0, 0.0, 0.0, 0.0); 4];
-    for i in 0..4 {
-        rows[i] = (x + 16.0 * s, y + (104.0 + i as f32 * 58.0) * s,
-                   w - 32.0 * s, 52.0 * s);
+    // 6 baris ringkas (46 tinggi, langkah 50): panel muat 640
+    let h = (100.0 + 6.0 * 50.0 + 12.0) * s;
+    let mut rows = [(0.0, 0.0, 0.0, 0.0); 6];
+    for i in 0..6 {
+        rows[i] = (x + 16.0 * s, y + (100.0 + i as f32 * 50.0) * s,
+                   w - 32.0 * s, 46.0 * s);
     }
     SettingsLayout { panel: (x, y, w, h), rows,
         close: (x + w - 52.0 * s, y, 52.0 * s, 52.0 * s) }
@@ -964,8 +965,6 @@ pub(crate) struct TitleLayout {
     pub(crate) minus: (f32, f32, f32, f32),
     pub(crate) plus: (f32, f32, f32, f32),
     pub(crate) random: (f32, f32, f32, f32),
-    pub(crate) yes: (f32, f32, f32, f32),
-    pub(crate) no: (f32, f32, f32, f32),
     pub(crate) seed_panel: (f32, f32, f32, f32), // ketuk = keypad angka
 }
 pub(crate) fn title_layout(w: f32, h: f32, s: f32) -> TitleLayout {
@@ -979,8 +978,6 @@ pub(crate) fn title_layout(w: f32, h: f32, s: f32) -> TitleLayout {
         random: (px + pw * 0.62, py + 14.0 * s, 150.0 * s, 52.0 * s),
         primary: (px + 16.0 * s, py + 82.0 * s, bw, 58.0 * s),
         new_game: (px + 20.0 * s + bw, py + 82.0 * s, bw, 58.0 * s),
-        yes: (w / 2.0 - 250.0 * s, h * 0.52, 240.0 * s, 58.0 * s),
-        no: (w / 2.0 + 10.0 * s, h * 0.52, 240.0 * s, 58.0 * s),
         // area label seed di antara stepper dan tombol Acak
         seed_panel: (px + 76.0 * s, py + 8.0 * s,
                      (pw * 0.62 - 84.0 * s).max(80.0 * s), 64.0 * s),
@@ -1014,8 +1011,9 @@ fn draw_ui_btn(r: (f32, f32, f32, f32), label: &str, s: f32, primary: bool) {
 }
 
 // Layar judul (gambar saja; transisi state tetap di main).
-pub(crate) fn draw_title(atlas: &SpriteAtlas, s: f32, time: f32, has_save: bool,
-                         seed: u64, confirm: bool) {
+pub(crate) fn draw_title(atlas: &SpriteAtlas, s: f32, time: f32,
+                         seed: u64, saved: Option<(i32, u64)>,
+                         confirm_new: bool) {
     for i in 0..10 {
         let f = i as f32 / 10.0;
         draw_rectangle(0.0, screen_height() * f, screen_width(), screen_height() / 10.0 + 1.0,
@@ -1052,7 +1050,7 @@ pub(crate) fn draw_title(atlas: &SpriteAtlas, s: f32, time: f32, has_save: bool,
     draw_text(title, (screen_width() - tw) / 2.0 + 3.0 * s, screen_height() * 0.28 + 3.0 * s,
         76.0 * s, Color::new(0.1, 0.15, 0.4, 0.9));
     draw_text(title, (screen_width() - tw) / 2.0, screen_height() * 0.28, 76.0 * s, WHITE);
-    let sub = "Perjalanan Belajar Kehidupan";
+    let sub = "Grinding Monster Pixel";
     let sw2 = measure_text(sub, None, (30.0 * s) as u16, 1.0).width;
     draw_text(sub, (screen_width() - sw2) / 2.0, screen_height() * 0.28 + 50.0 * s, 30.0 * s,
         Color::new(1.0, 0.92, 0.55, 1.0));
@@ -1086,27 +1084,46 @@ pub(crate) fn draw_title(atlas: &SpriteAtlas, s: f32, time: f32, has_save: bool,
     draw_text(hint, px + pw * 0.33 - hw / 2.0, py + 58.0 * s, 17.0 * s,
         Color::new(0.82, 0.90, 1.0, 1.0));
     draw_ui_btn(lay.random, "Acak", s, false);
-    draw_ui_btn(lay.primary, if has_save { "Lanjut" } else { "Mulai" }, s, true);
-    draw_ui_btn(lay.new_game, "Dunia Baru", s, false);
-    if confirm {
-        draw_rectangle(0.0, 0.0, screen_width(), screen_height(),
-            Color::new(0.02, 0.03, 0.12, 0.72));
-        let cw = 560.0 * s;
-        let cx = (screen_width() - cw) / 2.0;
-        let cy = screen_height() * 0.34;
-        draw_rectangle(cx, cy, cw, 210.0 * s, Color::new(0.05, 0.08, 0.30, 0.97));
-        draw_rectangle_lines(cx, cy, cw, 210.0 * s, 3.0 * s,
-            Color::new(1.0, 0.92, 0.55, 1.0));
-        let lines = ["Mulai dunia baru?",
-            &format!("Seed {} — progres lama akan diganti.", seed)];
-        for (i, l) in lines.iter().enumerate() {
-            let lw = measure_text(l, None, (25.0 * s) as u16, 1.0).width;
-            draw_text(l, (screen_width() - lw) / 2.0,
-                cy + (52.0 + i as f32 * 36.0) * s, 25.0 * s, WHITE);
+    // ada save: Lanjut (utama) + Mulai Baru (konfirmasi timpa);
+    // belum ada: Mulai Grinding + Acak + Mulai seperti dulu
+    // seed pending beda dari save: tombol utama memakai seed
+    // itu (dulu selalu Lanjut = seed pilihan diabaikan)
+    let seed_changed = saved.map_or(false, |(_, sd)| sd != seed);
+    let (primary_label, new_label) = match (saved, confirm_new) {
+        (Some(_), true) => ("Batal", "Ya, Timpa Save"),
+        (Some(_), false) if seed_changed =>
+            ("Mulai Seed Ini", "Lanjut"),
+        (Some(_), false) => ("Lanjut", "Mulai Baru"),
+        (None, _) => ("Mulai Grinding", "Acak + Mulai"),
+    };
+    draw_ui_btn(lay.primary, primary_label, s, true);
+    draw_ui_btn(lay.new_game, new_label, s, false);
+    let note_owned;
+    let note = match (saved, confirm_new) {
+        (Some((lvl, sd)), true) => {
+            note_owned = format!(
+                "Timpa progres Lv{} seed {}? Tidak bisa dibatalkan.", lvl, sd);
+            &note_owned
         }
-        draw_ui_btn(lay.yes, "Ya, mulai baru", s, true);
-        draw_ui_btn(lay.no, "Batal", s, false);
-    }
+        (Some((lvl, sd)), false) if seed_changed => {
+            note_owned = format!(
+                "Seed {} dipilih: Mulai Seed Ini menimpa save Lv{} seed {}",
+                seed, lvl, sd);
+            &note_owned
+        }
+        (Some((lvl, sd)), false) => {
+            note_owned = format!(
+                "Save tersimpan: Lv{} seed {} - autosave tiap 15 dtk", lvl, sd);
+            &note_owned
+        }
+        (None, _) => "Belum ada save: mulai grinding, progres tersimpan otomatis",
+    };
+    let nw = measure_text(note, None, (19.0 * s) as u16, 1.0).width;
+    draw_rectangle((screen_width() - nw) / 2.0 - 12.0 * s,
+        py + 166.0 * s, nw + 24.0 * s, 30.0 * s,
+        Color::new(0.04, 0.07, 0.26, 0.78));
+    draw_text(note, (screen_width() - nw) / 2.0, py + 187.0 * s,
+        19.0 * s, Color::new(1.0, 0.96, 0.75, 1.0));
 }
 
 // Keypad angka seed (game-ui-ux: target sentuh besar >=64 unit

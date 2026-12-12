@@ -4,3 +4,6 @@
 # OGG sumber lokal untuk tools/gen-sfx-data.py; yang ikut repo
 # hanya base64 teksnya di src/sfx_data.rs (snapshot teks)
 /assets/
+# artefak rilis lokal, bukan sumber
+*.apk
+*.tar.gz

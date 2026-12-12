@@ -1,8 +1,10 @@
-// Renderer 3D Fase 3 (Opsi A, arahan user: "seperti Minecraft
-// tapi versi RPG yang lebih banyak pixel"): dunia voxel/blocky
-// asli dari grid PCG yang sama, tekstur atlas pixel Fase 2
-// (nearest, texel chunky), karakter voxel 3D kotak pixel. Logika game tetap 2D di bidang tanah; modul ini hanya
-// menggambar. Kamera miring top-down ~55 derajat tanpa orbit
+// Renderer 3D (Opsi A, arahan user: "seperti Minecraft tapi
+// versi RPG yang lebih banyak pixel"): dunia voxel/blocky dari
+// grid PCG + heightfield elevasi nyata, tekstur atlas pixel
+// (nearest, texel chunky), karakter voxel 3D kotak pixel.
+// Logika game 2D di bidang tanah + slope; modul ini menggambar.
+// Kamera rendah ~39 derajat tanpa orbit (revisi 2026-12-12:
+// dulu 55 derajat terasa terlalu tinggi/top-down)
 // (camera-systems: smoothing eksponensial sudah di player.cam,
 // look-ahead + clamp di update; di sini fokus dibaca apa adanya).
 // Chunk 32x32 m dibangun sekali lalu di-cache (performance:
@@ -13,8 +15,8 @@ use macroquad::miniquad::{BlendFactor, BlendState, BlendValue, CullFace, Equatio
 use std::collections::HashMap;
 
 pub(crate) const CHUNK: i32 = 32; // meter per sisi chunk
-const FOG_NEAR: f32 = 34.0;
-const FOG_FAR: f32 = 74.0;
+const FOG_NEAR: f32 = 30.0;
+const FOG_FAR: f32 = 68.0;
 // Kapasitas batch macroquad (Conf di main.rs memakai konstanta
 // ini): default macroquad 10000 vertex / 5000 indeks MEMOTONG
 // mesh chunk (~6700 vertex / ~10000 indeks) di tengah jalan --
@@ -24,9 +26,13 @@ const FOG_FAR: f32 = 74.0;
 // tidak wrap; indeks cukup untuk rasio quad 6 indeks/4 vertex.
 pub(crate) const BATCH_VERT_CAP: usize = 60_000;
 pub(crate) const BATCH_INDEX_CAP: usize = 100_000;
-pub(crate) const CAM_H: f32 = 21.0;
-pub(crate) const CAM_BACK: f32 = 14.5;
-pub(crate) const CAM_FOVY: f32 = 48.0;
+// kamera sebelum: H21/BACK14,5/FOV48 = pitch 55,4 derajat,
+// jarak 25,5 m. Sesudah: H13,8/BACK16,8/FOV43 = pitch 39,4
+// derajat, jarak 21,7 m: karakter/bangunan ~1,25x lebih besar
+// di layar, horizon/langit + siluet gunung terlihat.
+pub(crate) const CAM_H: f32 = 13.8;
+pub(crate) const CAM_BACK: f32 = 16.8;
+pub(crate) const CAM_FOVY: f32 = 43.0;
 // jangkauan tanah terlihat dari fokus (meter): (setengah lebar
 // sudut atas, utara, selatan) untuk aspect layar tertentu.
 // Murni, dites: cakupan chunk radius 1 (min 32 m segala arah)
@@ -59,11 +65,15 @@ pub(crate) struct MeshData {
 struct B {
     v: Vec<Vertex>,
     i: Vec<u16>,
+    // offset elevasi aktif: semua geometri relatif tanah tile/
+    // entitas digeser setinggi heightfield tanpa menulis ulang
+    // tiap literal y. Wajib direset pemakai sesudah objeknya.
+    y_off: f32,
 }
 
 impl B {
-    fn new() -> B { B { v: Vec::new(), i: Vec::new() } }
-    fn clear(&mut self) { self.v.clear(); self.i.clear(); }
+    fn new() -> B { B { v: Vec::new(), i: Vec::new(), y_off: 0.0 } }
+    fn clear(&mut self) { self.v.clear(); self.i.clear(); self.y_off = 0.0; }
     // quad 4 sudut urutan melingkar; uv sel atlas (flip = cermin
     // horizontal untuk hadap kiri billboard)
     fn quad(&mut self, p: [Vec3; 4], cell: usize, tint: Color) {
@@ -71,20 +81,26 @@ impl B {
     }
     fn quad_uv(&mut self, p: [Vec3; 4], uv: (f32, f32, f32, f32),
                tint: Color) {
+        // cap batch 60k (< u16): lewati quad ekor daripada
+        // batch macroquad memotong mesh di tengah
+        if self.v.len() + 4 > BATCH_VERT_CAP { return; }
         let base = self.v.len() as u16;
         let uvs = [(uv.0, uv.3), (uv.2, uv.3), (uv.2, uv.1), (uv.0, uv.1)];
         for k in 0..4 {
-            self.v.push(Vertex::new2(p[k], vec2(uvs[k].0, uvs[k].1), tint));
+            let q = vec3(p[k].x, p[k].y + self.y_off, p[k].z);
+            self.v.push(Vertex::new2(q, vec2(uvs[k].0, uvs[k].1), tint));
         }
         self.i.extend_from_slice(&[base, base + 1, base + 2,
                                    base, base + 2, base + 3]);
     }
     fn tri(&mut self, p: [Vec3; 3], cell: usize, tint: Color) {
+        if self.v.len() + 3 > BATCH_VERT_CAP { return; }
         let base = self.v.len() as u16;
         let uv = cell_uv(cell);
         let uvs = [(uv.0, uv.3), (uv.2, uv.3), ((uv.0 + uv.2) * 0.5, uv.1)];
         for k in 0..3 {
-            self.v.push(Vertex::new2(p[k], vec2(uvs[k].0, uvs[k].1), tint));
+            let q = vec3(p[k].x, p[k].y + self.y_off, p[k].z);
+            self.v.push(Vertex::new2(q, vec2(uvs[k].0, uvs[k].1), tint));
         }
         self.i.extend_from_slice(&[base, base + 1, base + 2]);
     }
@@ -253,50 +269,18 @@ fn edge_strips(b: &mut B, w: &PcgWorld, tx: i32, ty: i32) {
                cell, shade(WHITE, 0.96));
     }
 }
-// tinggi gunung voxel: biome + massa tetangga batu (punggung
-// gunung menjulang, singkapan tunggal rendah). Murni/dites.
-// noise lattice halus deterministik: nilai hash di grid kasar
-// diinterpolasi smoothstep -> punggungan kontinu dengan
-// puncak dan pelana, bukan tinggi acak per tile (AI slop).
-fn lattice(tx: i32, ty: i32, scale: i32) -> f32 {
-    let (gx, gy) = (tx.div_euclid(scale), ty.div_euclid(scale));
-    let (fx, fy) = ((tx.rem_euclid(scale)) as f32 / scale as f32,
-                    (ty.rem_euclid(scale)) as f32 / scale as f32);
-    let sm = |t: f32| t * t * (3.0 - 2.0 * t);
-    let v = |x: i32, y: i32| (hash2(x * 31 + scale, y * 17 - scale)
-        % 1000) as f32 / 1000.0;
-    let (a, b, c, d) = (v(gx, gy), v(gx + 1, gy),
-                        v(gx, gy + 1), v(gx + 1, gy + 1));
-    a + (b - a) * sm(fx) + (c - a) * sm(fy)
-        + (a - b - c + d) * sm(fx) * sm(fy)
-}
 pub(crate) fn rock_height(w: &PcgWorld, tx: i32, ty: i32) -> f32 {
-    let biome = w.biome_at(tx, ty);
-    let mass = [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1),
-                (1, 1), (-1, 1), (1, -1)].iter()
-        .filter(|&&(dx, dy)| w.tile(tx + dx, ty + dy) == TK_ROCK)
-        .count() as f32;
-    // dua oktaf: massa punggungan 30 m + detail lereng 9 m;
-    // kuadrat menajamkan puncak, pelana tetap rendah
-    let ridge = lattice(tx, ty, 30);
-    let detail = lattice(tx, ty, 9);
-    // biome = pengali massa, bukan tangga base: batas biome
-    // tidak melompat (punggungan kontinu dites)
-    let (base, mul) = match biome as u8 {
-        BI_PUNCAK => (1.5, 1.3), BI_GUNUNG => (1.2, 1.12),
-        BI_PINUS => (1.0, 1.0), _ => (0.8, 0.85),
-    };
-    let h = base + (ridge * ridge * 5.2 + detail * 0.7) * mul
-        + mass * 0.18;
-    // teras voxel disengaja: langkah 0,45 m, bukan noise halus
-    (h / 0.45).round() * 0.45
+    // elevasi nyata heightfield PCG (dulu dekorasi terpisah:
+    // gunung terlihat tinggi tapi dunia datar + tidak bisa
+    // dinaiki). Kini permukaan batu = tanah yang diinjak.
+    w.height_at(tx, ty)
 }
-// sel muka gunung menurut ketinggian: puncak terang, tebing
+// sel muka tebing menurut ketinggian absolut: puncak terang,
 // strata, band vegetasi, scree kaki (preview profil Codixel)
 pub(crate) fn cliff_cell(hgt: f32, edge: bool) -> usize {
-    if hgt > 5.4 { TX_PEAK }
-    else if hgt > 3.4 { TX_CLIFF }
-    else if hgt > 1.9 { TX_CLIFF_VEG }
+    if hgt > 11.0 { TX_PEAK }
+    else if hgt > 7.0 { TX_CLIFF }
+    else if hgt > 4.0 { TX_CLIFF_VEG }
     else if edge { TX_SCREE } else { TX_CLIFF_VEG }
 }
 
@@ -315,7 +299,8 @@ pub(crate) const SP_BANYAN: u8 = 5;
 pub(crate) const SP_RAIN: u8 = 6;
 pub(crate) const SP_COCONUT: u8 = 7;
 
-pub(crate) fn tree_species(w: &PcgWorld, tx: i32, ty: i32) -> u8 {
+pub(crate) fn tree_species(w: &PcgWorld, shops: &[Building],
+                           tx: i32, ty: i32) -> u8 {
     let biome = w.biome_at(tx, ty);
     let h = hash2(tx, ty);
     let stand = hash2(tx.div_euclid(24), ty.div_euclid(24)) % 100;
@@ -353,7 +338,7 @@ pub(crate) fn tree_species(w: &PcgWorld, tx: i32, ty: i32) -> u8 {
             if in_node && h % 53 == 0 { SP_BANYAN }
             else if in_node {
                 let kind = node_at(w, tx, ty)
-                    .map(|i| village_kind(w, i, &[]));
+                    .map(|i| village_kind(w, i, shops));
                 match kind {
                     Some(VK_NELAYAN) if h % 3 == 0 => SP_COCONUT,
                     Some(VK_NELAYAN) if h % 3 == 1 && near_water => SP_BAMBOO,
@@ -378,13 +363,14 @@ pub(crate) fn tree_species(w: &PcgWorld, tx: i32, ty: i32) -> u8 {
 // pinus bertingkat, mangga bulat lebar, beringin akar gantung,
 // trembesi payung datar, kelapa pelepah). Tinggi 5-11 m:
 // pohon lebih tinggi dari rumah (permintaan user), orang 1,7 m.
-fn tree(b: &mut B, w: &PcgWorld, tx: i32, ty: i32) {
+fn tree(b: &mut B, w: &PcgWorld, shops: &[Building],
+        tx: i32, ty: i32) {
     let h = hash2(tx, ty);
     let biome = w.biome_at(tx, ty);
     let (cx, cz) = (tx as f32 + 0.5, ty as f32 + 0.5);
     let v = (h % 5) as f32 * 0.22; // variasi tinggi deterministik
     b.contact(cx, cz, 1.15, 0.85);
-    match tree_species(w, tx, ty) {
+    match tree_species(w, shops, tx, ty) {
         SP_BAMBOO => {
             // rumpun 5 batang beruas menjulang 7-9 m + daun
             // bidang silang alpha di pucuk tiap batang
@@ -551,7 +537,7 @@ fn building(b: &mut B, bd: &Building, is_shop: bool) {
     };
     let wh = bd.wall_h;
     // fondasi batu menonjol 0,08 m
-    b.cube(x0 - 0.08, 0.0, z0 - 0.08, x1 + 0.08, 0.38, z1 + 0.08,
+    b.cube(x0 - 0.08, -1.2, z0 - 0.08, x1 + 0.08, 0.38, z1 + 0.08,
            TX_STONE, WHITE);
     // dinding: kotak utuh, tekstur direntangkan per sisi; segmen
     // per meter hanya muka selatan (yang dibaca pemain) supaya
@@ -607,14 +593,15 @@ fn building(b: &mut B, bd: &Building, is_shop: bool) {
         // atas pintu + dua pilar kayu (siluet rumah desa)
         if hash2(bd.x, bd.y) % 3 != 0 {
             let dcx0 = x0 + bd.w as f32 / 2.0;
-            b.quad([vec3(dcx0 - 1.35, 2.28, z1 + 1.0),
-                    vec3(dcx0 + 1.35, 2.28, z1 + 1.0),
-                    vec3(dcx0 + 1.35, 2.72, z1),
-                    vec3(dcx0 - 1.35, 2.72, z1)],
+            let pw = (bd.w as f32 / 4.0).clamp(1.35, 2.3);
+            b.quad([vec3(dcx0 - pw, 2.42, z1 + 1.15),
+                    vec3(dcx0 + pw, 2.42, z1 + 1.15),
+                    vec3(dcx0 + pw, 2.90, z1),
+                    vec3(dcx0 - pw, 2.90, z1)],
                    roof_cell, shade(WHITE, 0.96));
-            for px in [dcx0 - 1.22, dcx0 + 1.08] {
-                b.cube(px, 0.0, z1 + 0.82, px + 0.14, 2.3,
-                       z1 + 0.96, TX_WOOD, WHITE);
+            for px in [dcx0 - pw + 0.13, dcx0 + pw - 0.27] {
+                b.cube(px, 0.0, z1 + 0.95, px + 0.16, 2.45,
+                       z1 + 1.11, TX_WOOD, WHITE);
             }
         }
     }
@@ -625,11 +612,12 @@ fn building(b: &mut B, bd: &Building, is_shop: bool) {
                 vec3(dcx + 0.8, 2.05, z1 + 0.03), vec3(dcx - 0.8, 2.05, z1 + 0.03)],
                TX_WOOD, Color::new(0.82, 0.78, 0.72, 1.0));
     } else {
-        b.quad([vec3(dcx - 0.47, 0.0, z1 + 0.03), vec3(dcx + 0.47, 0.0, z1 + 0.03),
-                vec3(dcx + 0.47, 2.0, z1 + 0.03), vec3(dcx - 0.47, 2.0, z1 + 0.03)],
+        // pintu ganda lebar sebanding fasad besar
+        b.quad([vec3(dcx - 0.78, 0.0, z1 + 0.03), vec3(dcx + 0.78, 0.0, z1 + 0.03),
+                vec3(dcx + 0.78, 2.28, z1 + 0.03), vec3(dcx - 0.78, 2.28, z1 + 0.03)],
                TX_DOOR, WHITE);
-        // undakan batu
-        b.cube(dcx - 0.7, 0.0, z1, dcx + 0.7, 0.14, z1 + 0.45,
+        // undakan batu lebar
+        b.cube(dcx - 1.05, 0.0, z1, dcx + 1.05, 0.16, z1 + 0.55,
                TX_STONE, WHITE);
     }
     // jendela muka selatan tiap ~2 m, dua baris gedung dua lantai
@@ -854,15 +842,49 @@ fn lamp(b: &mut B, x: f32, z: f32) {
     b.cube(x - 0.24, 3.0, z - 0.24, x + 0.38, 3.16, z + 0.38,
            TX_ROOF_BROWN, WHITE);
 }
+// predikat lampu bersama chunk + FX malam: satu aturan
+// penempatan, api/pijar tidak melayang tanpa tiang. Kembalikan
+// offset tiang di tile. Tiga sumber: gang tepi, plaza tepi,
+// aspal berirama 24 m.
+pub(crate) fn lamp_at(w: &PcgWorld, tx: i32, ty: i32)
+    -> Option<(f32, f32)> {
+    match w.tile(tx, ty) {
+        TK_PATH => {
+            let edge = [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                .iter().any(|&(dx, dy)| !matches!(
+                    w.tile(tx + dx, ty + dy), TK_PATH | TK_PLAZA));
+            (edge && hash2(tx * 7 + 3, ty * 11 + 5) % 43 == 0)
+                .then_some((0.08, 0.08))
+        }
+        TK_PLAZA => {
+            let edge = [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                .iter().any(|&(dx, dy)|
+                    w.tile(tx + dx, ty + dy) != TK_PLAZA);
+            (edge && hash2(tx * 13 + 1, ty * 17 + 9) % 31 == 1)
+                .then_some((0.43, 0.43))
+        }
+        TK_ROAD => {
+            let edge = [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                .iter().any(|&(dx, dy)|
+                    w.tile(tx + dx, ty + dy) != TK_ROAD);
+            (edge && (tx + ty).rem_euclid(24) == 0)
+                .then_some((0.15, 0.15))
+        }
+        _ => None,
+    }
+}
 // prop gang desa: lampu/papan arah/sumur hanya di tile tepi
 // gang (level-design: tengah jalur tetap bersih dilewati,
 // prop membingkai jalan, bukan menghalangi golden path)
-fn prop_path(b: &mut B, tx: i32, ty: i32, edge: bool) {
+fn prop_path(b: &mut B, w: &PcgWorld, tx: i32, ty: i32,
+             edge: bool) {
     if !edge { return; }
     let h = hash2(tx * 7 + 3, ty * 11 + 5);
     let (x, z) = (tx as f32, ty as f32);
     match h % 43 {
-        0 => lamp(b, x + 0.08, z + 0.08),
+        0 => if let Some((ox, oz)) = lamp_at(w, tx, ty) {
+            lamp(b, x + ox, z + oz);
+        },
         1 => { // papan arah persimpangan
             b.cube(x + 0.44, 0.0, z + 0.44, x + 0.56, 1.5, z + 0.56,
                    TX_WOOD, WHITE);
@@ -951,7 +973,8 @@ fn village_prop(b: &mut B, w: &PcgWorld, shops: &[Building],
         _ => {}
     }
 }
-fn prop_plaza(b: &mut B, tx: i32, ty: i32, edge: bool) {
+fn prop_plaza(b: &mut B, w: &PcgWorld, tx: i32, ty: i32,
+              edge: bool) {
     // lapak/lampu/peti hanya membingkai tepi plaza; tengah
     // alun-alun/pasar terbuka untuk gerak + label POI
     if !edge { return; }
@@ -977,7 +1000,9 @@ fn prop_plaza(b: &mut B, tx: i32, ty: i32, edge: bool) {
                         0.36, TX_WALL_WHITE, gc);
             }
         }
-        1 => lamp(b, x + 0.43, z + 0.43),
+        1 => if let Some((ox, oz)) = lamp_at(w, tx, ty) {
+            lamp(b, x + ox, z + oz);
+        },
         2 => { // peti + bangku plaza
             b.cube(x + 0.15, 0.0, z + 0.3, x + 0.8, 0.62, z + 0.95,
                    TX_WOOD, WHITE);
@@ -1101,13 +1126,14 @@ pub(crate) struct PersonPose {
     pub(crate) time: f32, pub(crate) talk: bool,
     pub(crate) bow_draw: f32, pub(crate) jump: f32, // tinggi m
     pub(crate) speed: f32, // 0..1 amplitudo ayunan jalan/lari
+    pub(crate) ground_off: f32, // dek perahu di atas permukaan air
 }
 impl Default for PersonPose {
     fn default() -> Self {
         PersonPose { walk: 0.0, moving: false, atk: -1.0, skill: -1.0,
                      guard: false, dash: false, hurt: 0.0, work: 0,
                      time: 0.0, talk: false, bow_draw: 0.0,
-                     jump: 0.0, speed: 0.5 }
+                     jump: 0.0, speed: 0.5, ground_off: 0.0 }
     }
 }
 // kotak 8 sudut (atas 4, bawah 4) untuk anggota badan miring
@@ -1162,6 +1188,8 @@ fn limb(b: &mut B, joint: Vec3, side: Vec2, fwd: Vec2, ang: f32,
 fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
                            style: PersonStyle, pose: PersonPose,
                            scale: f32, alpha: f32) {
+    // kaki di elevasi tanah tile (interior rata 0)
+    bt.y_off = ground_y(pos) + pose.ground_off;
     let d = dir.normalize_or_zero();
     let d = if d == Vec2::ZERO { vec2(0.0, 1.0) } else { d };
     let side = vec2(-d.y, d.x);
@@ -1493,6 +1521,7 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
         }
         _ => {}
     }
+    bt.y_off = 0.0;
 }
 // mesh orang voxel murni untuk tes (tanpa GPU)
 #[cfg(test)]
@@ -1500,7 +1529,8 @@ pub(crate) fn person_mesh() -> MeshData {
     let mut b = B::new();
     voxel_person(&mut b, vec2(0.0, 0.0), vec2(0.0, 1.0),
                  hero_style(0, 0),
-                 PersonPose { time: 1.0, ..Default::default() },
+                 PersonPose { time: 1.0, ground_off: -ground_y(vec2(0.0, 0.0)),
+                              ..Default::default() },
                  1.0, 1.0);
     MeshData { vertices: b.v, indices: b.i }
 }
@@ -1509,6 +1539,57 @@ pub(crate) fn person_mesh() -> MeshData {
 // edits = lubang galian; shops = warung (tenda). Bangunan dibangun
 // chunk pemilik tile asal supaya tidak dobel; radius gambar 1
 // chunk menutup bangunan lebar yang menyeberang batas chunk.
+// muka tebing/teras/bank sungai: sisi tile ke tetangga yang
+// permukaannya lebih rendah (hidden-face culling: hanya sisi
+// yang terlihat). Sel strata menurut ketinggian, pasir di tepi
+// air, tanah di teras kecil sawah/jalan.
+fn terrain_sides(b: &mut B, w: &PcgWorld, tx: i32, ty: i32) {
+    let h = w.height_at(tx, ty);
+    let (x, z) = (tx as f32, ty as f32);
+    for (dx, dy) in [(0, 1), (0, -1), (1, 0), (-1, 0)] {
+        let (nx, ny) = (tx + dx, ty + dy);
+        let nh = w.surf_y(nx, ny);
+        if h - nh < 0.05 { continue; }
+        let lo = nh - h; // relatif y_off = h
+        let cell = if w.tile(nx, ny) == TK_WATER {
+            if w.biome_at(nx, ny) == BI_LAUT as usize { TX_SAND }
+            else { TX_DIRT }
+        } else if h - nh <= 0.95 {
+            TX_DIRT // teras/ramp kecil
+        } else {
+            cliff_cell(h, true)
+        };
+        let tint = shade(WHITE, match (dx, dy) {
+            (0, 1) => 0.94, (0, -1) => 0.62,
+            (1, 0) => 0.78, _ => 0.70,
+        });
+        let p = match (dx, dy) {
+            (0, 1) => [vec3(x, lo, z + 1.0), vec3(x + 1.0, lo, z + 1.0),
+                       vec3(x + 1.0, 0.0, z + 1.0), vec3(x, 0.0, z + 1.0)],
+            (0, -1) => [vec3(x + 1.0, lo, z), vec3(x, lo, z),
+                        vec3(x, 0.0, z), vec3(x + 1.0, 0.0, z)],
+            (1, 0) => [vec3(x + 1.0, lo, z + 1.0), vec3(x + 1.0, lo, z),
+                       vec3(x + 1.0, 0.0, z), vec3(x + 1.0, 0.0, z + 1.0)],
+            _ => [vec3(x, lo, z), vec3(x, lo, z + 1.0),
+                  vec3(x, 0.0, z + 1.0), vec3(x, 0.0, z)],
+        };
+        b.quad(p, cell, tint);
+    }
+}
+// Urutan bangun chunk terlihat: terdekat dari fokus dulu,
+// deterministik. Dipakai budget bangun per frame supaya
+// teleport/fast-travel (20 chunk basi sekaligus) tidak jadi
+// satu hitch besar; chunk tepi menyusul frame berikutnya,
+// chunk basi bermesh lama tetap digambar apa adanya.
+pub(crate) fn chunk_build_order(fcx: i32, fcy: i32) -> Vec<(i32, i32)> {
+    let mut v: Vec<(i32, i32)> = (fcy - 2..=fcy + 1)
+        .flat_map(|cy| (fcx - 2..=fcx + 2).map(move |cx| (cx, cy)))
+        .collect();
+    v.sort_by_key(|&(cx, cy)| {
+        ((cx - fcx).pow(2) + (cy - fcy).pow(2), cy, cx)
+    });
+    v
+}
 pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                           shops: &[Building], cx: i32, cy: i32) -> MeshData {
     let mut b = B::new();
@@ -1519,6 +1600,10 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
             let biome = w.biome_at(tx, ty);
             let (gcell, gtint) = ground_cell(biome, tx, ty);
             let dug = edits.contains(&(tx, ty));
+            // semua geometri tile relatif elevasi tanahnya
+            let hgt = w.height_at(tx, ty);
+            b.y_off = if kind == TK_WATER { w.water_y(tx, ty) }
+                      else { hgt };
             match kind {
                 TK_WATER => {
                     // laut selatan: pita kedalaman pixel dangkal
@@ -1533,31 +1618,14 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                     } else {
                         Color::new(0.28, 0.55, 1.15, 1.0) // dalam
                     };
-                    b.top(tx, ty, -0.28, TX_WATER, wtint);
+                    b.top(tx, ty, 0.0, TX_WATER, wtint);
                     // kilau air voxel jarang: permukaan terbaca air,
                     // bukan bidang biru datar seperti langit
                     if hash2(tx, ty) % 13 == 0 {
                         let (x, z) = (tx as f32 + 0.25, ty as f32 + 0.4);
-                        b.cube(x, -0.24, z, x + 0.5, -0.18, z + 0.14,
+                        b.cube(x, 0.04, z, x + 0.5, 0.10, z + 0.14,
                                TX_WALL_WHITE,
                                Color::new(1.5, 1.8, 2.1, 1.0));
-                    }
-                    // tepi pasir + dinding tanah di sisi darat
-                    for (dx, dy) in [(0, -1), (0, 1), (-1, 0), (1, 0)] {
-                        if w.tile(tx + dx, ty + dy) != TK_WATER {
-                            let (x, z) = (tx as f32, ty as f32);
-                            let p = match (dx, dy) {
-                                (0, -1) => [vec3(x, -0.28, z), vec3(x + 1.0, -0.28, z),
-                                            vec3(x + 1.0, 0.0, z), vec3(x, 0.0, z)],
-                                (0, 1) => [vec3(x + 1.0, -0.28, z + 1.0), vec3(x, -0.28, z + 1.0),
-                                           vec3(x, 0.0, z + 1.0), vec3(x + 1.0, 0.0, z + 1.0)],
-                                (-1, 0) => [vec3(x, -0.28, z + 1.0), vec3(x, -0.28, z),
-                                            vec3(x, 0.0, z), vec3(x, 0.0, z + 1.0)],
-                                _ => [vec3(x + 1.0, -0.28, z), vec3(x + 1.0, -0.28, z + 1.0),
-                                      vec3(x + 1.0, 0.0, z + 1.0), vec3(x + 1.0, 0.0, z)],
-                            };
-                            b.quad(p, TX_SAND, shade(WHITE, 0.88));
-                        }
                     }
                 }
                 TK_ROAD => {
@@ -1569,8 +1637,8 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                         || (w.tile(tx - 1, ty) == TK_WATER
                             && w.tile(tx + 1, ty) == TK_WATER);
                     if bridge {
-                        b.cube(tx as f32, -0.05, ty as f32,
-                               tx as f32 + 1.0, 0.16, ty as f32 + 1.0,
+                        b.cube(tx as f32, -0.55, ty as f32,
+                               tx as f32 + 1.0, 0.02, ty as f32 + 1.0,
                                TX_WOOD, WHITE);
                     } else {
                         b.top(tx, ty, 0.02, TX_ASPHALT, WHITE);
@@ -1601,12 +1669,9 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                         }
                         // lampu jalan berirama tetap tiap 24 m di
                         // tepi aspal (membingkai jalan, bukan acak)
-                        let road_edge = [(1, 0), (-1, 0), (0, 1), (0, -1)]
-                            .iter().any(|&(dx, dy)|
-                                w.tile(tx + dx, ty + dy) != TK_ROAD);
-                        if road_edge
-                            && (tx + ty).rem_euclid(24) == 0 {
-                            lamp(&mut b, tx as f32 + 0.15, ty as f32 + 0.15);
+                        if let Some((ox, oz)) = lamp_at(w, tx, ty) {
+                            lamp(&mut b, tx as f32 + ox,
+                                 ty as f32 + oz);
                         }
                     }
                 }
@@ -1614,14 +1679,15 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                     // dermaga di atas laut: dek kayu terangkat +
                     // tiang pancang, bukan tanah melayang di air
                     if crate::pcg::is_sea(w.seed, tx, ty) {
-                        b.cube(tx as f32, 0.18, ty as f32,
-                               tx as f32 + 1.0, 0.34, ty as f32 + 1.0,
+                        b.cube(tx as f32, -0.16, ty as f32,
+                               tx as f32 + 1.0, 0.0, ty as f32 + 1.0,
                                TX_WOOD, WHITE);
                         if (tx + ty).rem_euclid(4) == 0 {
-                            b.cube(tx as f32 + 0.4, -0.3, ty as f32 + 0.4,
-                                   tx as f32 + 0.6, 0.18, ty as f32 + 0.6,
+                            b.cube(tx as f32 + 0.4, -0.85, ty as f32 + 0.4,
+                                   tx as f32 + 0.6, -0.16, ty as f32 + 0.6,
                                    TX_WOOD, shade(WHITE, 0.7));
                         }
+                        terrain_sides(&mut b, w, tx, ty);
                         continue;
                     }
                     // jalur desa: tanah dengan jejak aus di tengah
@@ -1648,7 +1714,7 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                         .iter().any(|&(dx, dy)| !matches!(
                             w.tile(tx + dx, ty + dy),
                             TK_PATH | TK_PLAZA));
-                    prop_path(&mut b, tx, ty, edge);
+                    prop_path(&mut b, w, tx, ty, edge);
                     if edge { village_prop(&mut b, w, shops, tx, ty); }
                 }
                 TK_PLAZA => {
@@ -1665,7 +1731,7 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                     let edge = [(1, 0), (-1, 0), (0, 1), (0, -1)]
                         .iter().any(|&(dx, dy)|
                             w.tile(tx + dx, ty + dy) != TK_PLAZA);
-                    prop_plaza(&mut b, tx, ty, edge);
+                    prop_plaza(&mut b, w, tx, ty, edge);
                     if edge { village_prop(&mut b, w, shops, tx, ty); }
                 }
                 TK_FIELD => {
@@ -1688,67 +1754,55 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                     }
                 }
                 TK_ROCK => {
-                    // gunung voxel pixel: blok tebing berstrata,
-                    // tinggi dari massa punggungan (rock_height),
-                    // sisi menempel batu sama/lebih tinggi di-cull
-                    let hgt = rock_height(w, tx, ty);
-                    let side = |dx: i32, dy: i32| {
-                        w.tile(tx + dx, ty + dy) != TK_ROCK
-                            || rock_height(w, tx + dx, ty + dy)
-                                < hgt - 0.01
-                    };
+                    // permukaan batu = tanah heightfield yang
+                    // bisa dinaiki; muka tebing digambar
+                    // terrain_sides ke tetangga lebih rendah
                     let mist = if biome == 3 {
                         Color::new(1.14, 1.18, 1.24, 1.0)
                     } else { WHITE };
-                    let edge = side(0, 1) || side(1, 0) || side(-1, 0);
-                    let face = cliff_cell(hgt, edge);
-                    let top = if hgt > 5.4 { TX_PEAK }
-                        else if hgt > 2.6 { TX_ROCK }
+                    let top = if hgt > 11.0 { TX_PEAK }
+                        else if hgt > 5.0 { TX_ROCK }
                         else { TX_GRASS_DARK };
-                    b.bx_faces(tx as f32, -0.2, ty as f32,
-                               tx as f32 + 1.0, hgt, ty as f32 + 1.0,
-                               [top, face, face, face, face, face],
-                               mist,
-                               [true, side(0, 1), side(0, -1),
-                                side(1, 0), side(-1, 0)]);
+                    b.top(tx, ty, 0.0, top, mist);
                     // pinus siluet di bahu vegetasi (landmark)
-                    if (2.0..3.6).contains(&hgt)
+                    if (4.0..8.0).contains(&hgt)
                         && hash2(tx, ty) % 11 == 0 {
                         let (cx, cz) = (tx as f32 + 0.5, ty as f32 + 0.5);
-                        b.cube(cx - 0.09, hgt, cz - 0.09, cx + 0.09,
-                               hgt + 0.8, cz + 0.09, TX_WOOD, WHITE);
+                        b.cube(cx - 0.09, 0.0, cz - 0.09, cx + 0.09,
+                               0.8, cz + 0.09, TX_WOOD, WHITE);
                         for i in 0..3 {
                             let f = i as f32;
                             let wdt = 0.62 - f * 0.17;
-                            b.cube(cx - wdt, hgt + 0.55 + f * 0.5,
+                            b.cube(cx - wdt, 0.55 + f * 0.5,
                                    cz - wdt, cx + wdt,
-                                   hgt + 1.05 + f * 0.5, cz + wdt,
+                                   1.05 + f * 0.5, cz + wdt,
                                    TX_PINE_LEAF, mist);
                         }
                     }
                     // air terjun: muka selatan tebing berbatasan
-                    // air -> kolom garis air + buih di kaki
-                    if w.tile(tx, ty + 1) == TK_WATER && hgt > 1.6 {
+                    // air lebih rendah -> kolom jatuh + buih kaki
+                    if w.tile(tx, ty + 1) == TK_WATER
+                        && hgt - w.water_y(tx, ty + 1) > 1.6 {
+                        let wy = w.water_y(tx, ty + 1) - hgt;
                         let (x, z) = (tx as f32, ty as f32 + 1.0);
-                        b.quad([vec3(x + 0.14, -0.2, z + 0.03),
-                                vec3(x + 0.86, -0.2, z + 0.03),
-                                vec3(x + 0.86, hgt - 0.25, z + 0.03),
-                                vec3(x + 0.14, hgt - 0.25, z + 0.03)],
+                        b.quad([vec3(x + 0.14, wy, z + 0.03),
+                                vec3(x + 0.86, wy, z + 0.03),
+                                vec3(x + 0.86, -0.25, z + 0.03),
+                                vec3(x + 0.14, -0.25, z + 0.03)],
                                TX_FALLS, WHITE);
-                        b.cube(x + 0.1, -0.26, z + 0.05, x + 0.9,
-                               -0.1, z + 0.55, TX_WALL_WHITE,
+                        b.cube(x + 0.1, wy, z + 0.05, x + 0.9,
+                               wy + 0.16, z + 0.55, TX_WALL_WHITE,
                                Color::new(1.35, 1.55, 1.7, 1.0));
                     }
-                    // pinus/rumput di bahu gunung rendah jarang
-                    if hgt < 2.4 && hash2(tx, ty) % 6 == 0 {
-                        b.cross(tx as f32 + 0.5, hgt,
+                    if hgt < 5.0 && hash2(tx, ty) % 6 == 0 {
+                        b.cross(tx as f32 + 0.5, 0.0,
                                 ty as f32 + 0.5, 0.8, 0.7,
                                 TX_TUFT, WHITE);
                     }
                 }
                 TK_TREE => {
                     b.top(tx, ty, 0.0, gcell, gtint);
-                    tree(&mut b, w, tx, ty);
+                    tree(&mut b, w, shops, tx, ty);
                 }
                 TK_FENCE => {
                     b.top(tx, ty, 0.0, gcell, gtint);
@@ -1854,13 +1908,22 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                     }
                 }
             }
+            if kind != TK_WATER {
+                terrain_sides(&mut b, w, tx, ty);
+            }
         }
     }
+    b.y_off = 0.0;
     for bd in &w.buildings {
-        if bd.x.div_euclid(CHUNK) == cx && bd.y.div_euclid(CHUNK) == cy {
+        // chunk pusat: bangunan besar 28 m tetap tergambar saat
+        // tepinya terlihat (sudut barat laut terlalu jauh)
+        if (bd.x + bd.w / 2).div_euclid(CHUNK) == cx
+            && (bd.y + bd.h / 2).div_euclid(CHUNK) == cy {
+            b.y_off = w.height_at(bd.x + bd.w / 2, bd.y + bd.h / 2);
             building(&mut b, bd, shops.contains(bd));
         }
     }
+    b.y_off = 0.0;
     // gerbang masuk desa di tile tiba: dua tiang + spanduk
     // warna identitas (landmark level-design, tidak memblokir:
     // tiang di tepi tile, tengah jalan bebas)
@@ -1870,6 +1933,7 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
             continue;
         }
         let (x, z) = (ax as f32, ay as f32);
+        b.y_off = w.height_at(ax, ay);
         let col = village_color(village_kind(w, i, shops));
         for px in [x - 1.6, x + 2.4] {
             b.cube(px, 0.0, z + 0.4, px + 0.22, 3.4, z + 0.62,
@@ -1890,6 +1954,7 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
             continue;
         }
         let (x, z) = (ix as f32 + 0.5, iy as f32 + 0.5);
+        b.y_off = w.height_at(ix, iy);
         match kind {
             IP_KEMAH => {
                 // tenda segitiga + api unggun + kayu duduk
@@ -1955,6 +2020,7 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
             }
         }
     }
+    b.y_off = 0.0;
     // mercusuar di samping ujung dermaga: menara putih garis
     // merah + lampu kuning (landmark pesisir, chunk-nya saja)
     {
@@ -1997,13 +2063,14 @@ pub(crate) struct Render3d {
     pub(crate) last_chunks: usize,
     pub(crate) last_verts: usize,
     pub(crate) build_ms: f32,
+    cam_y: f32, // elevasi fokus terhalus (kamera naik lereng)
 }
 
 impl Render3d {
     pub(crate) fn new() -> Render3d {
         Render3d { chunks: HashMap::new(), scratch_bt: B::new(), room: None, seed: u64::MAX,
                    material: None, last_chunks: 0, last_verts: 0,
-                   build_ms: 0.0 }
+                   build_ms: 0.0, cam_y: f32::NAN }
     }
     fn material(&mut self) -> Option<Material> {
         if self.material.is_none() {
@@ -2133,6 +2200,12 @@ fn ring_cubes(b: &mut B, center: Vec2, y: f32, radius: f32,
               thick, cell, tint, 28);
 }
 // tanda "!" voxel di atas kepala (alert/cue parry/penghuni)
+// kotak voxel monster: pusat + ukuran (x,y,z), tekstur + tint
+fn mbox(b: &mut B, c: Vec3, size: Vec3, cell: usize, tint: Color) {
+    b.cube(c.x - size.x / 2.0, c.y - size.y / 2.0, c.z - size.z / 2.0,
+           c.x + size.x / 2.0, c.y + size.y / 2.0, c.z + size.z / 2.0,
+           cell, tint);
+}
 fn bang_cubes(b: &mut B, x: f32, z: f32, base_y: f32, s: f32, tint: Color) {
     b.cube(x - 0.09 * s, base_y + 0.27 * s, z - 0.09 * s,
            x + 0.09 * s, base_y + 0.87 * s, z + 0.09 * s,
@@ -2150,6 +2223,7 @@ fn bang_cubes(b: &mut B, x: f32, z: f32, base_y: f32, s: f32, tint: Color) {
 fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
             atk: f32, skill: f32, guard: bool, bow_draw: f32,
             time: f32, jump: f32) {
+    bt.y_off = ground_y(pos);
     let d = dir.normalize_or_zero();
     let d = if d == Vec2::ZERO { vec2(0.0, 1.0) } else { d };
     let side = vec2(-d.y, d.x);
@@ -2298,6 +2372,7 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
             }
         }
     }
+    bt.y_off = 0.0;
 }
 
 // mesh senjata murni untuk tes (tanpa GPU)
@@ -2306,6 +2381,8 @@ pub(crate) fn weapon_mesh(weapon: usize) -> MeshData {
     let mut b = B::new();
     weapon3d(&mut b, vec2(0.0, 0.0), vec2(1.0, 0.0), weapon,
              0.5, -1.0, false, 0.55, 0.0, 0.0);
+    let gy = ground_y(vec2(0.0, 0.0));
+    for v in &mut b.v { v.position.y -= gy; }
     MeshData { vertices: b.v, indices: b.i }
 }
 // mesh busur slash murni untuk tes
@@ -2327,7 +2404,7 @@ pub(crate) fn project_point(cam: Vec3, target: Vec3, p: Vec3,
     let d = p - cam;
     let z = d.dot(fwd);
     if z < 0.5 { return None; }
-    let tan = (48.0_f32.to_radians() / 2.0).tan();
+    let tan = (CAM_FOVY.to_radians() / 2.0).tan();
     let nx = d.dot(right) / (z * tan * (w / h.max(1.0)));
     let ny = d.dot(up) / (z * tan);
     if !(-1.15..=1.15).contains(&nx) || !(-1.15..=1.15).contains(&ny) {
@@ -2376,16 +2453,37 @@ pub(crate) fn interior_mesh(interior: &Interior, shop: bool) -> MeshData {
                 }
                 IN_PROP => {
                     b.top(tx, ty, 0.0, TX_WOOD, shade(WHITE, 1.12));
-                    b.cube(x + 0.08, 0.0, z + 0.08, x + 0.92, 1.55,
+                    // zona: dapur timur-laut counter rendah,
+                    // kamar timur-selatan ranjang rendah,
+                    // counter warung rendah, sisanya rak tinggi
+                    let px = w * 2 / 3;
+                    let low = (shop && ty == 3)
+                        || (tx > px && w >= 8 && h >= 7);
+                    let ph = if low { 0.85 } else { 1.55 };
+                    b.cube(x + 0.08, 0.0, z + 0.08, x + 0.92, ph,
                            z + 0.92, TX_WOOD,
                            Color::new(0.72, 0.52, 0.34, 1.0));
+                    if low && tx > px && ty >= h / 2 {
+                        // selimut ranjang kamar
+                        b.cube(x + 0.12, ph, z + 0.12, x + 0.88,
+                               ph + 0.16, z + 0.88, TX_ACCENT_MAROON,
+                               Color::new(1.2, 0.55, 0.6, 1.0));
+                    }
+                    if low && tx > px && ty < h / 2 {
+                        // tungku dapur menyala kecil
+                        b.cube(x + 0.3, ph, z + 0.3, x + 0.7,
+                               ph + 0.22, z + 0.7, TX_EMBER,
+                               Color::new(1.8, 1.1, 0.5, 1.0));
+                    }
                     for k in 0..3 { // punggung buku warna-warni
                         let bc = [Color::new(1.5, 0.5, 0.45, 1.0),
                                   Color::new(0.45, 0.75, 1.5, 1.0),
                                   Color::new(0.5, 1.2, 0.6, 1.0)][k];
-                        b.cube(x + 0.16 + k as f32 * 0.24, 0.35,
-                               z + 0.86, x + 0.34 + k as f32 * 0.24,
-                               1.35, z + 0.97, TX_WALL_WHITE, bc);
+                        if !low {
+                            b.cube(x + 0.16 + k as f32 * 0.24, 0.35,
+                                   z + 0.86, x + 0.34 + k as f32 * 0.24,
+                                   1.35, z + 0.97, TX_WALL_WHITE, bc);
+                        }
                     }
                 }
                 IN_MAT => {
@@ -2402,10 +2500,13 @@ pub(crate) fn interior_mesh(interior: &Interior, shop: bool) -> MeshData {
     }
     // karpet tengah + tiang pintu selatan di kolom keset
     let (cx, cz) = (w as f32 / 2.0, h as f32 / 2.0);
-    b.quad([vec3(cx - w as f32 * 0.22, 0.02, cz + h as f32 * 0.20),
-            vec3(cx + w as f32 * 0.22, 0.02, cz + h as f32 * 0.20),
-            vec3(cx + w as f32 * 0.22, 0.02, cz - h as f32 * 0.20),
-            vec3(cx - w as f32 * 0.22, 0.02, cz - h as f32 * 0.20)],
+    let (rx, rz) = if w >= 8 && h >= 7 {
+        (w as f32 / 3.0, h as f32 / 2.0) // karpet ruang tamu barat
+    } else { (cx, cz) };
+    b.quad([vec3(rx - w as f32 * 0.18, 0.02, rz + h as f32 * 0.20),
+            vec3(rx + w as f32 * 0.18, 0.02, rz + h as f32 * 0.20),
+            vec3(rx + w as f32 * 0.18, 0.02, rz - h as f32 * 0.20),
+            vec3(rx - w as f32 * 0.18, 0.02, rz - h as f32 * 0.20)],
            TX_ACCENT_BLUE, Color::new(0.75, 0.9, 1.35, 0.85));
     let mat = interior.mat_tile();
     for sgn in [-1.0f32, 1.0] {
@@ -2416,7 +2517,9 @@ pub(crate) fn interior_mesh(interior: &Interior, shop: bool) -> MeshData {
     b.cube(mat.0 as f32 - 0.15, 2.05, h as f32 - 0.12,
            mat.0 as f32 + 1.15, 2.22, h as f32 + 0.06, TX_WOOD, WHITE);
     if !shop { // lemari pakaian: gantungan baju warna-warni
-        let (rx, rz) = (1.6, 1.55);
+        let (rx, rz) = if w >= 8 && h >= 7 {
+            (w as f32 - 1.6, h as f32 - 1.55) // sudut kamar
+        } else { (1.6, 1.55) };
         b.cube(rx - 0.85, 0.0, rz - 0.35, rx + 0.85, 2.05, rz + 0.35,
                TX_WOOD, Color::new(0.72, 0.52, 0.34, 1.0));
         for k in 0..4 {
@@ -2429,16 +2532,14 @@ pub(crate) fn interior_mesh(interior: &Interior, shop: bool) -> MeshData {
                    TX_WALL_WHITE, gc);
         }
     }
-    if shop { // meja dagangan + barang di depan pedagang
+    if shop { // barang di atas counter warung
         let (rx, rz) = (cx, 3.0);
-        b.cube(rx - 1.7, 0.0, rz + 0.25, rx + 1.7, 0.85, rz + 0.95,
-               TX_WOOD, Color::new(0.78, 0.58, 0.38, 1.0));
         for k in 0..4 {
             let gc = [Color::new(1.6, 0.8, 0.45, 1.0),
                       Color::new(0.8, 1.35, 0.6, 1.0),
                       Color::new(1.7, 1.45, 0.6, 1.0),
                       Color::new(0.95, 1.25, 1.6, 1.0)][k];
-            cube_at(&mut b, vec3(rx - 1.2 + k as f32 * 0.8, 1.02, rz + 0.6),
+            cube_at(&mut b, vec3(rx - 1.2 + k as f32 * 0.8, 1.02, rz + 0.5),
                     0.34, TX_WALL_WHITE, gc);
         }
     }
@@ -2787,7 +2888,7 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
     };
     // ---- pindai tile sekitar: daun jatuh, air bergerak,
     // buih tepi, air terjun, asap rumah, jemuran, sumur ----
-    let shops = g.world.shops.clone();
+    let shops = &g.world.shops;
     // ---- HEWAN DULU, cap sendiri: dulu hewan berbagi cap
     // partikel 420 dengan daun/air/rumput dalam pindai
     // utara->selatan, jadi saat cap penuh hewan di tile akhir
@@ -2796,7 +2897,7 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
     // 26-30 m (animal_fade), konsisten di dalam radius.
     with_world(|w| {
         let kinds: Vec<u8> = (0..w.nodes.len())
-            .map(|i| village_kind(w, i, &shops)).collect();
+            .map(|i| village_kind(w, i, shops)).collect();
         let mut na = 0usize;
         for ty in fz - ENV_RADIUS..=fz + ENV_RADIUS {
             for tx in fx - ENV_RADIUS..=fx + ENV_RADIUS {
@@ -2809,13 +2910,20 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                     continue;
                 }
                 let h = hash2(tx, ty);
+                // saringan murah dulu: node_at memindai 14 node,
+                // hanya tile yang mungkin berhewan yang membayar
+                let biome = w.biome_at(tx, ty) as u8;
+                if h % 89 != 0
+                    && animal_at_biome(tile, h, None, biome).is_none() {
+                    continue;
+                }
                 if let Some(kind) = animal_at_biome(tile, h,
-                    node_at(w, tx, ty).map(|i| kinds[i]),
-                    w.biome_at(tx, ty) as u8) {
+                    node_at(w, tx, ty).map(|i| kinds[i]), biome) {
                     let dist = ((tx - fx) as f32).hypot(
                         (ty - fz) as f32);
                     let fade = animal_fade(dist);
                     if fade <= 0.02 { continue; }
+                    b.y_off = w.surf_y(tx, ty);
                     animal(b, kind, tx as f32 + 0.5,
                            ty as f32 + 0.5, t, h,
                            flee(tx as f32, ty as f32), fade);
@@ -2831,10 +2939,16 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                 let d2 = (tx - fx).pow(2) + (ty - fz).pow(2);
                 if d2 > ENV_RADIUS * ENV_RADIUS { continue; }
                 let h = hash2(tx, ty);
+                // efek tile relatif elevasi/permukaan airnya;
+                // air darat: literal lama relatif -0,28
+                b.y_off = if w.tile(tx, ty) == TK_WATER {
+                    w.water_y(tx, ty) - 0.28
+                } else { w.height_at(tx, ty) };
                 // kehidupan laut: perahu bergoyang, camar
                 // melingkar, kepiting pantai (cap partikel sama)
                 if crate::pcg::is_sea(w.seed, tx, ty)
                     && w.tile(tx, ty) == TK_WATER {
+                    b.y_off = 0.0; // laut permukaan 0
                     let depth = ty - crate::pcg::sea_coast_y(w.seed, tx);
                     if depth < 46 && h % 173 == 0 {
                         let bob = (t * 1.7 + h as f32).sin() * 0.07;
@@ -2904,7 +3018,7 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                         // 1 dari 5 pohon menjatuhkan daun:
                         // warna spesies, drift gust
                         if h % 5 != 0 { continue; }
-                        let sp = tree_species(w, tx, ty);
+                        let sp = tree_species(w, shops, tx, ty);
                         let tint = match sp {
                             SP_BAMBOO => Color::new(1.15, 1.5, 0.8, 1.0),
                             SP_TEAK => Color::new(1.7, 1.25, 0.55, 1.0),
@@ -3010,11 +3124,13 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                         }
                     }
                     TK_ROCK => {
+                        b.y_off = 0.0; // rh = ketinggian absolut
                         // air terjun: garis jatuh + buih kaki
                         let rh = rock_height(w, tx, ty);
                         if rh > 1.6 && w.tile(tx, ty + 1) == TK_WATER {
                             let ph = (t * 0.9 + tx as f32 * 0.37).fract();
-                            let y0 = rh - ph * (rh + 0.2);
+                            let wy = w.water_y(tx, ty + 1);
+                            let y0 = wy + (rh - wy) * (1.0 - ph);
                             b.quad([vec3(tx as f32 + 0.15, y0, ty as f32 + 1.02),
                                     vec3(tx as f32 + 0.85, y0, ty as f32 + 1.02),
                                     vec3(tx as f32 + 0.85, y0 + 0.7, ty as f32 + 1.02),
@@ -3024,14 +3140,14 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                             for k in 0..2 {
                                 let fx2 = tx as f32 + 0.25 + k as f32 * 0.5
                                     + (t * 3.0 + k as f32 * 2.0).sin() * 0.08;
-                                cube_at(b, vec3(fx2, 0.02, ty as f32 + 1.25),
+                                cube_at(b, vec3(fx2, wy + 0.02, ty as f32 + 1.25),
                                         0.16, TX_WALL_WHITE,
                                         Color::new(1.7, 2.0, 2.1, 0.9));
                             }
                             n += 3;
                         }
                         // kerikil runtuh sesekali di tebing
-                        if rh > 2.2 && h % 47 == 0 {
+                        if rh > 4.0 && h % 47 == 0 {
                             let cyc = (t * 0.5 + (h % 23) as f32 / 23.0)
                                 .fract();
                             cube_at(b, vec3(tx as f32 + 0.5,
@@ -3043,9 +3159,12 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                         }
                     }
                     TK_HOUSE => {
-                        // cahaya jendela hangat senja/malam +
-                        // pijar tanah depan rumah
-                        if night > 0.08 && h % 3 == 0 {
+                        // FX fasad hanya tile tepi selatan rumah:
+                        // per-tile footprint lama menggandakan
+                        // asap/jemuran/jendela di dalam bangunan
+                        let south_edge =
+                            w.tile(tx, ty + 1) != TK_HOUSE;
+                        if south_edge && night > 0.08 && h % 3 == 0 {
                             glow_quad(b, tx as f32 + 0.5, 0.04,
                                       ty as f32 + 1.3, 1.15,
                                       Color::new(1.9, 1.15, 0.4,
@@ -3060,11 +3179,12 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                         }
                         // asap dapur 1 dari 6 rumah + jemuran
                         // di dinding selatan 1 dari 4
-                        if h % 6 == 0 {
+                        if south_edge && h % 6 == 0
+                            && tx.rem_euclid(7) == 0 {
                             smoke_fx(b, tx as f32 + 0.5, 4.6,
                                      ty as f32 + 0.5, t, h, &mut n);
                         }
-                        if h % 4 == 1 {
+                        if south_edge && h % 4 == 1 {
                             let sway = (t * 2.2 + tx as f32).sin()
                                 * 0.08 * (0.4 + gust);
                             b.quad([vec3(tx as f32 + 0.1, 1.55, ty as f32 + 1.04),
@@ -3085,21 +3205,19 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                         n += 1;
                     }
                     TK_PLAZA | TK_ROAD | TK_PATH => {
-                        // lampu jalan: pijar tanah besar sejak
-                        // senja + api lentera (tiang di chunk
-                        // jalan hash %47; gang/plaza prop lain,
-                        // pijar tetap di titik yang sama)
-                        if h % 47 == 0 {
-                            glow_quad(b, tx as f32 + 0.5, 0.05,
-                                      ty as f32 + 0.5,
+                        // lampu jalan: pijar + api tepat di tiang
+                        // lamp_at yang sama dengan prop chunk
+                        if let Some((ox, oz)) = lamp_at(w, tx, ty) {
+                            glow_quad(b, tx as f32 + ox + 0.07, 0.05,
+                                      ty as f32 + oz + 0.07,
                                       1.5 + night * 1.3,
                                       Color::new(1.9, 1.2, 0.45,
                                           0.10 + night * 0.55));
                             n += 1;
                             if night > 0.08 {
-                                flame_fx(b, tx as f32 + 0.5, 2.55,
-                                         ty as f32 + 0.5, 0.55, t, h,
-                                         night, &mut n);
+                                flame_fx(b, tx as f32 + ox + 0.07,
+                                         2.55, ty as f32 + oz + 0.07,
+                                         0.55, t, h, night, &mut n);
                             }
                         }
                     }
@@ -3186,6 +3304,7 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
     // ---- POI desa/kota: api unggun pasar/pelataran,
     // spanduk berkibar, asap warung, air mancur pelataran ----
     for poi in &g.world.pois {
+        b.y_off = ground_y_tile(poi.tile.0, poi.tile.1);
         let (px, py) = (poi.tile.0 as f32 + 0.5, poi.tile.1 as f32 + 0.5);
         let d2 = (px - focus.x).powi(2) + (py - focus.z).powi(2);
         if d2 > 42.0 * 42.0 || n >= ENV_PARTICLE_CAP { continue; }
@@ -3238,6 +3357,7 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
     // visual di titik POI, logika gerak tidak berubah)
     if let Some(poi) = g.world.pois.iter()
         .find(|p| p.kind == POI_PLAZA && p.node == 0) {
+        b.y_off = ground_y_tile(poi.tile.0, poi.tile.1);
         let (px, py) = (poi.tile.0 as f32 + 3.5, poi.tile.1 as f32 + 0.5);
         if (px - focus.x).abs() < 42.0 && (py - focus.z).abs() < 42.0
             && n < ENV_PARTICLE_CAP {
@@ -3270,6 +3390,7 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
     // tanah hantaman brute, percik listrik parry ----
     let leader = g.player.leader;
     let lp = g.player.hero_pos[leader];
+    b.y_off = ground_y(lp);
     let speed = g.player.vel.length();
     if (speed > 70.0 || g.guard.dash_t > 0.0)
         && n < ENV_PARTICLE_CAP {
@@ -3289,12 +3410,13 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
             }
         }
     }
-    // retak tanah: brute baru mendarat (Recover dekat pemain)
+    // retak tanah: monster berat baru mendarat (Recover dekat pemain)
     let w = &g.entities.world;
     for (e, ai, p) in join2(&w.ai, &w.pos) {
         if n >= ENV_PARTICLE_CAP { break; }
-        if w.brute.get_or_default(e).0
+        if monster_spec(w.monster.get_or_default(e).kind).heavy
             && ai.state == SlimeState::Recover {
+            b.y_off = ground_y(p.0);
             let (ex, ez) = (p.0.x / T, p.0.y / T);
             for k in 0..6 {
                 let a = k as f32 * 1.047 + 0.4;
@@ -3316,6 +3438,7 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
         }
     }
     // listrik: percik parry sukses (fx timer) + busur kecil
+    b.y_off = ground_y(lp);
     if g.guard.parry_fx_t > 0.0 && n < ENV_PARTICLE_CAP {
         for k in 0..5 {
             let a = t * 17.0 + k as f32 * 1.256;
@@ -3329,6 +3452,7 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
     }
     // burung melintas sesekali: formasi V gelap di langit
     // tanah (bayangan gerak di atas dunia, siklus 47 dtk)
+    b.y_off = focus.y;
     let bcyc = (t % 47.0) / 47.0;
     if bcyc < 0.22 && n < ENV_PARTICLE_CAP {
         let bx = focus.x - 34.0 + bcyc / 0.22 * 68.0;
@@ -3343,6 +3467,7 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
             n += 1;
         }
     }
+    b.y_off = 0.0;
     debug_assert!(n <= ENV_PARTICLE_CAP + 16);
 }
 
@@ -3515,17 +3640,28 @@ fn boat3d(b: &mut B, boat: &Boat, time: f32) {
 pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
     let leader = g.player.leader;
     let focus_u = g.player.cam + vec2(fr.view_w, VIEW_H) / 2.0;
+    // fokus mengikuti elevasi tanah (terhalus eksponensial:
+    // naik lereng kamera ikut naik, tidak melompat per tile)
+    let target_y = ground_y(focus_u);
+    if !g.settings.render3d.cam_y.is_finite()
+        || (target_y - g.settings.render3d.cam_y).abs() > 6.0 {
+        g.settings.render3d.cam_y = target_y;
+    } else {
+        let k = 1.0 - (-fr.raw_dt.max(0.001) * 5.0).exp();
+        g.settings.render3d.cam_y +=
+            (target_y - g.settings.render3d.cam_y) * k;
+    }
     let focus = vec3((focus_u.x / T).clamp(-WORLD_HALF as f32, WORLD_HALF as f32),
-                     0.0,
+                     g.settings.render3d.cam_y,
                      (focus_u.y / T).clamp(-WORLD_HALF as f32, WORLD_HALF as f32));
     let shake = g.combat.trauma * g.combat.trauma * 0.4;
     let shx = shake * (fr.time * 47.0).sin();
     let shy = shake * (fr.time * 53.0).cos();
-    // kamera miring ~55 derajat: tinggi 21 m, mundur 14,5 m selatan
+    // kamera rendah ~39 derajat: tinggi 13,8 m, mundur 16,8 m
     let cam_pos = focus + vec3(shx, CAM_H + shy, CAM_BACK);
     let sky = sky_of_hour(clock_hour(g.world.clock));
     clear_background(sky);
-    let cam_target = focus + vec3(0.0, 0.6, 0.0);
+    let cam_target = focus + vec3(0.0, 0.7, 0.0);
     set_camera(&Camera3D {
         position: cam_pos,
         target: cam_target,
@@ -3562,33 +3698,70 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
             focus.x as i32, focus.z as i32);
         let ox = ((focus.x - SKIRT_R) / 12.0).floor() * 12.0;
         let oz = ((focus.z - SKIRT_R) / 12.0).floor() * 12.0;
+        // sudut skirt mengikuti elevasi permukaan: horizon
+        // bukit/gunung siluet nyata, bukan bidang datar -0,08
+        // tinggi sudut 17x17 sekali (dulu 4 query per quad =
+        // 1024 with_world untuk 289 sudut unik)
+        let sh: Vec<f32> = with_world(|w| (0..17 * 17).map(|i| {
+            let (x, z) = (ox + (i % 17) as f32 * 12.0,
+                          oz + (i / 17) as f32 * 12.0);
+            w.surf_y((x as i32).clamp(-WORLD_HALF, WORLD_HALF - 1),
+                     (z as i32).clamp(-WORLD_HALF, WORLD_HALF - 1))
+                - 0.08
+        }).collect());
         for iz in 0..16 {
             for ix in 0..16 {
                 let (x, z) = (ox + ix as f32 * 12.0, oz + iz as f32 * 12.0);
-                bt.quad([vec3(x, -0.08, z + 12.0),
-                         vec3(x + 12.0, -0.08, z + 12.0),
-                         vec3(x + 12.0, -0.08, z),
-                         vec3(x, -0.08, z)], gcell, shade(gtint, 0.92));
+                let (a, b2, c, d2) = (sh[iz * 17 + ix],
+                    sh[iz * 17 + ix + 1], sh[(iz + 1) * 17 + ix + 1],
+                    sh[(iz + 1) * 17 + ix]);
+                bt.quad([vec3(x, d2, z + 12.0),
+                         vec3(x + 12.0, c, z + 12.0),
+                         vec3(x + 12.0, b2, z),
+                         vec3(x, a, z)],
+                        gcell, shade(gtint, 0.92));
             }
         }
     }
     let (mut n_chunks, mut n_verts) = (0usize, 0usize);
-    for cy in fcy - 1..=fcy + 1 {
-        for cx in fcx - 1..=fcx + 1 {
-            let fp = edits_fp(&g.world.edits, cx, cy);
-            let stale = g.settings.render3d.chunks.get(&(cx, cy))
-                .map_or(true, |(f, _)| *f != fp);
-            if stale {
-                let t0 = get_time();
-                let data = with_world(|w| build_chunk(
-                    w, &g.world.edits, &g.world.shops, cx, cy));
-                g.settings.render3d.build_ms =
-                    ((get_time() - t0) * 1000.0) as f32;
-                let mesh = Mesh { vertices: data.vertices,
-                                  indices: data.indices,
-                                  texture: Some(tex.clone()) };
-                g.settings.render3d.chunks.insert((cx, cy), (fp, mesh));
-            }
+    // baris chunk ekstra di utara: bangunan tinggi berpusat di
+    // chunk fcy-2 tepinya terlihat kamera sebelum batas chunk
+    // dilewati (pop-in); cache retain sudah +-2
+    let mut build_total_ms = 0.0f32;
+    // fingerprint galian sekali per frame untuk semua chunk
+    let edits = &g.world.edits;
+    let fps: Vec<u64> = (fcy - 2..=fcy + 1)
+        .flat_map(|cy| (fcx - 2..=fcx + 2)
+            .map(move |cx| edits_fp(edits, cx, cy)))
+        .collect();
+    // budget bangun 4 ms/frame (gamedev-performance: time-slice;
+    // chunk pertama selalu dibangun supaya fokus tidak berlubang,
+    // sisanya terdekat dulu menyusul frame berikut)
+    let build_deadline = get_time() + 0.004;
+    for (cx, cy) in chunk_build_order(fcx, fcy) {
+        let fp = fps[((cy - fcy + 2) * 5 + cx - fcx + 2) as usize];
+        let cached = g.settings.render3d.chunks.get(&(cx, cy));
+        let stale = cached.map_or(true, |(f, _)| *f != fp);
+        // deadline dihormati juga untuk chunk pertama: dulu satu
+        // chunk padat selalu dibangun+di-upload di frame dash
+        // menyeberang batas chunk = hitch/freeze sesaat di HP.
+        // Pengecualian hanya chunk fokus yang belum punya mesh
+        // sama sekali (lubang tanah di bawah pemain lebih buruk).
+        let focus_missing = (cx, cy) == (fcx, fcy) && cached.is_none();
+        if stale && (focus_missing || get_time() < build_deadline) {
+            let t0 = get_time();
+            let data = with_world(|w| build_chunk(
+                w, &g.world.edits, &g.world.shops, cx, cy));
+            build_total_ms +=
+                ((get_time() - t0) * 1000.0) as f32;
+            let mesh = Mesh { vertices: data.vertices,
+                              indices: data.indices,
+                              texture: Some(tex.clone()) };
+            g.settings.render3d.chunks.insert((cx, cy), (fp, mesh));
+        }
+    }
+    for cy in fcy - 2..=fcy + 1 {
+        for cx in fcx - 2..=fcx + 2 {
             if let Some((_, mesh)) = g.settings.render3d.chunks.get(&(cx, cy)) {
                 n_chunks += 1;
                 n_verts += mesh.vertices.len();
@@ -3599,10 +3772,11 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
     // buang chunk jauh supaya cache tidak tumbuh tanpa batas
     g.settings.render3d.chunks.retain(|&(cx, cy), _|
         (cx - fcx).abs() <= 2 && (cy - fcy).abs() <= 2);
+    g.settings.render3d.build_ms = build_total_ms;
     g.settings.render3d.last_chunks = n_chunks;
     g.settings.render3d.last_verts = n_verts;
 
-    // ---- entitas voxel: orang 3D + slime + proyektil ----
+    // ---- entitas voxel: orang 3D + monster + proyektil ----
     // NPC hub bernama (Kakek Gen/Ibu Sari/Pak Bimo): voxel dengan
     // pose kerja khas + gestur bicara saat dialog
     for (i, &(nx, ny)) in NPCS.iter().enumerate() {
@@ -3665,6 +3839,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                                   ..Default::default() },
                      match v.age { 1 => 0.66, 2 => 0.90, _ => 0.96 },
                      1.0);
+        bt.y_off = ground_y(v.pos);
         if v.state == 4 || v.state == 6 {
             // peringatan/ancang: tanda seru merah-oranye
             bang_cubes(&mut bt, v.pos.x / T, v.pos.y / T, 2.0, 1.0,
@@ -3673,6 +3848,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
             bang_cubes(&mut bt, v.pos.x / T, v.pos.y / T, 2.0, 0.8,
                        Color::new(2.0, 0.55, 0.45, 1.0));
         }
+        bt.y_off = 0.0;
     }
     // escort voxel mengikuti pemain
     if let Some(e) = g.world.escort {
@@ -3757,6 +3933,8 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                                    else { 0.0 },
                          jump: g.player.jump_z[f],
                          speed: g.player.anim_speed[f],
+                         ground_off: if g.world.boat.aboard {
+                             0.34 } else { 0.0 },
                      }, if g.world.boat.aboard { 0.82 } else { 1.0 },
                      alpha);
         if !g.world.boat.aboard {
@@ -3766,19 +3944,25 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                  fr.time, g.player.jump_z[f]);
         }
     }
-    // slime kubus voxel Minecraft: squash per state, mata selatan,
-    // tanduk brute, kilat kena/slow/ancang-ancang sebagai tint
+    // monster voxel per jenis (Codixel art-preview/monster.png):
+    // squash per state, kilat kena/slow/ancang sebagai tint,
+    // elite emas lebih besar, boss golem raksasa
     let w = &g.entities.world;
-    let slimes: Vec<(Vec2, SlimeState, Vec2, bool, f32, f32, f32)> =
+    let monsters: Vec<(Vec2, SlimeState, Vec2, Monster, i32, i32,
+                       f32, f32, f32)> =
         join2(&w.ai, &w.pos).map(|(e, ai, p)| {
+            let hp = w.health.get_or_default(e);
             (p.0, ai.state, w.vel.get_or_default(e).0,
-             w.brute.get_or_default(e).0,
+             w.monster.get_or_default(e), hp.hp, hp.max_hp,
              w.feedback.get_or_default(e).flash,
              w.feedback.get_or_default(e).slow_t,
              w.feedback.get_or_default(e).cue_mark_t)
         }).collect();
-    for (pos, state, vel, brute, flash, slow_t, cue_mark_t) in slimes {
-        let sc = if brute { 1.45 } else { 1.0 };
+    for (pos, state, vel, mon, hp, max_hp, flash, slow_t,
+         cue_mark_t) in monsters {
+        bt.y_off = ground_y(pos);
+        let spec = monster_spec(mon.kind);
+        let sc = spec.scale * if mon.elite { 1.3 } else { 1.0 };
         let sq = match state {
             SlimeState::Alert => 0.30,
             SlimeState::Windup => 0.38,
@@ -3794,8 +3978,8 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
             else if state == SlimeState::Windup
                 && (fr.time * 10.0) as i32 % 2 == 0 {
                 Color::new(1.7, 0.95, 0.55, 1.0)
-            } else if brute { Color::new(1.15, 0.62, 1.25, 1.0) }
-            else { Color::new(0.75, 1.45, 0.62, 1.0) };
+            } else if mon.elite { Color::new(1.9, 1.45, 0.45, 1.0) }
+            else { WHITE };
         let (x, z) = (pos.x / T, pos.y / T);
         // bayangan blob
         bt.quad([vec3(x - size * 0.55, 0.03, z + size * 0.4),
@@ -3803,30 +3987,340 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                 vec3(x + size * 0.55, 0.03, z - size * 0.4),
                 vec3(x - size * 0.55, 0.03, z - size * 0.4)],
                TX_GRASS_DARK, Color::new(0.16, 0.30, 0.16, 1.0));
-        bt.cube(x - size / 2.0, 0.0, z - size / 2.0,
-               x + size / 2.0, hgt, z + size / 2.0, TX_SLIME, tint);
-        // wajah slime authored (mata kilau/pipi/mulut satu bidang)
-        bt.quad([vec3(x - size/2.0, 0.0, z + size/2.0 + 0.01),
-                 vec3(x + size/2.0, 0.0, z + size/2.0 + 0.01),
-                 vec3(x + size/2.0, hgt, z + size/2.0 + 0.01),
-                 vec3(x - size/2.0, hgt, z + size/2.0 + 0.01)],
-                TX_SLIME_FACE, tint);
-        if brute { // tanduk bersegmen miring keluar + alis marah
-            for sgn in [-1.0f32, 1.0] {
-                bt.cube(x + sgn * size * 0.34 - 0.10, hgt - 0.04,
-                       z - 0.10, x + sgn * size * 0.34 + 0.10,
-                       hgt + 0.24, z + 0.10, TX_WALL_WHITE,
-                       Color::new(1.55, 1.45, 1.18, 1.0));
-                bt.cube(x + sgn * (size * 0.34 + 0.10) - 0.07,
-                       hgt + 0.24, z - 0.07,
-                       x + sgn * (size * 0.34 + 0.10) + 0.07,
-                       hgt + 0.52, z + 0.07, TX_WALL_WHITE,
-                       Color::new(1.75, 1.65, 1.35, 1.0));
-                bt.cube(x + sgn * size * 0.22 - 0.11, hgt * 0.72,
-                       z + size / 2.0, x + sgn * size * 0.22 + 0.11,
-                       hgt * 0.72 + 0.07, z + size / 2.0 + 0.03,
-                       TX_ROCK, Color::new(0.16, 0.06, 0.20, 1.0));
+        // arah hadap: kecepatan, atau ke pemain saat ancang
+        let face = if vel.length() > 8.0 { vel.normalize_or_zero() }
+            else { (g.player.hero_pos[leader] - pos)
+                .normalize_or_zero() };
+        let f = if face.length() < 0.1 { vec2(0.0, 1.0) } else { face };
+        let r = vec2(-f.y, f.x);
+        let at = |lx: f32, y: f32, lz: f32| vec3(
+            x + (r.x * lx + f.x * lz) * sc, y * sc,
+            z + (r.y * lx + f.y * lz) * sc);
+        let bx = |bt: &mut B, lx: f32, y: f32, lz: f32,
+                  sx: f32, sy: f32, sz: f32, cell: usize, c: Color| {
+            mbox(bt, at(lx, y, lz), vec3(sx * sc, sy * sc, sz * sc),
+                 cell, c);
+        };
+        let body_c = |c: Color| if flash > 0.0 || slow_t > 0.0
+            || (state == SlimeState::Windup
+                && (fr.time * 10.0) as i32 % 2 == 0) { tint }
+            else if mon.elite { Color::new(c.r * 1.5 + 0.35,
+                c.g * 1.25 + 0.22, c.b * 0.55, 1.0) } else { c };
+        let dark = Color::new(0.14, 0.12, 0.16, 1.0);
+        let eye = Color::new(0.08, 0.08, 0.12, 1.0);
+        let bob = if vel.length() > 25.0 {
+            (fr.time * 11.0 + x * 3.0).sin().abs() * 0.07 } else { 0.0 };
+        match mon.kind {
+            MON_SLIME | MON_BRUTE => {
+                let c = if mon.kind == MON_BRUTE {
+                    Color::new(1.15, 0.62, 1.25, 1.0)
+                } else { Color::new(0.75, 1.45, 0.62, 1.0) };
+                bt.cube(x - size / 2.0, 0.0, z - size / 2.0,
+                       x + size / 2.0, hgt, z + size / 2.0,
+                       TX_SLIME, body_c(c));
+                bt.quad([vec3(x - size/2.0, 0.0, z + size/2.0 + 0.01),
+                         vec3(x + size/2.0, 0.0, z + size/2.0 + 0.01),
+                         vec3(x + size/2.0, hgt, z + size/2.0 + 0.01),
+                         vec3(x - size/2.0, hgt, z + size/2.0 + 0.01)],
+                        TX_SLIME_FACE, body_c(c));
+                if mon.kind == MON_BRUTE {
+                    for sgn in [-1.0f32, 1.0] {
+                        bx(&mut bt, sgn * 0.34, 0.92, 0.0, 0.20, 0.28,
+                           0.20, TX_WALL_WHITE,
+                           Color::new(1.55, 1.45, 1.18, 1.0));
+                        bx(&mut bt, sgn * 0.44, 1.20, 0.0, 0.14, 0.30,
+                           0.14, TX_WALL_WHITE,
+                           Color::new(1.75, 1.65, 1.35, 1.0));
+                        bx(&mut bt, sgn * 0.22, 0.62, 0.48, 0.22, 0.07,
+                           0.05, TX_ROCK, dark);
+                    }
+                }
             }
+            MON_BOAR | MON_HYENA | MON_WOLF => {
+                // berkaki empat: badan, kepala, moncong, telinga, ekor
+                let (c, belly, snout) = match mon.kind {
+                    MON_BOAR => (Color::new(0.52, 0.36, 0.24, 1.0),
+                        Color::new(0.72, 0.55, 0.40, 1.0),
+                        Color::new(0.85, 0.62, 0.58, 1.0)),
+                    MON_HYENA => (Color::new(0.78, 0.62, 0.38, 1.0),
+                        Color::new(0.55, 0.42, 0.26, 1.0),
+                        Color::new(0.40, 0.30, 0.20, 1.0)),
+                    _ => (Color::new(0.45, 0.50, 0.62, 1.0),
+                        Color::new(0.78, 0.82, 0.90, 1.0),
+                        Color::new(0.30, 0.32, 0.42, 1.0)),
+                };
+                let leg_swing = if vel.length() > 25.0 {
+                    (fr.time * 13.0 + x * 2.0).sin() * 0.10
+                } else { 0.0 };
+                for (lx, lz, ph) in [(-0.22, 0.30, 1.0), (0.22, 0.30, -1.0),
+                                     (-0.22, -0.32, -1.0), (0.22, -0.32, 1.0)] {
+                    bx(&mut bt, lx, 0.20, lz + leg_swing * ph,
+                       0.16, 0.42, 0.16, TX_WALL_WHITE, body_c(belly));
+                }
+                bx(&mut bt, 0.0, 0.58 + bob, -0.02, 0.62, 0.52, 0.95,
+                   TX_WALL_WHITE, body_c(c));
+                bx(&mut bt, 0.0, 0.40 + bob, -0.02, 0.54, 0.20, 0.85,
+                   TX_WALL_WHITE, body_c(belly));
+                if mon.kind == MON_HYENA { // totol + punggung miring
+                    for (lx, lz) in [(-0.18, 0.1), (0.15, -0.2),
+                                     (-0.1, -0.38)] {
+                        bx(&mut bt, lx, 0.86 + bob, lz, 0.16, 0.06,
+                           0.16, TX_WALL_WHITE, body_c(belly));
+                    }
+                }
+                if mon.kind == MON_BOAR { // surai kasar
+                    bx(&mut bt, 0.0, 0.90 + bob, 0.05, 0.20, 0.18, 0.70,
+                       TX_WALL_WHITE, body_c(dark));
+                }
+                bx(&mut bt, 0.0, 0.72 + bob, 0.58, 0.46, 0.44, 0.42,
+                   TX_WALL_WHITE, body_c(c));
+                bx(&mut bt, 0.0, 0.62 + bob, 0.86, 0.30, 0.26, 0.24,
+                   TX_WALL_WHITE, body_c(snout));
+                for sgn in [-1.0f32, 1.0] {
+                    bx(&mut bt, sgn * 0.16, 1.02 + bob, 0.50,
+                       0.14, 0.22, 0.10, TX_WALL_WHITE, body_c(c));
+                    bx(&mut bt, sgn * 0.14, 0.78 + bob, 0.80,
+                       0.09, 0.09, 0.05, TX_ROCK, eye);
+                    if mon.kind == MON_BOAR { // taring putih
+                        bx(&mut bt, sgn * 0.20, 0.50 + bob, 0.82,
+                           0.08, 0.20, 0.08, TX_WALL_WHITE,
+                           Color::new(1.7, 1.6, 1.35, 1.0));
+                    }
+                }
+                bx(&mut bt, 0.0, 0.78 + bob, -0.58, 0.12, 0.12, 0.34,
+                   TX_WALL_WHITE, body_c(belly));
+            }
+            MON_SNAKE | MON_LEECH => {
+                // segmen rendah bergelombang; ular hijau, lintah ungu
+                let (c, c2) = if mon.kind == MON_SNAKE {
+                    (Color::new(0.30, 0.72, 0.30, 1.0),
+                     Color::new(0.75, 0.85, 0.35, 1.0))
+                } else { (Color::new(0.48, 0.26, 0.55, 1.0),
+                          Color::new(0.72, 0.40, 0.62, 1.0)) };
+                for k in 0..5 {
+                    let lz = 0.55 - k as f32 * 0.28;
+                    let sway = (fr.time * 6.0 + k as f32 * 1.2).sin()
+                        * 0.10;
+                    let wdt = 0.42 - k as f32 * 0.045;
+                    bx(&mut bt, sway, 0.20, lz, wdt, 0.36, 0.30,
+                       TX_WALL_WHITE,
+                       body_c(if k % 2 == 0 { c } else { c2 }));
+                }
+                bx(&mut bt, 0.0, 0.42, 0.78, 0.40, 0.34, 0.36,
+                   TX_WALL_WHITE, body_c(c));
+                for sgn in [-1.0f32, 1.0] {
+                    bx(&mut bt, sgn * 0.12, 0.50, 0.97, 0.09, 0.09,
+                       0.05, TX_ROCK,
+                       if mon.kind == MON_SNAKE {
+                           Color::new(1.8, 1.5, 0.3, 1.0) } else { eye });
+                }
+                if mon.kind == MON_SNAKE { // lidah bercabang merah
+                    bx(&mut bt, 0.0, 0.36, 1.08, 0.07, 0.05, 0.26,
+                       TX_WALL_WHITE, Color::new(1.9, 0.35, 0.4, 1.0));
+                } else { // mulut lintah
+                    bx(&mut bt, 0.0, 0.36, 0.98, 0.24, 0.16, 0.06,
+                       TX_WALL_WHITE, Color::new(1.6, 0.4, 0.5, 1.0));
+                }
+            }
+            MON_GOLEM | MON_BOSS => {
+                // batu besar: kaki, torso, lengan, kepala, lumut,
+                // mata menyala; boss skala dari spec
+                let rock = Color::new(0.52, 0.54, 0.58, 1.0);
+                let rock_d = Color::new(0.36, 0.38, 0.44, 1.0);
+                let moss = Color::new(0.35, 0.65, 0.32, 1.0);
+                for sgn in [-1.0f32, 1.0] {
+                    bx(&mut bt, sgn * 0.26, 0.24, 0.0, 0.34, 0.48,
+                       0.40, TX_ROCK, body_c(rock_d));
+                    let swing = if vel.length() > 25.0 {
+                        (fr.time * 5.0).sin() * 0.12 * sgn
+                    } else { 0.0 };
+                    bx(&mut bt, sgn * 0.68, 0.78 + swing, 0.0,
+                       0.30, 0.85, 0.34, TX_ROCK, body_c(rock));
+                    bx(&mut bt, sgn * 0.68, 0.32 + swing, 0.05,
+                       0.38, 0.30, 0.42, TX_ROCK, body_c(rock_d));
+                }
+                bx(&mut bt, 0.0, 0.92 + bob, 0.0, 0.95, 0.85, 0.70,
+                   TX_ROCK, body_c(rock));
+                bx(&mut bt, 0.0, 1.38 + bob, 0.0, 1.05, 0.22, 0.78,
+                   TX_ROCK, body_c(moss));
+                bx(&mut bt, 0.0, 1.62 + bob, 0.05, 0.52, 0.44, 0.50,
+                   TX_ROCK, body_c(rock_d));
+                for sgn in [-1.0f32, 1.0] {
+                    bx(&mut bt, sgn * 0.14, 1.66 + bob, 0.32,
+                       0.10, 0.10, 0.05, TX_WALL_WHITE,
+                       Color::new(2.0, 1.2, 0.35, 1.0));
+                }
+                bx(&mut bt, 0.0, 1.10 + bob, 0.37, 0.30, 0.30, 0.06,
+                   TX_WALL_WHITE, Color::new(1.9, 1.1, 0.35, 1.0));
+            }
+            MON_CRAB => {
+                let c = Color::new(0.85, 0.38, 0.28, 1.0);
+                let c2 = Color::new(0.98, 0.62, 0.42, 1.0);
+                for sgn in [-1.0f32, 1.0] {
+                    for k in 0..3 { // kaki samping
+                        bx(&mut bt, sgn * 0.62, 0.14,
+                           -0.30 + k as f32 * 0.30, 0.34, 0.12, 0.12,
+                           TX_WALL_WHITE, body_c(c2));
+                    }
+                    // capit besar depan (pinch telegraph)
+                    let raise = if state == SlimeState::Windup {
+                        0.30 } else { 0.0 };
+                    bx(&mut bt, sgn * 0.52, 0.42 + raise, 0.52,
+                       0.36, 0.34, 0.40, TX_WALL_WHITE, body_c(c));
+                    bx(&mut bt, sgn * 0.52, 0.62 + raise, 0.72,
+                       0.16, 0.24, 0.24, TX_WALL_WHITE, body_c(c2));
+                    // tangkai mata
+                    bx(&mut bt, sgn * 0.16, 0.72, 0.30, 0.09, 0.34,
+                       0.09, TX_WALL_WHITE, body_c(c2));
+                    bx(&mut bt, sgn * 0.16, 0.94, 0.30, 0.14, 0.14,
+                       0.14, TX_ROCK, eye);
+                }
+                bx(&mut bt, 0.0, 0.40 + bob, 0.0, 1.05, 0.48, 0.78,
+                   TX_WALL_WHITE, body_c(c));
+                bx(&mut bt, 0.0, 0.68 + bob, -0.05, 0.80, 0.14, 0.55,
+                   TX_WALL_WHITE, body_c(c2));
+            }
+            MON_BAT => {
+                // terbang: badan + sayap mengepak, melayang
+                let hover = 1.15 + (fr.time * 7.0 + x).sin() * 0.14;
+                let flap = (fr.time * 16.0 + x * 2.0).sin() * 0.34;
+                let c = Color::new(0.38, 0.30, 0.52, 1.0);
+                let wing = Color::new(0.52, 0.40, 0.72, 1.0);
+                for sgn in [-1.0f32, 1.0] {
+                    bx(&mut bt, sgn * 0.48, hover + flap, -0.05,
+                       0.62, 0.08, 0.42, TX_WALL_WHITE, body_c(wing));
+                    bx(&mut bt, sgn * 0.85, hover + flap * 1.5, -0.12,
+                       0.34, 0.07, 0.30, TX_WALL_WHITE, body_c(wing));
+                    bx(&mut bt, sgn * 0.14, hover + 0.34, 0.05,
+                       0.12, 0.28, 0.08, TX_WALL_WHITE, body_c(c));
+                    bx(&mut bt, sgn * 0.11, hover + 0.08, 0.26,
+                       0.09, 0.09, 0.05, TX_WALL_WHITE,
+                       Color::new(1.9, 0.4, 0.4, 1.0));
+                }
+                bx(&mut bt, 0.0, hover, 0.0, 0.44, 0.50, 0.52,
+                   TX_WALL_WHITE, body_c(c));
+                bx(&mut bt, 0.0, hover - 0.12, 0.28, 0.26, 0.20, 0.14,
+                   TX_WALL_WHITE, body_c(Color::new(0.85, 0.65, 0.70, 1.0)));
+            }
+            MON_JELLY => {
+                // kubah tembus cahaya + tentakel bergoyang
+                let hover = 0.72 + (fr.time * 4.0 + x).sin() * 0.10;
+                let c = Color::new(0.55, 0.80, 1.15, 0.82);
+                bx(&mut bt, 0.0, hover, 0.0, 0.72, 0.55, 0.72,
+                   TX_WALL_WHITE, body_c(c));
+                bx(&mut bt, 0.0, hover + 0.34, 0.0, 0.50, 0.24, 0.50,
+                   TX_WALL_WHITE,
+                   body_c(Color::new(0.75, 0.92, 1.25, 0.85)));
+                for k in 0..5 {
+                    let lx = -0.28 + k as f32 * 0.14;
+                    let sway = (fr.time * 5.0 + k as f32).sin() * 0.08;
+                    bx(&mut bt, lx + sway, hover - 0.48, 0.0,
+                       0.09, 0.55, 0.09, TX_WALL_WHITE,
+                       body_c(Color::new(0.65, 0.85, 1.2, 0.8)));
+                }
+                for sgn in [-1.0f32, 1.0] {
+                    bx(&mut bt, sgn * 0.14, hover + 0.05, 0.38,
+                       0.09, 0.12, 0.05, TX_ROCK, eye);
+                }
+            }
+            MON_PONGGO => {
+                // kuyang Gorontalo (preview ponggo.png): kepala
+                // pucat melayang, rambut hitam panjang dua sisi,
+                // mata amber (merah saat enrage), untaian usus
+                // pita merah bergelombang di bawah leher
+                let hover = 1.55 + (fr.time * 3.2 + x).sin() * 0.12;
+                let enrage = hp * 10 <= max_hp * 3;
+                let skin = Color::new(1.55, 1.38, 1.18, 1.0);
+                let skin_d = Color::new(1.15, 0.95, 0.82, 1.0);
+                let hair = Color::new(0.30, 0.22, 0.48, 1.0);
+                let hair_d = Color::new(0.18, 0.13, 0.32, 1.0);
+                let gut = Color::new(1.35, 0.38, 0.42, 1.0);
+                let gut_d = Color::new(0.85, 0.22, 0.32, 1.0);
+                // untaian usus: 4 pita segmen bergelombang
+                for k in 0..4 {
+                    let lx0 = -0.30 + k as f32 * 0.20;
+                    for seg in 0..6 {
+                        let sway = (fr.time * 4.5 + k as f32 * 1.7
+                            + seg as f32 * 0.8).sin() * 0.09
+                            * (1.0 + seg as f32 * 0.25);
+                        bx(&mut bt, lx0 + sway,
+                           hover - 0.55 - seg as f32 * 0.20,
+                           -0.05 - seg as f32 * 0.03,
+                           0.13, 0.22, 0.13, TX_WALL_WHITE,
+                           body_c(if seg % 2 == 0 { gut }
+                                  else { gut_d }));
+                    }
+                }
+                // rambut belakang + sisi panjang bergelombang
+                bx(&mut bt, 0.0, hover + 0.05, -0.22, 0.78, 1.05,
+                   0.30, TX_WALL_WHITE, body_c(hair_d));
+                for sgn in [-1.0f32, 1.0] {
+                    for seg in 0..4 {
+                        let sway = (fr.time * 3.8 + seg as f32)
+                            .sin() * 0.05;
+                        bx(&mut bt, sgn * 0.42 + sway,
+                           hover - 0.10 - seg as f32 * 0.30, 0.02,
+                           0.24, 0.34, 0.44, TX_WALL_WHITE,
+                           body_c(if seg % 2 == 0 { hair }
+                                  else { hair_d }));
+                    }
+                }
+                // kepala pucat berlapis (dagu meruncing)
+                bx(&mut bt, 0.0, hover + 0.18, 0.05, 0.62, 0.72,
+                   0.58, TX_WALL_WHITE, body_c(skin));
+                bx(&mut bt, 0.0, hover - 0.28, 0.08, 0.44, 0.28,
+                   0.48, TX_WALL_WHITE, body_c(skin_d));
+                // poni belah tengah
+                bx(&mut bt, 0.0, hover + 0.52, 0.16, 0.66, 0.24,
+                   0.46, TX_WALL_WHITE, body_c(hair));
+                // mata menyala + mulut
+                for sgn in [-1.0f32, 1.0] {
+                    bx(&mut bt, sgn * 0.17, hover + 0.22, 0.36,
+                       0.13, 0.20, 0.06, TX_WALL_WHITE,
+                       if enrage { Color::new(2.2, 0.35, 0.30, 1.0) }
+                       else { Color::new(2.2, 1.45, 0.40, 1.0) });
+                }
+                bx(&mut bt, 0.0, hover - 0.18, 0.34,
+                   if state == SlimeState::Windup { 0.30 }
+                   else { 0.20 },
+                   if state == SlimeState::Windup { 0.26 }
+                   else { 0.07 },
+                   0.06, TX_WALL_WHITE,
+                   Color::new(0.75, 0.18, 0.28, 1.0));
+                // anting emas + pita leher merah
+                bx(&mut bt, -0.48, hover - 0.05, 0.10, 0.08, 0.16,
+                   0.08, TX_GOLDTRIM,
+                   Color::new(2.0, 1.6, 0.5, 1.0));
+                bx(&mut bt, 0.0, hover - 0.46, 0.05, 0.40, 0.12,
+                   0.40, TX_WALL_WHITE, body_c(gut_d));
+            }
+            _ => {}
+        }
+        if mon.elite { // mahkota emas penanda elite
+            for k in -1..=1 {
+                bx(&mut bt, k as f32 * 0.22, hgt / sc + 0.34, 0.0,
+                   0.14, 0.22, 0.14, TX_GOLDTRIM,
+                   Color::new(2.0, 1.6, 0.5, 1.0));
+            }
+        }
+        // bar HP di atas kepala bila terluka / elite / boss
+        if hp < max_hp || mon.elite || matches!(mon.kind, MON_BOSS | MON_PONGGO) {
+            let bw = 0.95 * sc;
+            let by = if mon.kind == MON_PONGGO { 3.35 } else { hgt + 0.62 * sc };
+            let frac = (hp as f32 / max_hp.max(1) as f32).clamp(0.0, 1.0);
+            bt.quad([vec3(x - bw / 2.0, by, z + 0.30),
+                     vec3(x + bw / 2.0, by, z + 0.30),
+                     vec3(x + bw / 2.0, by + 0.13, z + 0.30),
+                     vec3(x - bw / 2.0, by + 0.13, z + 0.30)],
+                    TX_ROCK, Color::new(0.12, 0.12, 0.16, 1.0));
+            bt.quad([vec3(x - bw / 2.0, by + 0.02, z + 0.31),
+                     vec3(x - bw / 2.0 + bw * frac, by + 0.02, z + 0.31),
+                     vec3(x - bw / 2.0 + bw * frac, by + 0.11, z + 0.31),
+                     vec3(x - bw / 2.0, by + 0.11, z + 0.31)],
+                    TX_WALL_WHITE,
+                    if mon.elite || matches!(mon.kind, MON_BOSS | MON_PONGGO) {
+                        Color::new(1.9, 1.45, 0.4, 1.0)
+                    } else { Color::new(0.45, 1.5, 0.5, 1.0) });
         }
         if state == SlimeState::Alert {
             bang_cubes(&mut bt, x, z, hgt + 0.28, 1.0,
@@ -3888,6 +4382,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
             .map(|(_, s, p, v)| (p.0, v.0, s.magic, s.ally, s.power))
             .collect();
     for (pos, vel, magic, ally, power) in shots {
+        bt.y_off = ground_y(pos);
         let (x, z) = (pos.x / T, pos.y / T);
         let d = vel.normalize_or_zero();
         if magic { // orb sihir: inti ungu + halo + jejak bintang
@@ -3931,6 +4426,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
     // blocking, dash_ghosts, partikel + cincin ECS ----
     {
         let lpos = g.player.hero_pos[leader];
+        bt.y_off = ground_y(lpos);
         let ldir = g.player.hero_dir[leader];
         let base_ang = ldir.y.atan2(ldir.x);
         if g.combat.slash > 0.0 && g.progress.weapon <= 1 {
@@ -4069,6 +4565,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
             join3(&w.age, &w.pos, &w.tint)
                 .map(|(_, a, p, t)| (p.0, a.0, t.0)).collect();
         for (pos, age, tint) in &rings {
+            bt.y_off = ground_y(*pos);
             let f = (age / 0.38).clamp(0.0, 1.0);
             let rad = (18.0 + f * 105.0) / T;
             let col = Color::new(tint.r * 1.9, tint.g * 1.9,
@@ -4092,6 +4589,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                            l.0, w.tint.get_or_default(e).0))
             .collect();
         for (pos, vel, life, tint) in parts {
+            bt.y_off = ground_y(pos);
             let is_bolt = vel == vec2(0.0, 60.0)
                 && (tint.r - 0.85).abs() < 0.01;
             let (x, z, y) = if is_bolt {
@@ -4129,21 +4627,30 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
         }
         if g.progress.fish_state != FishState::Idle
             && g.progress.state == State::Play {
-            // pelampung + tali pancing voxel
-            let hand = vec3(lpos.x / T + ldir.x * 0.4, 1.25,
+            // pelampung + tali pancing voxel di permukaan air
+            bt.y_off = 0.0;
+            let hand = vec3(lpos.x / T + ldir.x * 0.4,
+                            ground_y(lpos) + 1.25,
                             lpos.y / T + ldir.y * 0.4);
-            let bob = vec3(g.progress.bobber.x / T, 0.12,
+            let bob = vec3(g.progress.bobber.x / T,
+                           water_y_tile(
+                               (g.progress.bobber.x / T).floor() as i32,
+                               (g.progress.bobber.y / T).floor() as i32)
+                               + 0.12,
                            g.progress.bobber.y / T);
             beam_cubes(&mut bt, hand, bob, 0.035, TX_WALL_WHITE, WHITE);
             cube_at(&mut bt, bob + vec3(0.0, 0.08, 0.0), 0.20,
                     TX_ACCENT_MAROON, Color::new(2.0, 0.55, 0.5, 1.0));
+            bt.y_off = bob.y - 0.12;
             ring_cubes(&mut bt, g.progress.bobber, 0.06,
                        0.45 + (fr.time * 2.4).fract() * 0.5, 0.05,
                        TX_WATER, Color::new(1.4, 1.8, 2.1, 1.0));
         }
     }
+    bt.y_off = 0.0;
     // lapisan alam/desa hidup Codixel (api/air/angin/daun/dll)
     nature_fx(&mut bt, g, fr, focus);
+    bt.y_off = 0.0;
     // satu mesh entitas atlas tekstur (orang voxel + efek +
     // skirt): macroquad menggabungkan batch se-texture sampai
     // kapasitas Conf, depth test menentukan urutan gambar
@@ -4176,11 +4683,11 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
             let pos = vec2(nx as f32 * T + 16.0, (ny + 1) as f32 * T);
             if (pos - g.player.hero_pos[leader]).length() < 15.0 * T {
                 label_at(cam_pos, cam_target,
-                         vec3(pos.x / T, 2.05, pos.y / T),
+                         vec3(pos.x / T, ground_y(pos) + 2.05, pos.y / T),
                          NPC_NAMES[i], ls, WHITE, dark_bg);
                 if fr.near_npc == Some(i) {
                     label_at(cam_pos, cam_target,
-                             vec3(pos.x / T, 2.55, pos.y / T),
+                             vec3(pos.x / T, ground_y(pos) + 2.55, pos.y / T),
                              "!", ls * 1.5,
                              Color::new(0.91, 0.71, 0.30, 1.0), dark_bg);
                 }
@@ -4191,7 +4698,8 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                          (shop.y + shop.h) as f32 * T);
             if (c - g.player.hero_pos[leader]).length() < 42.0 * T {
                 label_at(cam_pos, cam_target,
-                         vec3(c.x / T, shop.wall_h + shop.roof_h + 0.9,
+                         vec3(c.x / T, ground_y_tile(shop.x, shop.y)
+                              + shop.wall_h + shop.roof_h + 0.9,
                               c.y / T),
                          "TOKO", ls, Color::new(0.91, 0.71, 0.30, 1.0),
                          dark_bg);
@@ -4204,7 +4712,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                          poi.tile.1 as f32 * T + 16.0);
             if (c - g.player.hero_pos[leader]).length() < 30.0 * T {
                 label_at(cam_pos, cam_target,
-                         vec3(c.x / T, 3.1, c.y / T),
+                         vec3(c.x / T, ground_y(c) + 3.1, c.y / T),
                          &poi.name, ls,
                          Color::new(1.0, 0.95, 0.75, 1.0),
                          Color::new(0.16, 0.28, 0.14, 0.82));
@@ -4214,11 +4722,11 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
         for (vi, v) in g.world.villagers.iter().enumerate() {
             if (v.pos - g.player.hero_pos[leader]).length() < 14.0 * T {
                 label_at(cam_pos, cam_target,
-                         vec3(v.pos.x / T, 2.12, v.pos.y / T),
+                         vec3(v.pos.x / T, ground_y(v.pos) + 2.12, v.pos.y / T),
                          RESIDENT_NAMES[v.name], ls, WHITE, dark_bg);
                 if fr.near_villager == Some(vi) {
                     label_at(cam_pos, cam_target,
-                             vec3(v.pos.x / T, 2.62, v.pos.y / T),
+                             vec3(v.pos.x / T, ground_y(v.pos) + 2.62, v.pos.y / T),
                              "!", ls * 1.5,
                              Color::new(0.91, 0.71, 0.30, 1.0), dark_bg);
                 }
@@ -4232,14 +4740,14 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                                              g.progress.ikan);
             let bob = (fr.time * 4.0).sin() * 0.18;
             label_at(cam_pos, cam_target,
-                     vec3(qt.0 as f32 + 0.5, 3.4 + bob, qt.1 as f32 + 0.5),
+                     vec3(qt.0 as f32 + 0.5, ground_y_tile(qt.0, qt.1) + 3.4 + bob, qt.1 as f32 + 0.5),
                      "Q", ls * 1.35, WHITE,
                      if ready { Color::new(0.85, 0.62, 0.12, 0.92) }
                      else { Color::new(0.38, 0.22, 0.62, 0.92) });
         }
         if let Some(e) = g.world.escort {
             label_at(cam_pos, cam_target,
-                     vec3(e.pos.x / T, 2.15, e.pos.y / T),
+                     vec3(e.pos.x / T, ground_y(e.pos) + 2.15, e.pos.y / T),
                      &format!("Q {}", RESIDENT_NAMES[e.name]), ls,
                      WHITE, Color::new(0.30, 0.18, 0.55, 0.88));
         }
@@ -4247,7 +4755,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
             && g.progress.state == State::Play {
             let f = 1 - leader;
             label_at(cam_pos, cam_target,
-                     vec3(g.player.hero_pos[f].x / T, 2.35,
+                     vec3(g.player.hero_pos[f].x / T, ground_y(g.player.hero_pos[f]) + 2.35,
                           g.player.hero_pos[f].y / T),
                      &g.companion.callout, ls,
                      Color::new(0.16, 0.14, 0.20, 1.0),
@@ -4256,7 +4764,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
         if g.progress.state == State::Play && g.guard.counter_t > 0.0 {
             let pulse = 1.0 + (fr.time * 10.0).sin() * 0.12;
             label_at(cam_pos, cam_target,
-                     vec3(g.player.hero_pos[leader].x / T, 2.45,
+                     vec3(g.player.hero_pos[leader].x / T, ground_y(g.player.hero_pos[leader]) + 2.45,
                           g.player.hero_pos[leader].y / T),
                      "COUNTER!", ls * 1.3 * pulse,
                      Color::new(0.91, 0.71, 0.30, 1.0), dark_bg);
@@ -4264,7 +4772,8 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
         if g.progress.fish_state == FishState::Bite
             && g.progress.state == State::Play {
             label_at(cam_pos, cam_target,
-                     vec3(g.progress.bobber.x / T, 0.85,
+                     vec3(g.progress.bobber.x / T,
+                          ground_y(g.progress.bobber) + 0.85,
                           g.progress.bobber.y / T),
                      "!", ls * 1.7, Color::new(0.91, 0.71, 0.30, 1.0),
                      dark_bg);
@@ -4293,14 +4802,16 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
                      0.0,
                      (g.player.hero_pos[leader].y / T)
                          .clamp(1.0, interior.h as f32 - 1.0));
-    let cam_pos = focus + vec3(0.0, 8.6, 7.4);
+    // kamera interior rendah sebanding dunia (~40 derajat),
+    // ruangan besar tetap terbaca cutaway selatan
+    let cam_pos = focus + vec3(0.0, 7.0, 8.4);
     let cam_target = focus + vec3(0.0, 0.5, 0.0);
     clear_background(Color::new(0.10, 0.08, 0.14, 1.0));
     set_camera(&Camera3D {
         position: cam_pos,
         target: cam_target,
         up: vec3(0.0, 1.0, 0.0),
-        fovy: 48.0_f32.to_radians(),
+        fovy: CAM_FOVY.to_radians(),
         z_near: 0.5,
         z_far: 80.0,
         ..Default::default()
@@ -4329,7 +4840,9 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
     let mut bt = std::mem::replace(&mut g.settings.render3d.scratch_bt, B::new());
     bt.clear();
     if let Some(r) = resident {
-        let pos = vec2(interior.w as f32 * T / 2.0, 3.0 * T - 4.0);
+        let rt = interior.resident_tile(r.shop);
+        let pos = vec2(rt.0 as f32 * T + 16.0,
+                       (rt.1 + 1) as f32 * T - 4.0);
         let talk = g.progress.state == State::Talk || g.settings.shop_open;
         voxel_person(&mut bt, pos, vec2(0.0, 1.0),
                      npc_style_v(r.sprite, r.role, r.node),
@@ -4374,13 +4887,15 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
     let ls = (17.0 * fr.s).max(13.0);
     let dark_bg = Color::new(0.10, 0.09, 0.16, 0.78);
     if let Some(r) = resident {
-        let pos = vec2(interior.w as f32 * T / 2.0, 3.0 * T - 4.0);
+        let rt = interior.resident_tile(r.shop);
+        let pos = vec2(rt.0 as f32 * T + 16.0,
+                       (rt.1 + 1) as f32 * T - 4.0);
         label_at(cam_pos, cam_target,
-                 vec3(pos.x / T, 2.05, pos.y / T),
+                 vec3(pos.x / T, ground_y(pos) + 2.05, pos.y / T),
                  RESIDENT_NAMES[r.name], ls, WHITE, dark_bg);
         if g.progress.state == State::Play && fr.near_resident.is_some() {
             label_at(cam_pos, cam_target,
-                     vec3(pos.x / T, 2.55, pos.y / T), "!",
+                     vec3(pos.x / T, ground_y(pos) + 2.55, pos.y / T), "!",
                      ls * 1.5, Color::new(0.91, 0.71, 0.30, 1.0), dark_bg);
         }
     }

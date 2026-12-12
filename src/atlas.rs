@@ -1162,12 +1162,19 @@ pub(crate) fn build_atlas_bytes() -> Vec<u8> {
     let mut bytes = vec![0u8; ATLAS_W * ATLAS_H * 4];
     for cell in 0..TX_CELLS {
         let (cx, cy) = ((cell % ATLAS_COLS) * CELL, (cell / ATLAS_COLS) * CELL);
-        for y in 0..CELL {
-            for x in 0..CELL {
-                // cluster 2x2 fisik per piksel logis padat 32x32
-                let p = cell_pixel_dense(cell, x / 2, y / 2);
-                let i = ((cy + y) * ATLAS_W + cx + x) * 4;
-                bytes[i..i + 4].copy_from_slice(&p);
+        // cluster 2x2 fisik per piksel logis padat 32x32:
+        // hitung tiap piksel logis sekali, ekspansi 2x2 (dulu
+        // cell_pixel_dense dipanggil 4x per piksel logis)
+        for y in 0..CELL / 2 {
+            for x in 0..CELL / 2 {
+                let p = cell_pixel_dense(cell, x, y);
+                for dy in 0..2 {
+                    for dx in 0..2 {
+                        let i = ((cy + y * 2 + dy) * ATLAS_W
+                            + cx + x * 2 + dx) * 4;
+                        bytes[i..i + 4].copy_from_slice(&p);
+                    }
+                }
             }
         }
     }

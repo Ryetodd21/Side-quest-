@@ -11,9 +11,9 @@ pub(crate) fn biome(tx: i32, ty: i32) -> usize {
 pub(crate) fn hash(tx: i32) -> u32 { (tx as i64).wrapping_mul(2654435761) as u32 ^ (tx as u32).wrapping_mul(40503) }
 pub(crate) fn hash2(a: i32, b: i32) -> u32 { hash(a.wrapping_mul(31) ^ b.wrapping_mul(101)) }
 // hub kampus buatan tangan di tengah grid PCG (bekas Desa Hikari)
-pub(crate) fn in_hub(tx: i32, ty: i32) -> bool { (-80..=85).contains(&tx) && (-65..=55).contains(&ty) }
+pub(crate) fn in_hub(tx: i32, ty: i32) -> bool { (-88..=92).contains(&tx) && (-70..=58).contains(&ty) }
 pub(crate) const SPAWN_TILE: (i32, i32) = (0, 10); // pelataran kampus
-pub(crate) const HOUSES: [(i32, i32); 3] = [(-63, -35), (-11, -35), (42, -35)]; // gedung utama 21x12 m
+pub(crate) const HOUSES: [(i32, i32); 3] = [(-70, -38), (-14, -38), (42, -38)]; // gedung utama 28x16 m
 pub(crate) const NPCS: [(i32, i32); 3] = [(-35, -18), (0, -18), (35, -18)];
 // posisi kaki pemimpin di tile spawn (tengah tile, dekat tepi selatan)
 pub(crate) fn spawn_pos() -> Vec2 {
@@ -34,15 +34,36 @@ pub(crate) fn solid_leader(tx: i32, ty: i32) -> bool {
 fn solid_for(tx: i32, ty: i32, leader: bool) -> bool {
     if leader && is_door_tile(tx, ty)
         && !crate::pcg::interior_active() { return false; }
-    NPCS.contains(&(tx, ty)) || matches!(tile_at(tx, ty),
-        TK_WATER | TK_TREE | TK_HOUSE | TK_LANDMARK | TK_CAMPUS
-        | TK_ROCK | TK_FENCE | TK_WELL)
+    // batu bukan solid: lereng/puncak bisa dinaiki, tebing
+    // curam diblokir aturan slope di blocked_for. Luar dunia
+    // tetap dinding perbatasan.
+    (!crate::pcg::interior_active()
+        && (tx <= -WORLD_HALF + 2 || tx >= WORLD_HALF - 2
+            || ty <= -WORLD_HALF + 2))
+        || NPCS.contains(&(tx, ty)) || matches!(tile_at(tx, ty),
+            TK_WATER | TK_TREE | TK_HOUSE | TK_LANDMARK | TK_CAMPUS
+            | TK_FENCE | TK_WELL)
+}
+// tinggi tanah (m) di posisi entitas: interior rata 0, luar
+// mengikuti heightfield tile. Save hanya menyimpan posisi;
+// tinggi selalu diturunkan dari dunia seed yang sama.
+pub(crate) fn ground_y(pos: Vec2) -> f32 {
+    if crate::pcg::interior_active() { return 0.0; }
+    with_world(|w| w.surf_y((pos.x / T).floor() as i32,
+                            (pos.y / T).floor() as i32))
+}
+pub(crate) fn ground_y_tile(tx: i32, ty: i32) -> f32 {
+    if crate::pcg::interior_active() { return 0.0; }
+    with_world(|w| w.height_at(tx, ty))
+}
+pub(crate) fn water_y_tile(tx: i32, ty: i32) -> f32 {
+    with_world(|w| w.water_y(tx, ty))
 }
 // yang menghalangi proyektil/serangan: bangunan, pohon, batu bukit.
 // Air, pagar, sumur, warga tidak menghentikan panah/orb melayang.
 pub(crate) fn proj_solid(tx: i32, ty: i32) -> bool {
     matches!(tile_at(tx, ty),
-        TK_TREE | TK_HOUSE | TK_LANDMARK | TK_CAMPUS | TK_ROCK)
+        TK_TREE | TK_HOUSE | TK_LANDMARK | TK_CAMPUS)
 }
 pub(crate) fn proj_origin(hero: Vec2) -> Vec2 {
     for dy in [10.0, 5.0, 0.0, -5.0] {
@@ -66,47 +87,78 @@ pub(crate) fn shot_blocked(from: Vec2, to: Vec2) -> bool {
 // menyentuh tile rumah/pohon, untuk urutan hit terawal melawan musuh
 // di segmen frame yang sama (FPS rendah: segmen panjang bisa melewati
 // musuh DAN dinding di belakangnya; yang lebih dekat yang menang).
-// Segmen-AABB slab per tile solid di kotak pembatas segmen; dt
-// di-clamp 0,05 jadi segmen maks ~42 unit, tile yang dicek segelintir.
+// DDA per tile yang dilalui segmen (bukan kotak pembatas:
+// LOS diagonal 560 unit dulu mengecek ~324 tile, kini ~35).
 pub(crate) fn proj_wall_t(from: Vec2, to: Vec2) -> Option<f32> {
     if !from.is_finite() || !to.is_finite() { return None; }
     let d = to - from;
-    let (tx0, tx1) = ((from.x.min(to.x) / T).floor() as i32,
-                      (from.x.max(to.x) / T).floor() as i32);
-    let (ty0, ty1) = ((from.y.min(to.y) / T).floor() as i32,
-                      (from.y.max(to.y) / T).floor() as i32);
-    let mut best: Option<f32> = None;
-    for ty in ty0..=ty1 {
-        for tx in tx0..=tx1 {
-            if !proj_solid(tx, ty) { continue; }
-            // lahir di dalam tile ini (dada hero menempel rumah):
-            // tile asal tidak membunuh proyektil yang menembak keluar;
-            // tile solid berikutnya yang dimasuki tetap menghalangi.
-            let (lx, ly) = (tx as f32 * T, ty as f32 * T);
-            if from.x >= lx && from.x < lx + T
-                && from.y >= ly && from.y < ly + T { continue; }
-            let (mut tmin, mut tmax) = (0.0f32, 1.0f32);
-            let mut hit = true;
-            for (o, dd, lo) in [(from.x, d.x, lx), (from.y, d.y, ly)] {
-                if dd.abs() < f32::EPSILON {
-                    // tepi bawah/kanan milik tile sebelah (floor):
-                    // meluncur persis di tepi itu bukan menembus tile ini
-                    if o < lo || o >= lo + T { hit = false; }
-                } else {
-                    let (mut a, mut b) = ((lo - o) / dd, (lo + T - o) / dd);
-                    if a > b { std::mem::swap(&mut a, &mut b); }
-                    tmin = tmin.max(a);
-                    tmax = tmax.min(b);
-                }
-            }
-            // tmax<=0: dinding hanya tersentuh di titik awal dan
-            // proyektil bergerak menjauh, bukan masuk dinding
-            if hit && tmin <= tmax && tmax > 0.0 {
-                best = Some(best.map_or(tmin, |b| b.min(tmin)));
-            }
+    if d == Vec2::ZERO { return None; }
+    // garis tembak mengikuti elevasi penembak->target (+1,1 m
+    // dada): tebing yang menjulang di atas garis menghalangi,
+    // tembakan menanjak ke puncak tidak diblokir lerengnya
+    let y_from = ground_y(from) + 1.1;
+    let y_to = ground_y(to) + 1.1;
+    // tile ini menghalangi pada fraksi masuk t?
+    let blocks = |tx: i32, ty: i32, t: f32| -> bool {
+        let kind = tile_at(tx, ty);
+        if matches!(kind, TK_WATER | TK_FENCE | TK_WELL) {
+            return false;
         }
+        let top = ground_y_tile(tx, ty) + match kind {
+            TK_TREE => 5.0,
+            TK_HOUSE | TK_LANDMARK | TK_CAMPUS => 4.5,
+            _ => 0.0, // terrain/tebing itu sendiri
+        };
+        top > y_from + (y_to - y_from) * t + 0.35
+    };
+    // DDA Amanatides-Woo: kunjungi hanya tile yang benar-benar
+    // dilalui segmen, urut fraksi masuk (kotak pembatas lama
+    // mengecek O(dx*dy) tile untuk LOS diagonal panjang).
+    // Tile asal dilewati: lahir di dalam tile pintu/dada menempel
+    // rumah tidak membunuh proyektil yang menembak keluar; tile
+    // solid berikutnya yang dimasuki tetap menghalangi.
+    let (mut tx, mut ty) = ((from.x / T).floor() as i32,
+                            (from.y / T).floor() as i32);
+    let step_x = if d.x > 0.0 { 1 } else { -1 };
+    let step_y = if d.y > 0.0 { 1 } else { -1 };
+    // fraksi segmen ke batas tile berikutnya per sumbu
+    let bound = |o: f32, dd: f32, tile: i32| -> f32 {
+        if dd.abs() < f32::EPSILON { return f32::INFINITY; }
+        let edge = if dd > 0.0 { (tile + 1) as f32 * T }
+                   else { tile as f32 * T };
+        (edge - o) / dd
+    };
+    let (mut t_max_x, mut t_max_y) =
+        (bound(from.x, d.x, tx), bound(from.y, d.y, ty));
+    let t_delta_x = if d.x.abs() < f32::EPSILON { f32::INFINITY }
+                    else { (T / d.x).abs() };
+    let t_delta_y = if d.y.abs() < f32::EPSILON { f32::INFINITY }
+                    else { (T / d.y).abs() };
+    loop {
+        // seri persis di sudut: dua tile sisi hanya tersentuh di
+        // satu titik; slab lama menghitungnya menembus, jadi
+        // keduanya tetap dicek pada fraksi yang sama
+        if (t_max_x - t_max_y).abs() < 1e-6
+            && t_max_x <= 1.0 && t_max_x.is_finite() {
+            let t = t_max_x;
+            if blocks(tx + step_x, ty, t)
+                || blocks(tx, ty + step_y, t) {
+                return Some(t);
+            }
+            tx += step_x; ty += step_y;
+            t_max_x += t_delta_x; t_max_y += t_delta_y;
+            if blocks(tx, ty, t) { return Some(t); }
+            continue;
+        }
+        let t = t_max_x.min(t_max_y);
+        if t > 1.0 || !t.is_finite() { return None; }
+        if t_max_x < t_max_y {
+            tx += step_x; t_max_x += t_delta_x;
+        } else {
+            ty += step_y; t_max_y += t_delta_y;
+        }
+        if blocks(tx, ty, t) { return Some(t); }
     }
-    best
 }
 // tabrakan kotak kaki karakter (20x12) dengan tile padat;
 // blocked = makhluk lain (pintu solid), blocked_leader = pemimpin
@@ -135,7 +187,30 @@ pub(crate) fn blocked_jump(pos: Vec2, allow_door: bool,
             if hit { return true; }
         }
     }
-    false
+    // lompat membantu naik/turun tebing kecil <=5 level
+    // (2,25 m); tebing lebih tinggi tetap dinding
+    slope_range(pos) > crate::pcg::JUMP_STEP_LEVELS
+}
+// rentang level elevasi di bawah kotak kaki: >2 level (0,9 m)
+// = tebing, tidak bisa jalan kaki naik maupun turun (jalur
+// switchback/ramp authored selalu <=1 level per tile)
+fn slope_range(pos: Vec2) -> i32 {
+    if crate::pcg::interior_active() { return 0; }
+    let (x0, x1) = (pos.x - 10.0, pos.x + 9.0);
+    let (y0, y1) = (pos.y - 12.0, pos.y - 1.0);
+    with_world(|w| {
+        let (mut lo, mut hi) = (i32::MAX, i32::MIN);
+        for ty in (y0 / T).floor() as i32..=(y1 / T).floor() as i32 {
+            for tx in (x0 / T).floor() as i32..=(x1 / T).floor() as i32 {
+                if matches!(w.tile(tx, ty), TK_WATER | TK_HOUSE
+                    | TK_LANDMARK | TK_CAMPUS | TK_TREE
+                    | TK_FENCE | TK_WELL) { continue; }
+                let lv = w.height_level(tx, ty);
+                lo = lo.min(lv); hi = hi.max(lv);
+            }
+        }
+        if hi == i32::MIN { 0 } else { hi - lo }
+    })
 }
 fn blocked_for(pos: Vec2, leader_door: bool) -> bool {
     let (x0, x1) = (pos.x - 10.0, pos.x + 9.0);
@@ -147,7 +222,7 @@ fn blocked_for(pos: Vec2, leader_door: bool) -> bool {
             if hit { return true; }
         }
     }
-    false
+    slope_range(pos) > crate::pcg::WALK_STEP_LEVELS
 }
 
 // ---- perahu nelayan desa (gratis dipakai, bukan milik pribadi:
@@ -194,6 +269,7 @@ pub(crate) fn boat_step(b: &mut Boat, input: Vec2, dt: f32) {
     } else { Vec2::ZERO };
     let rate = if want == Vec2::ZERO { 1.1 } else { 1.7 };
     b.vel += (want - b.vel) * (1.0 - (-dt * rate).exp());
+    let prev_dir = b.dir;
     if b.vel.length() > 24.0 {
         b.dir = turn_capped(b.dir, b.vel.normalize(), 1.5, dt);
     }
@@ -214,7 +290,8 @@ pub(crate) fn boat_step(b: &mut Boat, input: Vec2, dt: f32) {
     if !boat_water_ok(b.pos, b.dir) {
         // arah hadap hasil belok menyentuh darat: luruskan ke
         // arah gerak/tegak terdekat yang muat, posisi tidak diubah
-        for cand in [b.vel.normalize_or_zero(), vec2(0.0, 1.0),
+        for cand in [prev_dir, b.vel.normalize_or_zero(),
+                     vec2(0.0, 1.0),
                      vec2(0.0, -1.0), vec2(1.0, 0.0),
                      vec2(-1.0, 0.0)] {
             if cand != Vec2::ZERO && boat_water_ok(b.pos, cand) {
@@ -237,6 +314,11 @@ pub(crate) fn boat_landing(pos: Vec2) -> Option<Vec2> {
             let c = vec2(tx as f32 * T + 16.0,
                          (ty + 1) as f32 * T - 2.0);
             if (c - pos).length() > 138.0 || blocked(c) { continue; }
+            // turun hanya ke darat setinggi air (+1 m): bukan
+            // teleport memanjat tebing pantai dari perahu
+            if ground_y_tile(tx, ty) > ground_y(pos) + 1.0 {
+                continue;
+            }
             if best.map_or(true, |b| (c - pos).length()
                            < (b - pos).length()) {
                 best = Some(c);
