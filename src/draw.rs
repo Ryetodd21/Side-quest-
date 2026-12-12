@@ -90,11 +90,6 @@ pub(crate) fn draw_house(gx: f32, gy: f32, s: f32, variant: usize, time: f32) {
 // Cahaya kiri-atas: tepi kiri terang, sisi kanan bayangan.
 // gx,gy = kiri-bawah layar (tepi selatan footprint), s skala.
 // face: -1..1 arah pandang ke pemain (0 = santai), talk: 0..1 bicara.
-pub(crate) fn npc_blink(time: f32, variant: usize) -> f32 {
-    // kedip berkala beda fase per warga: 1 mata terbuka, ~0 terpejam
-    let cyc = (time * 0.85 + variant as f32 * 1.73).rem_euclid(3.9);
-    if cyc < 0.13 { 0.08 } else if cyc < 0.26 { (cyc - 0.13) / 0.13 } else { 1.0 }
-}
 pub(crate) fn draw_tree(gx: f32, gy: f32, s: f32, biome_i: usize, seed: u32, time: f32) {
     shadow(gx + 16.0 * s, gy + 2.0 * s, 20.0, s, 0.22);
     let sway = (time * 1.4 + seed as f32 * 0.7).sin() * 1.5 * s;
@@ -746,20 +741,72 @@ pub(crate) fn button_layout(view_w: f32, s: f32, oy: f32, btn_scale: f32,
     (btns, btn_r, joy_home, joy_r)
 }
 
-// Layout pill Kidal/Tombol/Peta: baris KEDUA di bawah panel
-// atas (panel hero kiri + panel bab kanan). Baris yang sama
+// Layout pill Kidal/Tombol/Peta/FPS/Suara: baris KEDUA di bawah
+// panel atas (panel hero kiri + panel bab kanan). Baris yang sama
 // bertabrakan di aspek HP (screenshot bug 2026-12-12: pill 3D
 // menimpa panel bab). Murni supaya dites anti-overlap.
 pub(crate) fn pill_layout(view_w: f32, s: f32, oy: f32,
-                          pill_w: [f32; 3])
-    -> ([(f32, f32); 3], f32, f32) {
+                          pill_w: [f32; 5])
+    -> ([(f32, f32); 5], f32, f32) {
     let pill_y = oy + 112.0 * s;
     let pill_h = 36.0 * s;
-    let pill_x = (view_w * s - pill_w.iter().sum::<f32>() - 24.0 * s) / 2.0;
-    ([(pill_x, pill_w[0]),
-      (pill_x + pill_w[0] + 12.0 * s, pill_w[1]),
-      (pill_x + pill_w[0] + pill_w[1] + 24.0 * s, pill_w[2])],
-     pill_y, pill_h)
+    let total = pill_w.iter().sum::<f32>() + 32.0 * s; // 4 celah 8
+    let mut out = [(0.0f32, 0.0f32); 5];
+    let mut x = (view_w * s - total) / 2.0;
+    for i in 0..5 {
+        out[i] = (x, pill_w[i]);
+        x += pill_w[i] + 8.0 * s;
+    }
+    (out, pill_y, pill_h)
+}
+// rect overlay performa: sisi joystick (berlawanan tombol), di
+// bawah baris pill dan di atas lingkaran joystick -- di aspek
+// tersempit 4:3 pun tidak menyentuh joystick/tombol/pill.
+// Kidal mencerminkan ke sisi kanan mengikuti joystick-nya.
+pub(crate) fn perf_rect(view_w: f32, s: f32, oy: f32, mirror: bool)
+    -> (f32, f32, f32, f32) {
+    let (w, h) = (205.0 * s, 84.0 * s);
+    let x = if mirror { view_w * s - 8.0 * s - w } else { 8.0 * s };
+    (x, oy + 156.0 * s, w, h)
+}
+// frame terburuk dalam jendela waktu tetap terakhir (detik):
+// sampel lebih tua dari jendela tidak dihitung, hasil tidak
+// bergantung FPS (beda dari peluruhan per frame lama).
+pub(crate) fn worst_ms(samples: &std::collections::VecDeque<(f32, f32)>,
+                       now: f32, window: f32) -> f32 {
+    samples.iter().filter(|&&(t, _)| now - t <= window)
+        .map(|&(_, ms)| ms).fold(0.0f32, f32::max)
+}
+// Layout panel suara (modal seperti toko/sosial): panel tengah,
+// 5 baris (Master/Musik/Efek/Suara/Mute) setinggi 58 unit skala
+// (>= target sentuh HP), stepper -/+ 56 unit di kanan tiap baris
+// volume. Murni: gambar + input satu sumber, dites dalam layar
+// di aspek 4:3..20:9.
+pub(crate) struct SoundLayout {
+    pub(crate) panel: (f32, f32, f32, f32),
+    pub(crate) rows: [(f32, f32, f32, f32); 5],
+    pub(crate) minus: [(f32, f32, f32, f32); 4],
+    pub(crate) plus: [(f32, f32, f32, f32); 4],
+    pub(crate) close: (f32, f32, f32, f32),
+}
+pub(crate) fn sound_layout(view_w: f32, s: f32, oy: f32) -> SoundLayout {
+    let w = (560.0 * s).min(view_w * s - 24.0 * s);
+    let x = (view_w * s - w) / 2.0;
+    let y = oy + 64.0 * s;
+    let h = (76.0 + 5.0 * 58.0 + 18.0) * s;
+    let mut rows = [(0.0, 0.0, 0.0, 0.0); 5];
+    let mut minus = [(0.0, 0.0, 0.0, 0.0); 4];
+    let mut plus = [(0.0, 0.0, 0.0, 0.0); 4];
+    for i in 0..5 {
+        rows[i] = (x + 16.0 * s, y + (76.0 + i as f32 * 58.0) * s,
+                   w - 32.0 * s, 52.0 * s);
+        if i < 4 {
+            plus[i] = (x + w - 72.0 * s, rows[i].1, 56.0 * s, 52.0 * s);
+            minus[i] = (x + w - 136.0 * s, rows[i].1, 56.0 * s, 52.0 * s);
+        }
+    }
+    SoundLayout { panel: (x, y, w, h), rows, minus, plus,
+                  close: (x + w - 52.0 * s, y, 52.0 * s, 52.0 * s) }
 }
 
 // Layout UI layar judul (game-ui-ux: target sentuh besar >=52 unit

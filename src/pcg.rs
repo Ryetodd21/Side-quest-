@@ -490,13 +490,13 @@ pub(crate) fn generate(seed: u64) -> PcgWorld {
                 }
             }
         }
-        let tries = (r * r / 5) as usize; // densitas sama di area 1/4
+        let tries = (r * r / 3) as usize; // padat: desa terasa hidup (user: map kosong)
         for _ in 0..tries {
             let a = rng_house.f32() * std::f32::consts::TAU;
             let d = (rng_house.f32().powf(0.65)) * r as f32;
             let (hx, hy) = (nx + (a.cos() * d) as i32, ny + (a.sin() * d) as i32);
             let falloff = 1.0 - d / (r as f32 + 12.0);
-            if !rng_house.chance(0.25 + falloff * 0.75) { continue; }
+            if !rng_house.chance(0.38 + falloff * 0.62) { continue; }
             // footprint rumah meter game (1:2): lebar 4-6, dalam 4-5
             let (bw, bh) = match rng_house.below(100) {
                 0..=24 => (4, 4),
@@ -512,16 +512,16 @@ pub(crate) fn generate(seed: u64) -> PcgWorld {
                     matches!(w.tile(tx, ty), TK_PATH | TK_ROAD)
                 })
             });
-            if !near_road && !rng_house.chance(0.18) { continue; }
+            if !near_road && !rng_house.chance(0.34) { continue; }
             let variant = rng_house.below(3) as u8;
             place_building(&mut w, hx, hy, bw, bh, TK_HOUSE, variant, false);
         }
     }
     // rumah renggang sepanjang spine di luar node (permukiman tepi jalan)
-    for _ in 0..900 {
+    for _ in 0..1700 {
         let hx = rng_house.range_i32(-480, 240);
         let hy = spine_at(hx) as i32 + rng_house.range_i32(-22, 23);
-        if hx * hx + hy * hy < 150 * 150 { continue; } // lahan kampus
+        if hx * hx + hy * hy < 128 * 128 { continue; } // lahan kampus
         let (bw, bh) = (rng_house.range_i32(4, 7), rng_house.range_i32(4, 6));
         let near_road = (hy - 2..hy + bh + 2).any(|ty| {
             (hx - 2..hx + bw + 2).any(|tx| w.tile(tx, ty) == TK_ROAD)
@@ -538,11 +538,11 @@ pub(crate) fn generate(seed: u64) -> PcgWorld {
         for tx in -WORLD_HALF..WORLD_HALF {
             let i = ((ty + WORLD_HALF) * WORLD_TILES + tx + WORLD_HALF) as usize;
             if w.tiles[i] != TK_GRASS { continue; }
-            if tx * tx + ty * ty < 110 * 110 { continue; } // lahan kampus terbuka
+            if tx * tx + ty * ty < 88 * 88 { continue; } // lahan kampus terbuka
             // per 10000 m2: batang pohon solid, kanopi 6-10 m
             // digambar tumpang tindih; hutan ~1 pohon/11 m
             let density = match w.biome[i] {
-                1 => 140, 4 => 70, 3 => 25, 2 => 5, _ => 25,
+                1 => 230, 4 => 115, 3 => 45, 2 => 14, _ => 58,
             };
             let mut h = seed ^ ((tx as u64) << 32) ^ (ty as u32 as u64);
             h = (h ^ (h >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
@@ -1279,6 +1279,7 @@ pub(crate) struct Resident {
     pub(crate) pick: usize,   // offset pool dialog peran
     pub(crate) shop: bool,
     pub(crate) place: u8,     // konteks tempat (PLACE_* di content.rs)
+    pub(crate) node: usize,   // desa asal (0 hub, i+1 node): warna pakaian
 }
 fn building_hash(seed: u64, b: &Building) -> u64 {
     let mut h = seed ^ ((b.x as u64) << 32) ^ (b.y as u32 as u64)
@@ -1338,6 +1339,15 @@ pub(crate) fn resident_for(seed: u64, shops: &[Building],
         }
     };
     if (h % 100) as i32 >= chance { return None; }
+    // desa terdekat = identitas warna pakaian penghuni/escort
+    let hub_d2 = (cx - crate::SPAWN_TILE.0).pow(2)
+        + (cy - crate::SPAWN_TILE.1).pow(2);
+    let mut node = 0usize;
+    let mut best = hub_d2;
+    for (i, &(nx, ny, _)) in w.nodes.iter().enumerate() {
+        let d2 = (cx - nx).pow(2) + (cy - ny).pow(2);
+        if d2 < best { best = d2; node = i + 1; }
+    }
     Some(Resident {
         name: (h >> 8) as usize % crate::RESIDENT_NAMES.len(),
         role,
@@ -1345,6 +1355,7 @@ pub(crate) fn resident_for(seed: u64, shops: &[Building],
         pick: (h >> 32) as usize,
         shop,
         place,
+        node,
     })
 }
 
@@ -1477,4 +1488,162 @@ pub(crate) fn keypad_seed(buf: &str) -> Option<u64> {
         Ok(v) if (1..=SEED_MAX).contains(&v) => Some(v),
         _ => None, // kosong / 0 = batal, seed lama dipertahankan
     }
+}
+
+// ---- lokasi aktif bernama (level-design: landmark + tujuan yang
+// terbaca; procedural-gen: diturunkan deterministik dari grid yang
+// sama, tanpa mengubah grid/save). POI = titik kumpul warga:
+// plaza kampus, kolam pancing, halaman masjid, pasar/alun-alun
+// tiap desa, deretan warung, sawah. Label tampil saat dekat,
+// warga aktif berjalan ke sini sesuai jadwal (content.rs).
+pub(crate) const POI_PLAZA: u8 = 0;
+pub(crate) const POI_MARKET: u8 = 1;
+pub(crate) const POI_MOSQUE: u8 = 2;
+pub(crate) const POI_POND: u8 = 3;
+pub(crate) const POI_SHOP: u8 = 4;
+pub(crate) const POI_FIELDS: u8 = 5;
+pub(crate) const POI_CAMPUS: u8 = 6;
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Poi {
+    pub(crate) name: String,
+    pub(crate) tile: (i32, i32),
+    pub(crate) kind: u8,
+    pub(crate) node: usize, // 0 hub kampus, i+1 node desa i
+}
+// tile sawah terjangkau terdekat dari titik (cincin melebar,
+// dibatasi): tujuan petani; None bila tidak ada sawah dekat.
+fn nearest_field(w: &PcgWorld, cx: i32, cy: i32, max_r: i32)
+    -> Option<(i32, i32)> {
+    for r in (4..=max_r).step_by(4) {
+        let mut best: Option<(i32, (i32, i32))> = None;
+        for ty in (cy - r..=cy + r).step_by(2) {
+            for tx in (cx - r..=cx + r).step_by(2) {
+                if w.tile(tx, ty) == TK_FIELD && w.is_reachable(tx, ty) {
+                    let d = (tx - cx).pow(2) + (ty - cy).pow(2);
+                    if best.map_or(true, |(bd, _)| d < bd) {
+                        best = Some((d, (tx, ty)));
+                    }
+                }
+            }
+        }
+        if let Some((_, t)) = best { return Some(t); }
+    }
+    None
+}
+pub(crate) fn pois(w: &PcgWorld, shops: &[Building]) -> Vec<Poi> {
+    let mut out = vec![
+        Poi { name: "Pelataran Kampus Hikari".into(),
+              tile: crate::SPAWN_TILE, kind: POI_PLAZA, node: 0 },
+        Poi { name: "Gedung Kampus".into(), tile: (0, -18),
+              kind: POI_CAMPUS, node: 0 },
+        Poi { name: "Kolam Pancing Kampus".into(), tile: (48, 26),
+              kind: POI_POND, node: 0 },
+        Poi { name: "Halaman Masjid Kampus".into(), tile: (57, 26),
+              kind: POI_MOSQUE, node: 0 },
+        Poi { name: "Pasar Kampus".into(), tile: (0, 33),
+              kind: POI_MARKET, node: 0 },
+    ];
+    if let Some(t) = nearest_field(w, 0, 300, 160) {
+        out.push(Poi { name: "Sawah Selatan".into(), tile: t,
+                       kind: POI_FIELDS, node: 0 });
+    }
+    for (i, &(nx, ny, r)) in w.nodes.iter().enumerate() {
+        let vname = crate::village_name(i);
+        let has_shop = shops.iter().any(|b|
+            (b.x - nx).pow(2) + (b.y - ny).pow(2) <= (r + 10).pow(2));
+        out.push(Poi {
+            name: if has_shop { format!("Pasar {vname}") }
+                  else { format!("Alun-alun {vname}") },
+            tile: arrival_tile(w, i + 1), kind: POI_MARKET, node: i + 1 });
+        if let Some(m) = w.buildings.iter().copied()
+            .filter(|b| b.kind == TK_LANDMARK)
+            .filter(|b| (b.x - nx).pow(2) + (b.y - ny).pow(2)
+                        <= (r + 24).pow(2))
+            .min_by_key(|b| (b.x - nx).pow(2) + (b.y - ny).pow(2)) {
+            out.push(Poi { name: format!("Halaman Masjid {vname}"),
+                           tile: door_south(&m), kind: POI_MOSQUE,
+                           node: i + 1 });
+        }
+        if let Some(t) = nearest_field(w, nx, ny, 110) {
+            out.push(Poi { name: format!("Sawah {vname}"), tile: t,
+                           kind: POI_FIELDS, node: i + 1 });
+        }
+    }
+    for b in shops {
+        // warung milik node terdekat (reputasi desa yang sama)
+        let node = w.nodes.iter().enumerate()
+            .min_by_key(|(_, &(nx, ny, _))|
+                (b.x - nx).pow(2) + (b.y - ny).pow(2))
+            .map_or(0, |(i, _)| i + 1);
+        out.push(Poi {
+            name: format!("Warung {}", crate::village_name(node - 1)),
+            tile: door_south(b), kind: POI_SHOP, node });
+    }
+    out
+}
+
+// ---- warga aktif luar ruangan (game-ai: agen FSM kecil; data
+// awal deterministik seed+node, simulasi di main.rs hanya dekat
+// pemain). 8 warga hub + 5 per desa: pasar/masjid/kampus/kolam/
+// sawah tidak pernah kosong saat pemain datang.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct VillagerSeed {
+    pub(crate) home: (i32, i32), // tile depan pintu rumah
+    pub(crate) node: usize,      // 0 hub, i+1 desa i
+    pub(crate) role: usize,      // indeks RESIDENT_ROLES
+    pub(crate) name: usize,      // indeks RESIDENT_NAMES
+    pub(crate) variant: usize,   // varian pakaian/rambut 0..5
+    pub(crate) pick: usize,      // variasi jadwal/dialog
+}
+pub(crate) fn villagers(seed: u64, w: &PcgWorld,
+                        shops: &[Building]) -> Vec<VillagerSeed> {
+    let mut out = Vec::new();
+    let h0 = seed ^ 0x7761_7267_6121_0001;
+    // hub kampus: mahasiswa, guru, penjaga masjid, nelayan kolam,
+    // pedagang pasar kampus, petani kebun
+    let hub_roles = [4usize, 4, 2, 3, 1, 5, 0, 4];
+    let hub_homes = [(-20, 10), (20, 10), (-35, -2), (57, 26),
+                     (48, 26), (0, 33), (-24, 33), (35, -2)];
+    for k in 0..hub_roles.len() {
+        let h = h0 ^ (k as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        out.push(VillagerSeed {
+            home: hub_homes[k], node: 0, role: hub_roles[k],
+            name: (h >> 8) as usize % crate::RESIDENT_NAMES.len(),
+            variant: (h >> 20) as usize % 6,
+            pick: (h >> 32) as usize,
+        });
+    }
+    for (i, &(nx, ny, r)) in w.nodes.iter().enumerate() {
+        // rumah dekat pusat node, urut hash: rumah sama = warga sama
+        let mut houses: Vec<Building> = w.buildings.iter().copied()
+            .filter(|b| b.kind == TK_HOUSE)
+            .filter(|b| (b.x - nx).pow(2) + (b.y - ny).pow(2)
+                        <= (r + 8).pow(2))
+            .collect();
+        houses.sort_by_key(|b| building_hash(seed ^ 0x7761_7267_61, b));
+        let has_mosque = w.buildings.iter().any(|b|
+            b.kind == TK_LANDMARK
+            && (b.x - nx).pow(2) + (b.y - ny).pow(2) <= (r + 24).pow(2));
+        let has_shop = shops.iter().any(|b|
+            (b.x - nx).pow(2) + (b.y - ny).pow(2) <= (r + 10).pow(2));
+        for k in 0..5usize {
+            let h = h0 ^ ((i as u64 + 1) << 16) ^ (k as u64) * 0x2545;
+            let home = houses.get(k).map_or_else(
+                || arrival_tile(w, i + 1), |b| door_south(b));
+            // peran campuran per desa: pedagang/penjaga bila ada
+            // warung/masjid, sisanya petani/nelayan/guru/mahasiswa
+            let role = match k {
+                0 if has_shop => 5,
+                1 if has_mosque => 3,
+                _ => [0usize, 1, 2, 4, 0][(h >> 12) as usize % 5],
+            };
+            out.push(VillagerSeed {
+                home, node: i + 1, role,
+                name: (h >> 8) as usize % crate::RESIDENT_NAMES.len(),
+                variant: (h >> 20) as usize % 6,
+                pick: (h >> 32) as usize,
+            });
+        }
+    }
+    out
 }

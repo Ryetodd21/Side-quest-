@@ -36,7 +36,7 @@ itu perlindungan crash sentuhan di Android.
 ## Tes
 
 ```sh
-cargo test          # 54 tes; sweep PCG 40 seed (debug)
+cargo test          # 61 tes; sweep PCG 40 seed (debug)
 cargo test --release # sweep PCG penuh 200 seed
 ```
 

@@ -33,6 +33,21 @@ pub(crate) struct SaveData {
     // (posisi/koordinat quest tidak berlaku di dunia 1 m, migrasi
     // di main.rs: respawn hub, quest dipetakan ke bangunan terdekat)
     pub(crate) scale: i32,
+    // pakaian hero: terpilih + mask kepemilikan per hero
+    // (Muse, Hana); save lama default bawaan saja
+    pub(crate) outfit_sel: [usize; 2],
+    pub(crate) outfit_owned: [u8; 2],
+    // reputasi per desa (hub + node), jam dunia detik;
+    // save lama default netral + 07.00
+    pub(crate) rep: Vec<i32>,
+    pub(crate) clock: i32,
+    // ingatan sosial per warga aktif sejajar urutan make_villagers:
+    // (mood, greet_day, help_day); anti-farm harian + mood tidak
+    // boleh reset hanya karena aplikasi ditutup/dibuka lagi.
+    pub(crate) social: Vec<(i32, i32, i32)>,
+    // volume bus persen: [master, musik, efek, suara, mute 0/1];
+    // save lama default 100 semua + tidak mute (= level bawaan)
+    pub(crate) vol: [i32; 5],
 }
 pub(crate) fn save_serialize(d: &SaveData) -> String {
     let q = d.quest.unwrap_or(SideQuest {
@@ -41,13 +56,19 @@ pub(crate) fn save_serialize(d: &SaveData) -> String {
     let qcd = d.quest_cds.iter()
         .map(|((x, y), t)| format!("{t},{x},{y}"))
         .collect::<Vec<_>>().join(";");
-    format!("version=1\nchapter={}\nkills={}\nhp={}\nbahan={}\nikan={}\nkoin={}\nweapon={}\nleader={}\nmirror={}\nbtn={}\nx={}\ny={}\nseed={}\nvisited={}\nquest={},{},{},{},{},{},{},{},{},{}\nstock={}\nrestock={}\nqcd={}\nstory={}\nscale={}\n",
+    let rep = d.rep.iter().map(|v| v.to_string())
+        .collect::<Vec<_>>().join(",");
+    let social = social_encode(&d.social);
+    format!("version=1\nchapter={}\nkills={}\nhp={}\nbahan={}\nikan={}\nkoin={}\nweapon={}\nleader={}\nmirror={}\nbtn={}\nx={}\ny={}\nseed={}\nvisited={}\nquest={},{},{},{},{},{},{},{},{},{}\nstock={}\nrestock={}\nqcd={}\nstory={}\nscale={}\noutfit={},{},{},{}\nrep={}\nclock={}\nsocial={}\nvol={},{},{},{},{}\n",
         d.chapter, d.kills, d.hp, d.bahan, d.ikan, d.koin, d.weapon, d.leader,
         d.mirror as i32, (d.btn_scale * 100.0).round() as i32,
         d.pos.x.round() as i32, d.pos.y.round() as i32, d.seed, d.visited,
         q.kind, q.stage, q.giver.0, q.giver.1, q.target.0, q.target.1,
         q.need, q.progress, q.reward_koin, q.reward_bahan,
-        d.stock, d.restock_t, qcd, d.story, d.scale)
+        d.stock, d.restock_t, qcd, d.story, d.scale,
+        d.outfit_sel[0], d.outfit_sel[1],
+        d.outfit_owned[0], d.outfit_owned[1], rep, d.clock, social,
+        d.vol[0], d.vol[1], d.vol[2], d.vol[3], d.vol[4])
 }
 pub(crate) fn save_parse(text: &str) -> Option<SaveData> {
     let get = |k: &str| -> Option<i64> {
@@ -94,6 +115,13 @@ pub(crate) fn save_parse(text: &str) -> Option<SaveData> {
         quest_cds,
         story: get("story").unwrap_or(-1).clamp(-1, 99) as i32,
         scale: get("scale").unwrap_or(0).clamp(0, 99) as i32,
+        outfit_sel: parse_outfit(text).0,
+        outfit_owned: parse_outfit(text).1,
+        rep: parse_rep(text),
+        clock: get("clock").unwrap_or(CLOCK_START as i64)
+            .clamp(0, 10_000_000) as i32,
+        social: parse_social(text),
+        vol: parse_vol(text),
     })
 }
 pub(crate) fn save_write(path: &std::path::Path, d: &SaveData) -> bool {
@@ -262,4 +290,76 @@ pub(crate) fn stock_encode(stocks: &[ShopStock]) -> String {
     stocks.iter().map(|s| format!("{},{},{},{}",
         s.nasi, s.ikan_bakar, s.bahan, s.ikan))
         .collect::<Vec<_>>().join(";")
+}
+
+// pakaian tersimpan defensif: "sel_muse,sel_hana,mask_muse,mask_hana";
+// rusak/hilang = bawaan dimiliki+terpilih. Terpilih yang belum
+// dimiliki (tamper) diturunkan ke bawaan, mask selalu memuat bit 0.
+fn parse_outfit(text: &str) -> ([usize; 2], [u8; 2]) {
+    let raw = text.lines().filter_map(|l| l.split_once('='))
+        .find(|(key, _)| *key == "outfit").map(|(_, v)| v.trim());
+    let nums: Vec<i64> = raw.map_or(Vec::new(), |r| r.split(',')
+        .map(|v| v.trim().parse::<i64>().unwrap_or(0)).collect());
+    let mut sel = [0usize; 2];
+    let mut owned = [1u8; 2];
+    for i in 0..2 {
+        owned[i] = (nums.get(2 + i).copied().unwrap_or(1)
+            .clamp(0, 15) as u8) | 1;
+        let s = nums.get(i).copied().unwrap_or(0)
+            .clamp(0, OUTFIT_COUNT as i64 - 1) as usize;
+        sel[i] = if outfit_owned(owned[i], s) { s } else { 0 };
+    }
+    (sel, owned)
+}
+// reputasi tersimpan defensif: daftar i32 dibatasi 32 desa,
+// tiap nilai di-clamp rentang reputasi; rusak = netral.
+fn parse_rep(text: &str) -> Vec<i32> {
+    let Some(raw) = text.lines().filter_map(|l| l.split_once('='))
+        .find(|(key, _)| *key == "rep").map(|(_, v)| v.trim()) else {
+        return Vec::new();
+    };
+    raw.split(',').filter(|e| !e.is_empty()).take(32)
+        .map(|v| v.trim().parse::<i32>().unwrap_or(0)
+             .clamp(REP_MIN, REP_MAX)).collect()
+}
+
+// ingatan sosial warga: "mood,greet_day,help_day;..." sejajar
+// urutan villagers deterministik seed yang sama. Parse defensif:
+// mood di-clamp -3..3, hari di-clamp -1..100000, maks 128 warga;
+// entri rusak = netral/belum pernah (bukan crash, bukan farm
+// tak terbatas karena rep tetap tersimpan terpisah).
+pub(crate) fn social_encode(social: &[(i32, i32, i32)]) -> String {
+    social.iter().map(|&(m, g, h)| format!("{m},{g},{h}"))
+        .collect::<Vec<_>>().join(";")
+}
+pub(crate) fn parse_social(text: &str) -> Vec<(i32, i32, i32)> {
+    let Some(raw) = text.lines().filter_map(|l| l.split_once('='))
+        .find(|(key, _)| *key == "social").map(|(_, v)| v.trim()) else {
+        return Vec::new();
+    };
+    raw.split(';').filter(|e| !e.is_empty()).take(128).map(|e| {
+        let n: Vec<i64> = e.split(',')
+            .map(|v| v.trim().parse::<i64>().unwrap_or(0)).collect();
+        (n.first().copied().unwrap_or(0).clamp(-3, 3) as i32,
+         n.get(1).copied().unwrap_or(-1).clamp(-1, 100_000) as i32,
+         n.get(2).copied().unwrap_or(-1).clamp(-1, 100_000) as i32)
+    }).collect()
+}
+
+// volume tersimpan defensif: "master,musik,efek,suara,mute"
+// persen 0..100, mute 0/1; rusak/hilang per posisi = 100/0
+// (level bawaan), nilai liar di-clamp bukan ditolak.
+pub(crate) fn parse_vol(text: &str) -> [i32; 5] {
+    let raw = text.lines().filter_map(|l| l.split_once('='))
+        .find(|(key, _)| *key == "vol").map(|(_, v)| v.trim());
+    let nums: Vec<i64> = raw.map_or(Vec::new(), |r| r.split(',')
+        .map(|v| v.trim().parse::<i64>().unwrap_or(-1)).collect());
+    let mut out = [100, 100, 100, 100, 0];
+    for i in 0..4 {
+        if let Some(&v) = nums.get(i) {
+            if v >= 0 { out[i] = v.clamp(0, 100) as i32; }
+        }
+    }
+    if nums.get(4).copied().unwrap_or(0) != 0 { out[4] = 1; }
+    out
 }

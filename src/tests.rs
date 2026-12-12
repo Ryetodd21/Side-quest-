@@ -74,7 +74,10 @@ fn save_roundtrip_korup_dan_versi_asing() {
             reward_koin: 20, reward_bahan: 2 }),
         stock: "3,2,6,4;5,4,10,8".into(), restock_t: 123,
         quest_cds: vec![((-100, 40), 200), ((-90, 40), 120)], story: 2,
-        scale: 2 };
+        scale: 2, outfit_sel: [2, 3], outfit_owned: [0b0111, 0b1111],
+        rep: vec![8, -3, 12], clock: 12345,
+        social: vec![(2, 17, -1), (-3, 17, 16)],
+        vol: [80, 60, 100, 40, 1] };
     assert_eq!(save_parse(&save_serialize(&d)), Some(d.clone()));
     // cerita tertunda tersimpan apa adanya (tutup aplikasi di tengah
     // cerita -> Lanjut masuk cerita lagi); save lama tanpa field
@@ -169,7 +172,7 @@ fn brute_windup_lebih_lama_dan_wav_valid() {
     // SEMUA indeks suara (termasuk varian cue + ambient + thunder):
     // header WAV benar, data utuh, puncak tidak clipping dan tidak
     // senyap total -- separuh tabel dulu tidak pernah dites
-    for i in 0..=SND_THUNDER {
+    for i in 0..SND_COUNT {
         let w = sfx_bytes(i);
         assert_eq!(&w[0..4], b"RIFF", "suara {i}");
         assert_eq!(&w[8..12], b"WAVE", "suara {i}");
@@ -184,9 +187,11 @@ fn brute_windup_lebih_lama_dan_wav_valid() {
     let unknown = sfx_bytes(999);
     assert!(unknown.len() < 44 + 1000);
     assert!(unknown[44..].iter().all(|&b| b == 0));
-    // noise harus dua arah [-1,1): bias satu arah = DC offset/thump
-    let n = noise_sfx(0.3, 0.65, 0.08, false);
-    assert!(n.iter().any(|&v| v > 0) && n.iter().any(|&v| v < 0));
+    // noise harus dua arah: bias satu arah = DC offset/thump
+    let dash = sfx_bytes(SND_DASH);
+    let vals: Vec<i16> = dash[44..].chunks_exact(2)
+        .map(|c| i16::from_le_bytes([c[0], c[1]])).collect();
+    assert!(vals.iter().any(|&v| v > 0) && vals.iter().any(|&v| v < 0));
 }
 
 #[test]
@@ -605,13 +610,14 @@ fn pendamping_otomatis_hanya_musuh_terlibat_volley_bebas() {
 #[test]
 fn ambient_loop_tanpa_klik_di_batas() {
     let a = ambient_loop();
-    assert_eq!(a.len(), 8 * SAMPLE_RATE as usize);
+    assert_eq!(a.len(), 8 * SAMPLE_RATE as usize * 2, "stereo 44,1 kHz");
+    assert_eq!(SAMPLE_RATE, 44100);
     // lompatan antar-sampel (termasuk sambungan loop akhir->awal) harus
     // sekelas kemiringan sinus normal, bukan diskontinuitas klik
-    let max_delta = a.windows(2)
-        .map(|w| (w[1] as i32 - w[0] as i32).abs())
+    let max_delta = a.windows(3).step_by(2)
+        .map(|w| (w[2] as i32 - w[0] as i32).abs())
         .max().unwrap();
-    let wrap_delta = (a[0] as i32 - a[a.len() - 1] as i32).abs();
+    let wrap_delta = (a[0] as i32 - a[a.len() - 2] as i32).abs();
     assert!(max_delta < 3000, "delta maks {max_delta} = klik");
     assert!(wrap_delta < 3000, "delta loop {wrap_delta} = klik");
     // tetap bunyi (bukan senyap): ada energi di tengah loop
@@ -900,7 +906,7 @@ fn kurva_animasi_ancang_tebas_settle_dan_pegas_sway() {
     assert!(blend > 0.99 && blend <= 1.0);
 }
 #[test]
-fn kurva_hurt_dan_kedip_npc() {
+fn kurva_hurt() {
     // hurt: penuh sesaat kena, meluruh monoton ke 0 tanpa snap akhir
     assert!((hurt_curve(0.38) - 1.0).abs() < 0.001);
     assert!(hurt_curve(0.0).abs() < 0.001);
@@ -910,17 +916,6 @@ fn kurva_hurt_dan_kedip_npc() {
         let e = hurt_curve(0.38 * (1.0 - i as f32 / 10.0));
         assert!(e <= prev + 0.001, "envelope hurt harus meluruh: {e} > {prev}");
         prev = e;
-    }
-    // kedip NPC: ada fase terpejam dan fase terbuka, beda antar warga
-    for v in 0..3 {
-        let (mut shut, mut open) = (false, false);
-        for i in 0..400 {
-            let b = npc_blink(i as f32 * 0.05, v);
-            assert!((0.0..=1.0).contains(&b));
-            shut |= b < 0.2;
-            open |= b > 0.9;
-        }
-        assert!(shut && open, "warga {v} harus berkedip dan membuka mata");
     }
 }
 #[test]
@@ -1486,37 +1481,37 @@ fn toko_ekonomi_tanpa_arbitrase_dan_cap() {
     // putaran beli->jual selalu rugi koin + stok berkurang/bertambah
     let st0 = ShopStock { nasi: 3, ikan_bakar: 2, bahan: 6, ikan: 4 };
     let w0 = Wallet { koin: 100, bahan: 0, ikan: 0, hp: 5 };
-    let (w1, st1) = shop_trade(w0, st0, ShopAction::BeliBahan).unwrap();
+    let (w1, st1) = shop_trade_rep(w0, st0, ShopAction::BeliBahan, 0).unwrap();
     assert_eq!(st1.bahan, st0.bahan - 1);
-    let (w2, st2) = shop_trade(w1, st1, ShopAction::JualBahan).unwrap();
+    let (w2, st2) = shop_trade_rep(w1, st1, ShopAction::JualBahan, 0).unwrap();
     assert!(w2.koin < w0.koin && w2.bahan == 0);
     assert_eq!(st2.bahan, st0.bahan); // jualan mengisi rak lagi
-    let (w1, st1) = shop_trade(w0, st0, ShopAction::BeliIkan).unwrap();
-    let (w2, _) = shop_trade(w1, st1, ShopAction::JualIkan).unwrap();
+    let (w1, st1) = shop_trade_rep(w0, st0, ShopAction::BeliIkan, 0).unwrap();
+    let (w2, _) = shop_trade_rep(w1, st1, ShopAction::JualIkan, 0).unwrap();
     assert!(w2.koin < w0.koin && w2.ikan == 0);
     // jual surplus -> koin; beli makanan menyembuhkan + cap HP 10
-    let (w, _) = shop_trade(Wallet { koin: 0, bahan: 3, ikan: 0, hp: 4 },
-        st0, ShopAction::JualBahan).unwrap();
+    let (w, _) = shop_trade_rep(Wallet { koin: 0, bahan: 3, ikan: 0, hp: 4 },
+        st0, ShopAction::JualBahan, 0).unwrap();
     assert_eq!((w.koin, w.bahan), (HARGA_JUAL_BAHAN, 2));
-    let (w, st) = shop_trade(Wallet { koin: 50, bahan: 0, ikan: 0, hp: 9 },
-        st0, ShopAction::BeliNasi).unwrap();
+    let (w, st) = shop_trade_rep(Wallet { koin: 50, bahan: 0, ikan: 0, hp: 9 },
+        st0, ShopAction::BeliNasi, 0).unwrap();
     assert_eq!((w.hp, w.koin), (10, 50 - HARGA_NASI));
     assert_eq!(st.nasi, st0.nasi - 1);
     // penolakan: HP penuh, koin kurang, stok pemain kosong, cap
-    assert!(shop_trade(Wallet { koin: 99, bahan: 0, ikan: 0, hp: 10 },
-        st0, ShopAction::BeliNasi).is_err());
-    assert!(shop_trade(Wallet { koin: 1, bahan: 0, ikan: 0, hp: 5 },
-        st0, ShopAction::BeliIkanBakar).is_err());
-    assert!(shop_trade(Wallet { koin: 0, bahan: 0, ikan: 0, hp: 5 },
-        st0, ShopAction::JualIkan).is_err());
-    assert!(shop_trade(Wallet { koin: 99, bahan: STOK_MAKS, ikan: 0, hp: 5 },
-        st0, ShopAction::BeliBahan).is_err());
-    assert!(shop_trade(Wallet { koin: KOIN_MAKS, bahan: 1, ikan: 0, hp: 5 },
-        st0, ShopAction::JualBahan).is_err());
+    assert!(shop_trade_rep(Wallet { koin: 99, bahan: 0, ikan: 0, hp: 10 },
+        st0, ShopAction::BeliNasi, 0).is_err());
+    assert!(shop_trade_rep(Wallet { koin: 1, bahan: 0, ikan: 0, hp: 5 },
+        st0, ShopAction::BeliIkanBakar, 0).is_err());
+    assert!(shop_trade_rep(Wallet { koin: 0, bahan: 0, ikan: 0, hp: 5 },
+        st0, ShopAction::JualIkan, 0).is_err());
+    assert!(shop_trade_rep(Wallet { koin: 99, bahan: STOK_MAKS, ikan: 0, hp: 5 },
+        st0, ShopAction::BeliBahan, 0).is_err());
+    assert!(shop_trade_rep(Wallet { koin: KOIN_MAKS, bahan: 1, ikan: 0, hp: 5 },
+        st0, ShopAction::JualBahan, 0).is_err());
     // stok warung habis ditolak; stok awal deterministik + restock cap
     let kosong = ShopStock { nasi: 0, ikan_bakar: 0, bahan: 0, ikan: 0 };
-    assert!(shop_trade(w0, kosong, ShopAction::BeliNasi).is_err());
-    assert!(shop_trade(w0, kosong, ShopAction::BeliBahan).is_err());
+    assert!(shop_trade_rep(w0, kosong, ShopAction::BeliNasi, 0).is_err());
+    assert!(shop_trade_rep(w0, kosong, ShopAction::BeliBahan, 0).is_err());
     assert_eq!(initial_stock(42, -100, 40), initial_stock(42, -100, 40));
     let cap = initial_stock(42, -100, 40);
     assert!((3..=5).contains(&cap.nasi) && (6..=10).contains(&cap.bahan));
@@ -1530,8 +1525,8 @@ fn toko_ekonomi_tanpa_arbitrase_dan_cap() {
     assert_eq!((sesudah.bahan, sesudah.ikan), (STOCK_CAP, 20));
     // jual ke rak penuh ditolak (stok benar-benar terbatas)
     let penuh = ShopStock { bahan: STOCK_CAP, ..st0 };
-    assert!(shop_trade(Wallet { koin: 0, bahan: 1, ikan: 0, hp: 5 },
-        penuh, ShopAction::JualBahan).is_err());
+    assert!(shop_trade_rep(Wallet { koin: 0, bahan: 1, ikan: 0, hp: 5 },
+        penuh, ShopAction::JualBahan, 0).is_err());
     // save lama tanpa koin: default 0, progres lain utuh
     let old = save_parse("version=1\nchapter=2\nbahan=4\nseed=123\n").unwrap();
     assert_eq!((old.koin, old.bahan), (0, 4));
@@ -1901,7 +1896,10 @@ fn chunk_mesh_voxel_fase3() {
     let holed = build_chunk(&w, &dug, &shops, 0, 0);
     assert!(holed.vertices.iter().any(|v| v.position.y < -0.3),
         "lubang galian turun");
-    assert_eq!(plain.vertices.len(), holed.vertices.len());
+    // lubang mengganti tanah+rumput tile itu: vertex sebanding
+    assert!(plain.vertices.len().abs_diff(holed.vertices.len()) <= 40,
+            "mesh galian sebanding: {} vs {}",
+            plain.vertices.len(), holed.vertices.len());
     // ukur waktu bangun chunk terpadat (host, release)
     let t0 = std::time::Instant::now();
     for _ in 0..200 { std::hint::black_box(build_chunk(&w, &edits, &shops, 0, 0)); }
@@ -1964,8 +1962,12 @@ fn efek_senjata_interior_3d_fase45() {
     assert!(!plain.vertices.is_empty());
     assert!(plain.indices.iter()
         .all(|&i| (i as usize) < plain.vertices.len()));
-    assert!(shop.vertices.len() > plain.vertices.len(),
-            "meja warung jadi geometri");
+    // warung = meja dagangan, rumah = lemari pakaian: geometri
+    // keduanya beda dan sama-sama terisi prop
+    assert!(shop.vertices.iter().zip(plain.vertices.iter())
+                .any(|(a, b)| a.position != b.position),
+            "meja warung vs lemari pakaian jadi geometri beda");
+    assert!(shop.vertices.len() > 400 && plain.vertices.len() > 400);
     let max_y = plain.vertices.iter().map(|v| v.position.y)
         .fold(0.0f32, f32::max);
     assert!((2.5..=2.75).contains(&max_y),
@@ -2003,7 +2005,7 @@ fn shader_fog_color0_dinormalisasi_dan_hud_tidak_tumpang_tindih() {
     // HUD: pill baris kedua tidak menimpa panel hero (kiri,
     // y 10..102) maupun panel bab (kanan, y 10..50) di aspek
     // HP 4:3..20:9 (view_w logis 640..1067 pada s=1)
-    let pill_w = [150.0, 190.0, 80.0];
+    let pill_w = [132.0, 150.0, 60.0, 114.0, 69.0];
     for view_w in [640.0f32, 853.0, 960.0, 1067.0] {
         let (pills, pill_y, pill_h) =
             pill_layout(view_w, 1.0, 0.0, pill_w);
@@ -2021,6 +2023,444 @@ fn shader_fog_color0_dinormalisasi_dan_hud_tidak_tumpang_tindih() {
                 && pill_y < chapter.1 + chapter.3
                 && pill_y + pill_h > chapter.1;
             assert!(!overlap, "pill vs panel bab di {view_w}");
+        }
+    }
+}
+
+#[test]
+fn cakupan_chunk_fog_dan_kapasitas_batch() {
+    // Bug pita biru seed 91888241: mesh chunk ~10 ribu indeks
+    // dipotong kapasitas batch default macroquad 5000 indeks ->
+    // separuh selatan chunk hilang, langit terlihat di tanah.
+    // Kunci: kapasitas window_conf > mesh chunk terpadat, dan
+    // cakupan chunk+skirt > jangkauan tanah kamera/fog.
+    let (half_x, north, south) = view_ground_extent(2048.0 / 921.0);
+    assert!(north < CHUNK as f32 && south < CHUNK as f32,
+            "utara/selatan {north}/{south} dalam radius chunk 32 m");
+    assert!(half_x < SKIRT_R, "sudut timur/barat {half_x} < skirt");
+    assert!(74.0 < SKIRT_R, "fog jauh 74 m di dalam skirt tanah");
+    assert!(BATCH_VERT_CAP < 65536,
+            "offset indeks u16 tidak wrap dalam satu batch");
+    assert!(BATCH_INDEX_CAP >= BATCH_VERT_CAP * 3 / 2,
+            "indeks cukup untuk rasio quad 6/4");
+    // chunk terpadat sampel hub/desa/hutan/kolam di bawah cap
+    let w = generate(DEFAULT_SEED);
+    let shops = shop_buildings(&w);
+    let edits = HashSet::new();
+    let mut worst_v = 0usize;
+    let mut worst_i = 0usize;
+    for (cx, cy) in [(0, 0), (-2, -2), (3, 3), (1, 0), (-6, -4),
+                     (8, 0), (0, 8), (-10, 2)] {
+        let m = build_chunk(&w, &edits, &shops, cx, cy);
+        worst_v = worst_v.max(m.vertices.len());
+        worst_i = worst_i.max(m.indices.len());
+        assert!(m.vertices.len() < BATCH_VERT_CAP,
+                "chunk ({cx},{cy}) {} vertex < cap", m.vertices.len());
+        assert!(m.indices.len() < BATCH_INDEX_CAP,
+                "chunk ({cx},{cy}) {} indeks < cap", m.indices.len());
+        assert!(m.indices.iter()
+            .all(|&i| (i as usize) < m.vertices.len()));
+    }
+    eprintln!("chunk terpadat sampel: {worst_v} vertex {worst_i} indeks \
+               (cap {BATCH_VERT_CAP}/{BATCH_INDEX_CAP})");
+    // 9 chunk terlihat muat beberapa batch, bukan terpotong
+    assert!(worst_v * 9 < BATCH_VERT_CAP * 3);
+}
+
+#[test]
+fn kepadatan_poi_dan_warga_aktif() {
+    // sebelum: 1051 rumah, 4803 pohon (seed default). Sesudah
+    // densifikasi harus naik berarti, validasi tetap lolos.
+    let w = generate(DEFAULT_SEED);
+    let houses = w.buildings.iter()
+        .filter(|b| b.kind == TK_HOUSE).count();
+    let trees = (-500..500).flat_map(|y| (-500..500).map(move |x| (x, y)))
+        .filter(|&(x, y)| w.tile(x, y) == TK_TREE).count();
+    eprintln!("kepadatan seed default: {houses} rumah, {trees} pohon, \
+               {} node, {} bangunan", w.nodes.len(), w.buildings.len());
+    assert!(houses > 1250, "rumah lebih padat: {houses}");
+    assert!(trees > 6500, "pohon lebih padat: {trees}");
+    // lokasi aktif bernama: hub lengkap + desa punya pasar/
+    // alun-alun dan sebagian masjid/sawah/warung
+    let shops = shop_buildings(&w);
+    let all_pois = pois(&w, &shops);
+    for kind in [POI_PLAZA, POI_MARKET, POI_MOSQUE, POI_POND,
+                 POI_CAMPUS] {
+        assert!(all_pois.iter().any(|p| p.kind == kind && p.node == 0),
+                "POI hub kind {kind} ada");
+    }
+    assert!(all_pois.iter().any(|p| p.kind == POI_SHOP),
+            "POI warung desa ada");
+    assert!(all_pois.iter().any(|p| p.kind == POI_FIELDS),
+            "POI sawah ada");
+    assert!(all_pois.len() >= 6 + w.nodes.len(),
+            "tiap desa minimal satu lokasi aktif: {}", all_pois.len());
+    assert!(all_pois.iter().all(|p| !p.name.is_empty()));
+    // warga aktif: 8 hub + 5 per desa, rumah tidak di air/bangunan
+    let folks = villagers(DEFAULT_SEED, &w, &shops);
+    assert_eq!(folks.len(), 8 + 5 * w.nodes.len());
+    for v in &folks {
+        let t = w.tile(v.home.0, v.home.1);
+        assert!(t != TK_WATER && t != TK_HOUSE && t != TK_CAMPUS,
+                "rumah warga {} di tile {t}", v.name);
+        assert!(v.node <= w.nodes.len());
+        assert!(v.role < RESIDENT_ROLES.len());
+    }
+    // jadwal: malam pulang, subuh pasar/masjid, petani pagi sawah
+    assert_eq!(activity_for(0, Phase::Night, 3), Activity::Home);
+    assert!(matches!(activity_for(0, Phase::Dawn, 1),
+                     Activity::Market));
+    assert_eq!(activity_for(0, Phase::Morning, 0), Activity::Fields);
+    assert_eq!(activity_for(1, Phase::Morning, 0), Activity::Pond);
+    assert_eq!(activity_for(3, Phase::Midday, 0), Activity::Mosque);
+    assert_eq!(phase_of(CLOCK_START), Phase::Dawn);
+    assert!((clock_hour(CLOCK_START) - 7.0).abs() < 0.01);
+}
+
+#[test]
+fn sosial_reputasi_dan_pakaian() {
+    use SocialAction::*;
+    // sapa menaikkan mood+reputasi, berhenti di batas ramah
+    assert_eq!(social_react(0, 0, Greet), (1, 1, Reaction::Neutral));
+    assert_eq!(social_react(1, 0, Greet), (2, 1, Reaction::Friendly));
+    assert_eq!(social_react(3, 0, Greet).1, 0, "sapa tidak difarm");
+    // desa marah: sapa tidak memperbaiki, bantu yang memperbaiki
+    assert_eq!(social_react(0, -10, Greet).1, -10);
+    assert_eq!(social_react(-2, -10, Help), (0, -7, Reaction::Neutral));
+    // ejek: kesal lalu kabur; reputasi jatuh dan ter-clamp
+    assert_eq!(social_react(0, 0, Antagonize),
+               (-2, -3, Reaction::Annoyed));
+    assert_eq!(social_react(-2, -6, Antagonize),
+               (-3, -9, Reaction::Flee));
+    assert_eq!(social_react(0, REP_MIN, Antagonize).1, REP_MIN);
+    assert_eq!(social_react(0, REP_MAX, Help).1, REP_MAX);
+    assert_eq!(rep_label(8), "Warga: Sangat Ramah");
+    assert_eq!(rep_label(-8), "Warga: Marah");
+    // dialog kontekstual tidak kosong untuk semua aksi
+    for a in [Greet, Ask, Help, Antagonize] {
+        let lines = social_lines("Sari", 0, "Pasar Hikari",
+                                 Phase::Morning, 0, 0, a, 1);
+        assert_eq!(lines.len(), 2);
+        assert!(lines.iter().all(|l| l.contains("Sari")));
+    }
+    // pakaian: harga sekali, ganti yang dimiliki gratis, koin
+    // kurang ditolak, tidak ada jual = tidak ada arbitrase
+    assert_eq!(OUTFIT_PRICES, [0, 30, 60, 100]);
+    assert_eq!(outfit_buy(50, 0b0001, 1), Ok((20, 0b0011)));
+    assert_eq!(outfit_buy(20, 0b0011, 1), Ok((20, 0b0011)),
+               "sudah dimiliki = ganti gratis");
+    assert!(outfit_buy(10, 0b0001, 1).is_err());
+    assert_eq!(outfit_next(3), 0);
+    for hero in 0..2 {
+        for o in &OUTFITS[hero] { assert!(!o.name.is_empty()); }
+    }
+    // save lama tanpa outfit/rep/jam = default aman
+    let lama = save_parse("version=1\nchapter=2\n").unwrap();
+    assert_eq!(lama.outfit_sel, [0, 0]);
+    assert_eq!(lama.outfit_owned, [1, 1]);
+    assert!(lama.rep.is_empty());
+    assert_eq!(lama.clock, CLOCK_START as i32);
+    // nilai pakaian liar di-clamp, pilihan tak dimiliki -> 0
+    let liar = save_parse(
+        "version=1\nchapter=2\noutfit=3,9,1,255\nrep=999,-999\n")
+        .unwrap();
+    assert_eq!(liar.outfit_sel[0], 0, "belum dimiliki tidak dipakai");
+    assert_eq!(liar.rep, vec![REP_MAX, REP_MIN]);
+}
+
+#[test]
+fn karakter_voxel_terbaca() {
+    // orang voxel ~1,7-1,9 m, lebar bahu terbaca, indeks valid
+    let m = person_mesh();
+    assert!(m.vertices.len() > 200, "badan berkotak lengkap");
+    assert!(m.indices.iter().all(|&i| (i as usize) < m.vertices.len()));
+    let max_y = m.vertices.iter().map(|v| v.position.y)
+        .fold(0.0f32, f32::max);
+    let min_y = m.vertices.iter().map(|v| v.position.y)
+        .fold(0.0f32, f32::min);
+    assert!((1.75..=1.95).contains(&max_y) && min_y > -0.05,
+            "tinggi orang voxel {max_y:.2} m dari tanah");
+    let width = m.vertices.iter().map(|v| v.position.x)
+        .fold(0.0f32, f32::max)
+        - m.vertices.iter().map(|v| v.position.x)
+            .fold(0.0f32, f32::min);
+    assert!(width > 0.55, "lebar bahu/lengan terbaca: {width:.2}");
+}
+
+#[test]
+fn audio_hd_stereo_harga_reputasi_identitas_dan_overlay() {
+    // semua suara: WAV stereo, efek 44,1 kHz dan musik/ambient/
+    // warga 22,05 kHz, puncak <= -1 dB, RMS terdengar (loudness
+    // konsisten), durasi masuk akal; total memori + waktu
+    // generasi terukur untuk laporan startup
+    let t0 = std::time::Instant::now();
+    let mut total = 0usize;
+    let (mut ess_bytes, mut ess_time) = (0usize, std::time::Duration::ZERO);
+    let deferred = sfx_deferred();
+    for i in 0..SND_COUNT {
+        let ti = std::time::Instant::now();
+        let w = sfx_bytes(i);
+        if !deferred.contains(&i) {
+            ess_bytes += w.len();
+            ess_time += ti.elapsed();
+        }
+        total += w.len();
+        assert_eq!(&w[22..24], &2u16.to_le_bytes(), "stereo {i}");
+        assert_eq!(&w[24..28], &sound_rate(i).to_le_bytes(),
+                   "rate suara {i}");
+        let frames = (w.len() - 44) / 4;
+        assert!(frames > 1000
+                && frames <= 9 * sound_rate(i) as usize,
+                "durasi suara {i}: {frames} frame");
+        let (mut peak, mut sq) = (0i32, 0f64);
+        for c in w[44..].chunks_exact(2) {
+            let v = i16::from_le_bytes([c[0], c[1]]) as i32;
+            peak = peak.max(v.abs());
+            sq += (v as f64) * (v as f64);
+        }
+        let rms = (sq / ((w.len() - 44) / 2) as f64).sqrt();
+        assert!(peak > 3000 && peak <= 29200,
+                "puncak suara {i}: {peak} (<= -1 dB)");
+        assert!(rms > 250.0, "RMS suara {i}: {rms:.0} terlalu senyap");
+        // stereo sungguhan: kanal kiri/kanan tidak identik
+        let same = w[44..].chunks_exact(4)
+            .all(|c| c[0] == c[2] && c[1] == c[3]);
+        assert!(!same, "suara {i} harus stereo, bukan mono ganda");
+    }
+    eprintln!("audio HD: {SND_COUNT} suara, total {:.2} MB WAV, \
+               generasi {:?} host; startup esensial {} suara \
+               {:.2} MB generasi {:?}",
+              total as f64 / 1_048_576.0, t0.elapsed(),
+              SND_COUNT - deferred.len(),
+              ess_bytes as f64 / 1_048_576.0, ess_time);
+    assert!(total < 10 * 1024 * 1024,
+            "memori audio sesudah rate ambient separuh: {total}");
+    // pan warga: varian kiri lebih keras di kiri, kanan sebaliknya
+    let energy = |i: usize, ch: usize| -> f64 {
+        sfx_bytes(i)[44..].chunks_exact(4)
+            .map(|c| { let v = i16::from_le_bytes(
+                [c[ch * 2], c[ch * 2 + 1]]) as f64; v * v }).sum()
+    };
+    assert!(energy(SND_VOICE, 0) > energy(SND_VOICE, 1) * 1.5);
+    assert!(energy(SND_VOICE + 2, 1) > energy(SND_VOICE + 2, 0) * 1.5);
+    // redaman jarak monoton
+    assert!(spatial_vol(1.0, vec2(0.0, 0.0)) > 0.99);
+    assert!(spatial_vol(1.0, vec2(320.0, 0.0))
+            < spatial_vol(1.0, vec2(64.0, 0.0)));
+    // harga reputasi: diskon/markup persis, tanpa arbitrase
+    assert_eq!(rep_price(HARGA_NASI, 8), 8);
+    assert_eq!(rep_price(HARGA_IKAN_BAKAR, 20), 10);
+    assert_eq!(rep_price(HARGA_BELI_BAHAN, 8), 4);
+    assert_eq!(rep_price(HARGA_BELI_IKAN, 8), 6);
+    assert_eq!(rep_price(HARGA_NASI, -8), 11);
+    assert_eq!(rep_price(HARGA_IKAN_BAKAR, -20), 15);
+    assert_eq!(rep_price(HARGA_BELI_BAHAN, -8), 6);
+    assert_eq!(rep_price(HARGA_BELI_IKAN, -8), 9);
+    assert_eq!(rep_price(HARGA_NASI, 0), HARGA_NASI);
+    for rep in REP_MIN..=REP_MAX {
+        assert!(rep_price(HARGA_BELI_BAHAN, rep) > HARGA_JUAL_BAHAN,
+                "arbitrase bahan rep {rep}");
+        assert!(rep_price(HARGA_BELI_IKAN, rep) > HARGA_JUAL_IKAN,
+                "arbitrase ikan rep {rep}");
+        // beli lalu jual selalu rugi koin
+        let w = Wallet { koin: 100, bahan: 0, ikan: 0, hp: 5 };
+        let st = ShopStock { nasi: 3, ikan_bakar: 3, bahan: 6, ikan: 6 };
+        let (w2, st2) = shop_trade_rep(w, st, ShopAction::BeliBahan, rep)
+            .unwrap();
+        let (w3, _) = shop_trade_rep(w2, st2, ShopAction::JualBahan, rep)
+            .unwrap();
+        assert!(w3.koin < 100, "putaran bahan rep {rep}");
+    }
+    assert!(rep_price_note(8).contains("-15%"));
+    assert!(rep_price_note(-8).contains("+25%"));
+    // identitas pakaian: orang sama = gaya sama di mana pun,
+    // desa berbeda = corak berbeda, peran berbeda = keluarga beda
+    let a = npc_style_v(2, 0, 3);
+    let b = npc_style_v(2, 0, 3);
+    assert_eq!((a.top.r, a.top.g, a.top.b), (b.top.r, b.top.g, b.top.b));
+    let c = npc_style_v(2, 0, 4);
+    assert!((a.top.r - c.top.r).abs() + (a.top.g - c.top.g).abs()
+            + (a.top.b - c.top.b).abs() > 0.05,
+            "corak desa harus terbaca");
+    let d = npc_style_v(2, 3, 3);
+    assert_eq!(d.hat, 1, "penjaga masjid tetap peci");
+    // overlay performa tidak menimpa pill/HUD di aspek HP
+    for view_w in [640.0f32, 853.0, 960.0, 1067.0] {
+        for mirror in [false, true] {
+            let (px, py, pw, ph) = perf_rect(view_w, 1.0, 0.0, mirror);
+            assert!(px >= 0.0 && px + pw <= view_w && py + ph <= 480.0);
+            assert!(py > 112.0 + 36.0, "di bawah baris pill");
+        }
+    }
+    // chunk terpadat: bangun mesh worst-case terukur (host)
+    let w = generate(DEFAULT_SEED);
+    let shops = shop_buildings(&w);
+    let edits = HashSet::new();
+    let t0 = std::time::Instant::now();
+    let mut verts = 0usize;
+    for cy in -1..=1 { for cx in -1..=1 {
+        verts += build_chunk(&w, &edits, &shops, cx, cy).vertices.len();
+    } }
+    eprintln!("profil host: 9 chunk hub {verts} vertex dibangun {:?}                ({:.3} ms/chunk)", t0.elapsed(),
+              t0.elapsed().as_secs_f64() * 1000.0 / 9.0);
+    assert!(t0.elapsed().as_millis() < 90,
+            "bangun 9 chunk jauh di bawah budget frame");
+}
+
+#[test]
+fn review_hd_overlay_sosial_dan_warga_lokal() {
+    // ingatan sosial persisten: roundtrip + parse korup ter-clamp,
+    // anti-farm harian tidak reset karena tutup/buka aplikasi
+    let social = vec![(2, 17, -1), (-3, 17, 16), (0, -1, -1)];
+    assert_eq!(parse_social(&format!("social={}\n",
+        social_encode(&social))), social);
+    assert_eq!(parse_social("social=99,999999,-99;rusak\n"),
+               vec![(3, 100_000, -1), (0, -1, -1)]);
+    assert!(parse_social("version=1\nchapter=2\n").is_empty());
+    // hari anti-farm naik tepat di batas hari jam dunia
+    assert_eq!(clock_day(DAY_SECS * 3.0 - 1.0), 2);
+    assert_eq!(clock_day(DAY_SECS * 3.0), 3);
+    // warga desa tanpa kolam/kampus tetap lokal (pasar desa),
+    // tidak teleport ke POI hub tiap pagi
+    pcg_init(DEFAULT_SEED);
+    let pois = vec![
+        Poi { name: "Kolam".into(), tile: (48, 26),
+              kind: POI_POND, node: 0 },
+        Poi { name: "Kampus".into(), tile: (0, -18),
+              kind: POI_CAMPUS, node: 0 },
+        Poi { name: "Pasar Desa".into(), tile: (200, 200),
+              kind: POI_MARKET, node: 1 },
+    ];
+    for act in [Activity::Pond, Activity::Campus] {
+        let t = activity_target(&pois, 1, (210, 210), act, 7);
+        let market = vec2(200.0 * T + 16.0, 200.0 * T + 16.0);
+        assert!((t - market).length() < 8.0 * T,
+                "{act:?} warga desa harus lokal di pasar desa: {t:?}");
+    }
+    // hub tetap memakai POI hub-nya sendiri
+    let t = activity_target(&pois, 0, (0, 0), Activity::Pond, 7);
+    assert!((t - vec2(48.0 * T + 16.0, 26.0 * T + 16.0)).length()
+            < 8.0 * T);
+}
+
+#[test]
+fn nice_to_have_volume_startup_audio_dan_overlay() {
+    // 13. bus volume: slider kuadrat, 0 senyap, 1 level bawaan,
+    // clamp liar; klasifikasi bus tidak ada suara yang lolos
+    assert_eq!(bus_gain(0.0), 0.0);
+    assert_eq!(bus_gain(1.0), 1.0);
+    assert_eq!(bus_gain(0.5), 0.25);
+    assert_eq!(bus_gain(-2.0), 0.0);
+    assert_eq!(bus_gain(9.0), 1.0);
+    assert_eq!(sfx_bus(SND_SWING), BUS_SFX);
+    assert_eq!(sfx_bus(SND_BLIP), BUS_SFX);
+    assert_eq!(sfx_bus(SND_AMBIENT), BUS_MUSIC);
+    assert_eq!(sfx_bus(SND_AMB_NIGHT), BUS_MUSIC);
+    assert_eq!(sfx_bus(SND_VOICE), BUS_VOICE);
+    assert_eq!(sfx_bus(SND_VOICE + 35), BUS_VOICE);
+    for i in 0..SND_COUNT {
+        assert!(sfx_bus(i) <= BUS_VOICE, "suara {i} punya bus");
+    }
+    // volume persisten defensif: lama=100, korup per posisi
+    // jatuh ke bawaan, liar di-clamp, mute terbaca
+    assert_eq!(parse_vol("version=1\nchapter=2\n"),
+               [100, 100, 100, 100, 0]);
+    assert_eq!(parse_vol("vol=80,60,100,40,1\n"),
+               [80, 60, 100, 40, 1]);
+    assert_eq!(parse_vol("vol=999,-5,rusak,40,7\n"),
+               [100, 100, 100, 40, 1]);
+    assert_eq!(parse_vol("vol=0,0,0,0,0\n"), [0, 0, 0, 0, 0]);
+    // panel suara dalam layar + target sentuh besar di 4 aspek
+    for view_w in [640.0f32, 853.0, 960.0, 1067.0] {
+        let lay = sound_layout(view_w, 1.0, 0.0);
+        let (x, y, w, h) = lay.panel;
+        assert!(x >= 0.0 && x + w <= view_w && y >= 0.0
+                && y + h <= 480.0, "panel suara dalam layar {view_w}");
+        for i in 0..5 {
+            let r = lay.rows[i];
+            assert!(r.0 >= x && r.0 + r.2 <= x + w
+                    && r.1 >= y && r.1 + r.3 <= y + h);
+            assert!(r.3 >= 52.0, "baris target sentuh HP");
+            if i > 0 {
+                assert!(r.1 >= lay.rows[i - 1].1 + lay.rows[i - 1].3,
+                        "baris tidak tumpang tindih");
+            }
+        }
+        for i in 0..4 {
+            for b in [lay.minus[i], lay.plus[i]] {
+                assert!(b.2 >= 52.0 && b.3 >= 52.0);
+                assert!(b.0 >= x && b.0 + b.2 <= x + w);
+            }
+            assert!(lay.minus[i].0 + lay.minus[i].2 <= lay.plus[i].0);
+        }
+    }
+    // 14. rate separuh hanya musik/ambient/warga; efek penuh
+    assert_eq!(sound_rate(SND_AMBIENT), AMBIENT_RATE);
+    assert_eq!(sound_rate(SND_AMB_DAY), AMBIENT_RATE);
+    assert_eq!(sound_rate(SND_VOICE + 10), AMBIENT_RATE);
+    assert_eq!(sound_rate(SND_PARRY), SAMPLE_RATE);
+    assert_eq!(sound_rate(SND_THUNDER), SAMPLE_RATE);
+    // partisi tertunda/esensial: tepat 83, tanpa duplikat,
+    // musik+siang+efek siap di startup, warga+lapisan lain nanti
+    let deferred = sfx_deferred();
+    let mut seen = deferred.clone();
+    seen.sort_unstable();
+    seen.dedup();
+    assert_eq!(seen.len(), deferred.len(), "tanpa duplikat");
+    assert_eq!(deferred.len(), 40);
+    for i in [SND_AMBIENT, SND_AMB_DAY, SND_BLIP, SND_SWING,
+              SND_PARRY, SND_STEP_GRASS] {
+        assert!(!deferred.contains(&i), "esensial {i} di startup");
+    }
+    for i in [SND_AMB_WATER, SND_AMB_NIGHT, SND_VOICE,
+              SND_VOICE + 35] {
+        assert!(deferred.contains(&i), "tertunda {i}");
+    }
+    // sambungan loop ambient/musik mulus: sampel pertama vs
+    // terakhir nyaris sama (crossfade lipat + fade tepi master)
+    for i in [SND_AMBIENT, SND_AMB_DAY, SND_AMB_WATER,
+              SND_AMB_MARKET, SND_AMB_MOSQUE, SND_AMB_NIGHT] {
+        let w = sfx_bytes(i);
+        let at = |idx: usize| -> i32 {
+            let o = 44 + idx * 2;
+            i16::from_le_bytes([w[o], w[o + 1]]) as i32
+        };
+        let frames = (w.len() - 44) / 4;
+        for ch in 0..2 {
+            let first = at(ch);
+            let last = at((frames - 1) * 2 + ch);
+            assert!((first - last).abs() < 600,
+                    "seam loop {i} kanal {ch}: {first} vs {last}");
+        }
+    }
+    // 15. worst jendela tetap: sampel tua keluar jendela,
+    // hasil tidak bergantung FPS/peluruhan per frame
+    let samples: VecDeque<(f32, f32)> =
+        [(0.0, 50.0), (0.5, 16.0), (1.2, 20.0)].into();
+    assert_eq!(worst_ms(&samples, 1.2, 1.0), 20.0);
+    assert_eq!(worst_ms(&samples, 0.9, 1.0), 50.0);
+    assert_eq!(worst_ms(&samples, 2.5, 1.0), 0.0);
+    assert_eq!(worst_ms(&VecDeque::new(), 1.0, 1.0), 0.0);
+    // panel performa tidak menyentuh joystick/tombol di aspek
+    // tersempit..terlebar, kedua mirror, tombol terbesar
+    let circle_rect = |cx: f32, cy: f32, r: f32,
+                       rect: (f32, f32, f32, f32)| -> bool {
+        let nx = cx.clamp(rect.0, rect.0 + rect.2);
+        let ny = cy.clamp(rect.1, rect.1 + rect.3);
+        (cx - nx).powi(2) + (cy - ny).powi(2) < r * r
+    };
+    for view_w in [640.0f32, 853.0, 960.0, 1067.0] {
+        for mirror in [false, true] {
+            let rect = perf_rect(view_w, 1.0, 0.0, mirror);
+            let (btns, btn_r, joy, joy_r) =
+                button_layout(view_w, 1.0, 0.0, 1.18, mirror);
+            assert!(!circle_rect(joy.x, joy.y, joy_r, rect),
+                    "perf vs joystick {view_w} mirror {mirror}");
+            for i in 0..8 {
+                assert!(!circle_rect(btns[i].0, btns[i].1,
+                                     btn_r[i], rect),
+                        "perf vs tombol {i} {view_w} mirror {mirror}");
+            }
         }
     }
 }

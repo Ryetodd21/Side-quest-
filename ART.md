@@ -2,9 +2,10 @@
 
 Acuan: RPG pixel klasik Final Fantasy I–VI, dunia voxel 3D gaya Minecraft
 versi RPG (kamera miring top-down ~55°, jalan segala arah — bukan
-platformer), tekstur pixel chunky nearest. Karakter/NPC adalah sprite
-pixel-data palette-mapped di `src/sprites.rs` (tanpa aset gambar eksternal)
-yang digambar billboard di dunia 3D; terrain/gedung/pohon/efek adalah mesh
+platformer), tekstur pixel chunky nearest. Karakter/NPC adalah orang
+voxel 3D berkotak (kepala/badan/lengan/kaki, ayun jalan, pose aksi/kerja,
+pakaian per hero/peran NPC) sejak 2026-12-12; sprite pixel-data di
+`src/sprites.rs` tinggal untuk layar judul. Terrain/gedung/pohon/efek mesh
 voxel prosedural dari grid PCG + atlas `src/atlas.rs`. Renderer dunia 2D
 sudah dihapus di Fase 6; HUD/dialog/minimap tetap overlay 2D.
 Panduan: skill `gamedev-create-game-assets` (+ art-direction, raster-pipeline)
@@ -18,7 +19,7 @@ dan `gamedev-game-feel`.
   berganti dimainkan; yang tidak aktif mengikuti di belakang (party ala FF).
 - Rumah PCG footprint 4–6×4–5 m, pintu 2 m, masjid 14×10 m, gedung kampus 16–21 m, hub Kampus Hikari ~165×120 m di tengah dunia PCG 1000×1000 tile (1×1 km = skala 1:2 dari 2×2 km asli).
 - NPC sprite 40×56, hero 48×64. Slime ±30×22. Semua entitas punya bayangan elips lembut di tanah.
-- Entitas billboard + mesh voxel diurutkan depth test GPU; bayangan blob di tanah.
+- Entitas voxel + mesh dunia diurutkan depth test GPU; bayangan blob di tanah.
 
 ## Sistem visual
 - **Bentuk:** chunky dan ramah; siluet harus terbaca di skala game (topknot +

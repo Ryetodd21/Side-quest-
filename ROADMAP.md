@@ -1154,3 +1154,112 @@ Proyek: `~/workspace/your_files/pixel/` — APK hasil build: `~/workspace/your_f
 - PERLU CEK HP FINAL: dunia 3D berwarna (seed 91888241),
   tempur/interior voxel, FPS + panas 10-15 menit, HUD pill
   3 tidak tumpang tindih, save lama Lanjut utuh.
+- PETA PADAT + WARGA AKTIF + PAKAIAN 2026-12-12 (screenshot
+  seed 91888241: "Maps bug, karakter bug 2d, maps kosong,
+  Tambahkan lokasi ada npc aktif, buat lebih padat, npc
+  berinteraksi seperti rdr 2 versi RPG, pakaian juga ganti"):
+  akar pita biru = kapasitas batch default macroquad
+  (10000 vertex/5000 indeks) memotong mesh chunk ~10 ribu
+  indeks di tengah -> separuh chunk hilang, langit terlihat
+  melintang di tanah. window_conf kini 60000/100000 + skirt
+  tanah radius 96 m menutup sudut pandang/fog 74 m; tes
+  regresi cakupan vs fog vs kapasitas. Karakter billboard
+  diganti orang voxel 3D (kepala/badan/lengan/kaki berkotak,
+  ayun jalan, pose serang/skill/block/dash/kerja, senjata di
+  tangan, ~1,8 m) untuk hero/pendamping/NPC/escort/penghuni.
+  Kepadatan seed default: rumah 1051->1451, pohon
+  4803->8713, prop lampu/papan/sumur/lapak/gerobak/peti/
+  pagar/rumput/tanaman sawah. Lokasi aktif bernama (POI):
+  pelataran/gedung/kolam/halaman masjid/pasar kampus, sawah,
+  pasar/alun-alun + halaman masjid + sawah + warung tiap
+  desa; label nama dekat pemain + titik hijau di minimap.
+  Warga aktif 8 hub + 5/desa (78): jadwal jam dunia
+  (1 hari = 12 menit main, mulai 07.00) jalan rumah/pasar/
+  masjid/sawah/kampus/kolam/warung/plaza, animasi kerja
+  (cangkul/pancing/buku/sapu/dagang), interaksi dekat
+  Sapa/Tanya/Bantu (beri 1 bahan/ikan)/Ejek, mood per warga
+  + reputasi per desa -20..20 tersimpan; rep >=8 warga ramah
+  + petunjuk lokasi persis, rep <=-8 warga kesal/kabur dan
+  sapa tidak memperbaiki (bantu yang memperbaiki), toko/
+  quest tetap buka. Pakaian: 4 per hero (30/60/100 koin,
+  kosmetik, beli sekali di warung, ganti gratis di lemari
+  rumah/tombol O), tersimpan; NPC variasi pakaian per peran.
+  58 tes lulus release, sweep 200 seed nol gagal, 0 warning,
+  chunk terpadat sampel 9516 vertex/14274 indeks (cap
+  60000/100000), bangun chunk 0,075 ms host, APK 856.603
+  byte. Belum push GitHub.
+- PERLU CEK HP: seed 91888241 pita biru hilang, karakter
+  voxel terbaca + pose senjata, lokasi padat berlabel,
+  sapa/tanya/bantu/ejek warga (kabur/kesal), beli+ganti
+  pakaian lalu tutup-buka aplikasi, FPS/panas.
+- Item dilewati + suara HD realistis (2026-12-12): mesin audio
+  ditulis ulang stereo 44,1 kHz sintesis kode tanpa aset --
+  harmonik, noise terfilter sweep, partial logam, vokal forman
+  warga, reverb ruang, soft-clip puncak -1 dB, lebar Haas.
+  83 suara: tempur per senjata (katana/tombak/busur tarik-lepas/
+  orb/petir/parry/block/guard break/dash), langkah per
+  permukaan (rumput/tanah/aspal/kayu/air-sawah), pancing
+  lempar/gigitan/tangkap, masak/makan, koin, quest, UI, suara
+  warga Sapa/Tanya/Bantu/Ejek/kabur/gumam (2 nada x 3 pan,
+  redaman jarak), lapisan ambient per tempat/waktu (siang
+  burung+angin, air sungai/kolam, pasar gumam, masjid tenang,
+  malam jangkrik) + ducking dialog/toko/peta. Generasi 0,55 dtk
+  host release, total 13,81 MB WAV di memori. Overlay performa
+  pill FPS/F3 (FPS, frame ms, worst, chunk, vertex, draw),
+  mati bawaan; hotspot HUD diperbaiki (cache baris jam,
+  rep_near tanpa clone). Profil host: 9 chunk hub 78.220
+  vertex, bangun 0,065 ms/chunk. Pakaian escort/penghuni:
+  identitas peran+desa (corak warna desa), orang sama sama
+  pakaian di interior/escort/luar. Reputasi memengaruhi harga
+  beli warung: rep >=8 -15%, rep <=-8 +25%, jual tetap,
+  pakaian tetap; tanpa arbitrase dites semua rep -20..20;
+  alasan harga tampil di header toko. 59 tes lulus release,
+  sweep 200 seed nol gagal, 0 warning Rust, APK 877.083 byte.
+  Belum push GitHub.
+- PERLU CEK HP: realisme suara per kategori + headphone stereo,
+  sapaan warga pan kiri/kanan, ambient pasar/masjid/sungai/
+  malam, overlay FPS angka desa padat + efek ramai (lapor
+  FPS/ms/worst), harga warung desa ramah vs marah, startup
+  tidak lama, FPS/panas 10-15 menit.
+- Ponytail review + skill gamedev atas build suara HD (2026-12-12):
+  Must/Should diperbaiki -- ducking ambient kini benar-benar jalan
+  saat overlay peta/toko/sosial (update_ambient pakai raw_dt,
+  dipanggil di cabang overlay; duck juga saat Story), kebocoran
+  input overlay ditutup (pill/joystick/tombol M tidak tembus
+  panel sosial/toko, timer tempur membeku juga di panel sosial),
+  ingatan sosial warga (mood + anti-farm greet/help per hari)
+  tersimpan di save (field social=, parse defensif ter-clamp),
+  warga desa tanpa kolam/kampus tidak lagi teleport ke POI hub
+  (fallback aktivitas lokal pasar desa/rumah), langkah kaki lari
+  normal 64 unit/dtk kini bunyi (ambang 32) dan suara air hanya
+  di tile air/sawah, anti-stuck warga reset saat bergerak, kabur
+  meluncur per sumbu, panel Sapa tidak terbuka untuk warga kabur,
+  cooldown suara warga anti-spam, clone rep/dialog per frame
+  dihapus, estimasi draw overlay dari cap batch, dead code
+  test-only (noise_sfx, wrapper shop_trade) dihapus. 60 tes
+  lulus release, sweep 200 seed nol gagal, 0 warning.
+- PERLU CEK HP (review): buka peta/toko/panel sosial ambient
+  meredup lalu pulih, pill tidak tembus panel, sapa warga lalu
+  tutup-buka aplikasi reputasi tidak bisa difarm hari yang sama,
+  nelayan/guru desa tetap di desa pagi hari, langkah lari bunyi.
+- Nice to have review (2026-12-12): (13) volume manual -- pill
+  Suara (atau V) membuka panel pause-lembut 4 slider bus
+  master/musik-ambient/efek/suara warga per 10% + mute, gain
+  kuadrat slider (audio-design), tersimpan field vol= defensif,
+  default 100% = level lama, ducking tetap relatif ke slider,
+  umpan balik suara per bus, keyboard panah+Enter. (14) startup
+  audio: musik/lapisan ambient/suara warga sintesis 22,05 kHz
+  (isi <6 kHz; efek tetap 44,1 kHz), 40 suara tertunda
+  (36 warga + 4 lapisan non-siang) digenerasi 1/frame sesudah
+  judul tampil. Terukur host: total WAV 13,81 -> 8,48 MB,
+  generasi semua 554 -> 417 ms, blocking startup 269 ms
+  (43 suara esensial). Seam loop ambient dites mulus.
+  (15) overlay FPS: worst = frame terburuk jendela tetap
+  1 detik (ms tanpa cap), panel 3 baris pindah ke sisi
+  joystick di bawah pill, dites tidak menyentuh joystick/
+  tombol aspek 4:3..20:9 kedua mirror tombol terbesar.
+  61 tes lulus release, sweep 200 seed nol gagal, 0 warning.
+- PERLU CEK HP (nice to have): panel Suara stepper/mute +
+  tutup-buka aplikasi volume tetap, startup terasa lebih
+  cepat, loop ambient tanpa klik/putus, sapaan warga tetap
+  jelas, overlay FPS worst + posisi tidak menutup kontrol.

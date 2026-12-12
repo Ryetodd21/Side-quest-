@@ -170,14 +170,6 @@ pub(crate) fn decode_atlas() -> (usize, usize, Vec<u8>) {
 }
 
 impl SpriteAtlas {
-    // tekstur + UV frame untuk billboard 3D Fase 3
-    pub(crate) fn texture(&self) -> Texture2D { self.tex.clone() }
-    pub(crate) fn frame_uv(&self, frame: usize) -> (f32, f32, f32, f32) {
-        let rows = FRAMES.len().div_ceil(COLS) as f32;
-        let (cx, cy) = ((frame % COLS) as f32, (frame / COLS) as f32);
-        (cx / COLS as f32, cy / rows,
-         (cx + 1.0) / COLS as f32, (cy + 1.0) / rows)
-    }
     pub(crate) fn new() -> SpriteAtlas {
         let (aw, ah, bytes) = decode_atlas();
         let tex = Texture2D::from_rgba8(aw as u16, ah as u16, &bytes);
@@ -189,11 +181,6 @@ impl SpriteAtlas {
 // indeks frame hero: kind 0 Muse / 1 Hana, pose POSE_*
 pub(crate) fn hero_frame(kind: usize, back: bool, pose: usize) -> usize {
     kind * 18 + if back { 9 } else { 0 } + pose.min(8)
-}
-// indeks frame NPC: variant 0 Gen / 1 Sari / 2 Bimo,
-// frame 0 idle / 1 kedip / 2 bicara / 3 gestur
-pub(crate) fn npc_frame(variant: usize, frame: usize) -> usize {
-    36 + (variant % 3) * 4 + frame.min(3)
 }
 
 // gambar satu frame sprite: jangkar tengah-kaki di (cx, feet_y),

@@ -135,16 +135,34 @@ pub(crate) const HARGA_NASI: i32 = 9; // +3 HP, nilai jual 3 bahan = 6
 pub(crate) const HARGA_IKAN_BAKAR: i32 = 12; // +4 HP, nilai jual 2 ikan = 6
 pub(crate) const STOK_MAKS: i32 = 99; // cap bahan/ikan yang bisa dibeli
 pub(crate) const KOIN_MAKS: i32 = 9999;
+// reputasi desa memengaruhi harga BELI warung saja, terbatas:
+// rep >= 8 diskon 15%, rep <= -8 markup 25%, di antaranya normal.
+// Harga jual pemain TIDAK berubah, jadi harga beli termurah
+// (bahan 5->4, ikan 7->6) tetap di atas harga jual (2/3):
+// tidak ada arbitrase di reputasi berapa pun (dites semua rep).
+// Harga pakaian tidak berubah (kosmetik, keputusan terpisah).
+pub(crate) fn rep_price(base: i32, rep: i32) -> i32 {
+    if rep >= 8 { (base * 85 + 50) / 100 }
+    else if rep <= -8 { (base * 125 + 50) / 100 }
+    else { base }
+}
+pub(crate) fn rep_price_note(rep: i32) -> &'static str {
+    if rep >= 8 { "reputasi sangat ramah: harga warung -15%" }
+    else if rep <= -8 { "reputasi marah: harga warung +25%" }
+    else { "harga warung normal" }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum ShopAction {
     BeliNasi, BeliIkanBakar, BeliBahan, BeliIkan, JualBahan, JualIkan,
+    OutfitMuse, OutfitHana,
 }
 impl ShopAction {
-    pub(crate) const ALL: [ShopAction; 6] = [
+    pub(crate) const ALL: [ShopAction; 8] = [
         ShopAction::BeliNasi, ShopAction::BeliIkanBakar,
         ShopAction::BeliBahan, ShopAction::BeliIkan,
         ShopAction::JualBahan, ShopAction::JualIkan,
+        ShopAction::OutfitMuse, ShopAction::OutfitHana,
     ];
     pub(crate) fn label(self) -> String {
         match self {
@@ -160,16 +178,46 @@ impl ShopAction {
                 format!("Jual 1 Bahan — +{} koin", HARGA_JUAL_BAHAN),
             ShopAction::JualIkan =>
                 format!("Jual 1 Ikan — +{} koin", HARGA_JUAL_IKAN),
+            ShopAction::OutfitMuse =>
+                "Pakaian Muse berikutnya".into(),
+            ShopAction::OutfitHana =>
+                "Pakaian Hana berikutnya".into(),
         }
     }
     // label baris toko + stok warung saat ini (game-ui-ux: stok
     // terlihat sebelum konfirmasi, bukan kejutan sesudahnya)
-    pub(crate) fn label_stock(self, s: ShopStock) -> String {
+    pub(crate) fn label_stock_rep(self, s: ShopStock, rep: i32)
+        -> String {
+        let buy = |base: i32| rep_price(base, rep);
+        let priced = match self {
+            ShopAction::BeliNasi => Some(format!(
+                "Beli Nasi Bungkus (+3 HP) - {} koin", buy(HARGA_NASI))),
+            ShopAction::BeliIkanBakar => Some(format!(
+                "Beli Ikan Bakar (+4 HP) - {} koin",
+                buy(HARGA_IKAN_BAKAR))),
+            ShopAction::BeliBahan => Some(format!(
+                "Beli 1 Bahan - {} koin", buy(HARGA_BELI_BAHAN))),
+            ShopAction::BeliIkan => Some(format!(
+                "Beli 1 Ikan - {} koin", buy(HARGA_BELI_IKAN))),
+            _ => None,
+        };
+        if let Some(label) = priced {
+            let stok = match self {
+                ShopAction::BeliNasi => s.nasi,
+                ShopAction::BeliIkanBakar => s.ikan_bakar,
+                ShopAction::BeliBahan => s.bahan,
+                _ => s.ikan,
+            };
+            return format!("{label} - Stok {stok}");
+        }
         let stok = match self {
             ShopAction::BeliNasi => s.nasi,
             ShopAction::BeliIkanBakar => s.ikan_bakar,
             ShopAction::BeliBahan | ShopAction::JualBahan => s.bahan,
             ShopAction::BeliIkan | ShopAction::JualIkan => s.ikan,
+            // pakaian: label dinamis di main.rs (nama + harga/ganti)
+            ShopAction::OutfitMuse | ShopAction::OutfitHana =>
+                return self.label(),
         };
         format!("{} - Stok {}", self.label(), stok)
     }
@@ -227,15 +275,19 @@ pub(crate) struct Wallet {
 // satu transaksi: Ok(dompet baru) atau Err(pesan penolakan jelas).
 // Makanan beli langsung dimakan; HP penuh ditolak (aturan masak:
 // tidak ada yang terbuang saat tenaga penuh).
-pub(crate) fn shop_trade(w: Wallet, stock: ShopStock, a: ShopAction)
+pub(crate) fn shop_trade_rep(w: Wallet, stock: ShopStock,
+                              a: ShopAction, rep: i32)
     -> Result<(Wallet, ShopStock), &'static str> {
     let mut o = w;
     let mut st = stock;
     match a {
+        ShopAction::OutfitMuse | ShopAction::OutfitHana => {
+            return Err("Pakaian dipilih dari baris pakaian warung.");
+        }
         ShopAction::BeliNasi | ShopAction::BeliIkanBakar => {
             let (harga, heal) = if a == ShopAction::BeliNasi {
-                (HARGA_NASI, 3)
-            } else { (HARGA_IKAN_BAKAR, 4) };
+                (rep_price(HARGA_NASI, rep), 3)
+            } else { (rep_price(HARGA_IKAN_BAKAR, rep), 4) };
             if o.hp >= 10 { return Err("Tenagamu sudah penuh, simpan koinmu."); }
             let slot = if a == ShopAction::BeliNasi {
                 &mut st.nasi } else { &mut st.ikan_bakar };
@@ -248,17 +300,19 @@ pub(crate) fn shop_trade(w: Wallet, stock: ShopStock, a: ShopAction)
         ShopAction::BeliBahan => {
             if o.bahan >= STOK_MAKS { return Err("Bahanmu sudah penuh."); }
             if st.bahan <= 0 { return Err("Stok bahan warung habis. Kembali lagi nanti."); }
-            if o.koin < HARGA_BELI_BAHAN { return Err("Koinmu tidak cukup."); }
+            let harga = rep_price(HARGA_BELI_BAHAN, rep);
+            if o.koin < harga { return Err("Koinmu tidak cukup."); }
             st.bahan -= 1;
-            o.koin -= HARGA_BELI_BAHAN;
+            o.koin -= harga;
             o.bahan += 1;
         }
         ShopAction::BeliIkan => {
             if o.ikan >= STOK_MAKS { return Err("Ikanmu sudah penuh."); }
             if st.ikan <= 0 { return Err("Stok ikan warung habis. Kembali lagi nanti."); }
-            if o.koin < HARGA_BELI_IKAN { return Err("Koinmu tidak cukup."); }
+            let harga = rep_price(HARGA_BELI_IKAN, rep);
+            if o.koin < harga { return Err("Koinmu tidak cukup."); }
             st.ikan -= 1;
-            o.koin -= HARGA_BELI_IKAN;
+            o.koin -= harga;
             o.ikan += 1;
         }
         ShopAction::JualBahan => {
@@ -502,4 +556,245 @@ pub(crate) fn auto_cook_ok(quest: Option<&SideQuest>, bahan: i32,
     let need_ikan = quest.filter(|q| q.kind == QUEST_IKAN)
         .map_or(0, |q| q.need);
     (bahan - 3 >= need_bahan, ikan - 2 >= need_ikan)
+}
+
+// ---- pakaian hero (create-game-assets: satu keluarga voxel, palet
+// peran jelas; rpg: kosmetik murni, tanpa stat, jadi harga tidak
+// menyentuh pacing tempur/ekonomi makanan). 4 outfit per hero,
+// outfit 0 bawaan dimiliki; harga naik 30/60/100 koin (quest
+// antar 12, slime 20, escort 26: outfit pertama ~2 quest, terakhir
+// tujuan jangka panjang). Tidak bisa dijual lagi = tanpa arbitrase.
+pub(crate) const OUTFIT_COUNT: usize = 4;
+pub(crate) const OUTFIT_PRICES: [i32; OUTFIT_COUNT] = [0, 30, 60, 100];
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Outfit {
+    pub(crate) name: &'static str,
+    pub(crate) top: [f32; 3],    // baju
+    pub(crate) bottom: [f32; 3], // celana/rok
+    pub(crate) accent: [f32; 3], // sabuk/syal/pita
+}
+pub(crate) const OUTFITS: [[Outfit; OUTFIT_COUNT]; 2] = [
+    [ // Muse si Samurai
+        Outfit { name: "Samurai Biru", top: [0.16, 0.30, 0.72],
+                 bottom: [0.13, 0.16, 0.34], accent: [0.85, 0.68, 0.25] },
+        Outfit { name: "Kimono Merah", top: [0.72, 0.16, 0.18],
+                 bottom: [0.30, 0.12, 0.16], accent: [0.95, 0.85, 0.55] },
+        Outfit { name: "Petualang Hijau", top: [0.18, 0.48, 0.30],
+                 bottom: [0.42, 0.32, 0.20], accent: [0.90, 0.55, 0.25] },
+        Outfit { name: "Hitam Emas", top: [0.10, 0.10, 0.14],
+                 bottom: [0.16, 0.14, 0.20], accent: [1.05, 0.80, 0.30] },
+    ],
+    [ // Hana si Miko
+        Outfit { name: "Miko Putih Merah", top: [0.96, 0.94, 0.90],
+                 bottom: [0.78, 0.18, 0.22], accent: [0.85, 0.25, 0.30] },
+        Outfit { name: "Sakura", top: [0.98, 0.78, 0.85],
+                 bottom: [0.85, 0.42, 0.55], accent: [0.98, 0.95, 0.90] },
+        Outfit { name: "Langit Kampus", top: [0.45, 0.70, 0.95],
+                 bottom: [0.20, 0.32, 0.65], accent: [0.98, 0.85, 0.40] },
+        Outfit { name: "Ungu Kuil", top: [0.42, 0.25, 0.62],
+                 bottom: [0.28, 0.16, 0.45], accent: [0.95, 0.75, 0.35] },
+    ],
+];
+// outfit berikutnya dalam siklus (untuk baris warung + tombol O)
+pub(crate) fn outfit_next(cur: usize) -> usize {
+    (cur + 1) % OUTFIT_COUNT
+}
+pub(crate) fn outfit_owned(mask: u8, idx: usize) -> bool {
+    idx < OUTFIT_COUNT && mask & (1u8 << idx) != 0
+}
+// beli/pakai outfit: sudah punya = gratis ganti; belum = bayar
+// harga persis sekali (biaya di transisi, dialogue-systems).
+// Ok((koin baru, mask baru)) atau Err(pesan penolakan).
+pub(crate) fn outfit_buy(koin: i32, mask: u8, idx: usize)
+    -> Result<(i32, u8), &'static str> {
+    if idx >= OUTFIT_COUNT { return Err("Pakaian itu tidak ada."); }
+    if outfit_owned(mask, idx) { return Ok((koin, mask)); }
+    let harga = OUTFIT_PRICES[idx];
+    if koin < harga { return Err("Koinmu tidak cukup untuk pakaian itu."); }
+    Ok((koin - harga, mask | (1u8 << idx)))
+}
+
+// ---- interaksi sosial NPC ala RDR2 versi RPG (dialogue-systems:
+// pilihan + variabel reputasi di luar UI; game-ai: FSM kecil
+// kerja/jalan/kabur/annoyed dengan hysteresis mood). Reputasi per
+// desa (hub = indeks 0, node i = i+1), rentang -20..20, tersimpan.
+// Efek reputasi (dinyatakan; harga warung: rep_price):
+//   rep >= 8  : warga menyapa duluan, dialog Tanya memberi petunjuk
+//               lokasi persis, mood awal warga +1.
+//   rep <= -8 : warga kesal/kabur saat didekati, Sapa tidak menaikkan
+//               reputasi (harus Bantu dulu), toko/quest tetap buka
+//               (tidak ada soft-lock ekonomi/cerita).
+pub(crate) const REP_MIN: i32 = -20;
+pub(crate) const REP_MAX: i32 = 20;
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum SocialAction { Greet, Ask, Help, Antagonize }
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Reaction { Friendly, Neutral, Annoyed, Flee }
+// transisi murni mood+reputasi satu interaksi. mood per NPC
+// -3..3 (ingatan perlakuan terakhir), rep per desa.
+// Sapa: mood+1, rep+1 hanya bila mood sebelum <2 (anti-farm sapa
+// berulang ke orang yang sama; cooldown harian di main.rs juga).
+// Tanya: netral, mood+1 bila desa sudah ramah. Bantu (beri bahan/
+// ikan, konsumsi di main.rs): mood+2, rep+3. Ejek: mood-2, rep-3,
+// kabur bila mood jatuh ke -3 atau desa sudah sangat kesal.
+pub(crate) fn social_react(mood: i32, rep: i32, a: SocialAction)
+    -> (i32, i32, Reaction) {
+    let (mood2, drep) = match a {
+        SocialAction::Greet => ((mood + 1).min(3),
+                                if mood < 2 && rep > -8 { 1 } else { 0 }),
+        SocialAction::Ask => (if rep >= 8 { (mood + 1).min(3) } else { mood }, 0),
+        SocialAction::Help => ((mood + 2).min(3), 3),
+        SocialAction::Antagonize => ((mood - 2).max(-3), -3),
+    };
+    let rep2 = (rep + drep).clamp(REP_MIN, REP_MAX);
+    let reaction = if a == SocialAction::Antagonize
+        && (mood2 <= -3 || rep2 <= -8) {
+        Reaction::Flee
+    } else if mood2 >= 2 {
+        Reaction::Friendly
+    } else if mood2 <= -2 {
+        Reaction::Annoyed
+    } else {
+        Reaction::Neutral
+    };
+    (mood2, rep2, reaction)
+}
+pub(crate) fn rep_label(rep: i32) -> &'static str {
+    match rep {
+        8.. => "Warga: Sangat Ramah",
+        3..=7 => "Warga: Ramah",
+        -2..=2 => "Warga: Biasa",
+        -7..=-3 => "Warga: Kesal",
+        _ => "Warga: Marah",
+    }
+}
+
+// ---- jam dunia + jadwal aktivitas harian NPC. Satu hari = 720
+// detik main (12 menit), mulai 07.00. Fase menentukan tujuan
+// warga: pagi pasar/masjid, siang kerja peran, tengah hari
+// masjid/pasar, sore kerja, petang pasar/plaza, malam pulang.
+pub(crate) const DAY_SECS: f32 = 720.0;
+pub(crate) const CLOCK_START: f32 = 7.0 * 30.0; // 07.00 (30 dtk/jam)
+pub(crate) fn clock_hour(clock: f32) -> f32 {
+    (clock / 30.0).rem_euclid(24.0)
+}
+pub(crate) fn clock_day(clock: f32) -> i32 {
+    (clock / DAY_SECS).floor() as i32
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Phase { Dawn, Morning, Midday, Afternoon, Evening, Night }
+pub(crate) fn phase_of(clock: f32) -> Phase {
+    match clock_hour(clock) {
+        h if (5.0..8.0).contains(&h) => Phase::Dawn,
+        h if (8.0..12.0).contains(&h) => Phase::Morning,
+        h if (12.0..14.0).contains(&h) => Phase::Midday,
+        h if (14.0..17.0).contains(&h) => Phase::Afternoon,
+        h if (17.0..19.0).contains(&h) => Phase::Evening,
+        _ => Phase::Night,
+    }
+}
+pub(crate) fn phase_label(p: Phase) -> &'static str {
+    match p {
+        Phase::Dawn => "pagi", Phase::Morning => "pagi menjelang siang",
+        Phase::Midday => "tengah hari", Phase::Afternoon => "sore",
+        Phase::Evening => "petang", Phase::Night => "malam",
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Activity {
+    Home, Market, Mosque, Fields, Campus, Pond, Shop, Plaza,
+}
+impl Activity {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Activity::Home => "di rumah", Activity::Market => "di pasar",
+            Activity::Mosque => "di halaman masjid",
+            Activity::Fields => "di sawah/ladang",
+            Activity::Campus => "di kampus",
+            Activity::Pond => "di kolam pancing",
+            Activity::Shop => "di warung", Activity::Plaza => "di plaza",
+        }
+    }
+}
+// aktivitas per peran (indeks RESIDENT_ROLES) + fase; pick =
+// variasi deterministik per NPC/hari supaya tidak semua orang
+// bergerak serempak ke titik yang sama.
+pub(crate) fn activity_for(role: usize, phase: Phase, pick: usize)
+    -> Activity {
+    use Activity::*;
+    match phase {
+        Phase::Night => Home,
+        Phase::Dawn => if pick % 3 == 0 { Mosque } else { Market },
+        Phase::Midday => if pick % 2 == 0 { Mosque } else { Market },
+        Phase::Evening => if pick % 3 == 0 { Plaza } else { Market },
+        Phase::Morning | Phase::Afternoon => match role % 6 {
+            0 => Fields,       // petani
+            1 => Pond,         // nelayan
+            2 => Campus,       // guru
+            3 => Mosque,       // penjaga masjid
+            4 => Campus,       // mahasiswa
+            _ => Shop,         // pedagang
+        },
+    }
+}
+// dialog kontekstual warga aktif: peran + tempat + fase + mood.
+// Dua baris: reaksi atas pilihan pemain + info tempat/waktu.
+pub(crate) fn social_lines(name: &str, role: usize, place: &str,
+                           phase: Phase, mood: i32, rep: i32,
+                           a: SocialAction, pick: usize)
+    -> Vec<String> {
+    let role_name = RESIDENT_ROLES[role % RESIDENT_ROLES.len()];
+    let first = match a {
+        SocialAction::Greet => {
+            if mood >= 2 {
+                format!("{name}: Eh, kalian lagi! Senang bertemu. Aku {name}, {role_name} di sini.")
+            } else if mood <= -2 {
+                format!("{name}: Hmm. Kamu lagi. Ada perlu apa?")
+            } else {
+                format!("{name}: Selamat {}! Aku {name}, {role_name}.",
+                        phase_label(phase))
+            }
+        }
+        SocialAction::Ask => {
+            if rep >= 8 {
+                format!("{name}: Tanya saja, kalian sudah seperti keluarga di sini.")
+            } else if mood <= -2 {
+                format!("{name}: Tanya orang lain saja. Aku sedang tidak ingin diganggu.")
+            } else {
+                format!("{name}: Boleh, tanya apa? Aku {role_name}, lagi {}.",
+                        Activity::label(match phase {
+                            Phase::Night => Activity::Home,
+                            _ => activity_for(role, phase, pick),
+                        }))
+            }
+        }
+        SocialAction::Help => format!(
+            "{name}: Wah, terima kasih! Bantuan kecil seperti ini tidak kulupakan."),
+        SocialAction::Antagonize => {
+            if mood <= -3 || rep <= -8 {
+                format!("{name}: Jauhi aku! Tolong, ada orang mengganggu!")
+            } else {
+                format!("{name}: Hei, jaga bicaramu. Kami di sini saling menghormati.")
+            }
+        }
+    };
+    let second = match a {
+        SocialAction::Ask => {
+            let tips = [
+                "Warung terdekat ditandai TOKO; desa yang ramah memberi harga lebih murah.",
+                "Slime ancang-ancang oranye: dengarkan dentingnya, tekan Parry tepat sebelum terjangan.",
+                "Dekati air dan tekan Pancing; tunggu tanda seru, baru tarik kailnya.",
+                "Peta membuka perjalanan cepat ke desa yang sudah ditemukan.",
+                "Penghuni rumah kadang memberi quest; hadiahnya koin untuk bekal.",
+                "Pakaian baru bisa dibeli di warung. Gaya juga bagian perjalanan.",
+            ];
+            format!("{name}: {}", tips[pick % tips.len()])
+        }
+        _ => format!("{name}: Sekarang {} di {}. Warga di sini {}",
+                     phase_label(phase), place,
+                     if rep >= 8 { "menganggap kalian keluarga sendiri." }
+                     else if rep <= -8 { "sedang kesal pada kalian. Perbaiki dengan membantu." }
+                     else { "saling menjaga seperti keluarga." }),
+    };
+    vec![first, second]
 }
