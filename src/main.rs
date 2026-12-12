@@ -16,6 +16,7 @@ mod content;
 mod draw;
 mod ecs;
 mod save;
+mod sprites;
 mod world;
 pub(crate) use audio::*;
 pub(crate) use combat::*;
@@ -23,6 +24,7 @@ pub(crate) use content::*;
 pub(crate) use draw::*;
 pub(crate) use ecs::*;
 pub(crate) use save::*;
+pub(crate) use sprites::*;
 pub(crate) use world::*;
 
 const T: f32 = 32.0;
@@ -55,7 +57,12 @@ struct Player {
     lean: [f32; 2],
     squash: [f32; 2],
     squash_v: [f32; 2],
-    step_acc: f32,
+    anim_speed: [f32; 2], // blend amplitudo jalan (start/stop halus)
+    sway: [f32; 2],       // pegas secondary motion rambut/kain
+    sway_v: [f32; 2],
+    face_x: [f32; 2],     // cermin hadap terhaluskan (belok tanpa snap)
+    hurt_t: [f32; 2],     // timer pose hurt (visual saja)
+    hurt: [Vec2; 2],      // x recoil layar x amplitudo, y amplitudo
 }
 
 // cerita/progres: state, bab, senjata, HP, bahan, memancing, NPC
@@ -110,6 +117,10 @@ struct Companion {
     callout_t: f32,
     callout_cd: f32,
     low_hp_warned: bool,
+    dash_t: f32,      // dash pendamping (mengejar/menghindar, lihat combat.rs)
+    dash_cd: f32,
+    dash_dir: Vec2,
+    dash_ghost_t: f32,
 }
 
 // parry/block/stamina/combo/skill
@@ -133,6 +144,14 @@ struct Guard {
     combo_t: f32,
     skill_cd: [f32; 4],
     skill_buf: f32,
+    skill_t: f32, // timer pose skill (visual saja, seumur slash skill)
+    bow_draw_t: f32, // lama menarik tali panah; 0 = tidak sedang menarik
+    dash_t: f32,
+    dash_cd: f32,
+    dash_buf: f32,
+    dash_dir: Vec2,
+    dash_ghost_t: f32,
+    dash_ghosts: Vec<(Vec2, usize, usize, f32, Vec2, f32)>,
 }
 
 // pengaturan kontrol + audio + cache teks statis
@@ -140,6 +159,7 @@ struct Settings {
     mirror: bool,
     btn_scale: f32,
     sounds: Vec<Option<Sound>>,
+    sprites: SpriteAtlas, // atlas pixel-data karakter/NPC (startup)
     pill_cache: Option<(bool, i32, i32, [String; 2], [f32; 2])>,
     wrap_cache: Option<((bool, usize, usize, usize, usize, i32, i32), Vec<String>)>,
 }
@@ -166,21 +186,35 @@ struct Frame {
     s: f32,
     view_w: f32,
     oy: f32,
-    btns: [(f32, f32); 7],
-    btn_r: [f32; 7],
+    btns: [(f32, f32); 8],
+    btn_r: [f32; 8],
     joy_home: Vec2,
     joy_r: f32,
-    labels: [&'static str; 7],
+    labels: [&'static str; 8],
     pills: [(f32, f32); 2],
     pill_y: f32,
     pill_h: f32,
-    held: [bool; 7],
-    pressed: [bool; 7],
+    held: [bool; 8],
+    pressed: [bool; 8],
     joy: Vec2,
     advance: bool,
     parry_edge: bool,
     near_npc: Option<usize>,
     near_water: bool,
+}
+
+// semburan debu dash (game-feel, tier kecil): menyembur ke belakang
+// arah dash, bahasa yang sama untuk pemain dan pendamping; warna
+// pendamping ditint halus per karakter supaya terbaca siapa yang dash.
+fn dash_dust(world: &mut World, pos: Vec2, dir: Vec2, color: Color) {
+    for i in 0..9 {
+        let spread = (i as f32 - 4.0) * 0.14;
+        let back = vec2(-dir.x - dir.y * spread, -dir.y + dir.x * spread);
+        world.spawn_particle(
+            pos + vec2(back.x * 8.0, -2.0 + back.y * 5.0),
+            back * (70.0 + i as f32 * 9.0) + vec2(0.0, -18.0),
+            0.34, color);
+    }
 }
 
 impl Game {
@@ -222,13 +256,18 @@ impl Game {
         let (volley, volley_t) = (0i32, 0.0f32);
         let (callout, callout_t, callout_cd) = (String::new(), 0.0f32, 0.0f32);
         let low_hp_warned = false;
+        let (comp_dash_t, comp_dash_cd, comp_dash_ghost_t) = (0.0f32, 0.0f32, 0.0f32);
+        let comp_dash_dir = vec2(0.0, 1.0);
         // rebinding sentuh (gamedev-input-systems): layout kidal + ukuran tombol,
         // kini tersimpan permanen bersama progres (fase 3).
         let (mut mirror, mut btn_scale) = (false, 1.0f32);
         // karakter: lean/squash per hero + pegas squash; parry + counter; skill
         let (lean, squash, squash_v) = ([0.0f32; 2], [0.0f32; 2], [0.0f32; 2]);
         let follower_vel = vec2(0.0, 0.0);
-        let step_acc = 0.0f32; // jarak langkah untuk debu kaki
+        // state animasi: blend jalan, pegas sway kain/rambut, cermin hadap
+        let (anim_speed, sway, sway_v) = ([0.0f32; 2], [0.0f32; 2], [0.0f32; 2]);
+        let (hurt_t, hurt) = ([0.0f32; 2], [vec2(0.0, 0.0); 2]);
+        let face_x = [1.0f32, 1.0];
         let (parry_t, parry_cd, counter_t) = (0.0f32, 0.0f32, 0.0f32);
         let (parry_fx_t, counter_swing) = (0.0f32, false);
         // block semua kombinasi (tahan Parry) + combo pedang 3 hit;
@@ -244,7 +283,13 @@ impl Game {
         let contact_cue_cd = 0.0f32; // throttle peringatan kontak antar musuh
         let skill_cd = [0.0f32; 4];
         let skill_buf = 0.0f32; // buffer tekan Skill (termasuk saat block)
+        let skill_t = 0.0f32; // pose skill khas per senjata (visual)
+        let bow_draw_t = 0.0f32; // tarikan tali panah (tahan Serang, lepas tembak)
+        let (dash_t, dash_cd, dash_buf, dash_ghost_t) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
+        let dash_dir = vec2(0.0, 1.0);
+        let dash_ghosts: Vec<(Vec2, usize, usize, f32, Vec2, f32)> = Vec::new();
         let sounds = load_sfx().await;
+        let sprites = SpriteAtlas::new();
         if let Some(Some(amb)) = sounds.get(SND_AMBIENT) {
             play_sound(amb, PlaySoundParams { looped: true, volume: 0.16 });
         }
@@ -276,7 +321,7 @@ impl Game {
         let pill_cache: Option<(bool, i32, i32, [String; 2], [f32; 2])> = None;
         let wrap_cache: Option<((bool, usize, usize, usize, usize, i32, i32), Vec<String>)> = None;
 
-        Game { world: TileWorld { edits, items }, player: Player { hero_pos, hero_dir, hero_walk, leader, vel, trail, follower_speed, follower_vel, cam, joy_id, joy_origin, joy_pos, lean, squash, squash_v, step_acc }, progress: Progress { state, chapter, line, weapon, hp, invuln, kills, bahan, ikan, fish_state, fish_t, bobber, talk_npc, talk_line, autosave_t, has_save }, entities: Entities { world: World::new(), spawn_timer }, combat: Combat { cooldown, slash, slash_dur, atk_buf, banner, banner_timer, trauma, hit_stop, atk_gate, cue_cd, contact_cue_cd }, companion: Companion { comp_cd, cmd_cd, comp_atk, volley, volley_t, callout, callout_t, callout_cd, low_hp_warned }, guard: Guard { parry_t, parry_cd, counter_t, parry_fx_t, counter_swing, block_armed, blocking, block_hit, prev_parry_held, block_held_t, block_recover, stamina, stamina_idle, guard_break_t, combo_step, swing_step, combo_t, skill_cd, skill_buf }, settings: Settings { mirror, btn_scale, sounds, pill_cache, wrap_cache } }
+        Game { world: TileWorld { edits, items }, player: Player { hero_pos, hero_dir, hero_walk, leader, vel, trail, follower_speed, follower_vel, cam, joy_id, joy_origin, joy_pos, lean, squash, squash_v, anim_speed, sway, sway_v, face_x, hurt_t, hurt }, progress: Progress { state, chapter, line, weapon, hp, invuln, kills, bahan, ikan, fish_state, fish_t, bobber, talk_npc, talk_line, autosave_t, has_save }, entities: Entities { world: World::new(), spawn_timer }, combat: Combat { cooldown, slash, slash_dur, atk_buf, banner, banner_timer, trauma, hit_stop, atk_gate, cue_cd, contact_cue_cd }, companion: Companion { comp_cd, cmd_cd, comp_atk, volley, volley_t, callout, callout_t, callout_cd, low_hp_warned, dash_t: comp_dash_t, dash_cd: comp_dash_cd, dash_dir: comp_dash_dir, dash_ghost_t: comp_dash_ghost_t }, guard: Guard { parry_t, parry_cd, counter_t, parry_fx_t, counter_swing, block_armed, blocking, block_hit, prev_parry_held, block_held_t, block_recover, stamina, stamina_idle, guard_break_t, combo_step, swing_step, combo_t, skill_cd, skill_buf, skill_t, bow_draw_t, dash_t, dash_cd, dash_buf, dash_dir, dash_ghost_t, dash_ghosts }, settings: Settings { mirror, btn_scale, sounds, sprites, pill_cache, wrap_cache } }
     }
 
     fn save_now(&self) {
@@ -293,7 +338,7 @@ impl Game {
     async fn frame(&mut self) {
         let fr = self.begin_frame();
         if self.progress.state == State::Title {
-            draw_title(fr.s, fr.time, self.progress.has_save);
+            draw_title(&self.settings.sprites, fr.s, fr.time, self.progress.has_save);
             if fr.advance {
                 play_sfx(&self.settings.sounds, SND_BLIP, 0.8);
                 if self.progress.has_save {
@@ -339,7 +384,7 @@ impl Game {
                 && (vec2((cx + dx) as f32 * T + 16.0, (cy + dy) as f32 * T + 16.0)
                     - self.player.hero_pos[self.player.leader]).length() < 110.0))
         };
-        let mut labels = ["Senjata", "Gali", "Serang", "Karakter", "Bantu", "Parry", "Skill"];
+        let mut labels = ["Senjata", "Gali", "Serang", "Karakter", "Bantu", "Parry", "Skill", "Dash"];
         if self.progress.fish_state != FishState::Idle { labels[1] = "Tarik!"; }
         else if near_npc.is_some() { labels[1] = "Bicara"; }
         else if near_water { labels[1] = "Pancing"; }
@@ -368,7 +413,7 @@ impl Game {
                 && p.y >= pill_y && p.y <= pill_y + pill_h)
         };
         let in_btn = |i: usize, p: Vec2| (p - vec2(btns[i].0, btns[i].1)).length() < btn_r[i] * s * 1.15;
-        let (mut held, mut pressed) = ([false; 7], [false; 7]);
+        let (mut held, mut pressed) = ([false; 8], [false; 8]);
         let mut tap = false;
         let mut pill_tap: Option<usize> = None;
         if is_mouse_button_pressed(MouseButton::Left) {
@@ -389,7 +434,7 @@ impl Game {
                 // yang sama tidak boleh menggagalkan mulai joystick jari ini
                 if self.player.joy_id.is_none() && self.progress.state == State::Play && pill_at(p).is_none()
                     && joy_zone && p.y > oy + VIEW_H * s * 0.28
-                    && !(0..7).any(|i| in_btn(i, p)) {
+                    && !(0..8).any(|i| in_btn(i, p)) {
                     self.player.joy_id = Some(t.id);
                     self.player.joy_origin = p;
                     self.player.joy_pos = p;
@@ -398,7 +443,7 @@ impl Game {
             if Some(t.id) == self.player.joy_id {
                 if ended { self.player.joy_id = None; } else { self.player.joy_pos = p; }
             } else {
-                for i in 0..7 {
+                for i in 0..8 {
                     if in_btn(i, p) {
                         if t.phase == TouchPhase::Started { pressed[i] = true; }
                         if !ended { held[i] = true; }
@@ -429,14 +474,17 @@ impl Game {
         // dan self.combat.banner pelajaran tidak hilang selama dialog)
         self.combat.cooldown = (self.combat.cooldown - dt).max(0.0);
         self.combat.slash = (self.combat.slash - dt).max(0.0);
+        self.guard.skill_t = (self.guard.skill_t - dt).max(0.0);
         self.combat.atk_buf = (self.combat.atk_buf - dt).max(0.0);
         self.companion.comp_cd = (self.companion.comp_cd - dt).max(0.0);
         self.companion.cmd_cd = (self.companion.cmd_cd - dt).max(0.0);
         self.companion.comp_atk = (self.companion.comp_atk - dt).max(0.0);
+        self.companion.dash_cd = (self.companion.dash_cd - dt).max(0.0);
         self.guard.parry_t = (self.guard.parry_t - dt).max(0.0);
         self.guard.parry_cd = (self.guard.parry_cd - dt).max(0.0);
         self.guard.block_recover = (self.guard.block_recover - dt).max(0.0);
         self.guard.guard_break_t = (self.guard.guard_break_t - dt).max(0.0);
+        for t in self.player.hurt_t.iter_mut() { *t = (*t - dt).max(0.0); }
         self.guard.stamina_idle += dt;
         self.guard.combo_t = (self.guard.combo_t - dt).max(0.0);
         self.guard.counter_t = (self.guard.counter_t - dt).max(0.0);
@@ -445,6 +493,10 @@ impl Game {
         self.combat.contact_cue_cd = (self.combat.contact_cue_cd - dt).max(0.0);
         for cd in self.guard.skill_cd.iter_mut() { *cd = (*cd - dt).max(0.0); }
         self.guard.skill_buf = skill_buffer_step(self.guard.skill_buf, dt, false);
+        self.guard.dash_cd = (self.guard.dash_cd - dt).max(0.0);
+        self.guard.dash_buf = (self.guard.dash_buf - dt).max(0.0);
+        for g in self.guard.dash_ghosts.iter_mut() { g.5 += raw_dt; }
+        self.guard.dash_ghosts.retain(|g| g.5 < 0.24);
         ring_system(&mut self.entities.world, raw_dt);
         match pill_tap {
             Some(0) => { self.settings.mirror = !self.settings.mirror; self.player.joy_id = None; self.save_now(); }
@@ -488,7 +540,7 @@ impl Game {
             if fr.pressed[0] || is_key_pressed(KeyCode::Q) || is_key_pressed(KeyCode::Tab) {
                 play_sfx(&self.settings.sounds, SND_BLIP, 0.6);
                 self.progress.weapon = (self.progress.weapon + 1) % 4;
-                self.guard.combo_step = 0; self.guard.combo_t = 0.0; self.guard.skill_buf = 0.0;
+                self.guard.combo_step = 0; self.guard.combo_t = 0.0; self.guard.skill_buf = 0.0; self.guard.bow_draw_t = 0.0;
                 // self.guard.block_armed TIDAK dibersihkan: semua senjata bisa block,
                 // guard tetap naik selama tombol Parry ditahan (dulu
                 // dibersihkan saat block khusus Muse+pedang; sekarang itu
@@ -505,7 +557,10 @@ impl Game {
                 self.player.vel = vec2(0.0, 0.0);
                 self.player.follower_vel = vec2(0.0, 0.0);
                 self.guard.parry_t = 0.0;
-                self.guard.combo_step = 0; self.guard.combo_t = 0.0; self.guard.skill_buf = 0.0; // guard tetap naik bila ditahan
+                self.guard.dash_t = 0.0; self.guard.dash_buf = 0.0;
+                self.companion.dash_t = 0.0; // peran bertukar: dash pendamping lama batal (cd tetap)
+                self.guard.dash_ghosts.clear();
+                self.guard.combo_step = 0; self.guard.combo_t = 0.0; self.guard.skill_buf = 0.0; self.guard.bow_draw_t = 0.0; // guard tetap naik bila ditahan
                 self.combat.banner = format!("Sekarang bermain sebagai {}", HEROES[self.player.leader]);
                 self.combat.banner_timer = 1.8;
                 self.save_now();
@@ -560,9 +615,50 @@ impl Game {
             if is_key_down(KeyCode::Up) || is_key_down(KeyCode::W) { input.y = -1.0; }
             if is_key_down(KeyCode::Down) || is_key_down(KeyCode::S) { input.y = 1.0; }
             if input.length() > 1.0 { input = input.normalize(); }
+            // dash/dodge: buffer singkat, arah joystick atau hadap;
+            // membatalkan recovery serangan/skill, tidak bisa saat block
+            // ditahan atau guard break stagger. Cooldown saja, tanpa stamina.
+            if fr.pressed[7] || is_key_pressed(KeyCode::LeftShift)
+                || is_key_pressed(KeyCode::I) {
+                self.guard.dash_buf = DASH_BUFFER;
+            }
+            if self.guard.dash_buf > 0.0 && dash_ready(self.guard.dash_cd,
+                self.guard.dash_t, self.guard.blocking, self.guard.guard_break_t) {
+                self.guard.dash_dir = dash_direction(input,
+                    self.player.hero_dir[self.player.leader]);
+                self.guard.dash_t = DASH_TIME;
+                self.guard.dash_cd = DASH_COOLDOWN;
+                self.guard.dash_buf = 0.0;
+                self.guard.dash_ghost_t = 0.0;
+                self.combat.slash = 0.0;
+                self.guard.skill_t = 0.0;
+                self.combat.cooldown = self.combat.cooldown.min(DASH_TIME);
+                self.combat.atk_buf = 0.0;
+                self.guard.skill_buf = 0.0;
+                self.guard.bow_draw_t = 0.0; // dash membatalkan tarikan panah
+                self.guard.parry_t = 0.0;
+                self.progress.fish_state = FishState::Idle;
+                self.player.hero_dir[self.player.leader] = self.guard.dash_dir;
+                self.player.vel = self.guard.dash_dir * dash_speed(DASH_TIME);
+                self.player.squash_v[self.player.leader] += 2.4;
+                self.player.sway_v[self.player.leader] -= self.guard.dash_dir.x * 10.0;
+                let hp0 = self.player.hero_pos[self.player.leader];
+                self.guard.dash_ghosts.push((hp0, self.player.leader,
+                    self.progress.weapon, self.player.face_x[self.player.leader],
+                    self.guard.dash_dir, 0.0));
+                dash_dust(&mut self.entities.world, hp0, self.guard.dash_dir,
+                    Color::new(0.88, 0.84, 0.74, 0.75));
+                play_sfx(&self.settings.sounds, SND_DASH, 0.9);
+            }
             // saat ayunan serangan, gerak melambat sesaat lalu pulih
             // (komitmen serangan) tapi badan tidak membeku kaku
-            let atk_scale = if self.combat.slash > 0.0 {
+            // tombak menusuk lambat & berkomitmen (gerak jauh lebih
+            // lambat selama tusukan), menarik tali panah juga melambat
+            let atk_scale = if self.guard.bow_draw_t > 0.0 {
+                0.45
+            } else if self.combat.slash > 0.0 && self.progress.weapon == 1 {
+                0.22 + 0.35 * (1.0 - self.combat.slash / self.combat.slash_dur)
+            } else if self.combat.slash > 0.0 {
                 0.45 + 0.55 * (1.0 - self.combat.slash / self.combat.slash_dur)
             } else { 1.0 };
             // block: gerak melambat, komitmen bertahan; guard break
@@ -570,7 +666,10 @@ impl Game {
             let block_scale = if self.guard.guard_break_t > 0.0 { 0.3 }
                 else if self.guard.blocking { 0.45 } else { 1.0 };
             self.player.vel = move_velocity(self.player.vel, input * atk_scale * block_scale, fr.dt);
-            if self.guard.blocking && input.length() > 0.15 {
+            if self.guard.dash_t > 0.0 {
+                self.player.vel = self.guard.dash_dir * dash_speed(self.guard.dash_t);
+                self.player.hero_dir[self.player.leader] = self.guard.dash_dir;
+            } else if self.guard.blocking && input.length() > 0.15 {
                 // block berarah: joystick memutar hadap perlahan menghadapi
                 // ancaman (peringatan pendamping "Di belakangmu!" kini
                 // penting secara mekanik), bukan snap mengikuti gerak
@@ -584,32 +683,73 @@ impl Game {
             let lean_target = (self.player.vel.x / MOVE_SPEED).clamp(-1.0, 1.0) * 4.5
                 + ((input.x * MOVE_SPEED - self.player.vel.x) / MOVE_SPEED).clamp(-1.0, 1.0) * 2.5;
             self.player.lean[self.player.leader] += (lean_target - self.player.lean[self.player.leader]) * (1.0 - (-fr.dt * 10.0).exp());
-            let squash_target = (self.player.vel.length() / MOVE_SPEED).clamp(0.0, 1.0) * 0.05;
+            let squash_target = if self.guard.dash_t > 0.0 { 0.17 }
+                else { (self.player.vel.length() / MOVE_SPEED).clamp(0.0, 1.0) * 0.05 };
             self.player.squash_v[self.player.leader] += ((squash_target - self.player.squash[self.player.leader]) * 180.0
                 - self.player.squash_v[self.player.leader] * 14.0) * fr.dt;
             self.player.squash[self.player.leader] = (self.player.squash[self.player.leader] + self.player.squash_v[self.player.leader] * fr.dt).clamp(-0.22, 0.22);
-            // debu kaki tiap langkah penuh saat berlari
-            self.player.step_acc += self.player.vel.length() * fr.dt;
-            if self.player.step_acc > 52.0 {
-                self.player.step_acc = 0.0;
-                if self.player.vel.length() > 130.0 {
-                    for i in 0..2 {
-                        self.entities.world.spawn_particle(
-                            self.player.hero_pos[self.player.leader] + vec2((i as f32 - 0.5) * 12.0, -1.0),
-                            vec2(-self.player.vel.x * 0.12, -24.0 - i as f32 * 10.0),
-                            0.35, Color::new(0.85, 0.80, 0.70, 0.8));
+            // state animasi pemimpin: blend amplitudo jalan, pegas sway
+            // kain/rambut tertinggal kecepatan, cermin hadap terhaluskan
+            let ld = self.player.leader;
+            self.player.anim_speed[ld] = anim_blend(self.player.anim_speed[ld],
+                (self.player.vel.length() / MOVE_SPEED).clamp(0.0, 1.0), fr.dt);
+            let sway_target = if self.guard.dash_t > 0.0 { -self.guard.dash_dir.x * 8.0 }
+                else { (-self.player.vel.x / MOVE_SPEED).clamp(-1.0, 1.0) * 5.0 };
+            let (sw, swv) = sway_step(self.player.sway[ld], self.player.sway_v[ld],
+                sway_target, fr.dt);
+            self.player.sway[ld] = sw; self.player.sway_v[ld] = swv;
+            let face_target = if self.player.hero_dir[ld].x < -0.2 { -1.0 }
+                else if self.player.hero_dir[ld].x > 0.2 { 1.0 }
+                else { self.player.face_x[ld] };
+            self.player.face_x[ld] += (face_target - self.player.face_x[ld])
+                * (1.0 - (-fr.dt * 16.0).exp());
+            // gerak per sumbu supaya bisa meluncur di dinding; dash memakai
+            // substep yang sama (musuh ditembus saat i-frame, dunia tidak)
+            if self.guard.dash_t > 0.0 {
+                self.player.hero_pos[self.player.leader] = dash_step(
+                    self.player.hero_pos[self.player.leader], self.guard.dash_dir,
+                    self.guard.dash_t, fr.dt);
+                self.guard.dash_ghost_t -= fr.dt;
+                if self.guard.dash_ghost_t <= 0.0 {
+                    self.guard.dash_ghost_t = 0.032;
+                    self.guard.dash_ghosts.push((
+                        self.player.hero_pos[self.player.leader], self.player.leader,
+                        self.progress.weapon, self.player.face_x[self.player.leader],
+                        self.guard.dash_dir, 0.0));
+                    if self.guard.dash_ghosts.len() > 16 { // cukup untuk dash pemain+pendamping bersamaan
+                        self.guard.dash_ghosts.remove(0);
                     }
                 }
+                self.guard.dash_t = (self.guard.dash_t - fr.dt).max(0.0);
+                if self.guard.dash_t <= 0.0 {
+                    self.player.vel = self.guard.dash_dir * MOVE_SPEED * 0.82;
+                }
+            } else {
+                let old = self.player.hero_pos[self.player.leader];
+                let was_blocked = blocked(old);
+                self.player.hero_pos[self.player.leader].x += self.player.vel.x * fr.dt;
+                if !was_blocked && blocked(self.player.hero_pos[self.player.leader]) { self.player.hero_pos[self.player.leader].x = old.x; }
+                self.player.hero_pos[self.player.leader].y += self.player.vel.y * fr.dt;
+                if !was_blocked && blocked(self.player.hero_pos[self.player.leader]) { self.player.hero_pos[self.player.leader].y = old.y; }
             }
-            // gerak per sumbu supaya bisa meluncur di dinding
-            let old = self.player.hero_pos[self.player.leader];
-            let was_blocked = blocked(old);
-            self.player.hero_pos[self.player.leader].x += self.player.vel.x * fr.dt;
-            if !was_blocked && blocked(self.player.hero_pos[self.player.leader]) { self.player.hero_pos[self.player.leader].x = old.x; }
-            self.player.hero_pos[self.player.leader].y += self.player.vel.y * fr.dt;
-            if !was_blocked && blocked(self.player.hero_pos[self.player.leader]) { self.player.hero_pos[self.player.leader].y = old.y; }
-            self.player.hero_walk[self.player.leader] = (self.player.hero_walk[self.player.leader] + self.player.vel.length() * fr.dt * 0.055)
-                % std::f32::consts::TAU;
+            // fase jalan maju sebanding kecepatan; debu kaki tepat saat
+            // fase melewati kelipatan PI (footfall kaki bergantian)
+            let walk_old = self.player.hero_walk[self.player.leader];
+            let walk_new = walk_old
+                + self.player.vel.length().min(260.0) * fr.dt * 0.055;
+            if self.guard.dash_t <= 0.0 && self.player.vel.length() > 130.0
+                && (walk_new / std::f32::consts::PI).floor()
+                    > (walk_old / std::f32::consts::PI).floor() {
+                let side = if (walk_new / std::f32::consts::PI).floor() as i32 % 2 == 0
+                    { -6.0 } else { 6.0 };
+                for i in 0..2 {
+                    self.entities.world.spawn_particle(
+                        self.player.hero_pos[self.player.leader] + vec2(side + (i as f32 - 0.5) * 8.0, -1.0),
+                        vec2(-self.player.vel.x * 0.12, -24.0 - i as f32 * 10.0),
+                        0.35, Color::new(0.85, 0.80, 0.70, 0.8));
+                }
+            }
+            self.player.hero_walk[self.player.leader] = walk_new % std::f32::consts::TAU;
             // jejak untuk pengikut
             if self.player.trail.back().map_or(true, |&p: &Vec2| (p - self.player.hero_pos[self.player.leader]).length() > 4.0) {
                 self.player.trail.push_back(self.player.hero_pos[self.player.leader]);
@@ -628,14 +768,21 @@ impl Game {
                     self.player.hero_pos[self.player.leader], 420.0)
                 .map(|i| self.entities.world.ai.entity_at(i));
             let mut target_f = self.player.hero_pos[self.player.leader] - self.player.hero_dir[self.player.leader] * 42.0;
+            let mut crowded = 0usize; // musuh dekat pendamping (mundur + dash menghindar)
             if let Some(e) = enemy_e {
                 let away = (self.player.hero_pos[self.player.leader] - self.entities.world.pos_of(e)).normalize_or_zero();
                 let side = vec2(-away.y, away.x) * if follower == 0 { 1.0 } else { -1.0 };
                 target_f = self.player.hero_pos[self.player.leader] + away * 95.0 + side * 55.0;
-                let crowded = join2(&self.entities.world.ai, &self.entities.world.pos)
+                crowded = join2(&self.entities.world.ai, &self.entities.world.pos)
                     .filter(|(_, _, p)| (p.0 - self.player.hero_pos[follower]).length() < 95.0).count();
                 if crowded >= 2 {
                     target_f = self.player.hero_pos[self.player.leader] - self.player.hero_dir[self.player.leader] * 75.0;
+                    if self.player.hurt_t[follower] <= 0.0 { // kaget dikeroyok
+                        self.player.hurt_t[follower] = 0.32;
+                        let side = (self.player.hero_pos[follower]
+                            - self.player.hero_pos[self.player.leader]).x.signum();
+                        self.player.hurt[follower] = vec2(side * 0.45, 0.45);
+                    }
                 }
             } else {
                 // titik ±42 unit di belakang pemimpin sepanjang jejak
@@ -653,31 +800,131 @@ impl Game {
                 // ketinggalan jauh: muncul lagi di belakang pemain
                 self.player.hero_pos[follower] = self.player.hero_pos[self.player.leader] - self.player.hero_dir[self.player.leader] * 42.0;
                 self.player.follower_vel = vec2(0.0, 0.0);
+                self.companion.dash_t = 0.0;
             } else {
-                // kecepatan dikejar halus (akselerasi/deselerasi), melambat
-                // saat dekat target: tidak lagi start-stop kaku
-                let max_speed: f32 = if to_f.length() > 150.0 { 360.0 } else { 255.0 };
-                let want = if to_f.length() > 4.0 {
-                    to_f.normalize() * max_speed.min(to_f.length() * 4.5)
-                } else { vec2(0.0, 0.0) };
-                self.player.follower_vel += (want - self.player.follower_vel) * (1.0 - (-fr.dt * 8.0).exp());
-                if want == vec2(0.0, 0.0) && self.player.follower_vel.length() < 6.0 {
-                    self.player.follower_vel = vec2(0.0, 0.0);
+                // dash pendamping (pemicu murni di combat.rs): mengikuti
+                // dash pemain yang menjauh, mengejar saat ketinggalan, atau
+                // mundur saat dikeroyok. Afterimage memakai antrean ghost
+                // yang sama (warna per karakter + senjata khas pendamping);
+                // tembakan/volley/seruan tidak diubah sama sekali.
+                let gap = (self.player.hero_pos[follower]
+                    - self.player.hero_pos[self.player.leader]).length();
+                let dashing_away = self.guard.dash_t > 0.0
+                    && (self.player.hero_pos[self.player.leader]
+                        - self.player.hero_pos[follower]).normalize_or_zero()
+                        .dot(self.guard.dash_dir) > 0.35;
+                if let Some(dir) = companion_dash_dir(gap, to_f, crowded,
+                    dashing_away, self.companion.dash_cd, self.companion.dash_t) {
+                    self.companion.dash_dir = dir;
+                    self.companion.dash_t = DASH_TIME;
+                    self.companion.dash_cd = COMP_DASH_COOLDOWN;
+                    self.companion.dash_ghost_t = 0.0;
+                    self.player.hero_dir[follower] = dir;
+                    self.player.squash_v[follower] += 2.4;
+                    self.player.sway_v[follower] -= dir.x * 10.0;
+                    self.guard.dash_ghosts.push((self.player.hero_pos[follower],
+                        follower, if follower == 0 { 2 } else { 3 },
+                        self.player.face_x[follower], dir, 0.0));
+                    // debu dash pendamping: bahasa sama dengan pemain,
+                    // ditint halus biru Muse / merah muda Hana
+                    dash_dust(&mut self.entities.world,
+                        self.player.hero_pos[follower], dir,
+                        if follower == 0 { Color::new(0.72, 0.80, 0.92, 0.75) }
+                        else { Color::new(0.94, 0.78, 0.84, 0.75) });
+                    // whoosh lebih pelan dari pemain; saat pemain sedang
+                    // dash, bunyi dash pemain sudah menutupinya
+                    if self.guard.dash_t <= 0.0 {
+                        play_sfx(&self.settings.sounds, SND_DASH, 0.45);
+                    }
                 }
-                let mv = self.player.follower_vel * fr.dt;
+                let comp_dashing = self.companion.dash_t > 0.0;
                 let old_f = self.player.hero_pos[follower];
-                let was_blocked_f = blocked(old_f);
-                self.player.hero_pos[follower].x += mv.x;
-                if !was_blocked_f && blocked(self.player.hero_pos[follower]) { self.player.hero_pos[follower].x = old_f.x; }
-                self.player.hero_pos[follower].y += mv.y;
-                if !was_blocked_f && blocked(self.player.hero_pos[follower]) { self.player.hero_pos[follower].y = old_f.y; }
+                if comp_dashing {
+                    // steering rintangan: mengalir mengelilingi rumah/
+                    // pohon ke target dash, bukan menggerus dinding;
+                    // hadap mengikuti arah dash yang berbelok
+                    self.companion.dash_dir = companion_dash_steer(old_f,
+                        self.companion.dash_dir, to_f, fr.dt);
+                    self.player.hero_dir[follower] = self.companion.dash_dir;
+                    // dash_step yang sama: meluncur di dinding rumah/pohon,
+                    // tidak pernah menembus dunia
+                    self.player.follower_vel = self.companion.dash_dir
+                        * dash_speed(self.companion.dash_t);
+                    self.player.hero_pos[follower] = dash_step(old_f,
+                        self.companion.dash_dir, self.companion.dash_t, fr.dt);
+                    self.companion.dash_ghost_t -= fr.dt;
+                    if self.companion.dash_ghost_t <= 0.0 {
+                        self.companion.dash_ghost_t = 0.032;
+                        self.guard.dash_ghosts.push((
+                            self.player.hero_pos[follower], follower,
+                            if follower == 0 { 2 } else { 3 },
+                            self.player.face_x[follower],
+                            self.companion.dash_dir, 0.0));
+                        if self.guard.dash_ghosts.len() > 16 {
+                            self.guard.dash_ghosts.remove(0);
+                        }
+                    }
+                    self.companion.dash_t = (self.companion.dash_t - fr.dt).max(0.0);
+                    if self.companion.dash_t <= 0.0 {
+                        self.player.follower_vel = self.companion.dash_dir
+                            * MOVE_SPEED * 0.82;
+                        // debu pengereman di akhir dash: menyembur ke
+                        // depan saat kaki menjejak berhenti
+                        dash_dust(&mut self.entities.world,
+                            self.player.hero_pos[follower],
+                            -self.companion.dash_dir,
+                            if follower == 0 { Color::new(0.72, 0.80, 0.92, 0.75) }
+                            else { Color::new(0.94, 0.78, 0.84, 0.75) });
+                    }
+                } else {
+                    // kecepatan dikejar halus (akselerasi/deselerasi), melambat
+                    // saat dekat target: tidak lagi start-stop kaku
+                    let max_speed: f32 = if to_f.length() > 150.0 { 360.0 } else { 255.0 };
+                    let want = if to_f.length() > 4.0 {
+                        to_f.normalize() * max_speed.min(to_f.length() * 4.5)
+                    } else { vec2(0.0, 0.0) };
+                    self.player.follower_vel += (want - self.player.follower_vel) * (1.0 - (-fr.dt * 8.0).exp());
+                    if want == vec2(0.0, 0.0) && self.player.follower_vel.length() < 6.0 {
+                        self.player.follower_vel = vec2(0.0, 0.0);
+                    }
+                    let mv = self.player.follower_vel * fr.dt;
+                    let was_blocked_f = blocked(old_f);
+                    self.player.hero_pos[follower].x += mv.x;
+                    if !was_blocked_f && blocked(self.player.hero_pos[follower]) { self.player.hero_pos[follower].x = old_f.x; }
+                    self.player.hero_pos[follower].y += mv.y;
+                    if !was_blocked_f && blocked(self.player.hero_pos[follower]) { self.player.hero_pos[follower].y = old_f.y; }
+                }
                 let moved = (self.player.hero_pos[follower] - old_f).length();
                 self.player.follower_speed = (moved / fr.dt.max(0.001) / MOVE_SPEED).clamp(0.0, 1.0);
+                self.player.anim_speed[follower] = anim_blend(
+                    self.player.anim_speed[follower], self.player.follower_speed, fr.dt);
+                let sway_target_f = if comp_dashing {
+                    -self.companion.dash_dir.x * 8.0
+                } else {
+                    (-self.player.follower_vel.x / MOVE_SPEED).clamp(-1.0, 1.0) * 5.0
+                };
+                let (swf, swvf) = sway_step(self.player.sway[follower],
+                    self.player.sway_v[follower], sway_target_f, fr.dt);
+                self.player.sway[follower] = swf; self.player.sway_v[follower] = swvf;
+                let face_target_f = if self.player.hero_dir[follower].x < -0.2 { -1.0 }
+                    else if self.player.hero_dir[follower].x > 0.2 { 1.0 }
+                    else { self.player.face_x[follower] };
+                self.player.face_x[follower] += (face_target_f - self.player.face_x[follower])
+                    * (1.0 - (-fr.dt * 16.0).exp());
                 // fase jalan hanya maju kalau benar-benar bergerak
                 // (tidak jalan di tempat saat terhalang); wrap TAU supaya
                 // presisi sin f32 awet di sesi sangat panjang
-                self.player.hero_walk[follower] = (self.player.hero_walk[follower] + moved * 0.055)
-                    % std::f32::consts::TAU;
+                let walk_old_f = self.player.hero_walk[follower];
+                let walk_new_f = walk_old_f + moved * 0.055;
+                if !comp_dashing && self.player.follower_speed > 0.6
+                    && (walk_new_f / std::f32::consts::PI).floor()
+                        > (walk_old_f / std::f32::consts::PI).floor() {
+                    self.entities.world.spawn_particle(
+                        self.player.hero_pos[follower] + vec2(0.0, -1.0),
+                        vec2(-self.player.follower_vel.x * 0.12, -26.0),
+                        0.32, Color::new(0.85, 0.80, 0.70, 0.7));
+                }
+                self.player.hero_walk[follower] = walk_new_f % std::f32::consts::TAU;
                 if enemy_e.is_none() && self.player.follower_vel.length() > 20.0 {
                     self.player.hero_dir[follower] = turn_toward(self.player.hero_dir[follower],
                         self.player.follower_vel.normalize(), fr.dt);
@@ -685,16 +932,19 @@ impl Game {
                 let lean_target = (self.player.follower_vel.x / MOVE_SPEED).clamp(-1.0, 1.0) * 4.5;
                 self.player.lean[follower] += (lean_target - self.player.lean[follower])
                     * (1.0 - (-fr.dt * 10.0).exp());
-                let squash_target = self.player.follower_speed * 0.05;
+                let squash_target = if comp_dashing { 0.17 }
+                    else { self.player.follower_speed * 0.05 };
                 self.player.squash_v[follower] += ((squash_target - self.player.squash[follower]) * 180.0
                     - self.player.squash_v[follower] * 14.0) * fr.dt;
                 self.player.squash[follower] = (self.player.squash[follower] + self.player.squash_v[follower] * fr.dt)
                     .clamp(-0.22, 0.22);
             }
             if let Some(e) = enemy_e {
-                // hadap musuh terdekat saat tempur (siap menembak), berputar halus
+                // hadap musuh terdekat saat tempur (siap menembak), berputar
+                // halus; saat dash hadap mengikuti arah dash (pose dodge),
+                // sesudahnya kembali menghadap musuh seperti biasa
                 let d = (self.entities.world.pos_of(e) - self.player.hero_pos[follower]).normalize_or_zero();
-                if d != vec2(0.0, 0.0) {
+                if d != vec2(0.0, 0.0) && self.companion.dash_t <= 0.0 {
                     self.player.hero_dir[follower] = turn_toward(self.player.hero_dir[follower], d, fr.dt);
                 }
             }
@@ -734,6 +984,7 @@ impl Game {
             if self.companion.comp_cd <= 0.0 && comp_fire(&mut self.entities.world, comp_from, 350.0, true) {
                 self.companion.comp_cd = 1.7;
                 self.companion.comp_atk = 0.16;
+                self.player.sway_v[follower] -= self.player.hero_dir[follower].x * 4.0;
                 play_sfx(&self.settings.sounds, SND_VOLLEY, 0.30);
             }
             if fr.pressed[4] || is_key_pressed(KeyCode::E) || is_key_pressed(KeyCode::K) {
@@ -763,6 +1014,7 @@ impl Game {
                     // jangkauan lebih kecil membuat self.companion.volley terbuang diam-diam
                     if comp_fire(&mut self.entities.world, comp_from, 820.0, false) {
                         self.companion.comp_atk = 0.16;
+                        self.player.sway_v[follower] -= self.player.hero_dir[follower].x * 4.0;
                         play_sfx(&self.settings.sounds, SND_VOLLEY, 0.55);
                     }
                     self.companion.volley -= 1;
@@ -786,11 +1038,14 @@ impl Game {
             }
             if self.guard.skill_buf > 0.0
                 && self.guard.skill_cd[self.progress.weapon] <= 0.0 && !self.guard.blocking && self.guard.block_recover <= 0.0
-                && self.guard.guard_break_t <= 0.0 {
+                && self.guard.dash_t <= 0.0 && self.guard.guard_break_t <= 0.0 {
                 self.guard.skill_buf = 0.0;
                 self.guard.skill_cd[self.progress.weapon] = skill_cooldown(self.progress.weapon);
                 self.combat.slash_dur = 0.20;
                 self.combat.slash = self.combat.slash_dur;
+                self.guard.skill_t = 0.20; // pose skill khas (visual saja)
+                self.player.sway_v[self.player.leader] -=
+                    self.player.hero_dir[self.player.leader].x * 7.0;
                 self.guard.swing_step = 0;
                 self.guard.combo_step = 0; self.guard.combo_t = 0.0; // skill memutus combo
                 self.player.squash_v[self.player.leader] -= 3.2;
@@ -867,18 +1122,52 @@ impl Game {
                             false, 1.1, false, 1);
                         play_sfx(&self.settings.sounds, SND_VOLLEY, 0.85);
                     }
-                    _ => { // Sihir: ledakan cahaya melingkar, membatalkan
-                        // ancang-ancang musuh di sekitar
-                        self.entities.world.spawn_ring(c, Color::new(0.75, 0.45, 1.0, 1.0));
+                    _ => { // Sihir: PETIR menyambar klaster musuh terpadat,
+                        // AoE radius 3 blok (96 unit): damage + slow +
+                        // membatalkan ancang-ancang (stagger petir, seperti
+                        // ledakan cahaya lama). Tanpa musuh dalam 560:
+                        // menyambar di sekitar pemain.
+                        let positions: Vec<Vec2> = self.entities.world.ai.iter()
+                            .map(|(e, _)| self.entities.world.pos_of(e)).collect();
+                        let target = lightning_target(&positions, c, 560.0);
+                        self.player.hero_dir[self.player.leader] =
+                            (target - c).normalize_or_zero();
+                        if self.player.hero_dir[self.player.leader] == vec2(0.0, 0.0) {
+                            self.player.hero_dir[self.player.leader] = dir;
+                        }
+                        self.entities.world.spawn_ring(target, Color::new(0.75, 0.85, 1.0, 1.0));
+                        // baut petir bergerigi dari langit ke titik sambaran
+                        let mut bolt = target + vec2(0.0, -190.0);
+                        for i in 1..=7 {
+                            let next = target + vec2(
+                                if i == 7 { 0.0 } else if i % 2 == 0 { 14.0 } else { -14.0 },
+                                -190.0 + i as f32 * 190.0 / 7.0);
+                            for j in 0..4 {
+                                let p = bolt + (next - bolt) * (j as f32 / 4.0);
+                                self.entities.world.spawn_particle(p,
+                                    vec2(0.0, 60.0), 0.30,
+                                    Color::new(0.85, 0.92, 1.0, 1.0));
+                            }
+                            bolt = next;
+                        }
+                        for i in 0..16 {
+                            let a = i as f32 * std::f32::consts::TAU / 16.0;
+                            self.entities.world.spawn_particle(target - vec2(0.0, 8.0),
+                                vec2(a.cos(), a.sin()) * 190.0, 0.4,
+                                Color::new(0.75, 0.85, 1.0, 1.0));
+                        }
+                        play_sfx(&self.settings.sounds, SND_THUNDER, 1.0);
                         let mut hit_any = false;
                         for idx in 0..self.entities.world.ai.len() {
                             let e = self.entities.world.ai.entity_at(idx);
-                            let to = self.entities.world.pos_of(e) - c;
-                            if to.length() < 135.0
-                                && !shot_blocked(c, self.entities.world.pos_of(e) - vec2(0.0, 10.0)) {
+                            let to = self.entities.world.pos_of(e) - target;
+                            if to.length() <= LIGHTNING_RADIUS
+                                && !shot_blocked(target, self.entities.world.pos_of(e) - vec2(0.0, 10.0)) {
                                 let w = &mut self.entities.world;
-                                w.health.get_mut(e).unwrap().hp -= 3;
-                                w.feedback.get_mut(e).unwrap().flash = 0.15;
+                                w.health.get_mut(e).unwrap().hp -= LIGHTNING_DAMAGE;
+                                let fb = w.feedback.get_mut(e).unwrap();
+                                fb.flash = 0.15;
+                                fb.slow_t = slow_refresh(fb.slow_t);
                                 let a = w.ai.get_mut(e).unwrap();
                                 if a.state == SlimeState::Windup {
                                     a.state = SlimeState::Chase;
@@ -896,7 +1185,6 @@ impl Game {
                             }
                         }
                         if hit_any {
-                            play_sfx(&self.settings.sounds, SND_HIT, 0.8);
                             self.combat.hit_stop = self.combat.hit_stop.max(0.07);
                             self.combat.trauma = (self.combat.trauma + 0.3).min(1.0);
                         }
@@ -911,18 +1199,70 @@ impl Game {
             if self.combat.atk_gate && !fr.held[2] && !is_key_down(KeyCode::F) && !is_key_down(KeyCode::J) {
                 self.combat.atk_gate = false;
             }
-            if (self.combat.atk_buf > 0.0 || (!self.combat.atk_gate
-                    && (fr.held[2] || is_key_down(KeyCode::F) || is_key_down(KeyCode::J))))
+            // PANAH: TAHAN Serang menarik tali dulu, LEPAS menembak.
+            // Tap = tembakan lemah, tarikan penuh = damage tier panah.
+            // Auto-aim dikunci saat lepas, lalu lurus tanpa homing.
+            // Tahan-berulang tidak berlaku untuk panah (siklus tarik-lepas).
+            let atk_held = fr.held[2] || is_key_down(KeyCode::F) || is_key_down(KeyCode::J);
+            if self.progress.weapon == 2 {
+                let can_draw = self.combat.cooldown <= 0.0 && !self.guard.blocking
+                    && self.guard.block_recover <= 0.0 && self.guard.dash_t <= 0.0
+                    && self.guard.guard_break_t <= 0.0 && !self.combat.atk_gate;
+                if self.guard.bow_draw_t > 0.0 && (self.guard.blocking
+                    || self.guard.guard_break_t > 0.0) {
+                    self.guard.bow_draw_t = 0.0; // block/stagger membatalkan tarikan
+                } else if self.guard.bow_draw_t > 0.0 && atk_held {
+                    self.guard.bow_draw_t = (self.guard.bow_draw_t + fr.dt).min(BOW_DRAW_FULL);
+                    // pose menarik tali mengikuti progres tarikan
+                    self.combat.slash_dur = 0.16;
+                    self.combat.slash = 0.16 * (1.0 - 0.7
+                        * (self.guard.bow_draw_t / BOW_DRAW_FULL).clamp(0.0, 1.0));
+                } else if self.guard.bow_draw_t > 0.0
+                    || (can_draw && self.combat.atk_buf > 0.0 && !atk_held) {
+                    // lepas tali (atau tap ter-buffer yang sudah lepas)
+                    let draw_t = self.guard.bow_draw_t;
+                    self.guard.bow_draw_t = 0.0;
+                    self.combat.atk_buf = 0.0;
+                    self.combat.cooldown = BOW_COOLDOWN;
+                    self.combat.slash_dur = 0.16;
+                    self.combat.slash = self.combat.slash_dur;
+                    self.guard.counter_swing = self.guard.counter_t > 0.0;
+                    if self.guard.counter_swing { self.guard.counter_t = 0.0; }
+                    let bonus = if self.guard.counter_swing { counter_damage(0) } else { 0 };
+                    let c = self.player.hero_pos[self.player.leader] - vec2(0.0, 14.0);
+                    let speed = bow_speed(draw_t);
+                    let dir = auto_aim_direction(
+                        join3(&self.entities.world.ai, &self.entities.world.pos, &self.entities.world.vel)
+                            .map(|(_, _, p, v)| (p.0, v.0)), c,
+                        self.player.hero_dir[self.player.leader], speed, 620.0, -0.5);
+                    self.player.hero_dir[self.player.leader] = dir;
+                    self.player.vel += dir * 35.0;
+                    self.player.squash_v[self.player.leader] -= 2.6;
+                    self.player.sway_v[self.player.leader] -= dir.x * 5.0;
+                    play_sfx(&self.settings.sounds, SND_VOLLEY,
+                        0.45 + 0.45 * (draw_t / BOW_DRAW_FULL).clamp(0.0, 1.0));
+                    self.entities.world.spawn_proj(c, dir * speed,
+                        bow_damage(draw_t) + bonus, false, 1.6, false,
+                        if self.guard.counter_swing { 2 } else { 0 });
+                } else if can_draw && atk_held {
+                    self.guard.bow_draw_t = 0.001; // mulai menarik tali
+                    self.combat.atk_buf = 0.0;
+                }
+            }
+            if self.progress.weapon != 2
+                && (self.combat.atk_buf > 0.0 || (!self.combat.atk_gate && atk_held))
                 && self.combat.cooldown <= 0.0 && !self.guard.blocking && self.guard.block_recover <= 0.0
-                && self.guard.guard_break_t <= 0.0 {
+                && self.guard.dash_t <= 0.0 && self.guard.guard_break_t <= 0.0 {
                 self.combat.atk_buf = 0.0;
                 // combo pedang: langkah berikut selama jendela combo hidup;
                 // tahan Serang mengalir lewat combo, jeda lama = reset
                 self.guard.swing_step = if self.progress.weapon == 0 { combo_step_for(self.guard.combo_step, self.guard.combo_t) }
                     else { 0 };
                 self.combat.cooldown = if self.progress.weapon == 0 { combo_cooldown(self.guard.swing_step) }
-                    else { [0.32, 0.42, 0.45, 0.55][self.progress.weapon] };
-                self.combat.slash_dur = if self.progress.weapon == 0 && self.guard.swing_step == 2 { 0.20 }
+                    else if self.progress.weapon == 1 { SPEAR_COOLDOWN }
+                    else { 0.55 }; // sihir; panah siklus tarik-lepas sendiri
+                self.combat.slash_dur = if self.progress.weapon == 1 { 0.28 } // tusukan lambat
+                    else if self.progress.weapon == 0 && self.guard.swing_step == 2 { 0.20 }
                     else if self.progress.weapon == 0 { 0.15 } else { 0.16 };
                 self.combat.slash = self.combat.slash_dur;
                 if self.progress.weapon == 0 {
@@ -938,27 +1278,24 @@ impl Game {
                     else if self.progress.weapon == 0 && self.guard.swing_step == 2 { 0.9 } else { 0.7 });
                 let c = self.player.hero_pos[self.player.leader] - vec2(0.0, 14.0);
                 let mut dir = self.player.hero_dir[self.player.leader];
-                if self.progress.weapon == 2 {
-                    dir = auto_aim_direction(
-                        join3(&self.entities.world.ai, &self.entities.world.pos, &self.entities.world.vel)
-                            .map(|(_, _, p, v)| (p.0, v.0)), c, dir, 540.0, 620.0, -0.5);
-                } else if self.progress.weapon == 3 {
+                if self.progress.weapon == 3 {
                     dir = auto_aim_direction(
                         join3(&self.entities.world.ai, &self.entities.world.pos, &self.entities.world.vel)
                             .map(|(_, _, p, v)| (p.0, v.0)), c, dir, 380.0, 560.0, -0.5);
                 }
-                if self.progress.weapon >= 2 { self.player.hero_dir[self.player.leader] = dir; }
+                if self.progress.weapon == 3 { self.player.hero_dir[self.player.leader] = dir; }
                 // step-in: badan ikut melangkah ke arah serangan, lalu
                 // deselerasi gerak memulihkannya (tidak membeku kaku)
                 // step-in per tebasan combo, finisher melangkah paling jauh
                 self.player.vel += dir * if self.progress.weapon == 0 { [85.0, 95.0, 135.0][self.guard.swing_step as usize] }
-                    else if self.progress.weapon == 1 { 85.0 } else { 35.0 };
+                    else if self.progress.weapon == 1 { 55.0 } else { 35.0 }; // tusukan: langkah kecil, komitmen di tempat
                 self.player.squash_v[self.player.leader] -= 2.6;
+                self.player.sway_v[self.player.leader] -= dir.x * 5.0;
                 match self.progress.weapon {
                     0 | 1 => {
                         let (reach, dmg) = if self.progress.weapon == 0 {
                                 (combo_reach(self.guard.swing_step), combo_damage(self.guard.swing_step) + bonus)
-                            } else { (100.0, 2 + bonus) };
+                            } else { (SPEAR_REACH, SPEAR_DAMAGE + bonus) };
                         let mut hit_any = false;
                         for idx in 0..self.entities.world.ai.len() {
                             let e = self.entities.world.ai.entity_at(idx);
@@ -966,8 +1303,12 @@ impl Game {
                             let dist = to.length();
                             // jarak sangat dekat selalu kena: arah ke slime yang
                             // menempel di pusat pemain tidak terdefinisi
-                            if dist < reach
-                                && (dist < 30.0 || to.normalize_or_zero().dot(dir) > 0.25)
+                            if (if self.progress.weapon == 1 {
+                                    spear_thrust_hits(c, dir, self.entities.world.pos_of(e))
+                                } else {
+                                    dist < reach && (dist < 30.0
+                                        || to.normalize_or_zero().dot(dir) > 0.25)
+                                })
                                 && !shot_blocked(c, self.entities.world.pos_of(e) - vec2(0.0, 10.0)) {
                                 let w = &mut self.entities.world;
                                 w.health.get_mut(e).unwrap().hp -= dmg;
@@ -998,10 +1339,7 @@ impl Game {
                             }
                         }
                     }
-                    2 => { self.entities.world.spawn_proj(c, dir * 540.0, 2 + bonus,
-                        false, 1.6, false,
-                        if self.guard.counter_swing { 2 } else { 0 }); }
-                    _ => { self.entities.world.spawn_proj(c, dir * 380.0, 3 + bonus,
+                    _ => { self.entities.world.spawn_proj(c, dir * 380.0, MAGE_DAMAGE + bonus,
                         true, 2.2, false,
                         if self.guard.counter_swing { 2 } else { 0 }); }
                 }
@@ -1030,7 +1368,13 @@ impl Game {
                     if plife > 0.0 && (prev + ab * t - center).length() < 22.0 {
                         let w = &mut self.entities.world;
                         w.health.get_mut(e).unwrap().hp -= shot.dmg;
-                        w.feedback.get_mut(e).unwrap().flash = 0.15;
+                        let fb = w.feedback.get_mut(e).unwrap();
+                        fb.flash = 0.15;
+                        // orb sihir PEMAIN memberi slow (refresh, tanpa
+                        // stack); tembakan pendamping tidak berubah
+                        if shot.magic && !shot.ally {
+                            fb.slow_t = slow_refresh(fb.slow_t);
+                        }
                         let a = w.ai.get_mut(e).unwrap();
                         if matches!(a.state, SlimeState::Wander | SlimeState::Alert) {
                             a.state = SlimeState::Chase; // ditembak = aggro
@@ -1159,6 +1503,7 @@ impl Game {
                     } else { lunge_speed(brute, self.progress.chapter) };
                     let Some(eta) = parry_cue_eta(a.state, a.state_t, dist,
                                                   brute, speed) else { continue };
+                    let eta = eta / slow_factor(w.feedback.get(e).unwrap().slow_t);
                     let on_screen = pos.x > self.player.cam.x - 80.0
                         && pos.x < self.player.cam.x + fr.view_w + 80.0
                         && pos.y > self.player.cam.y - 80.0
@@ -1210,10 +1555,12 @@ impl Game {
                 let brute = w.brute.get(e).unwrap().0;
                 let mut fb = *w.feedback.get(e).unwrap();
                 fb.flash = (fb.flash - fr.dt).max(0.0);
-                a.atk_cd = (a.atk_cd - fr.dt).max(0.0);
+                fb.slow_t = slow_step(fb.slow_t, fr.dt);
+                let sdt = fr.dt * slow_factor(fb.slow_t); // waktu musuh saat slow
+                a.atk_cd = (a.atk_cd - sdt).max(0.0);
                 fb.cue_mark_t = (fb.cue_mark_t - fr.dt).max(0.0);
                 fb.warn_cd = (fb.warn_cd - fr.dt).max(0.0);
-                a.state_t += fr.dt;
+                a.state_t += sdt;
                 let to_player = self.player.hero_pos[self.player.leader] - pos;
                 let dist = to_player.length();
                 let next = slime_transition(a.state, a.state_t, dist, a.atk_cd <= 0.0, windup_time(brute));
@@ -1250,7 +1597,7 @@ impl Game {
                     a.state_t = 0.0;
                 }
                 let low_hp = health.hp * 10 <= health.max_hp * 3;
-                a.hop -= fr.dt;
+                a.hop -= sdt;
                 match a.state {
                     SlimeState::Wander => {
                         if a.hop <= 0.0 {
@@ -1265,10 +1612,10 @@ impl Game {
                                 .normalize_or_zero();
                             vel = steer_avoid(pos, dir) * 62.0;
                         }
-                        vel *= (-fr.dt * 3.2).exp();
+                        vel *= (-sdt * 3.2).exp();
                     }
                     SlimeState::Alert | SlimeState::Windup | SlimeState::Recover => {
-                        vel *= (-fr.dt * 6.0).exp(); // berhenti: telegraph terbaca
+                        vel *= (-sdt * 6.0).exp(); // berhenti: telegraph terbaca
                     }
                     SlimeState::Chase => {
                         if a.hop <= 0.0 {
@@ -1294,10 +1641,10 @@ impl Game {
                                 * (100.0 + self.progress.chapter as f32 * 14.0)
                                 * if brute { 0.72 } else { 1.0 };
                         }
-                        vel *= (-fr.dt * 3.2).exp();
+                        vel *= (-sdt * 3.2).exp();
                     }
                     SlimeState::Lunge => {
-                        vel *= (-fr.dt * 1.1).exp(); // dash berkomitmen, bisa dihindari
+                        vel *= (-sdt * 1.1).exp(); // dash berkomitmen, bisa dihindari
                         if a.state_t > 0.15
                             && (pos - a.lunge_target).length() < 26.0 {
                             a.state = SlimeState::Recover;
@@ -1306,9 +1653,9 @@ impl Game {
                     }
                 }
                 let old = pos;
-                pos.x += vel.x * fr.dt;
+                pos.x += vel.x * sdt;
                 if blocked(pos) { pos.x = old.x; vel.x = 0.0; }
-                pos.y += vel.y * fr.dt;
+                pos.y += vel.y * sdt;
                 if blocked(pos) { pos.y = old.y; vel.y = 0.0; }
                 // peringatan bahaya kontak: musuh aggro mendekat tanpa
                 // menerjang dan damage kontak sebentar lagi kena. Ketuk
@@ -1330,7 +1677,8 @@ impl Game {
                 // PARRY berhasil: serangan mendarat di dalam jendela tangkis.
                 // Damage batal, slow-mo singkat (hit-stop tier besar), kilat +
                 // cincin percikan, musuh stagger lama, counter terbuka.
-                if parry_catches(a.state, self.guard.parry_t, (pos - self.player.hero_pos[self.player.leader]).length(), self.progress.invuln) {
+                if parry_catches(a.state, self.guard.parry_t, (pos - self.player.hero_pos[self.player.leader]).length(),
+                    if dash_invulnerable(self.guard.dash_t) { 1.0 } else { self.progress.invuln }) {
                     self.guard.parry_t = 0.0;
                     self.guard.counter_t = COUNTER_WINDOW;
                     self.guard.parry_fx_t = 0.30;
@@ -1360,7 +1708,8 @@ impl Game {
                     self.combat.banner = format!("PARRY! Musuh kena {} damage. Counter siap!",
                         PARRY_DAMAGE);
                     self.combat.banner_timer = 1.4;
-                } else if self.progress.invuln <= 0.0 && (pos - self.player.hero_pos[self.player.leader]).length() < 30.0 {
+                } else if self.progress.invuln <= 0.0 && !dash_invulnerable(self.guard.dash_t)
+                    && (pos - self.player.hero_pos[self.player.leader]).length() < 30.0 {
                     if matches!(a.state, SlimeState::Wander | SlimeState::Alert) {
                         a.state = SlimeState::Chase; // ditabrak pemain = aggro
                         a.state_t = 0.0;
@@ -1379,6 +1728,8 @@ impl Game {
                         play_sfx(&self.settings.sounds, SND_BLOCK, 0.9);
                         self.progress.invuln = 0.7;
                         self.player.squash_v[self.player.leader] -= 2.0;
+                        self.player.hurt_t[self.player.leader] = 0.22;
+                        self.player.hurt[self.player.leader] = vec2(away.x * 0.35, 0.35);
                         self.combat.hit_stop = self.combat.hit_stop.max(0.03);
                         self.combat.trauma = (self.combat.trauma + 0.22).min(1.0);
                         vel += -away * if brute { 50.0 } else { 140.0 };
@@ -1404,6 +1755,8 @@ impl Game {
                             play_sfx(&self.settings.sounds, SND_GUARD_BREAK, 1.0);
                             self.combat.trauma = (self.combat.trauma + 0.45).min(1.0);
                             self.player.squash_v[self.player.leader] -= 4.0;
+                            self.player.hurt_t[self.player.leader] = 0.55;
+                            self.player.hurt[self.player.leader] = vec2(away.x * 0.9, 0.9);
                             self.combat.banner = "GUARD BREAK! Stamina habis, guard pecah!".into();
                             self.combat.banner_timer = 1.6;
                             for i in 0..14 {
@@ -1417,6 +1770,10 @@ impl Game {
                         play_sfx(&self.settings.sounds, SND_HURT, 0.8);
                         self.progress.invuln = 1.0;
                         self.player.squash_v[self.player.leader] -= 4.0;
+                        let amp = if raw >= 2 { 1.25 } else { 1.0 };
+                        self.player.hurt_t[self.player.leader] = 0.38;
+                        self.player.hurt[self.player.leader] = vec2(away.x * amp, amp);
+                        self.player.sway_v[self.player.leader] += away.x * 7.0;
                         self.combat.hit_stop = self.combat.hit_stop.max(0.04);
                         self.combat.trauma = (self.combat.trauma + 0.55).min(1.0);
                         self.player.hero_pos[self.player.leader] += away * 26.0;
@@ -1425,6 +1782,8 @@ impl Game {
                     if self.progress.hp <= 0 {
                         self.progress.hp = 10;
                         died = true;
+                        self.player.hurt_t[self.player.leader] = 0.95;
+                        self.player.hurt[self.player.leader] = vec2(away.x * 1.4, 1.4);
                         self.progress.invuln = 2.0;
                         self.player.vel = vec2(0.0, 0.0);
                         self.player.hero_pos = [vec2(5.0 * T, 2.0 * T), vec2(4.0 * T, 2.0 * T)];
@@ -1447,6 +1806,9 @@ impl Game {
                 self.guard.blocking = false; self.guard.block_armed = false;
                 self.guard.stamina = STAMINA_MAX; self.guard.guard_break_t = 0.0;
                 self.guard.combo_step = 0; self.guard.combo_t = 0.0;
+                self.guard.dash_t = 0.0; self.guard.dash_buf = 0.0;
+                self.companion.dash_t = 0.0;
+                self.guard.dash_ghosts.clear();
                 self.progress.fish_state = FishState::Idle;
                 self.save_now();
             }
@@ -1581,7 +1943,10 @@ impl Game {
         }
         if self.progress.state != State::Title {
             // kamera: smoothing eksponensial (bebas frame-rate) + look-ahead
-            let lead = if self.progress.state == State::Play { self.player.vel * 0.16 } else { vec2(0.0, 0.0) };
+            let lead = if self.progress.state == State::Play {
+                let l = self.player.vel * 0.16;
+                if l.length() > 60.0 { l.normalize() * 60.0 } else { l }
+            } else { vec2(0.0, 0.0) };
             let target_cam = self.player.hero_pos[self.player.leader] + lead - vec2(fr.view_w, VIEW_H) / 2.0;
             self.player.cam += (target_cam - self.player.cam) * (1.0 - (-fr.dt * 6.0).exp());
         }
@@ -1733,6 +2098,11 @@ impl Game {
         self.world.items.push((self.player.hero_pos[1 - self.player.leader].y, 5, 0, 0));
         self.world.items.push((self.player.hero_pos[self.player.leader].y, 6, 0, 0));
         self.world.items.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
+        // afterimage dash di bawah semua entitas: siluet hero memudar
+        for &(gpos, gkind, gweapon, gface, gdir, age) in self.guard.dash_ghosts.iter() {
+            draw_hero_ghost(&self.settings.sprites, gkind, sx(gpos.x), sy(gpos.y), fr.s, gweapon,
+                gface, gdir, (1.0 - age / 0.24).clamp(0.0, 1.0));
+        }
         for &(_, kind, a, b) in &self.world.items {
             match kind {
                 0 => {
@@ -1741,7 +2111,15 @@ impl Game {
                 }
                 1 => {
                     let (nx, ny) = NPCS[a as usize];
-                    draw_npc(sx(nx as f32 * T + 16.0), sy((ny + 1) as f32 * T), fr.s, a as usize, fr.time);
+                    let to_p = self.player.hero_pos[self.player.leader]
+                        - vec2(nx as f32 * T + 16.0, (ny + 1) as f32 * T);
+                    let face = if to_p.length() < 150.0 {
+                        (to_p.x / 70.0).clamp(-1.0, 1.0)
+                    } else { 0.0 };
+                    let talk = if self.progress.state == State::Talk
+                        && self.progress.talk_npc == a as usize { 1.0 } else { 0.0 };
+                    draw_npc(&self.settings.sprites, sx(nx as f32 * T + 16.0), sy((ny + 1) as f32 * T), fr.s,
+                        a as usize, fr.time, face, talk);
                     if self.progress.state == State::Play && fr.near_npc == Some(a as usize) {
                         let bob = (fr.time * 5.0).sin() * 2.5;
                         let px = sx(nx as f32 * T + 16.0);
@@ -1799,6 +2177,7 @@ impl Game {
                     let vel = w.vel.get(e).unwrap().0;
                     let brute = w.brute.get(e).unwrap().0;
                     let flash = w.feedback.get(e).unwrap().flash;
+                    let slowed = w.feedback.get(e).unwrap().slow_t > 0.0;
                     let cue_mark_t = w.feedback.get(e).unwrap().cue_mark_t;
                     let (hp, max_hp) = { let h = w.health.get(e).unwrap(); (h.hp, h.max_hp) };
                     shadow(sx(pos.x), sy(pos.y) + 2.0 * fr.s, 15.0, fr.s, 0.30);
@@ -1815,10 +2194,12 @@ impl Game {
                         && (fr.time * 10.0) as i32 % 2 == 0;
                     let sc = if brute { 1.45 } else { 1.0 };
                     let c = if flash > 0.0 { WHITE }
+                        else if slowed { Color::new(0.55, 0.80, 0.95, 1.0) }
                         else if windup_tint { Color::new(0.95, 0.55, 0.30, 1.0) }
                         else if brute { Color::new(0.72, 0.38, 0.78, 1.0) }
                         else { Color::new(0.42, 0.85, 0.35, 1.0) };
                     let cd = if flash > 0.0 { WHITE }
+                        else if slowed { Color::new(0.38, 0.62, 0.85, 1.0) }
                         else if windup_tint { Color::new(0.85, 0.42, 0.22, 1.0) }
                         else if brute { Color::new(0.52, 0.26, 0.60, 1.0) }
                         else { Color::new(0.28, 0.68, 0.26, 1.0) };
@@ -1849,6 +2230,11 @@ impl Game {
                         28.0 * sc * fr.s, 4.5 * fr.s, Color::new(0.0, 0.0, 0.0, 0.5));
                     draw_rectangle(sx(pos.x - 14.0 * sc), sy(pos.y) - (30.0 + 8.0 * sc) * fr.s,
                         28.0 * sc * fr.s * (hp as f32 / max_hp as f32).clamp(0.0, 1.0), 4.5 * fr.s, RED);
+                    if slowed { // penanda slow: keping es di atas kepala
+                        draw_text("*", sx(pos.x) - 4.0 * fr.s,
+                            sy(pos.y) - (38.0 * sc + 4.0) * fr.s, 24.0 * fr.s,
+                            Color::new(0.75, 0.92, 1.0, 1.0));
+                    }
                     if state == SlimeState::Alert { // tanda sadar "!"
                         let bob = (fr.time * 8.0).sin() * 2.0;
                         draw_text("!", sx(pos.x) - 3.0 * fr.s,
@@ -1879,9 +2265,15 @@ impl Game {
                     // senjata jarak jauh khas pendamping: Muse busur, Hana tongkat
                     let sig = if f == 0 { 2 } else { 3 };
                     let atk = if self.companion.comp_atk > 0.0 { 1.0 - self.companion.comp_atk / 0.16 } else { -1.0 };
-                    draw_hero(f, sx(self.player.hero_pos[f].x), sy(self.player.hero_pos[f].y), fr.s, self.player.hero_dir[f],
-                        self.player.hero_walk[f], self.player.follower_speed, atk, sig, fr.time,
-                        self.player.lean[f], self.player.squash[f], false, false, 0);
+                    draw_hero(&self.settings.sprites, f, sx(self.player.hero_pos[f].x), sy(self.player.hero_pos[f].y), fr.s, self.player.hero_dir[f],
+                        self.player.hero_walk[f], self.player.anim_speed[f], atk, sig, fr.time,
+                        self.player.lean[f], self.player.squash[f], false, false, 0,
+                        self.player.face_x[f], -1.0,
+                        if self.companion.dash_t > 0.0 {
+                            (1.0 - self.companion.dash_t / DASH_TIME).clamp(0.0, 1.0)
+                        } else { -1.0 },
+                        self.player.sway[f],
+                        self.player.hurt[f] * hurt_curve(self.player.hurt_t[f]), 0.0);
                     if self.companion.callout_t > 0.0 && self.progress.state == State::Play {
                         let tw = measure_text(&self.companion.callout, None, (19.0 * fr.s) as u16, 1.0).width;
                         let bx = sx(self.player.hero_pos[f].x) - tw / 2.0 - 10.0 * fr.s;
@@ -1904,12 +2296,25 @@ impl Game {
                         let atk = if self.combat.slash > 0.0 {
                             (1.0 - self.combat.slash / self.combat.slash_dur).clamp(0.0, 1.0)
                         } else { -1.0 };
-                        draw_hero(self.player.leader, sx(self.player.hero_pos[self.player.leader].x), sy(self.player.hero_pos[self.player.leader].y), fr.s,
+                        let skill_p = if self.guard.skill_t > 0.0 {
+                            (1.0 - self.guard.skill_t / 0.20).clamp(0.0, 1.0)
+                        } else { -1.0 };
+                        draw_hero(&self.settings.sprites, self.player.leader, sx(self.player.hero_pos[self.player.leader].x), sy(self.player.hero_pos[self.player.leader].y), fr.s,
                             self.player.hero_dir[self.player.leader], self.player.hero_walk[self.player.leader],
-                            (self.player.vel.length() / MOVE_SPEED).clamp(0.0, 1.0), atk, self.progress.weapon, fr.time,
+                            self.player.anim_speed[self.player.leader], atk, self.progress.weapon, fr.time,
                             self.player.lean[self.player.leader], self.player.squash[self.player.leader],
                             self.progress.state == State::Play && (self.guard.parry_t > 0.0 || self.guard.blocking),
-                            self.progress.state == State::Play && self.guard.blocking, self.guard.swing_step);
+                            self.progress.state == State::Play && self.guard.blocking, self.guard.swing_step,
+                            self.player.face_x[self.player.leader], skill_p,
+                            if self.guard.dash_t > 0.0 {
+                                (1.0 - self.guard.dash_t / DASH_TIME).clamp(0.0, 1.0)
+                            } else { -1.0 },
+                            self.player.sway[self.player.leader],
+                            self.player.hurt[self.player.leader]
+                                * hurt_curve(self.player.hurt_t[self.player.leader]),
+                            if self.progress.state == State::Play {
+                                (self.guard.guard_break_t / GUARD_BREAK_T).clamp(0.0, 1.0)
+                            } else { 0.0 });
                     }
                 }
             }
@@ -1922,16 +2327,33 @@ impl Game {
             let dir = self.player.hero_dir[self.player.leader];
             let a = (self.combat.slash / self.combat.slash_dur).min(1.0);
             let base_ang = dir.y.atan2(dir.x);
-            let (rad, sweep, sign) = if self.progress.weapon == 1 { (100.0, 0.9, 1.0) }
-                else { match self.guard.swing_step {
+            if self.progress.weapon == 1 {
+                // tusukan tombak: garis sempit memanjang ke depan,
+                // bukan busur ayunan -- panjang = SPEAR_REACH hitbox-nya
+                let p = 1.0 - a;
+                let (amt, env) = swing_curve(p);
+                let ext = SPEAR_REACH * (0.35 + 0.65 * ((amt + 0.22) / 1.34).clamp(0.0, 1.0));
+                let glow = if self.guard.counter_swing {
+                        Color::new(1.0, 0.82, 0.30, env * 0.55)
+                    } else { Color::new(0.55, 0.9, 1.0, env * 0.45) };
+                for (thick, col, len) in [(11.0, glow, ext), (5.0, Color::new(1.0, 1.0, 1.0, env), ext)] {
+                    draw_line(sx(c.x + dir.x * 24.0), sy(c.y + dir.y * 24.0),
+                        sx(c.x + dir.x * len), sy(c.y + dir.y * len), thick * fr.s, col);
+                }
+            } else {
+            let (rad, sweep, sign) = match self.guard.swing_step {
                     1 => (66.0, 2.6, -1.0),
                     2 => (78.0, 3.2, 1.0),
                     _ => (62.0, 2.6, 1.0),
-                } };
-            // counter hasil parry: arc emas (gradient counter ala Exp. 33)
+                };
+            // counter hasil parry: arc emas (gradient counter ala Exp. 33).
+            // Posisi arc mengikuti swing_curve pose: ancang belum ada arc,
+            // smear menyeberang saat tebasan, memudar saat settle.
             for ghost in (0..3).rev() {
-                let ga = (a + ghost as f32 * 0.16).min(1.0); // posisi lebih awal
-                let fade = a * (1.0 - ghost as f32 * 0.32);
+                let gp = (1.0 - a - ghost as f32 * 0.14).max(0.0);
+                let (gamt, genv) = swing_curve(gp);
+                let ga = 1.0 - ((gamt + 0.22) / 1.34).clamp(0.0, 1.0);
+                let fade = genv * (1.0 - ghost as f32 * 0.32);
                 let glow = if self.guard.counter_swing {
                         Color::new(1.0, 0.82, 0.30, fade * 0.55)
                     } else { Color::new(0.55, 0.9, 1.0, fade * 0.45) };
@@ -1949,6 +2371,7 @@ impl Game {
                         prev = Some(p);
                     }
                 }
+            }
             }
         }
         for (_, shot, p, v) in join3(&self.entities.world.shot,
@@ -2121,7 +2544,7 @@ impl Game {
             draw_circle_lines(knob.x, knob.y, 34.0 * fr.s * self.settings.btn_scale, 3.0 * fr.s,
                 Color::new(1.0, 1.0, 1.0, 0.75));
             draw_circle(knob.x - 10.0 * fr.s, knob.y - 12.0 * fr.s, 9.0 * fr.s, Color::new(1.0, 1.0, 1.0, 0.35));
-            for i in 0..7 {
+            for i in 0..8 {
                 let (bx, by) = fr.btns[i];
                 let r = fr.btn_r[i] * fr.s * if fr.held[i] { 0.92 } else { 1.0 };
                 let a = if fr.held[i] { 0.62 } else { 0.38 };
@@ -2136,6 +2559,15 @@ impl Game {
                     draw_circle(bx, by, r * (self.guard.skill_cd[self.progress.weapon]
                         / skill_cooldown(self.progress.weapon)).clamp(0.0, 1.0),
                         Color::new(0.02, 0.03, 0.10, 0.55));
+                }
+                if i == 7 {
+                    if self.guard.dash_cd > 0.0 {
+                        draw_circle(bx, by, r * (self.guard.dash_cd / DASH_COOLDOWN).clamp(0.0, 1.0),
+                            Color::new(0.02, 0.03, 0.10, 0.55));
+                    } else if self.guard.dash_t > 0.0 {
+                        draw_circle_lines(bx, by, r * 1.12, 4.0 * fr.s,
+                            Color::new(0.65, 0.92, 1.0, 0.95));
+                    }
                 }
                 if i == 5 {
                     if self.guard.guard_break_t > 0.0 { // stagger: cakram merah menyusut

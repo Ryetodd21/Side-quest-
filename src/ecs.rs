@@ -53,6 +53,7 @@ pub(crate) struct Brute(pub(crate) bool); // varian bertanduk
 pub(crate) struct Feedback {
     pub(crate) flash: f32, pub(crate) cue_done: bool,
     pub(crate) cue_mark_t: f32, pub(crate) warn_cd: f32,
+    pub(crate) slow_t: f32, // sisa slow sihir (refresh, tanpa stack)
 }
 // power: 0 biasa, 1 tembakan skill, 2 counter hasil parry (jejak + hit-stop)
 #[derive(Clone, Copy)]
@@ -189,7 +190,7 @@ impl World {
             home: pos, flank, atk_cd: 0.6, lunge_target: pos, hop: 0.5 });
         self.brute.insert(e, Brute(brute));
         self.feedback.insert(e, Feedback { flash: 0.0, cue_done: false,
-            cue_mark_t: 0.0, warn_cd: 0.0 });
+            cue_mark_t: 0.0, warn_cd: 0.0, slow_t: 0.0 });
         e
     }
     pub(crate) fn spawn_proj(&mut self, pos: Vec2, vel: Vec2, dmg: i32,

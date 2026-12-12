@@ -83,52 +83,35 @@ pub(crate) fn draw_house(gx: f32, gy: f32, s: f32, variant: usize, time: f32) {
     draw_circle(gx + 53.0 * s, gy - 25.0 * s, 2.2 * s, Color::new(0.85, 0.68, 0.3, 1.0));
     draw_rectangle(gx + 36.0 * s, gy - 8.0 * s, 24.0 * s, 4.0 * s, Color::new(0.65, 0.3, 0.25, 1.0));
 }
-// warga desa: kimono warna beda + penanda kepala beda, bob halus
-pub(crate) fn draw_npc(cx: f32, feet_y: f32, s: f32, variant: usize, time: f32) {
-    let bob = (time * 2.6 + variant as f32 * 2.1).sin() * 1.4 * s;
-    let kimono = [Color::new(0.25, 0.45, 0.75, 1.0), Color::new(0.75, 0.35, 0.40, 1.0),
-        Color::new(0.45, 0.35, 0.65, 1.0)][variant % 3];
-    let skin = Color::new(0.98, 0.80, 0.64, 1.0);
-    shadow(cx, feet_y + 2.0 * s, 13.0, s, 0.28);
-    draw_triangle(vec2(cx - 6.0 * s, feet_y - 20.0 * s + bob), vec2(cx + 6.0 * s, feet_y - 20.0 * s + bob),
-        vec2(cx + 9.0 * s, feet_y + bob * 0.3), kimono);
-    draw_triangle(vec2(cx - 6.0 * s, feet_y - 20.0 * s + bob), vec2(cx + 9.0 * s, feet_y + bob * 0.3),
-        vec2(cx - 9.0 * s, feet_y + bob * 0.3), kimono);
-    draw_rectangle(cx - 6.5 * s, feet_y - 14.0 * s + bob, 13.0 * s, 3.5 * s,
-        Color::new(0.9, 0.85, 0.7, 1.0)); // obi
-    for px in [-4.5f32, 0.0, 4.5] { // pola bunga kecil di kimono
-        draw_circle(cx + px * s, feet_y - 7.0 * s + bob * 0.5, 1.4 * s,
-            Color::new(1.0, 1.0, 1.0, 0.55));
-    }
-    draw_circle(cx - 4.6 * s, feet_y - 23.4 * s + bob, 1.5 * s, Color::new(0.96, 0.62, 0.62, 0.7));
-    draw_circle(cx + 4.6 * s, feet_y - 23.4 * s + bob, 1.5 * s, Color::new(0.96, 0.62, 0.62, 0.7));
-    draw_line(cx - 5.0 * s, feet_y - 19.0 * s + bob, cx - 9.0 * s, feet_y - 11.0 * s + bob, 4.5 * s, kimono);
-    draw_line(cx + 5.0 * s, feet_y - 19.0 * s + bob, cx + 9.0 * s, feet_y - 11.0 * s + bob, 4.5 * s, kimono);
-    draw_circle(cx - 9.0 * s, feet_y - 10.5 * s + bob, 2.2 * s, skin);
-    draw_circle(cx + 9.0 * s, feet_y - 10.5 * s + bob, 2.2 * s, skin);
-    // kepala + wajah
-    draw_rectangle(cx - 6.0 * s, feet_y - 31.0 * s + bob, 12.0 * s, 11.0 * s, skin);
-    draw_rectangle(cx - 2.8 * s, feet_y - 26.0 * s + bob, 1.8 * s, 3.2 * s, Color::new(0.1, 0.1, 0.14, 1.0));
-    draw_rectangle(cx + 1.2 * s, feet_y - 26.0 * s + bob, 1.8 * s, 3.2 * s, Color::new(0.1, 0.1, 0.14, 1.0));
-    draw_rectangle(cx - 1.2 * s, feet_y - 22.6 * s + bob, 2.4 * s, 1.0 * s, Color::new(0.65, 0.35, 0.3, 1.0));
-    match variant % 3 {
-        0 => { // kakek: rambut putih + janggut
-            draw_rectangle(cx - 6.5 * s, feet_y - 33.0 * s + bob, 13.0 * s, 4.0 * s, WHITE);
-            draw_triangle(vec2(cx - 4.5 * s, feet_y - 22.0 * s + bob), vec2(cx + 4.5 * s, feet_y - 22.0 * s + bob),
-                vec2(cx, feet_y - 13.0 * s + bob), WHITE);
-        }
-        1 => { // ibu: sanggul + kerudung merah muda
-            draw_rectangle(cx - 6.5 * s, feet_y - 33.0 * s + bob, 13.0 * s, 5.0 * s,
-                Color::new(0.85, 0.5, 0.55, 1.0));
-            draw_circle(cx, feet_y - 35.0 * s + bob, 3.6 * s, Color::new(0.15, 0.12, 0.16, 1.0));
-        }
-        _ => { // petani: topi jerami
-            draw_ellipse(cx, feet_y - 30.0 * s + bob, 11.0 * s, 3.2 * s, 0.0,
-                Color::new(0.88, 0.74, 0.42, 1.0));
-            draw_ellipse(cx, feet_y - 32.0 * s + bob, 6.0 * s, 3.4 * s, 0.0,
-                Color::new(0.80, 0.65, 0.35, 1.0));
-        }
-    }
+// warga desa beranimasi idle: napas, goyang badan, kedip, lirik
+// (menghadap pemain bila dekat, melirik keliling bila jauh), kain/rambut
+// secondary motion, idle khas per warga, angguk+gestur+mulut saat bicara.
+// face: -1..1 arah pandang ke pemain (0 = santai), talk: 0..1 bicara.
+pub(crate) fn npc_blink(time: f32, variant: usize) -> f32 {
+    // kedip berkala beda fase per warga: 1 mata terbuka, ~0 terpejam
+    let cyc = (time * 0.85 + variant as f32 * 1.73).rem_euclid(3.9);
+    if cyc < 0.13 { 0.08 } else if cyc < 0.26 { (cyc - 0.13) / 0.13 } else { 1.0 }
+}
+pub(crate) fn draw_npc(atlas: &SpriteAtlas, cx: f32, feet_y: f32, s: f32,
+             variant: usize, time: f32, face: f32, talk: f32) {
+    // remake penuh pixel-data: frame idle/kedip/bicara/gestur per warga,
+    // bahasa gerak lama dipertahankan lewat offset napas/goyang/condong
+    let ph = variant as f32 * 2.1;
+    let bob = (time * 2.6 + ph).sin() * 1.2 * s; // napas
+    let sway = (time * 1.7 + ph).sin() * [0.6, 1.5, 1.1][variant % 3] * s;
+    let nod = talk * (time * 7.0 + ph).sin() * 1.0 * s; // angguk bicara
+    let frame = if talk > 0.0 {
+        if (time * 1.7 + ph) % 1.0 < 0.55 { 2 } else { 3 } // bicara <-> gestur
+    } else if npc_blink(time, variant) < 0.5 {
+        1 // kedip berkala beda fase
+    } else if (time / 2.4 + variant as f32 * 0.37) % 1.0 < 0.18 {
+        3 // idle khas berkala: ketuk tongkat / angkat lengan / ketuk kaki
+    } else { 0 };
+    shadow(cx, feet_y + 2.0 * s, 13.5, s, 0.30);
+    draw_sprite(atlas, npc_frame(variant, frame),
+        cx + sway + face * 1.3 * s, feet_y - bob - nod,
+        46.0 * s, 61.3 * s, face < -0.15, WHITE,
+        sway / (220.0 * s.max(0.01)));
 }
 // pohon/kaktus/pinus per biome, berdetail + bayangan
 pub(crate) fn draw_tree(gx: f32, gy: f32, s: f32, biome_i: usize, seed: u32, time: f32) {
@@ -208,35 +191,164 @@ pub(crate) fn draw_tree(gx: f32, gy: f32, s: f32, biome_i: usize, seed: u32, tim
 }
 
 
+// ---------- kurva animasi (gaya Dead Cells: ancang -> tebas -> settle) ----------
+// Semua easing, tidak ada interpolasi linear di badan: ancang ease-out
+// mundur, tebas ease-out cepat dengan overshoot, pulih ease-in-out.
+pub(crate) fn ease_out(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    1.0 - (1.0 - t).powi(3)
+}
+pub(crate) fn ease_in_out(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+// Kurva ayunan serangan: amount -0.22 (ancang mundur) -> 1.12 (tebas
+// overshoot) -> 1.0 (settle); envelope blend pose serangan ke idle
+// supaya akhir ayunan tidak snap. Momen kena gameplay tetap di trigger;
+// smear visual menyeberangi zona target di paruh pertama ayunan.
+pub(crate) fn swing_curve(p: f32) -> (f32, f32) {
+    let p = p.clamp(0.0, 1.0);
+    let amount = if p < 0.18 {
+        -0.22 * ease_out(p / 0.18)
+    } else if p < 0.42 {
+        -0.22 + 1.34 * ease_out((p - 0.18) / 0.24)
+    } else {
+        1.12 - 0.12 * ease_in_out((p - 0.42) / 0.58)
+    };
+    let env = ease_out(p / 0.18) * (1.0 - ease_in_out((p - 0.62) / 0.38));
+    (amount, env)
+}
+// Pegas secondary motion (rambut/kain/ikat kepala tertinggal gerak):
+// target dari kecepatan horizontal, impuls dari serangan.
+// Envelope pose hurt dari sisa timer: penuh sesaat kena (snap-in),
+// meluruh ease-out kembali ke idle tanpa snap. Timer lebih panjang dari
+// 0,38 (mati/respawn) menahan pose merendah dulu lalu bangkit.
+pub(crate) fn hurt_curve(t: f32) -> f32 {
+    (t / 0.38).clamp(0.0, 1.0).powf(0.55)
+}
+pub(crate) fn sway_step(sway: f32, sway_v: f32, target: f32, dt: f32) -> (f32, f32) {
+    let v = sway_v + ((target - sway) * 110.0 - sway_v * 11.0) * dt;
+    ((sway + v * dt).clamp(-9.0, 9.0), v)
+}
+// Blend amplitudo animasi jalan: start/stop/belok tidak snap pose.
+pub(crate) fn anim_blend(cur: f32, target: f32, dt: f32) -> f32 {
+    cur + (target - cur) * (1.0 - (-dt * 11.0).exp())
+}
+
 // Karakter chibi tampak atas ala FF: kind 0 = samurai Muse, 1 = miko Hana.
-// dir: arah hadap (vektor); walk: fase langkah; speed_f 0..1;
-// atk: -1 diam, 0..1 progres ayunan; weapon selalu terlihat di tangan.
-// lean: miring badan ke arah gerak/belok (unit lokal di kepala, kaki tetap);
-// squash: regang vertikal (+ tinggi, - memipih) dengan lebar berlawanan;
-// guard: pose parry, senjata terangkat menangkis di depan badan.
-pub(crate) fn draw_hero(kind: usize, cx: f32, feet_y: f32, s: f32, dir: Vec2, walk: f32,
+// Animasi prosedural gaya Dead Cells: siklus jalan dua segmen (paha+betis,
+// lengan berlawanan + siku), torso twist + hip shift + kepala lag,
+// secondary motion (rambut, hakama, hachimaki/pita ikut pegas sway),
+// serangan ancang->tebas overshoot->settle dengan smear, skill berpose
+// khas per senjata. dir: arah hadap; walk: fase langkah; speed_f: blend
+// amplitudo jalan 0..1; atk/skill: -1 diam, 0..1 progres; face_x: cermin
+// hadap terhaluskan (belok lewat squash kertas); sway: pegas kain/rambut.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn draw_hero(atlas: &SpriteAtlas, kind: usize, cx: f32, feet_y: f32, s: f32, dir: Vec2, walk: f32,
              speed_f: f32, atk: f32, weapon: usize, time: f32,
-             lean: f32, squash: f32, guard: bool, shield: bool, combo: u8) {
-    let skin = Color::new(0.98, 0.80, 0.64, 1.0);
-    let hair = if kind == 0 { Color::new(0.10, 0.09, 0.14, 1.0) } else { Color::new(0.23, 0.13, 0.10, 1.0) };
-    let top = if kind == 0 { Color::new(0.15, 0.24, 0.55, 1.0) } else { Color::new(0.97, 0.95, 0.92, 1.0) };
-    let top_d = if kind == 0 { Color::new(0.10, 0.16, 0.40, 1.0) } else { Color::new(0.86, 0.83, 0.78, 1.0) };
-    let bottom = if kind == 0 { Color::new(0.28, 0.32, 0.48, 1.0) } else { Color::new(0.78, 0.20, 0.24, 1.0) };
-    let bottom_d = if kind == 0 { Color::new(0.20, 0.24, 0.38, 1.0) } else { Color::new(0.62, 0.15, 0.19, 1.0) };
-    let red = Color::new(0.78, 0.18, 0.20, 1.0);
+             lean: f32, squash: f32, guard: bool, shield: bool, combo: u8,
+             face_x: f32, skill: f32, dash: f32, sway: f32, hurt: Vec2, reel: f32) {
+    // remake: skala visual +6% (anchor kaki & hitbox tidak berubah),
+    // palet tiga nilai per bahan, cahaya konsisten dari kiri-atas
+    let s = s * 1.06;
+    let ink = Color::new(0.07, 0.06, 0.11, 1.0);
+    let skin = Color::new(0.98, 0.80, 0.63, 1.0);
+    let skin_d = Color::new(0.90, 0.66, 0.50, 1.0);
+    let top = if kind == 0 { Color::new(0.14, 0.23, 0.54, 1.0) } else { Color::new(0.98, 0.96, 0.92, 1.0) };
+    let top_l = if kind == 0 { Color::new(0.27, 0.40, 0.75, 1.0) } else { Color::new(1.0, 0.99, 0.96, 1.0) };
+    let red = Color::new(0.80, 0.16, 0.20, 1.0);
+    let red_d = Color::new(0.58, 0.09, 0.14, 1.0);
+    let red_l = Color::new(0.95, 0.34, 0.34, 1.0);
     let white = Color::new(0.96, 0.95, 0.92, 1.0);
     let steel = Color::new(0.90, 0.93, 0.98, 1.0);
     let wood = Color::new(0.45, 0.30, 0.16, 1.0);
+    let gold = Color::new(0.85, 0.68, 0.30, 1.0);
     let back = dir.y < -0.4;
-    let flip = if dir.x < -0.2 { -1.0 } else { 1.0 };
-    let bob = if speed_f > 0.1 { (walk * 2.0).sin().abs() * -2.0 * speed_f }
+    let flip = face_x.clamp(-1.0, 1.0);
+    let sp = speed_f.clamp(0.0, 1.0);
+    let dashing = dash >= 0.0;
+    let denv = if dashing { (dash.clamp(0.0, 1.0) * std::f32::consts::PI).sin() } else { 0.0 };
+    let attacking = atk >= 0.0 && skill < 0.0 && !dashing;
+    let skilling = skill >= 0.0 && !dashing;
+    let (amt, env) = if attacking { swing_curve(atk) } else { (0.0, 0.0) };
+    let q = skill.clamp(0.0, 1.0);
+    let senv = if skilling {
+        ease_out(q / 0.15) * (1.0 - ease_in_out((q - 0.65) / 0.35))
+    } else { 0.0 };
+    let antic = (-amt / 0.22).clamp(0.0, 1.0) * env; // ancang serangan biasa
+    let combo_sign = if combo == 1 { -1.0 } else { 1.0 };
+    // pose hurt: hurt.x recoil layar (menjauhi penyerang) x amplitudo,
+    // hurt.y envelope x amplitudo; reel = envelope stagger guard break.
+    // Murni visual: tidak mengunci input, dilemahkan saat serangan/skill.
+    let he = hurt.y.clamp(0.0, 1.4) * (1.0 - env.max(senv) * 0.75);
+    let hside = hurt.x;
+    let hloc = hside * flip.signum(); // recoil dalam ruang lokal (tercermin)
+
+    // ---- pose badan: bob, crouch ancang, rise, twist, hip, kepala lag ----
+    let walk_bob = if sp > 0.03 { -(walk * 2.0).sin().abs() * 2.1 * sp }
         else { (time * 2.4).sin() * 0.9 }; // idle: napas naik-turun
-    let sway_x = walk.sin() * 1.7 * speed_f; // badan bergoyang mengikuti langkah
+    let mut bob = walk_bob * (1.0 - env * 0.75) * (1.0 - senv * 0.8);
+    bob -= antic * 2.4; // merendah saat ancang
+    bob += (amt.clamp(0.0, 1.12) - 0.4).max(0.0) * env * 1.6; // badan terangkat tebasan
+    if guard { bob -= 1.0 + (time * 2.4).sin() * 0.4; } // brace + napas guard
+    let mut flare = sp * 0.8; // hakama melebar saat berlari
+    if dashing { // pose dodge berkomitmen: merendah, condong, kain mengembang
+        bob -= denv * 2.3;
+        flare += denv * 3.2;
+    }
+    let mut lean2 = lean;
+    let mut twist = walk.sin() * 1.7 * sp; // bahu berputar mengikuti langkah
+    if attacking {
+        twist += combo_sign * (amt * 3.4 - antic * 1.6) * env;
+        if weapon == 2 { twist -= 2.2 * env; } // badan memutar saat membidik
+        if weapon == 3 { twist += amt * 1.6 * env; }
+    }
+    if guard { twist += 1.6; }
+    if dashing { twist += dir.x * 1.4 * denv; lean2 += dir.x * 7.5 * denv; }
+    bob -= he * 3.2 + reel * 4.5; // badan merendah kena pukul / terhuyung
+    lean2 += hside * he * 7.0 + reel * (time * 9.0).sin() * 3.0; // recoil / goyah
+    twist -= hloc * he * 2.6;
+    match (skilling, weapon) {
+        (true, 0) => { // spin pedang: twist berputar, hakama mengembang, hop
+            twist += (q * std::f32::consts::TAU).sin() * 3.2 * senv;
+            flare += (q * std::f32::consts::PI).sin() * 4.5;
+            bob += (q * std::f32::consts::PI).sin() * 2.6 - ease_out(q / 0.2) * (1.0 - q) * 1.5;
+        }
+        (true, 1) => { // terjangan tombak: badan condong jauh ke depan
+            let lunge = ease_out((q - 0.18) / 0.3) * (1.0 - ease_in_out((q - 0.7) / 0.3));
+            lean2 += 11.0 * lunge * flip.signum();
+            bob -= ease_out(q / 0.18) * 2.6 * senv - lunge * 1.2;
+            twist += 2.6 * lunge;
+            flare += lunge * 1.5;
+        }
+        (true, 2) => { // power shot: crouch bidik dalam, recoil saat lepas
+            let draw = ease_out(q / 0.42);
+            let recoil = ease_out((q - 0.45) / 0.15) * (1.0 - ease_in_out((q - 0.6) / 0.4));
+            bob -= draw * (1.0 - recoil) * 2.8 * senv;
+            twist += (-3.0 * draw + 2.4 * recoil) * senv;
+            lean2 += (-4.0 * draw + 5.0 * recoil) * senv * flip.signum();
+        }
+        (true, _) => { // ledakan sihir: kumpul merendah -> mekar terangkat
+            let gather = ease_out(q / 0.45) * (1.0 - ease_in_out((q - 0.45) / 0.2));
+            let burst = ease_out((q - 0.45) / 0.18) * (1.0 - ease_in_out((q - 0.7) / 0.3));
+            bob += -gather * 2.4 + burst * 4.2;
+            flare += burst * 4.0 + gather * 1.0;
+            twist += burst * 1.2;
+        }
+        _ => {}
+    }
+    flare += he * 1.6 + reel * 1.2;
+    let hip_shift = -twist * 0.45 + walk.cos() * 1.1 * sp;
+    let head_x = twist * 0.38 + sway * 0.22 + hloc * he * 3.6
+        + reel * (time * 10.0).sin() * 2.2; // kepala tersentak / goyah pusing
+    let head_bob = (walk * 2.0 + 0.7).sin() * 0.85 * sp * (1.0 - env)
+        + antic * -0.8 + (amt.clamp(0.0, 1.0)) * env * 0.7
+        - he * 1.8 - reel * 1.6;
+    let sway_x = walk.sin() * 1.7 * sp * (1.0 - env * 0.6);
     let widen = 1.0 - squash * 0.55;
     let x = |lx: f32| cx + (flip * lx * widen + sway_x) * s;
     let y = |ly: f32| feet_y - ly * (1.0 + squash) * s;
-    // titik dengan lean: makin tinggi dari kaki, makin miring
-    let px = |lx: f32, ly: f32| x(lx) + lean * (ly / 44.0) * s;
+    let px = |lx: f32, ly: f32| x(lx) + lean2 * (ly / 44.0) * s;
     let r = |lcx: f32, ly: f32, w: f32, h: f32, c: Color| {
         draw_rectangle(px(lcx, ly + h / 2.0) - w * widen * s / 2.0, y(ly + h),
             w * widen * s, h * (1.0 + squash) * s, c);
@@ -247,231 +359,322 @@ pub(crate) fn draw_hero(kind: usize, cx: f32, feet_y: f32, s: f32, dir: Vec2, wa
     let circ = |lcx: f32, ly: f32, rad: f32, c: Color| {
         draw_circle(px(lcx, ly), y(ly), rad * s, c);
     };
-    let swing = walk.sin() * speed_f;
-    let swing2 = (walk + std::f32::consts::PI).sin() * speed_f;
+    let tri = |a: (f32, f32), b: (f32, f32), c: (f32, f32), col: Color| {
+        draw_triangle(vec2(px(a.0, a.1), y(a.1)), vec2(px(b.0, b.1), y(b.1)),
+            vec2(px(c.0, c.1), y(c.1)), col);
+    };
+    let quad = |a: (f32, f32), b: (f32, f32), c: (f32, f32), d: (f32, f32), col: Color| {
+        tri(a, b, c, col);
+        tri(a, c, d, col);
+    };
+    let oln = |x1: f32, y1: f32, x2: f32, y2: f32, t: f32, c: Color| {
+        ln(x1, y1, x2, y2, t + 2.1, ink);
+        ln(x1, y1, x2, y2, t, c);
+    };
+    let ell = |lcx: f32, ly: f32, rx: f32, ry: f32, c: Color| {
+        draw_ellipse(px(lcx, ly), y(ly), rx * s, ry * s, 0.0, c);
+    };
+    // smear ayunan: kipas tembus pandang antara sudut bilah lama -> baru
+    let smear = |pcx: f32, pcy: f32, rad: f32, a1: f32, a2: f32, col: Color| {
+        for i in 0..6 {
+            let t0 = i as f32 / 6.0;
+            let t1 = (i + 1) as f32 / 6.0;
+            let ang0 = a1 + (a2 - a1) * t0;
+            let ang1 = a1 + (a2 - a1) * t1;
+            tri((pcx, pcy),
+                (pcx + ang0.cos() * rad, pcy - ang0.sin() * rad),
+                (pcx + ang1.cos() * rad, pcy - ang1.sin() * rad), col);
+        }
+    };
+    let swing = walk.sin() * sp;
+    let swing2 = (walk + std::f32::consts::PI).sin() * sp;
+    let idle_sway = if sp <= 0.1 { (time * 2.4).sin() * 0.8 } else { 0.0 };
 
-    shadow(cx, feet_y + 2.0 * s, 15.0, s, 0.30);
-    // kaki + sandal (berayun bergantian)
-    let fy1 = (walk.cos() * speed_f).max(0.0) * 3.5;
-    let fy2 = ((walk + std::f32::consts::PI).cos() * speed_f).max(0.0) * 3.5;
-    ln(-4.0, 12.0 + bob, -4.0 + swing2 * 3.0, fy2 + 2.0, 6.0, bottom_d);
-    r(-4.0 + swing2 * 3.0, fy2, 7.5, 2.6, Color::new(0.45, 0.32, 0.18, 1.0));
-    ln(4.0, 12.0 + bob, 4.0 + swing * 3.0, fy1 + 2.0, 6.0, bottom);
-    r(4.0 + swing * 3.0, fy1, 7.5, 2.6, Color::new(0.45, 0.32, 0.18, 1.0));
-    // kaus kaki tabi putih + tali geta merah
-    r(-4.0 + swing2 * 3.0, fy2 + 2.4, 5.0, 2.2, white);
-    r(4.0 + swing * 3.0, fy1 + 2.4, 5.0, 2.2, white);
-    ln(-4.0 + swing2 * 3.0, fy2 + 2.6, -4.0 + swing2 * 3.0, fy2 + 0.6, 1.4, red);
-    ln(4.0 + swing * 3.0, fy1 + 2.6, 4.0 + swing * 3.0, fy1 + 0.6, 1.4, red);
-    // sarung katana di pinggang kiri (samurai)
-    if kind == 0 {
-        ln(-6.0, 19.0 + bob, -16.0, 13.0 + bob, 3.6, Color::new(0.08, 0.08, 0.12, 1.0));
-        if weapon != 0 {
-            ln(-6.0, 19.0 + bob, -1.0, 22.0 + bob, 2.8, Color::new(0.25, 0.15, 0.10, 1.0));
-            circ(-6.0, 19.0 + bob, 2.0, Color::new(0.75, 0.60, 0.25, 1.0));
-        }
-    }
-    // lengan kiri berayun berlawanan langkah; idle ikut napas
-    let idle_sway = if speed_f <= 0.1 { (time * 2.4).sin() * 0.8 } else { 0.0 };
-    // block tameng (Muse+pedang): lengan kiri maju memegang tameng;
-    // kombinasi lain guard-nya di senjata/gelembung, lengan biasa
-    let (lhx, lhy) = if shield && kind == 0 && weapon == 0 { (7.0, 19.0 + bob) }
-        else { (-11.0 + idle_sway, 15.0 + bob + swing * 3.0) };
-    ln(-7.0, 26.0 + bob, lhx, lhy + 3.0, 6.5, top_d);
-    circ(lhx, lhy, 2.6, skin);
-    // hakama / rok hakama melebar
-    let sway = swing * 1.6;
-    draw_triangle(vec2(px(-8.0, 20.0 + bob), y(20.0 + bob)), vec2(px(8.0, 20.0 + bob), y(20.0 + bob)),
-        vec2(px(10.5 + sway, 5.0 + bob * 0.4), y(5.0 + bob * 0.4)), bottom);
-    draw_triangle(vec2(px(-8.0, 20.0 + bob), y(20.0 + bob)), vec2(px(10.5 + sway, 5.0 + bob * 0.4), y(5.0 + bob * 0.4)),
-        vec2(px(-10.5 + sway, 5.0 + bob * 0.4), y(5.0 + bob * 0.4)), bottom);
-    ln(-10.5 + sway, 5.0 + bob * 0.4, 10.5 + sway, 5.0 + bob * 0.4, 2.0, bottom_d);
-    // lipatan hakama + lis bawah (detail fase 3, siluet tetap)
-    for px in [-6.0f32, -2.0, 2.0, 6.0] {
-        ln(px, 19.0 + bob, px * 1.25 + sway, 6.0 + bob * 0.4, 1.6, bottom_d);
-    }
-    ln(-10.5 + sway, 6.6 + bob * 0.4, 10.5 + sway, 6.6 + bob * 0.4, 1.6,
-        if kind == 0 { Color::new(0.75, 0.60, 0.25, 1.0) } else { white });
-    // torso + obi + kerah
-    r(0.0, 19.0 + bob, 16.0, 11.0, top);
-    r(0.0, 19.0 + bob, 17.0, 4.0, red);
-    // pola kimono: Muse garis gelombang, Hana bunga sakura kecil
-    if !back {
-        if kind == 0 {
-            for px in [-5.0f32, 0.0, 5.0] {
-                circ(px, 26.5 + bob, 1.5, Color::new(0.55, 0.70, 0.95, 0.8));
-                circ(px, 24.2 + bob, 1.1, Color::new(0.55, 0.70, 0.95, 0.6));
-            }
-        } else {
-            for px in [-5.0f32, 5.0] {
-                circ(px, 26.0 + bob, 1.8, Color::new(0.95, 0.60, 0.68, 0.9));
-                circ(px, 26.0 + bob, 0.8, Color::new(0.98, 0.85, 0.4, 1.0));
-            }
-        }
-    }
-    circ(0.0, 21.0 + bob, 2.2, Color::new(0.85, 0.68, 0.3, 1.0)); // simpul obi emas
-    r(0.0, 28.6 + bob, 17.0, 2.2, top_d); // kerah/bahu bayangan
-    if !back {
-        ln(-4.0, 30.0 + bob, 0.5, 24.5 + bob, 2.4, if kind == 0 { white } else { red });
-        ln(4.0, 30.0 + bob, 0.5, 24.5 + bob, 2.4, if kind == 0 { white } else { red });
-    }
-    // rambut panjang Hana di punggung/sisi
-    if kind == 1 {
-        r(-8.5, 14.0 + bob, 4.0, 22.0, hair);
-        r(8.5, 14.0 + bob, 4.0, 22.0, hair);
-        if back { r(0.0, 12.0 + bob, 15.0, 24.0, hair); }
-    }
-    // kepala anime besar
-    let hy = 30.0 + bob;
-    r(0.0, hy, 16.0, 14.0, skin);
-    if back {
-        r(0.0, hy, 16.5, 14.5, hair); // belakang kepala tertutup rambut
+    shadow(cx, feet_y + 2.0 * s, 16.5, s, 0.32);
+    // badan pixel-data: frame pose dipilih dari state animasi yang sama
+    // (idle/jalan/ancang/tebas/skill/guard/hurt/dash, depan/belakang);
+    // transform bob/lean/squash/sway/recoil menjaga rasa pose system lama
+    let pose = if dashing { POSE_DASH }
+        else if skilling { POSE_SKILL }
+        else if attacking { if atk < 0.35 { POSE_WINDUP } else { POSE_STRIKE } }
+        else if guard { POSE_GUARD }
+        else if he > 0.22 || reel > 0.18 { POSE_HURT }
+        else if sp > 0.22 {
+            if (walk / std::f32::consts::PI).floor() as i32 % 2 == 0 {
+                POSE_WALK0
+            } else { POSE_WALK1 }
+        } else { POSE_IDLE };
+    let spr_w = (40.0 + flare * 0.55) * s * (1.0 - squash * 0.35);
+    let spr_h = 54.5 * s * (1.0 + squash);
+    draw_sprite(atlas, hero_frame(kind, back, pose),
+        cx + (lean2 * 0.35 + sway_x + head_x * 0.35 + hside * he * 4.0) * s,
+        feet_y - (bob * 0.45 + head_bob * 0.3) * s, spr_w, spr_h, flip < 0.0, WHITE,
+        lean2 * 0.004 + twist * 0.002);
+    // jangkar tangan/bahu untuk overlay senjata + tameng prosedural
+    let sh_tilt = walk.sin() * 1.8 * sp * (1.0 - env);
+    let sh_r = (7.0 + twist, 27.0 + bob - sh_tilt);
+    let (lhx, lhy) = if shield && kind == 0 && weapon == 0 {
+        (7.0, 19.0 + bob)
     } else {
-        r(0.0, hy + 10.0, 16.5, 5.0, hair);
-        r(-7.5, hy + 4.0, 3.0, 9.0, hair);
-        r(7.5, hy + 4.0, 3.0, 9.0, hair);
-        // mata anime besar + kilau + pipi + mulut
-        let look = dir.x.clamp(-1.0, 1.0) * 1.6;
-        r(-3.4 + look, hy + 4.0, 2.4, 4.6, Color::new(0.08, 0.08, 0.14, 1.0));
-        r(3.4 + look, hy + 4.0, 2.4, 4.6, Color::new(0.08, 0.08, 0.14, 1.0));
-        circ(-3.4 + look, hy + 7.8, 0.9, white);
-        circ(3.4 + look, hy + 7.8, 0.9, white);
-        circ(-5.8, hy + 3.2, 1.7, Color::new(0.96, 0.62, 0.62, 0.75));
-        circ(5.8, hy + 3.2, 1.7, Color::new(0.96, 0.62, 0.62, 0.75));
-        r(0.0, hy + 1.4, 2.4, 1.0, Color::new(0.65, 0.35, 0.30, 1.0));
-        // iris berwarna + bulu mata + alis + hidung (wajah anime detail)
-        let iris = if kind == 0 { Color::new(0.15, 0.35, 0.75, 1.0) }
-            else { Color::new(0.55, 0.25, 0.45, 1.0) };
-        circ(-3.4 + look, hy + 5.6, 1.15, iris);
-        circ(3.4 + look, hy + 5.6, 1.15, iris);
-        circ(-3.4 + look, hy + 5.6, 0.55, Color::new(0.05, 0.05, 0.1, 1.0));
-        circ(3.4 + look, hy + 5.6, 0.55, Color::new(0.05, 0.05, 0.1, 1.0));
-        ln(-4.8 + look, hy + 8.8, -2.0 + look, hy + 9.2, 1.5, Color::new(0.08, 0.08, 0.14, 1.0));
-        ln(2.0 + look, hy + 9.2, 4.8 + look, hy + 8.8, 1.5, Color::new(0.08, 0.08, 0.14, 1.0));
-        ln(-4.6, hy + 10.6, -2.2, hy + 11.0, 1.3, hair);
-        ln(2.2, hy + 11.0, 4.6, hy + 10.6, 1.3, hair);
-        circ(0.0, hy + 3.4, 0.55, Color::new(0.85, 0.60, 0.45, 1.0));
-    }
-    if !back { // kilau helai rambut
-        let shine = if kind == 0 { Color::new(0.35, 0.38, 0.55, 1.0) }
-            else { Color::new(0.55, 0.32, 0.24, 1.0) };
-        ln(-6.0, hy + 13.6, -2.0, hy + 14.4, 1.6, shine);
-        ln(1.0, hy + 14.4, 5.0, hy + 13.6, 1.6, shine);
-    }
-    if kind == 0 {
-        // topknot + hachimaki berkibar
-        ln(-1.0, hy + 14.0, -6.0, hy + 18.5, 4.2, hair);
-        circ(-6.5, hy + 19.0, 2.9, hair);
-        circ(-2.5, hy + 15.0, 1.6, red);
-        r(0.0, hy + 9.2, 16.8, 3.2, red);
-        let flutter = (time * 9.0).sin() * 1.6 - speed_f * 4.0;
-        ln(-8.0, hy + 10.0, -15.0, hy + 6.0 + flutter, 2.4, red);
-        ln(-8.0, hy + 9.0, -14.0, hy + 2.5 + flutter * 1.3, 2.4, red);
-    } else {
-        // pita rambut besar + jepit emas
-        draw_triangle(vec2(px(0.0, hy + 15.0), y(hy + 15.0)), vec2(px(-9.0, hy + 19.0), y(hy + 19.0)),
-            vec2(px(-8.0, hy + 11.5), y(hy + 11.5)), red);
-        draw_triangle(vec2(px(0.0, hy + 15.0), y(hy + 15.0)), vec2(px(9.0, hy + 19.0), y(hy + 19.0)),
-            vec2(px(8.0, hy + 11.5), y(hy + 11.5)), red);
-        circ(0.0, hy + 15.0, 2.4, Color::new(0.85, 0.68, 0.3, 1.0));
-        r(0.0, hy + 12.5, 16.5, 2.6, hair);
-    }
-    // tangan kanan memegang senjata (selalu terlihat)
+        (-11.0 + idle_sway + swing * 4.2, 15.0 + bob + swing.abs() * 1.6)
+    };
+    // ---- tangan kanan + senjata (selalu terlihat) ----
     let p = atk.max(0.0);
-    let (mut hx, mut hy2) = (11.0, 17.0 + bob + swing2 * 2.0 + idle_sway * 0.6);
+    let idle_hand = (11.0 + swing2 * 3.6 - he * 3.5,
+        17.0 + bob + swing2.abs() * 1.4 + idle_sway * 0.6 + he * 6.0 - reel * 7.0);
+    let (mut hx, mut hy2) = if dashing {
+        (idle_hand.0 * (1.0 - denv) + (-7.5 + sway * 0.25) * denv,
+         idle_hand.1 * (1.0 - denv) + (18.5 + bob) * denv)
+    } else { idle_hand };
+    // blend tangan idle -> pose serangan/skill supaya tidak snap
+    let blend_hand = |tx: f32, ty: f32, e: f32, hx: &mut f32, hy2: &mut f32| {
+        *hx = idle_hand.0 + (tx - idle_hand.0) * e;
+        *hy2 = idle_hand.1 + (ty - idle_hand.1) * e;
+    };
     match weapon {
-        0 => { // KATANA: bilah terlihat, mengayun saat menyerang
-            // ease ayunan: ancang pelan, tebas cepat, pulih melambat
-            let pe = p * p * (3.0 - 2.0 * p);
-            // combo 3 tebasan: horizontal -> backhand terbalik -> overhead
-            let ang = if guard { -0.9 } // bilah diagonal ke atas menangkis
-                else if atk >= 0.0 { match combo {
-                    1 => 0.8 - pe * 2.9,
-                    2 => -2.7 + pe * 3.1,
-                    _ => -2.1 + pe * 2.9,
-                } }
-                else { 0.7 + swing * 0.08 + idle_sway * 0.05 };
-            if guard { hx = 10.0; hy2 = 21.0 + bob; }
-            if atk >= 0.0 { hx = 8.0 + ang.cos() * 8.0; hy2 = 24.0 + bob - ang.sin() * 8.0; }
-            let (dx, dy) = (ang.cos(), -ang.sin());
-            ln(hx - dx * 6.0, hy2 - dy * 6.0, hx, hy2, 3.0, Color::new(0.25, 0.15, 0.10, 1.0));
-            circ(hx, hy2, 2.2, Color::new(0.75, 0.60, 0.25, 1.0));
-            ln(hx, hy2, hx + dx * 24.0, hy2 + dy * 24.0, 3.2, steel);
-            ln(hx, hy2, hx + dx * 24.0, hy2 + dy * 24.0, 1.2, white);
-            circ(hx + dx * 2.5, hy2 + dy * 2.5, 2.6, Color::new(0.75, 0.60, 0.25, 1.0)); // tsuba
-            for k in 1..4 { // garis hamon di bilah
-                circ(hx + dx * (6.0 + k as f32 * 5.0), hy2 + dy * (6.0 + k as f32 * 5.0),
-                    0.8, Color::new(0.65, 0.78, 0.95, 1.0));
-            }
-        }
-        1 => { // TOMBAK tegak di tangan, menusuk saat menyerang
-            if guard { hx = 12.0; hy2 = 20.0 + bob; } // tombak tegak menangkis
-            let ext = if atk >= 0.0 { (p * std::f32::consts::PI).sin() } else { 0.0 };
-            if shield && atk < 0.0 {
-                // block tombak: gagang melintang diagonal di depan badan
-                ln(hx - 16.0, hy2 - 8.0, hx + 15.0, hy2 + 16.0, 3.6, wood);
-                draw_triangle(vec2(px(hx + 12.0, hy2 + 12.0), y(hy2 + 12.0)),
-                    vec2(px(hx + 18.0, hy2 + 13.0), y(hy2 + 13.0)),
-                    vec2(px(hx + 20.0, hy2 + 22.0), y(hy2 + 22.0)), steel);
-                circ(hx + 6.0, hy2 + 8.0, 2.4, red); // rumbai
-                circ(hx - 2.0, hy2 + 1.0, 1.8, Color::new(0.75, 0.60, 0.25, 1.0));
+        0 => { // KATANA
+            if skilling {
+                // spin: bilah mengelilingi badan satu putaran penuh + smear
+                let ang = 0.8 - ease_in_out(q) * std::f32::consts::TAU;
+                let (pcx, pcy) = (2.0 + hip_shift, 23.0 + bob);
+                hx = pcx + ang.cos() * 9.0;
+                hy2 = pcy - ang.sin() * 9.0;
+                smear(pcx, pcy, 33.0, ang + 2.3, ang + 0.25,
+                    Color::new(0.55, 0.90, 1.0, 0.30 * senv));
+                smear(pcx, pcy, 27.0, ang + 1.7, ang + 0.15,
+                    Color::new(1.0, 1.0, 1.0, 0.35 * senv));
+                let (dx, dy) = (ang.cos(), -ang.sin());
+                ln(hx - dx * 6.0, hy2 - dy * 6.0, hx, hy2, 3.0, Color::new(0.25, 0.15, 0.10, 1.0));
+                quad((hx - dy * 1.7, hy2 + dx * 1.7), (hx + dy * 1.7, hy2 - dx * 1.7),
+                     (hx + dx * 27.0, hy2 + dy * 27.0),
+                     (hx + dx * 22.0 - dy * 0.7, hy2 + dy * 22.0 + dx * 0.7), steel);
+                ln(hx, hy2, hx + dx * 25.5, hy2 + dy * 25.5, 1.15, white);
+                ell(hx + dx * 2.5, hy2 + dy * 2.5, 2.7, 2.7, gold);
             } else {
-                let (tx, ty) = (hx + 6.0 + ext * 14.0, hy2 + 26.0 - ext * 10.0);
-                ln(hx - 3.0, hy2 - 14.0, tx, ty, 3.2, wood);
-                draw_triangle(vec2(px(tx - 3.2, ty - 2.0), y(ty - 2.0)), vec2(px(tx + 3.2, ty - 2.0), y(ty - 2.0)),
-                    vec2(px(tx + ext * 6.0, ty + 11.0), y(ty + 11.0)), steel);
-                circ(hx + 2.0, hy2 + 8.0, 2.4, red); // rumbai
-                circ(hx + 0.5, hy2 + 2.0, 1.8, Color::new(0.75, 0.60, 0.25, 1.0)); // cincin gagang
+                let (a0, a1) = match combo { 1 => (0.8, -2.1), 2 => (-2.7, 0.4), _ => (-2.1, 0.8) };
+                let t = ((amt + 0.22) / 1.34).clamp(0.0, 1.0);
+                let idle_ang = 0.7 + swing * 0.10 + idle_sway * 0.05
+                    + he * 0.85 + reel * 0.7; // ujung katana terkulai
+                let ang = if guard { -0.9 }
+                    else if attacking { a0 + (a1 - a0) * t }
+                    else if dashing { idle_ang * (1.0 - denv) + 2.45 * denv }
+                    else { idle_ang };
+                if guard { hx = 10.0; hy2 = 21.0 + bob; }
+                if attacking {
+                    let orbit = if combo == 2 { 9.5 } else { 8.0 };
+                    blend_hand(8.0 + ang.cos() * orbit, 24.0 + bob - ang.sin() * orbit,
+                        env, &mut hx, &mut hy2);
+                    // smear + ghost bilah di sudut tertinggal
+                    let (amt_old, _) = swing_curve((p - 0.14).max(0.0));
+                    let t_old = ((amt_old + 0.22) / 1.34).clamp(0.0, 1.0);
+                    let ang_old = a0 + (a1 - a0) * t_old;
+                    if (ang - ang_old).abs() > 0.05 {
+                        smear(8.0, 24.0 + bob, 32.0, ang_old, ang,
+                            Color::new(0.55, 0.90, 1.0, 0.32 * env));
+                        let (gdx, gdy) = (ang_old.cos(), -ang_old.sin());
+                        ln(hx, hy2, hx + gdx * 24.0, hy2 + gdy * 24.0, 2.4,
+                            Color::new(0.85, 0.95, 1.0, 0.45 * env));
+                    }
+                }
+                let (dx, dy) = (ang.cos(), -ang.sin());
+                oln(hx - dx * 6.5, hy2 - dy * 6.5, hx, hy2, 2.7,
+                    Color::new(0.16, 0.11, 0.18, 1.0));
+                for k in 0..3 { // lilitan berlian gagang katana
+                    let f = 1.4 + k as f32 * 2.1;
+                    circ(hx - dx * f, hy2 - dy * f, 0.72, red_l);
+                }
+                ell(hx + dx * 1.2, hy2 + dy * 1.2, 2.85, 2.85, ink);
+                ell(hx + dx * 1.2, hy2 + dy * 1.2, 2.35, 2.35, gold);
+                circ(hx + dx * 1.2, hy2 + dy * 1.2, 0.8, red_d);
+                // bilah meruncing, sisi tajam putih, garis hamon bergelombang
+                quad((hx + dx * 2.0 - dy * 1.75, hy2 + dy * 2.0 + dx * 1.75),
+                     (hx + dx * 2.0 + dy * 1.75, hy2 + dy * 2.0 - dx * 1.75),
+                     (hx + dx * 28.5, hy2 + dy * 28.5),
+                     (hx + dx * 23.0 - dy * 0.75, hy2 + dy * 23.0 + dx * 0.75), ink);
+                quad((hx + dx * 2.4 - dy * 1.25, hy2 + dy * 2.4 + dx * 1.25),
+                     (hx + dx * 2.4 + dy * 1.25, hy2 + dy * 2.4 - dx * 1.25),
+                     (hx + dx * 27.6, hy2 + dy * 27.6),
+                     (hx + dx * 22.6 - dy * 0.55, hy2 + dy * 22.6 + dx * 0.55), steel);
+                ln(hx + dx * 3.0 - dy * 0.85, hy2 + dy * 3.0 + dx * 0.85,
+                   hx + dx * 26.8, hy2 + dy * 26.8, 1.05, white);
+                for k in 1..5 {
+                    let f = 6.0 + k as f32 * 4.4;
+                    let wob = if k % 2 == 0 { 0.55 } else { -0.15 };
+                    circ(hx + dx * f - dy * wob, hy2 + dy * f + dx * wob, 0.62,
+                        Color::new(0.58, 0.74, 0.96, 0.95));
+                }
             }
         }
-        2 => { // BUSUR di depan badan + tali (+ panah saat menyerang)
-            hx = if guard { 14.0 } else { 12.0 };
-            hy2 = 22.0 + bob + if guard { 3.0 } else { 0.0 };
-            if shield && kind == 0 && atk < 0.0 {
-                // block busur: busur terangkat + lengkung penghalang samar
+        1 => { // TOMBAK
+            if shield && atk < 0.0 && !skilling {
+                hx = 12.0; hy2 = 20.0 + bob;
+                ln(hx - 16.0, hy2 - 8.0, hx + 15.0, hy2 + 16.0, 3.6, wood);
+                tri((hx + 12.0, hy2 + 12.0), (hx + 18.0, hy2 + 13.0), (hx + 20.0, hy2 + 22.0), steel);
+                circ(hx + 6.0, hy2 + 8.0, 2.4, red);
+                circ(hx - 2.0, hy2 + 1.0, 1.8, Color::new(0.75, 0.60, 0.25, 1.0));
+            } else if skilling {
+                // terjangan: ancang tarik mundur -> tombak horizontal maju
+                let lunge = ease_out((q - 0.18) / 0.3) * (1.0 - ease_in_out((q - 0.7) / 0.3));
+                let pull = ease_out(q / 0.18) * (1.0 - lunge);
+                blend_hand(10.0 - pull * 5.0 + lunge * 7.0, 21.0 + bob - pull * 2.0,
+                    senv, &mut hx, &mut hy2);
+                let tip = (hx + 8.0 + lunge * 26.0, hy2 + 14.0 - lunge * 12.0 + pull * 6.0);
+                let butt = (hx - 10.0 - pull * 4.0, hy2 - 12.0 + lunge * 8.0);
+                // gagang melentur saat hantaman terjangan
+                let flex = (q * std::f32::consts::PI).sin() * 2.2 * senv;
+                let mid = ((butt.0 + tip.0) / 2.0, (butt.1 + tip.1) / 2.0 + flex);
+                oln(butt.0, butt.1, mid.0, mid.1, 2.9, wood);
+                oln(mid.0, mid.1, tip.0, tip.1, 2.9, wood);
+                tri((tip.0 - 2.0, tip.1 - 3.4), (tip.0 - 2.0, tip.1 + 3.4),
+                    (tip.0 + 12.0, tip.1), steel);
+                circ(hx + 4.0, hy2 + 5.0, 2.6, red);
+                if lunge > 0.4 { // garis kecepatan di belakang mata tombak
+                    for k in 0..3 {
+                        let ly = tip.1 - 4.0 + k as f32 * 4.0;
+                        ln(tip.0 - 16.0, ly, tip.0 - 4.0, ly, 1.8,
+                            Color::new(1.0, 1.0, 1.0, 0.5 * lunge));
+                    }
+                }
+            } else {
+                if guard { hx = 12.0; hy2 = 20.0 + bob; }
+                // ancang: tombak ditarik naik-mundur; tusuk: ekstensi overshoot
+                let ext = amt.clamp(0.0, 1.12);
+                if attacking {
+                    blend_hand(11.0 - antic * 4.0 + ext * 3.0, 19.0 + bob + antic * 3.0,
+                        env, &mut hx, &mut hy2);
+                }
+                let (tx, ty) = (hx + 6.0 + ext * 15.0 - antic * 3.0,
+                                hy2 + 26.0 - ext * 11.0 + antic * 5.0);
+                let butt = (hx - 3.0 - antic * 2.0, hy2 - 14.0);
+                let flex = (p * std::f32::consts::PI).sin() * 1.8 * env;
+                let mid = ((butt.0 + tx) / 2.0 + flex, (butt.1 + ty) / 2.0);
+                oln(butt.0, butt.1, mid.0, mid.1, 2.8, wood);
+                oln(mid.0, mid.1, tx, ty, 2.8, wood);
+                tri((tx - 3.6, ty - 2.4), (tx + 3.6, ty - 2.4),
+                    (tx + ext * 7.0, ty + 12.0 - ext * 4.0), ink);
+                tri((tx - 2.8, ty - 1.8), (tx + 2.8, ty - 1.8),
+                    (tx + ext * 7.0, ty + 11.2 - ext * 4.0), steel);
+                ln(tx, ty - 1.2, tx + ext * 6.2, ty + 9.6 - ext * 3.6, 1.1, white);
+                for k in 0..3 { // rumbai merah tertinggal sway/dash
+                    oln(hx + 2.0, hy2 + 8.0, hx - 1.0 + k as f32 * 2.6 + sway * 0.5,
+                        hy2 + 1.0 - denv * 2.0, 1.35, if k == 1 { red_l } else { red });
+                }
+                circ(hx + 2.0, hy2 + 8.0, 2.4, red);
+                circ(hx + 0.5, hy2 + 2.0, 1.8, Color::new(0.75, 0.60, 0.25, 1.0));
+                if attacking && ext > 0.5 { // smear tusukan
+                    ln(tx - 14.0, ty + 4.0, tx + 4.0, ty + 8.0, 3.0,
+                        Color::new(0.85, 0.95, 1.0, 0.40 * env));
+                }
+            }
+        }
+        2 => { // BUSUR: tarik tali -> lepas snap -> getar + follow-through
+            let (pull, arrow, glow_arrow) = if skilling {
+                let draw = ease_out(q / 0.42);
+                let rel = ease_out((q - 0.45) / 0.10);
+                let vib = if q > 0.55 { ((q - 0.55) * 46.0).sin() * 1.6 * (1.0 - q) } else { 0.0 };
+                (9.5 * draw * (1.0 - rel) + vib, q < 0.47, true)
+            } else if attacking {
+                let draw = ease_out(p / 0.35);
+                let rel = ease_out((p - 0.38) / 0.12);
+                let vib = if p > 0.5 { ((p - 0.5) * 42.0).sin() * 1.1 * (1.0 - p) } else { 0.0 };
+                (6.5 * draw * (1.0 - rel) + vib, p < 0.42, false)
+            } else { (0.0, false, false) };
+            let e = env.max(senv);
+            blend_hand(if guard { 14.0 } else { 12.5 }, 22.0 + bob + if guard { 3.0 } else { 0.0 }
+                - e * 1.5, e.max(if guard { 1.0 } else { 0.0 }), &mut hx, &mut hy2);
+            if shield && kind == 0 && atk < 0.0 && !skilling {
                 draw_ellipse_lines(px(hx + 6.0, hy2), y(hy2), 10.0 * s, 19.0 * s,
                     0.0, 2.4 * s, Color::new(0.65, 0.90, 1.0, 0.55));
             }
+            // busur melentur saat tali ditarik (ujung menekuk ke belakang)
+            let bend = pull * 0.35;
             let mut prev: Option<Vec2> = None;
             let (mut top, mut bot) = (vec2(0.0, 0.0), vec2(0.0, 0.0));
             for i in 0..=10 {
                 let a = -1.15 + i as f32 * 0.23;
-                let pt = vec2(hx + a.cos() * 5.0, hy2 + a.sin() * 14.0);
+                let pt = vec2(hx + a.cos() * 5.0 - bend * a.sin().abs(),
+                              hy2 + a.sin() * 14.0);
                 if i == 0 { bot = pt; }
                 if i == 10 { top = pt; }
-                if let Some(q) = prev { draw_line(px(q.x, q.y), y(q.y), px(pt.x, pt.y), y(pt.y), 2.6 * s, wood); }
+                if let Some(q2) = prev {
+                    draw_line(px(q2.x, q2.y), y(q2.y), px(pt.x, pt.y), y(pt.y), 4.4 * s, ink);
+                    draw_line(px(q2.x, q2.y), y(q2.y), px(pt.x, pt.y), y(pt.y), 2.7 * s, wood);
+                    draw_line(px(q2.x, q2.y), y(q2.y), px(pt.x, pt.y), y(pt.y), 1.0 * s,
+                        Color::new(0.72, 0.50, 0.28, 1.0));
+                }
                 prev = Some(pt);
             }
-            r(hx + 4.6, hy2 - 3.0, 3.4, 6.0, red); // lilitan gagang busur
-            let pull = if atk >= 0.0 { 6.0 } else { 0.0 };
+            r(hx + 4.6, hy2 - 3.4, 4.2, 6.8, ink);
+            r(hx + 4.6, hy2 - 3.0, 3.4, 6.0, red);
+            ln(hx + 3.4, hy2 - 2.2, hx + 5.8, hy2 + 2.2, 1.0, red_l);
+            ln(hx + 5.8, hy2 - 2.2, hx + 3.4, hy2 + 2.2, 1.0, red_d);
             ln(top.x, top.y, hx - pull, hy2, 1.2, white);
             ln(bot.x, bot.y, hx - pull, hy2, 1.2, white);
-            if atk >= 0.0 {
+            if arrow {
+                if glow_arrow {
+                    ln(hx - pull, hy2, hx + 17.0, hy2, 4.5, Color::new(0.45, 0.90, 1.0, 0.55));
+                }
                 ln(hx - pull, hy2, hx + 15.0, hy2, 2.0, wood);
-                draw_triangle(vec2(px(hx + 15.0, hy2 - 2.5), y(hy2 - 2.5)), vec2(px(hx + 15.0, hy2 + 2.5), y(hy2 + 2.5)),
-                    vec2(px(hx + 21.0, hy2), y(hy2)), steel);
+                tri((hx + 15.0, hy2 - 2.5), (hx + 15.0, hy2 + 2.5), (hx + 21.0, hy2), steel);
+                ln(hx - pull + 1.0, hy2, hx - pull - 2.5, hy2 + 2.6, 1.8, red);
+                ln(hx - pull + 1.0, hy2, hx - pull - 2.5, hy2 - 2.6, 1.8, red);
             }
         }
-        _ => { // TONGKAT mage/miko: batang + orb bercahaya (+ pita kertas untuk Hana)
-            if atk >= 0.0 || guard { hy2 += 7.0; }
-            if guard { hx = 13.0; }
-            ln(hx, hy2 - 18.0, hx + 1.5, hy2 + 20.0, 3.2, wood);
-            let glow = if atk >= 0.0 { 8.5 } else { 5.5 + (time * 4.0).sin() * 1.0 };
-            circ(hx + 1.5, hy2 + 23.0, glow, Color::new(0.7, 0.4, 1.0, 0.35));
-            circ(hx + 1.5, hy2 + 23.0, 3.6, PURPLE);
-            circ(hx + 1.5, hy2 + 23.0, 1.8, white);
-            circ(hx - 2.5, hy2 + 17.0, 1.7, Color::new(0.9, 0.75, 0.35, 1.0)); // lonceng kecil
-            circ(hx + 5.5, hy2 + 17.0, 1.7, Color::new(0.9, 0.75, 0.35, 1.0));
+        _ => { // TONGKAT mage/miko: angkat kumpul -> hentak lepas
+            let (raise, glow) = if skilling {
+                let gather = ease_out(q / 0.45);
+                let burst = ease_out((q - 0.45) / 0.18) * (1.0 - ease_in_out((q - 0.7) / 0.3));
+                (gather * 9.0 + burst * 4.0,
+                 5.5 + gather * 6.5 + burst * 7.0 - ease_in_out((q - 0.7) / 0.3) * 6.0)
+            } else if attacking {
+                (amt.clamp(0.0, 1.12) * 7.0 - antic * 3.0,
+                 5.5 + antic * 2.5 + amt.clamp(0.0, 1.0) * 3.5)
+            } else if guard {
+                (6.0, 6.5)
+            } else {
+                (0.0, 5.5 + (time * 4.0).sin() * 1.0)
+            };
+            let e = env.max(senv).max(if guard { 1.0 } else { 0.0 });
+            blend_hand(if guard { 13.0 } else { 11.5 }, 17.0 + bob + raise, e, &mut hx, &mut hy2);
+            // batang miring mengikuti ayunan tangan (lag sudut)
+            let tilt = (amt * 2.2 - antic * 1.5) * env + sway * 0.12
+                + if skilling { (q * std::f32::consts::PI).sin() * 2.0 * senv } else { 0.0 };
+            oln(hx - tilt, hy2 - 18.5, hx + 1.5 + tilt, hy2 + 20.0, 2.8, wood);
+            circ(hx - tilt * 0.7, hy2 - 12.0, 1.7, gold);
+            circ(hx + 0.4 + tilt * 0.35, hy2 + 4.0, 1.55, gold);
+            let (ox, oy) = (hx + 1.5 + tilt * 1.15, hy2 + 23.0);
+            if skilling && q < 0.45 { // cincin kumpul menyusut ke orb
+                let gr = 16.0 - ease_out(q / 0.45) * 9.0;
+                draw_circle_lines(px(ox, oy), y(oy), gr * s, 2.2 * s,
+                    Color::new(0.82, 0.62, 1.0, 0.75 * senv));
+            }
+            circ(ox, oy, glow, Color::new(0.7, 0.4, 1.0, 0.35));
+            let orb_r = 4.1 + (glow - 5.5).max(0.0) * 0.35;
+            tri((ox, oy + orb_r), (ox + orb_r, oy), (ox, oy - orb_r), ink);
+            tri((ox, oy + orb_r), (ox, oy - orb_r), (ox - orb_r, oy), ink);
+            tri((ox, oy + orb_r * 0.88), (ox + orb_r * 0.88, oy),
+                (ox, oy - orb_r * 0.88), PURPLE);
+            tri((ox, oy + orb_r * 0.88), (ox, oy - orb_r * 0.88),
+                (ox - orb_r * 0.88, oy), Color::new(0.78, 0.55, 1.0, 1.0));
+            tri((ox, oy + orb_r * 0.88), (ox + orb_r * 0.45, oy + orb_r * 0.2),
+                (ox - orb_r * 0.45, oy + orb_r * 0.2), Color::new(0.92, 0.78, 1.0, 1.0));
+            circ(ox - orb_r * 0.28, oy + orb_r * 0.34, 0.85, white);
+            draw_circle_lines(px(ox, oy), y(oy), (orb_r + 2.3) * s, 1.5 * s, gold);
+            let bell = (time * 7.0).sin() * 0.8 + sway * 0.2;
+            circ(hx - 2.5 + bell, hy2 + 17.0, 1.7, Color::new(0.9, 0.75, 0.35, 1.0));
+            circ(hx + 5.5 + bell, hy2 + 17.0, 1.7, Color::new(0.9, 0.75, 0.35, 1.0));
             if kind == 1 {
-                let fl = (time * 6.0).sin() * 1.5;
-                ln(hx + 1.5, hy2 + 19.0, hx + 6.0 + fl, hy2 + 10.0, 2.6, white);
-                ln(hx + 1.5, hy2 + 19.0, hx - 3.0 + fl, hy2 + 9.0, 2.6, white);
+                let fl = (time * 6.0).sin() * 1.5 + sway * 0.6;
+                quad((hx + 0.6, hy2 + 19.2), (hx + 2.6, hy2 + 19.2),
+                     (hx + 7.2 + fl, hy2 + 9.2), (hx + 4.8 + fl, hy2 + 8.8), white);
+                quad((hx + 0.4, hy2 + 19.2), (hx + 2.4, hy2 + 19.2),
+                     (hx - 1.8 + fl, hy2 + 8.4), (hx - 4.2 + fl, hy2 + 8.8), white);
+                ln(hx + 1.5, hy2 + 18.6, hx + 6.0 + fl, hy2 + 9.4, 1.0, red_l);
+                ln(hx + 1.3, hy2 + 18.6, hx - 3.0 + fl, hy2 + 9.0, 1.0, red_l);
             }
         }
     }
-    if shield && (kind == 1 || weapon == 3) {
-        // block sihir/Hana: gelembung cahaya mengelilingi badan, orb tetap
-        // terlihat di tangan; berdenyut pelan supaya terbaca sebagai guard
+    if shield && (kind == 1 || weapon == 3) && !skilling {
         let pulse = 1.0 + (time * 6.0).sin() * 0.04;
         draw_ellipse(px(2.0, 22.0 + bob), y(22.0 + bob), 21.0 * pulse * s,
             27.0 * pulse * s, 0.0, Color::new(0.70, 0.45, 1.0, 0.16));
@@ -480,9 +683,7 @@ pub(crate) fn draw_hero(kind: usize, cx: f32, feet_y: f32, s: f32, dir: Vec2, wa
         draw_ellipse_lines(px(2.0, 22.0 + bob), y(22.0 + bob), 17.0 * pulse * s,
             23.0 * pulse * s, 0.0, 1.6 * s, Color::new(1.0, 1.0, 1.0, 0.55));
     }
-    if shield && kind == 0 && weapon == 0 {
-        // tameng samurai di lengan kiri, di depan torso: muka baja biru,
-        // rim emas, boss tengah, garis emblem merah -- siluet terbaca
+    if shield && kind == 0 && weapon == 0 && !skilling {
         let (shx, shy) = (13.0, 22.0 + bob);
         draw_ellipse(px(shx, shy), y(shy), 8.5 * s, 12.5 * s, 0.0,
             Color::new(0.16, 0.24, 0.48, 1.0));
@@ -493,19 +694,104 @@ pub(crate) fn draw_hero(kind: usize, cx: f32, feet_y: f32, s: f32, dir: Vec2, wa
         ln(shx, shy + 9.0, shx, shy - 9.0, 2.4, red);
         circ(shx, shy, 3.0, Color::new(0.85, 0.68, 0.30, 1.0));
         circ(shx, shy, 1.5, steel);
-        circ(lhx, lhy, 2.6, skin); // tangan kiri di balik tameng
+        circ(lhx, lhy, 2.6, skin);
     }
-    // lengan kanan di atas gagang
-    ln(7.0, 26.0 + bob, hx, hy2 + 2.0, 6.5, top);
-    circ(hx, hy2, 2.6, skin);
+    // lengan kanan dua segmen di atas gagang (siku menekuk alami)
+    let elbow_r = ((sh_r.0 + hx) / 2.0 + 2.6, (sh_r.1 + hy2) / 2.0 - 2.2);
+    quad((sh_r.0 - 2.6, sh_r.1 + 2.8), (sh_r.0 + 2.6, sh_r.1 + 2.8),
+         (elbow_r.0 + 3.2, elbow_r.1 - 2.6), (elbow_r.0 - 2.0, elbow_r.1 - 2.6), ink);
+    quad((sh_r.0 - 1.9, sh_r.1 + 2.4), (sh_r.0 + 1.8, sh_r.1 + 2.4),
+         (elbow_r.0 + 2.5, elbow_r.1 - 2.0), (elbow_r.0 - 1.4, elbow_r.1 - 2.0), top);
+    ln(sh_r.0 - 1.0, sh_r.1 + 1.6, elbow_r.0 - 0.6, elbow_r.1 - 1.2, 1.2, top_l);
+    oln(elbow_r.0, elbow_r.1, hx, hy2 + 2.0, 4.2, if kind == 0 { white } else { top });
+    if kind == 0 { for k in 0..3 {
+        let f = 0.25 + k as f32 * 0.24;
+        circ(elbow_r.0 + (hx - elbow_r.0) * f, elbow_r.1 + (hy2 - elbow_r.1) * f,
+            1.05, red_d);
+    } }
+    circ(hx, hy2, 2.7, ink);
+    circ(hx, hy2, 2.25, skin);
+    ln(hx + 1.0, hy2 + 0.8, hx + 2.4, hy2 + 1.5, 1.0, skin_d);
+}
+
+// Afterimage dash: siluet hero tembus pandang (bukan salinan penuh),
+// warna khas karakter, senjata tetap terbaca, memudar 0,24 dtk.
+pub(crate) fn draw_hero_ghost(atlas: &SpriteAtlas, kind: usize, cx: f32,
+             feet_y: f32, s: f32, weapon: usize, face_x: f32, dir: Vec2,
+             alpha: f32) {
+    // afterimage dash: frame dash pixel-data bertint warna khas karakter
+    let s = s * 1.06;
+    let a = alpha.clamp(0.0, 1.0);
+    let tint = if kind == 0 { Color::new(0.45, 0.78, 1.0, 0.42 * a) }
+        else { Color::new(1.0, 0.58, 0.76, 0.42 * a) };
+    draw_ellipse(cx, feet_y + 2.0 * s, 15.0 * s, 4.2 * s, 0.0,
+        Color::new(0.05, 0.10, 0.05, 0.18 * a));
+    draw_sprite(atlas, hero_frame(kind, dir.y < -0.4, POSE_DASH),
+        cx + dir.x * 3.0 * s, feet_y, 40.0 * s, 54.5 * s,
+        face_x < 0.0, tint, dir.x * 0.03);
+    // siluet senjata di tangan pose dash (create-game-assets: siluet
+    // harus terbaca di ukuran game), tint yang sama sedikit lebih pekat
+    // supaya bentuknya tidak tenggelam di siluet badan. Jangkar tangan
+    // mengikuti draw_hero saat dashing (tangan tersapu ke belakang).
+    let wt = if kind == 0 { Color::new(0.45, 0.78, 1.0, 0.60 * a) }
+        else { Color::new(1.0, 0.58, 0.76, 0.60 * a) };
+    let flip = if face_x < 0.0 { -1.0 } else { 1.0 };
+    let px = |lx: f32| cx + dir.x * 3.0 * s + flip * lx * s;
+    let py = |ly: f32| feet_y - ly * s;
+    let ln = |x1: f32, y1: f32, x2: f32, y2: f32, t: f32| {
+        draw_line(px(x1), py(y1), px(x2), py(y2), t * s, wt);
+    };
+    let tri = |p1: (f32, f32), p2: (f32, f32), p3: (f32, f32)| {
+        draw_triangle(vec2(px(p1.0), py(p1.1)), vec2(px(p2.0), py(p2.1)),
+            vec2(px(p3.0), py(p3.1)), wt);
+    };
+    let (hx, hy) = (-7.5, 16.5); // tangan kanan pose dash (lokal hero)
+    match weapon {
+        0 => { // katana tertinggal ke belakang-bawah (sudut dash draw_hero)
+            let (dx, dy) = (2.45f32.cos(), -2.45f32.sin());
+            ln(hx - dx * 6.5, hy - dy * 6.5, hx, hy, 3.2); // gagang
+            tri((hx - dy * 1.8, hy + dx * 1.8), (hx + dy * 1.8, hy - dx * 1.8),
+                (hx + dx * 28.5, hy + dy * 28.5)); // bilah meruncing
+            draw_circle(px(hx + dx * 1.2), py(hy + dy * 1.2), 2.6 * s, wt); // tsuba
+        }
+        1 => { // tombak diagonal: gagang + mata daun + rumbai
+            ln(hx - 3.0, hy - 14.0, hx + 6.0, hy + 26.0, 3.2);
+            tri((hx + 2.4, hy + 23.6), (hx + 9.6, hy + 23.6),
+                (hx + 6.0, hy + 37.0));
+            ln(hx + 2.0, hy + 8.0, hx - 2.0, hy + 1.0, 1.8);
+            draw_circle(px(hx + 2.0), py(hy + 8.0), 2.4 * s, wt);
+        }
+        2 => { // busur: lengkung + tali, tanpa panah (pose dash)
+            let mut prev: Option<Vec2> = None;
+            let (mut top, mut bot) = (vec2(0.0, 0.0), vec2(0.0, 0.0));
+            for i in 0..=10 {
+                let ang = -1.15 + i as f32 * 0.23;
+                let pt = vec2(hx + ang.cos() * 5.0, hy + ang.sin() * 14.0);
+                if i == 0 { bot = pt; }
+                if i == 10 { top = pt; }
+                if let Some(q) = prev { ln(q.x, q.y, pt.x, pt.y, 3.0); }
+                prev = Some(pt);
+            }
+            ln(top.x, top.y, hx, hy, 1.4); // tali
+            ln(bot.x, bot.y, hx, hy, 1.4);
+            ln(hx + 4.6, hy - 3.4, hx + 4.6, hy + 3.4, 3.6); // grip
+        }
+        _ => { // tongkat: batang miring + orb + cincin + lonceng
+            ln(hx, hy - 18.5, hx + 1.5, hy + 20.0, 3.2);
+            draw_circle(px(hx + 1.5), py(hy + 23.0), 4.4 * s, wt); // orb
+            draw_circle_lines(px(hx + 1.5), py(hy + 23.0), 6.7 * s, 1.6 * s, wt);
+            draw_circle(px(hx - 2.5), py(hy + 17.0), 1.8 * s, wt); // lonceng
+            draw_circle(px(hx + 5.5), py(hy + 17.0), 1.8 * s, wt);
+        }
+    }
 }
 
 // Layout tombol sentuh + joystick (posisi terverifikasi di HP: jangan
 // geser tanpa cek perangkat). Kidal mencerminkan sumbu x.
 pub(crate) fn button_layout(view_w: f32, s: f32, oy: f32, btn_scale: f32,
                             mirror: bool)
-    -> ([(f32, f32); 7], [f32; 7], Vec2, f32) {
-    let btn_r = [46.0f32, 46.0, 62.0, 56.0, 46.0, 50.0, 46.0].map(|r| r * btn_scale);
+    -> ([(f32, f32); 8], [f32; 8], Vec2, f32) {
+    let btn_r = [46.0f32, 46.0, 62.0, 56.0, 46.0, 50.0, 46.0, 46.0].map(|r| r * btn_scale);
     let mut btns = [
         (view_w * s - 105.0 * s, oy + VIEW_H * s - 248.0 * s),
         (view_w * s - 242.0 * s, oy + VIEW_H * s - 208.0 * s),
@@ -518,6 +804,8 @@ pub(crate) fn button_layout(view_w: f32, s: f32, oy: f32, btn_scale: f32,
         // Skill di atasnya; tombol lama tidak ada yang bergeser
         (view_w * s - 365.0 * s, oy + VIEW_H * s - 108.0 * s),
         (view_w * s - 365.0 * s, oy + VIEW_H * s - 222.0 * s),
+        // Dash di atas Skill, kolom yang sama: tombol lama tidak bergeser
+        (view_w * s - 365.0 * s, oy + VIEW_H * s - 336.0 * s),
     ];
     let mut joy_home = vec2(132.0 * s, oy + VIEW_H * s - 132.0 * s);
     if mirror { // layout kidal: joystick kanan, tombol kiri
@@ -529,7 +817,7 @@ pub(crate) fn button_layout(view_w: f32, s: f32, oy: f32, btn_scale: f32,
 }
 
 // Layar judul (gambar saja; transisi state tetap di main).
-pub(crate) fn draw_title(s: f32, time: f32, has_save: bool) {
+pub(crate) fn draw_title(atlas: &SpriteAtlas, s: f32, time: f32, has_save: bool) {
     for i in 0..10 {
         let f = i as f32 / 10.0;
         draw_rectangle(0.0, screen_height() * f, screen_width(), screen_height() / 10.0 + 1.0,
@@ -555,10 +843,12 @@ pub(crate) fn draw_title(s: f32, time: f32, has_save: bool) {
     draw_house(screen_width() * 0.08, screen_height() * 0.86, s * 1.5, 0, time);
     draw_house(screen_width() * 0.74, screen_height() * 0.86, s * 1.5, 2, time);
     draw_tree(screen_width() * 0.30, screen_height() * 0.86, s * 1.4, 0, 7, time);
-    draw_hero(0, screen_width() * 0.46, screen_height() * 0.92, s * 2.0,
-        vec2(0.0, 1.0), 0.0, 0.0, -1.0, 0, time, 0.0, 0.0, false, false, 0);
-    draw_hero(1, screen_width() * 0.56, screen_height() * 0.92, s * 2.0,
-        vec2(0.0, 1.0), 0.0, 0.0, -1.0, 3, time, 0.0, 0.0, false, false, 0);
+    draw_hero(atlas, 0, screen_width() * 0.46, screen_height() * 0.92, s * 2.0,
+        vec2(0.0, 1.0), 0.0, 0.0, -1.0, 0, time, 0.0, 0.0, false, false, 0, 1.0, -1.0, -1.0, 0.0,
+        vec2(0.0, 0.0), 0.0);
+    draw_hero(atlas, 1, screen_width() * 0.56, screen_height() * 0.92, s * 2.0,
+        vec2(0.0, 1.0), 0.0, 0.0, -1.0, 3, time, 0.0, 0.0, false, false, 0, 1.0, -1.0, -1.0, 0.0,
+        vec2(0.0, 0.0), 0.0);
     let title = "Muse N One";
     let tw = measure_text(title, None, (76.0 * s) as u16, 1.0).width;
     draw_text(title, (screen_width() - tw) / 2.0 + 3.0 * s, screen_height() * 0.30 + 3.0 * s,

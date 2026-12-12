@@ -52,6 +52,96 @@ pub(crate) fn move_velocity(vel: Vec2, input: Vec2, dt: f32) -> Vec2 {
     let v = vel + (target - vel) * (1.0 - (-dt * rate).exp());
     if input == vec2(0.0, 0.0) && v.length() < 5.0 { vec2(0.0, 0.0) } else { v }
 }
+// dash/dodge (Dead Cells + Expedition 33): ledakan gerak singkat dengan
+// i-frame di inti dash; cooldown saja, stamina tetap identitas block
+// supaya dodge selalu jadi jalan keluar aman tanpa hadiah counter.
+pub(crate) const DASH_TIME: f32 = 0.22;
+pub(crate) const DASH_IFRAMES: f32 = 0.18;
+pub(crate) const DASH_COOLDOWN: f32 = 1.20;
+pub(crate) const DASH_BUFFER: f32 = 0.15;
+pub(crate) fn dash_direction(input: Vec2, facing: Vec2) -> Vec2 {
+    if input.length() > 0.15 {
+        input.normalize()
+    } else if facing.length_squared() > 0.001 {
+        facing.normalize()
+    } else {
+        vec2(0.0, 1.0)
+    }
+}
+pub(crate) fn dash_ready(dash_cd: f32, dash_t: f32, blocking: bool,
+                         guard_break_t: f32) -> bool {
+    dash_cd <= 0.0 && dash_t <= 0.0 && !blocking && guard_break_t <= 0.0
+}
+pub(crate) fn dash_invulnerable(dash_t: f32) -> bool {
+    dash_t > DASH_TIME - DASH_IFRAMES && dash_t <= DASH_TIME
+}
+pub(crate) fn dash_speed(dash_t: f32) -> f32 {
+    let p = (1.0 - dash_t / DASH_TIME).clamp(0.0, 1.0);
+    620.0 * (0.78 + 0.48 * (p * std::f32::consts::PI).sin())
+}
+// gerak dash per sumbu dengan substep: musuh boleh ditembus saat i-frame,
+// rumah/pohon/air/pagar tetap menghentikan; substep mencegah tunneling
+// di FPS rendah. Posisi awal yang sudah terhalang boleh keluar seperti gerak biasa.
+pub(crate) fn dash_step(pos: Vec2, dir: Vec2, dash_t: f32, dt: f32) -> Vec2 {
+    let delta = dir * dash_speed(dash_t) * dt;
+    let steps = (delta.length() / 8.0).ceil().max(1.0) as i32;
+    let was_blocked = blocked(pos);
+    let mut p = pos;
+    for _ in 0..steps {
+        let old = p;
+        p.x += delta.x / steps as f32;
+        if !was_blocked && blocked(p) { p.x = old.x; }
+        p.y += delta.y / steps as f32;
+        if !was_blocked && blocked(p) { p.y = old.y; }
+    }
+    p
+}
+// dash pendamping: mengejar pemimpin yang dash menjauh/ketinggalan, atau
+// mundur saat dikeroyok (>=2 musuh dekat, target = belakang pemain).
+// Ambang jauh di atas jarak ikut normal (42) dan stance tempur (~110 dari
+// pemimpin, tapi dekat targetnya) = hysteresis anti-flicker; cooldown
+// lebih lama dari pemain supaya tidak spam dan tidak mencuri ritme dash
+// pemain. Murni gerak: tanpa i-frame/hadiah apa pun untuk pemain, arah
+// ke target gerak saat ini dan tabrakan dunia tetap lewat dash_step.
+pub(crate) const COMP_DASH_COOLDOWN: f32 = 1.60;
+pub(crate) fn companion_dash_dir(gap: f32, to_target: Vec2, crowded: usize,
+                                 player_dashing_away: bool,
+                                 dash_cd: f32, dash_t: f32) -> Option<Vec2> {
+    if dash_cd > 0.0 || dash_t > 0.0 { return None; }
+    let dist = to_target.length();
+    let evade = crowded >= 2 && dist > 70.0;
+    let catch_up = gap > 150.0 && dist > 110.0;
+    let follow_dash = player_dashing_away && gap > 105.0 && dist > 90.0;
+    if evade || catch_up || follow_dash {
+        Some(to_target / dist) // dist > 70 di semua jalur: tidak pernah nol
+    } else { None }
+}
+// steering rintangan dash pendamping (gamedev-game-ai): probe avoidance
+// yang sama dengan slime + belok terhalus cap sudut, supaya pendamping
+// mengalir mengelilingi rumah/pohon ke target dash-nya, bukan menggerus
+// dinding sepanjang dash. Dash pemain sengaja tidak di-steer: pemain
+// mengendalikan garisnya sendiri. Dekat target arah dipertahankan
+// (anti overshoot berbalik/berputar); tabrakan dunia tetap dash_step.
+pub(crate) fn companion_dash_steer(pos: Vec2, dir: Vec2, to_target: Vec2,
+                                   dt: f32) -> Vec2 {
+    let dist = to_target.length();
+    if dist < 36.0 { return dir; }
+    let want = to_target / dist;
+    // kandidat belok rapat di sekitar arah target; sah hanya kalau
+    // probe dekat DAN jauh bebas (probe tunggal lolos sudut pagar lalu
+    // menggerus dinding). Dari yang sah pilih yang paling searah
+    // target, seri dipecah probe terdekat ke target (sisi celah).
+    let mut best: Option<(f32, Vec2)> = None;
+    for ang in [0.0f32, 0.45, -0.45, 0.9, -0.9, 1.35, -1.35, 1.8, -1.8] {
+        let (c, sn) = (ang.cos(), ang.sin());
+        let rot = vec2(want.x * c - want.y * sn, want.x * sn + want.y * c);
+        if blocked(pos + rot * 28.0) || blocked(pos + rot * 56.0) { continue; }
+        let score = rot.dot(want) - (pos + rot * 56.0 - (pos + to_target)).length() * 0.001;
+        if best.map_or(true, |(b, _)| score > b) { best = Some((score, rot)); }
+    }
+    let want = best.map_or(want, |(_, rot)| rot);
+    turn_capped(dir, want, 9.0, dt)
+}
 // hadap berputar halus ke arah gerak (tidak snap), tetap cepat untuk bidik
 pub(crate) fn turn_toward(dir: Vec2, want: Vec2, dt: f32) -> Vec2 {
     if want == vec2(0.0, 0.0) { return dir; }
@@ -144,6 +234,58 @@ pub(crate) fn combo_step_for(next: u8, combo_t: f32) -> u8 {
 pub(crate) fn combo_damage(step: u8) -> i32 { [2, 2, 3][step.min(2) as usize] }
 pub(crate) fn combo_cooldown(step: u8) -> f32 { [0.27, 0.25, 0.44][step.min(2) as usize] }
 pub(crate) fn combo_reach(step: u8) -> f32 { [62.0, 66.0, 78.0][step.min(2) as usize] }
+// ---- hierarki senjata (spek user): Pedang = Tombak > Panah > Sihir.
+// Pedang combo 2/2/3 (finisher setara tombak), tombak tusuk jauh
+// damage 3 tapi lambat, panah full-draw 2, sihir 1 + slow. Pacing
+// rpg: slime normal (HP 3-8) mati 2-4 hit pedang, brute tanky.
+pub(crate) const SPEAR_DAMAGE: i32 = 3;
+pub(crate) const SPEAR_REACH: f32 = 150.0; // jauh di atas reach pedang 62-78
+pub(crate) const SPEAR_COOLDOWN: f32 = 0.62; // lambat: komitmen menusuk
+// tusukan tombak: garis sempit ke depan, BUKAN ayunan busur. Kena kalau
+// target di sepanjang garis (0..reach) dan jarak tegak lurus < 26;
+// musuh menempel di pusat pemain selalu kena (arah tak terdefinisi).
+pub(crate) fn spear_thrust_hits(from: Vec2, dir: Vec2, target: Vec2) -> bool {
+    let to = target - from;
+    if to.length() < 30.0 { return true; }
+    let along = to.dot(dir);
+    if !(0.0..=SPEAR_REACH).contains(&along) { return false; }
+    (to - dir * along).length() < 26.0
+}
+// panah: TAHAN Serang menarik tali dulu, lepas menembak. Tap = lemah,
+// tarikan >= 0,35 dtk = damage penuh tier panah; kecepatan ikut tarikan.
+pub(crate) const BOW_DRAW_FULL: f32 = 0.55;
+pub(crate) const BOW_COOLDOWN: f32 = 0.30; // jeda sesudah lepas, di luar waktu tarik
+pub(crate) fn bow_damage(draw_t: f32) -> i32 { if draw_t >= 0.35 { 2 } else { 1 } }
+pub(crate) fn bow_speed(draw_t: f32) -> f32 {
+    420.0 + 420.0 * (draw_t / BOW_DRAW_FULL).clamp(0.0, 1.0)
+}
+// sihir: damage di bawah panah, ditukar efek slow -- gerak + FSM +
+// terjangan musuh melambat ke 55% selama 2,5 dtk, refresh tanpa stack.
+pub(crate) const MAGE_DAMAGE: i32 = 1;
+pub(crate) const SLOW_TIME: f32 = 2.5;
+pub(crate) const SLOW_FACTOR: f32 = 0.55;
+pub(crate) fn slow_refresh(cur: f32) -> f32 { cur.max(SLOW_TIME) }
+pub(crate) fn slow_step(cur: f32, dt: f32) -> f32 { (cur - dt).max(0.0) }
+pub(crate) fn slow_factor(slow_t: f32) -> f32 {
+    if slow_t > 0.0 { SLOW_FACTOR } else { 1.0 }
+}
+// skill sihir: petir menyambar area radius 3 blok (tile T=32 -> 96 unit)
+// di klaster musuh terpadat dalam jangkauan; tidak ada musuh = di pemain.
+pub(crate) const LIGHTNING_RADIUS: f32 = 96.0;
+pub(crate) const LIGHTNING_DAMAGE: i32 = 3;
+pub(crate) fn lightning_target(positions: &[Vec2], from: Vec2, range: f32) -> Vec2 {
+    let mut best: Option<(usize, f32, Vec2)> = None; // jumlah kena, jarak, titik
+    for &p in positions {
+        let dist = (p - from).length();
+        if dist > range { continue; }
+        let hits = positions.iter()
+            .filter(|&&q| (q - p).length() <= LIGHTNING_RADIUS).count();
+        if best.map_or(true, |(h, d, _)| hits > h || (hits == h && dist < d)) {
+            best = Some((hits, dist, p));
+        }
+    }
+    best.map_or(from, |(_, _, p)| p)
+}
 // penanda audio parry ala Clair Obscur: denting berbunyi tepat
 // PARRY_CUE_LEAD detik sebelum terjangan mendarat (jarak < 40), untuk
 // slime maupun brute -- satu ritme yang dihafal telinga: dengar denting,

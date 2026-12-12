@@ -89,7 +89,7 @@ pub(crate) const NPC_NAMES: [&str; 3] = ["Kakek Gen", "Ibu Sari", "Pak Bimo"];
 // dialog warga: petunjuk skill hidup + cerita, berubah setelah bab awal
 pub(crate) fn npc_lines(npc: usize, chapter: usize) -> &'static [&'static str] {
     match (npc, chapter >= 4) {
-        (0, false) => &["Kakek Gen: Pedang Muse bercombo tiga tebasan. Serang berirama, tebasan terakhir paling berat.",
+        (0, false) => &["Kakek Gen: Pedang bercombo tiga tebasan, tombak menusuk jauh tapi lambat. Keduanya paling berat.",
             "Kakek Gen: Kumpulkan 3 bahan dari slime, masaklah. Merawat diri itu juga belajar.",
             "Kakek Gen: Kalau lelah, pulang ke desa. Istirahat bukan menyerah."],
         (0, true) => &["Kakek Gen: Cahaya kristal makin terang. Kalian tumbuh tanpa kusadari.",
@@ -103,7 +103,7 @@ pub(crate) fn npc_lines(npc: usize, chapter: usize) -> &'static [&'static str] {
             "Ibu Sari: Hana makin mahir sihirnya. Kamu juga, Muse. Terus belajar ya."],
         (_, false) => &["Pak Bimo: Slime menginjak sawahku! Untung kalian datang.",
             "Pak Bimo: Slime ancang-ancang oranye mau menerjang. Dengarkan dentingnya, lalu tekan Parry!",
-            "Pak Bimo: Tahan Parry untuk block menghadap musuh. Stamina habis, guard pecah!"],
+            "Pak Bimo: Panah ditahan dulu untuk menarik tali. Sihir melambatkan musuh, skill-nya petir!"],
         (_, true) => &["Pak Bimo: Panen tahun ini bagus. Desa Hikari hidup lagi.",
             "Pak Bimo: Ke timur terus: hutan, gurun, salju, lalu Gunung Kuil. Jauh, tapi bisa.",
             "Pak Bimo: Yang bertanduk jangan dilawan sendirian. Minta bantuan temanmu."],

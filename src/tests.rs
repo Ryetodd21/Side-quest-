@@ -493,9 +493,121 @@ fn layout_tombol_sama_dengan_rumus_lama_dan_kidal_cermin() {
     assert_eq!(btns[5].0, 900.0 * 2.0 - 365.0 * 2.0); // Parry kolom ketiga
     assert_eq!(joy, vec2(132.0 * 2.0, 10.0 + VIEW_H * 2.0 - 132.0 * 2.0));
     assert_eq!((btn_r[2], joy_r), (62.0, 160.0));
+    // Dash di atas Skill; tombol lama tidak bergeser
+    assert_eq!(btns[7], (900.0 * 2.0 - 365.0 * 2.0, 10.0 + VIEW_H * 2.0 - 336.0 * 2.0));
+    assert_eq!(btn_r[7], 46.0);
     let (mbtns, _, mjoy, _) = button_layout(900.0, 2.0, 10.0, 1.0, true);
-    for i in 0..7 { assert_eq!(mbtns[i].0, 900.0 * 2.0 - btns[i].0); assert_eq!(mbtns[i].1, btns[i].1); }
+    for i in 0..8 { assert_eq!(mbtns[i].0, 900.0 * 2.0 - btns[i].0); assert_eq!(mbtns[i].1, btns[i].1); }
     assert_eq!(mjoy.x, 900.0 * 2.0 - joy.x);
+}
+
+#[test]
+fn dash_iframe_cooldown_arah_dan_tabrakan_dunia() {
+    // arah joystick menang; netral memakai hadap; hadap nol aman
+    assert_eq!(dash_direction(vec2(0.0, -0.8), vec2(1.0, 0.0)), vec2(0.0, -1.0));
+    assert_eq!(dash_direction(vec2(0.05, 0.0), vec2(-1.0, 0.0)), vec2(-1.0, 0.0));
+    assert_eq!(dash_direction(vec2(0.0, 0.0), vec2(0.0, 0.0)), vec2(0.0, 1.0));
+    // i-frame menutup inti dash, ekor pemulihan tetap rentan
+    assert!(dash_invulnerable(DASH_TIME));
+    assert!(dash_invulnerable(DASH_TIME - DASH_IFRAMES + 0.001));
+    assert!(!dash_invulnerable(DASH_TIME - DASH_IFRAMES));
+    assert!(!dash_invulnerable(0.0));
+    assert!(DASH_IFRAMES < DASH_TIME && DASH_COOLDOWN > DASH_TIME * 4.0);
+    // cooldown/block/guard-break menahan dash; sesudahnya siap lagi
+    assert!(dash_ready(0.0, 0.0, false, 0.0));
+    assert!(!dash_ready(0.01, 0.0, false, 0.0));
+    assert!(!dash_ready(0.0, 0.1, false, 0.0));
+    assert!(!dash_ready(0.0, 0.0, true, 0.0));
+    assert!(!dash_ready(0.0, 0.0, false, 0.1));
+    // jarak dash berarti tapi tidak menembus rumah: berhenti di dinding
+    let start = vec2(0.5 * T, -1.5 * T);
+    let mut pos = start;
+    let mut t = DASH_TIME;
+    while t > 0.0 {
+        let dt = (1.0f32 / 60.0).min(t);
+        pos = dash_step(pos, vec2(1.0, 0.0), t, dt);
+        t -= dt;
+    }
+    assert!(!blocked(pos) && pos.x < T, "dash menembus rumah: {pos:?}");
+    // diagonal meluncur di dinding rumah, bukan macet total
+    let slide_start = vec2(0.5 * T, 2.0 * T);
+    assert!(!blocked(slide_start));
+    let mut slid = slide_start;
+    let mut t = DASH_TIME;
+    while t > 0.0 {
+        let dt = (1.0f32 / 60.0).min(t);
+        slid = dash_step(slid, vec2(1.0, -1.0).normalize(), t, dt);
+        t -= dt;
+    }
+    assert!(!blocked(slid) && slid.y < slide_start.y, "slide gagal: {slid:?}");
+    // ruang bebas: dash jauh lebih cepat dari jalan biasa
+    let free = dash_step(vec2(5.0 * T, 6.0 * T), vec2(1.0, 0.0), DASH_TIME, DASH_TIME);
+    assert!(free.x - 5.0 * T > MOVE_SPEED * DASH_TIME * 2.0);
+    // whoosh dash valid dan bukan denting penanda parry
+    let w = sfx_bytes(SND_DASH);
+    assert_eq!(&w[0..4], b"RIFF");
+    assert_eq!(cue_freq(SND_DASH), None);
+}
+
+#[test]
+fn dash_pendamping_pemicu_dan_cooldown() {
+    // ikut normal (jarak 42) dan stance tempur (110 dari pemimpin, dekat
+    // targetnya): tidak dash, tidak flicker di ambang
+    assert_eq!(companion_dash_dir(42.0, vec2(10.0, 0.0), 0, false, 0.0, 0.0), None);
+    assert_eq!(companion_dash_dir(110.0, vec2(20.0, 0.0), 0, false, 0.0, 0.0), None);
+    // ketinggalan jauh: dash ke arah target, arah ternormalisasi
+    assert_eq!(companion_dash_dir(200.0, vec2(0.0, 160.0), 0, false, 0.0, 0.0),
+        Some(vec2(0.0, 1.0)));
+    // pemain dash menjauh: ambang lebih rendah supaya ikut mengejar,
+    // tapi tanpa dash pemain jarak yang sama belum memicu
+    assert!(companion_dash_dir(120.0, vec2(100.0, 0.0), 0, true, 0.0, 0.0).is_some());
+    assert_eq!(companion_dash_dir(120.0, vec2(100.0, 0.0), 0, false, 0.0, 0.0), None);
+    // dikeroyok >=2: dash mundur ke target walau dekat pemimpin;
+    // satu musuh saja atau sudah di titik mundur: tidak dash
+    assert!(companion_dash_dir(60.0, vec2(-90.0, 0.0), 2, false, 0.0, 0.0).is_some());
+    assert_eq!(companion_dash_dir(60.0, vec2(-90.0, 0.0), 1, false, 0.0, 0.0), None);
+    assert_eq!(companion_dash_dir(60.0, vec2(-30.0, 0.0), 3, false, 0.0, 0.0), None);
+    // cooldown / dash berjalan menahan semua pemicu; cooldown pendamping
+    // lebih lama dari pemain supaya tidak spam
+    assert_eq!(companion_dash_dir(300.0, vec2(200.0, 0.0), 3, true, 0.01, 0.0), None);
+    assert_eq!(companion_dash_dir(300.0, vec2(200.0, 0.0), 3, true, 0.0, 0.1), None);
+    assert!(COMP_DASH_COOLDOWN > DASH_COOLDOWN);
+}
+
+#[test]
+fn dash_pendamping_steering_mengelilingi_rumah() {
+    // barat rumah pertama (tile 1..4, -3..-1), target dash di timur
+    // rumah: garis lurus menabrak dinding, steering harus mengalir
+    // mengelilingi sudut dan sampai ke sisi timur tanpa menembus dan
+    // tanpa osilasi arah (tanda dir.y tidak bolak-balik)
+    let target = vec2(5.5 * T, -1.5 * T);
+    let mut pos = vec2(0.5 * T, -1.5 * T);
+    let mut dir = vec2(1.0, 0.0);
+    let dt = 1.0 / 60.0;
+    let mut sign_changes = 0;
+    let mut last_sign = 0.0f32;
+    for _ in 0..90 { // 1,5 dtk simulasi dash beruntun (cooldown diabaikan)
+        dir = companion_dash_steer(pos, dir, target - pos, dt);
+        pos = dash_step(pos, dir, DASH_TIME, dt);
+        assert!(!blocked(pos), "dash pendamping menembus rumah: {pos:?}");
+        if dir.y.abs() > 0.05 {
+            if last_sign != 0.0 && dir.y.signum() != last_sign {
+                sign_changes += 1;
+            }
+            last_sign = dir.y.signum();
+        }
+    }
+    assert!(pos.x > 4.0 * T, "tidak sampai sisi timur rumah: {pos:?}");
+    // rute sah memang S: selatan rumah -> timur -> utara lewat celah
+    // pagar -> koreksi ke target; osilasi jitter akan puluhan kali
+    assert!(sign_changes <= 4, "steering berosilasi: {sign_changes}x");
+    // ruang bebas: steering mengarah ke target, tidak membelok sia-sia;
+    // dekat target arah dipertahankan (anti overshoot berbalik)
+    let bebas = vec2(5.0 * T, 6.0 * T);
+    let d = companion_dash_steer(bebas, vec2(1.0, 0.0), vec2(0.0, 160.0), dt);
+    assert!(d.y > 0.05, "harus berbelok ke target: {d:?}");
+    assert_eq!(companion_dash_steer(bebas, vec2(1.0, 0.0), vec2(20.0, 0.0), dt),
+        vec2(1.0, 0.0));
 }
 
 #[test]
@@ -611,4 +723,106 @@ fn ecs_join_multi_komponen() {
     let joined: Vec<Entity> = join2(&w.ai, &w.pos).map(|(e, _, _)| e).collect();
     assert_eq!(joined, vec![s2]);
     assert_eq!(w.health.get(s2).map(|h| h.hp), Some(9));
+}
+#[test]
+fn kurva_animasi_ancang_tebas_settle_dan_pegas_sway() {
+    // ancang: amount mundur, envelope naik dari 0 (tidak snap dari idle)
+    let (a0, e0) = swing_curve(0.0);
+    assert!(a0.abs() < 0.001 && e0.abs() < 0.001);
+    let (a_wind, _) = swing_curve(0.18);
+    assert!(a_wind < -0.2, "ancang harus mundur: {a_wind}");
+    // tebas overshoot melewati 1.0 lalu settle kembali ke 1.0
+    let (a_strike, e_strike) = swing_curve(0.42);
+    assert!(a_strike > 1.05 && e_strike > 0.95);
+    let (a_end, e_end) = swing_curve(1.0);
+    assert!((a_end - 1.0).abs() < 0.001 && e_end.abs() < 0.001,
+        "akhir ayunan blend penuh ke idle, tidak snap");
+    // amount monoton naik selama tebasan (smear tidak mundur)
+    let mut prev = a_wind;
+    for i in 1..=10 {
+        let (a, _) = swing_curve(0.18 + i as f32 * 0.024);
+        assert!(a >= prev - 0.001);
+        prev = a;
+    }
+    // pegas sway: impuls meluruh kembali ke target, tidak meledak
+    let (mut sway, mut sway_v) = (0.0f32, 7.0f32);
+    for _ in 0..240 { (sway, sway_v) = sway_step(sway, sway_v, 0.0, 1.0 / 60.0); }
+    assert!(sway.abs() < 0.05 && sway_v.abs() < 0.5);
+    // blend jalan: mendekati target tanpa overshoot
+    let mut blend = 0.0f32;
+    for _ in 0..120 { blend = anim_blend(blend, 1.0, 1.0 / 60.0); }
+    assert!(blend > 0.99 && blend <= 1.0);
+}
+#[test]
+fn kurva_hurt_dan_kedip_npc() {
+    // hurt: penuh sesaat kena, meluruh monoton ke 0 tanpa snap akhir
+    assert!((hurt_curve(0.38) - 1.0).abs() < 0.001);
+    assert!(hurt_curve(0.0).abs() < 0.001);
+    assert!((hurt_curve(0.95) - 1.0).abs() < 0.001, "mati: pose merendah ditahan");
+    let mut prev = 1.0f32;
+    for i in 1..=10 {
+        let e = hurt_curve(0.38 * (1.0 - i as f32 / 10.0));
+        assert!(e <= prev + 0.001, "envelope hurt harus meluruh: {e} > {prev}");
+        prev = e;
+    }
+    // kedip NPC: ada fase terpejam dan fase terbuka, beda antar warga
+    for v in 0..3 {
+        let (mut shut, mut open) = (false, false);
+        for i in 0..400 {
+            let b = npc_blink(i as f32 * 0.05, v);
+            assert!((0.0..=1.0).contains(&b));
+            shut |= b < 0.2;
+            open |= b > 0.9;
+        }
+        assert!(shut && open, "warga {v} harus berkedip dan membuka mata");
+    }
+}
+#[test]
+fn hierarki_senjata_tombak_panah_sihir_petir() {
+    // hierarki spek user: Pedang = Tombak > Panah > Sihir (+slow)
+    assert_eq!(combo_damage(2), SPEAR_DAMAGE, "finisher pedang setara tombak");
+    assert!(SPEAR_DAMAGE > bow_damage(BOW_DRAW_FULL));
+    assert!(bow_damage(BOW_DRAW_FULL) > MAGE_DAMAGE);
+    // pacing rpg: slime HP 3-8 mati 2-4 hit combo pedang
+    for hp in 3..=8 {
+        let mut left = hp; let mut hits = 0;
+        while left > 0 { left -= combo_damage((hits % 3) as u8); hits += 1; }
+        assert!((2..=4).contains(&hits), "HP {hp} mati {hits} hit combo");
+    }
+    // tombak: garis tusuk jauh sempit, bukan busur ayunan
+    let (from, dir) = (vec2(0.0, 0.0), vec2(1.0, 0.0));
+    assert!(spear_thrust_hits(from, dir, vec2(140.0, 0.0)), "kena di ujung reach");
+    assert!(spear_thrust_hits(from, dir, vec2(100.0, 20.0)), "kena dekat garis");
+    assert!(!spear_thrust_hits(from, dir, vec2(100.0, 60.0)), "di samping garis: miss");
+    assert!(!spear_thrust_hits(from, dir, vec2(170.0, 0.0)), "di luar reach: miss");
+    assert!(!spear_thrust_hits(from, dir, vec2(-80.0, 0.0)), "di belakang: miss");
+    assert!(SPEAR_REACH > combo_reach(2) * 1.8, "tombak jauh di atas pedang");
+    assert!(SPEAR_COOLDOWN > combo_cooldown(2), "tombak lebih lambat dari finisher");
+    // panah: tap lemah, tarikan penuh damage + kecepatan naik
+    assert_eq!(bow_damage(0.0), 1);
+    assert_eq!(bow_damage(0.34), 1);
+    assert_eq!(bow_damage(0.35), 2);
+    assert_eq!(bow_damage(BOW_DRAW_FULL), 2);
+    assert!(bow_speed(0.0) < bow_speed(0.3));
+    assert!(bow_speed(0.3) < bow_speed(BOW_DRAW_FULL));
+    assert_eq!(bow_speed(9.0), bow_speed(BOW_DRAW_FULL), "tarikan dibatasi penuh");
+    // slow sihir: refresh tanpa stack, habis sendiri, faktor melambat
+    assert_eq!(slow_refresh(0.0), SLOW_TIME);
+    assert_eq!(slow_refresh(1.0), SLOW_TIME, "refresh ke penuh, bukan ditambah");
+    assert_eq!(slow_refresh(SLOW_TIME + 1.0), SLOW_TIME + 1.0, "tidak memotong sisa lebih lama");
+    assert!(slow_step(SLOW_TIME, SLOW_TIME) <= 0.0);
+    assert_eq!(slow_factor(0.0), 1.0);
+    assert!(slow_factor(1.0) < 0.7, "slow harus terasa jelas");
+    // petir: radius 3 blok, target klaster terpadat dalam jangkauan
+    assert_eq!(LIGHTNING_RADIUS, 3.0 * 32.0);
+    let pos = [vec2(300.0, 0.0), vec2(340.0, 0.0), vec2(300.0, 50.0), vec2(120.0, 0.0)];
+    assert_eq!(lightning_target(&pos, vec2(0.0, 0.0), 560.0), vec2(300.0, 0.0),
+        "klaster 3 musuh menang atas musuh tunggal lebih dekat");
+    assert_eq!(lightning_target(&pos, vec2(0.0, 0.0), 200.0), vec2(120.0, 0.0),
+        "di luar jangkauan tidak dipilih");
+    assert_eq!(lightning_target(&[], vec2(7.0, 9.0), 560.0), vec2(7.0, 9.0),
+        "tanpa musuh: menyambar di pemain");
+    // AoE: di dalam radius kena, di luar tidak
+    assert!((vec2(90.0, 0.0) - vec2(0.0, 0.0)).length() <= LIGHTNING_RADIUS);
+    assert!((vec2(110.0, 0.0) - vec2(0.0, 0.0)).length() > LIGHTNING_RADIUS);
 }

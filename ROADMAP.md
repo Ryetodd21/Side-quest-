@@ -409,3 +409,148 @@ Proyek: `~/workspace/your_files/pixel/` — APK hasil build: `~/workspace/your_f
   landscape arm64. Belum di-push ke GitHub. PERLU CEK HP:
   rasa/layout identik akibat pemecahan komponen (kritis), performa
   tempur ramai. Cron tetap mati.
+- 2026-12-12 dini hari: overhaul animasi karakter gaya Dead Cells atas
+  kata user (gerakan skill/menyerang/berjalan masih kaku), skill gamedev
+  create-game-assets + game-feel + Ponytail. draw_hero ditulis ulang
+  sebagai pose system prosedural: kurva ayunan swing_curve (ancang
+  mundur -> tebas overshoot -> settle, envelope blend ke idle tanpa
+  snap), siklus jalan dua segmen (paha+betis+lutut, angkat kaki
+  melengkung, lengan berlawanan + siku, torso twist + hip shift +
+  kepala lag/counter-bob), secondary motion pegas sway (rambut Hana,
+  hem hakama bergelombang, hachimaki, pita, topknot), blend amplitudo
+  jalan + cermin hadap terhaluskan (start/stop/belok tidak snap),
+  debu kaki sinkron footfall fase jalan. Serangan per senjata: katana
+  combo 3 hit smear+ghost bilah+stance, tombak ancang-tarik/tusuk
+  overshoot/gagang melentur, busur tarik tali->lepas snap->getar tali
+  (panah hanya saat membidik), tongkat angkat-kumpul->hentak. Skill
+  berpose khas (timer visual skill_t): pedang spin 360 + smear cincin,
+  tombak terjangan condong + garis kecepatan, panah crouch bidik dalam
+  + recoil + panah bercahaya, sihir kumpul cincin menyusut -> mekar
+  terangkat. Pendamping ikut pose busur/tongkat + impuls sway.
+  Murni animasi: nol angka gameplay/timing/hitbox berubah (momen kena
+  tetap di trigger, smear menyeberang paruh pertama ayunan), busur
+  slash disinkronkan ke swing_curve. 23 tes lama lulus tanpa diubah +
+  1 tes kurva animasi baru = 24 tes, 0 warning, APK +-669 KB label
+  Muse N One landscape arm64. Belum di-push ke GitHub. PERLU CEK HP:
+  keterbacaan pose di ukuran nyata, squash/overshoot pas atau
+  berlebihan, rasa sinkron animasi vs momen kena. Cron tetap mati.
+- 2026-12-12 dini hari: dua item animasi yang dilewati dikerjakan atas
+  kata user (skill gamedev create-game-assets + game-feel + Ponytail):
+  (1) pose hurt khusus: flinch berarah menjauhi penyerang (recoil lean
+  + kepala tersentak + lengan terlempar + stance melebar + mata
+  terpejam/mulut terbuka + katana terkulai), envelope hurt_curve
+  snap-in lalu meluruh ease-out ke idle tanpa snap, dilemahkan saat
+  serangan/skill supaya tidak melawan pose; skala per keparahan: chip
+  block jolt kecil lengan tameng, kena penuh amp 1.0 (damage 2: 1.25)
+  + impuls sway, guard break flinch + pose reel terhuyung (badan
+  merendah, lengan terkulai, kepala goyah) seirama bintang pusing,
+  mati = pose bangkit merendah di desa selama invuln respawn (timing
+  respawn tidak berubah), pendamping flinch kecil saat dikeroyok
+  mundur. Murni visual, tidak mengunci input. (2) animasi NPC warga:
+  napas + goyang badan + kedip berkala beda fase (npc_blink) + lirik
+  (menghadap pemain bila dekat, melirik keliling bila jauh) + ujung
+  kimono/rambut secondary motion; idle khas: Kakek Gen membungkuk +
+  tongkat ketuk tanah berkala + janggut bergoyang, Ibu Sari bergoyang
+  mengayun + keranjang + sesekali angkat lengan baju + sanggul
+  memantul tertinggal, Pak Bimo tangan di pinggang + ketuk kaki +
+  pindah berat + topi jerami miring; saat bicara: angguk + mulut
+  membuka-menutup + gestur tangan kanan. Nol angka gameplay/timing/
+  dialog/posisi NPC berubah. 24 tes lama lulus tanpa diubah + 1 tes
+  kurva hurt/kedip NPC baru = 25 tes, 0 warning, APK +-669 KB label
+  Muse N One landscape arm64. Belum di-push ke GitHub. PERLU CEK HP:
+  keterbacaan pose hurt, flinch tidak terasa mengunci input, gerak
+  NPC tidak mengganggu. Cron tetap mati.
+- 2026-12-12 pagi: remake karakter + dash/dodge atas kata user (skill
+  gamedev create-game-assets + game-feel + Ponytail). Muse/Hana digambar
+  ulang prosedural: skala visual +6% (jangkar/hitbox tetap), palet tiga
+  nilai + outline tinta + cahaya kiri-atas, wajah meruncing/telinga/leher,
+  poni & rambut berlapis, mata almond iris/highlight/bulu mata, kedip +
+  ekspresi fokus/usaha/hurt, bahu lebar pinggang ramping, kerah ganda,
+  pola seigaiha/sakura, obi simpul+ekor, hakama berlipit panel depan,
+  sleeve meruncing + balutan lengan Muse, tabi/geta bergigi, senjata
+  diperdetail (katana meruncing/hamon/tsuba/lilitan, tombak mata daun/
+  rumbai, busur beroutline/lilitan grip, tongkat cincin/lonceng/streamer/
+  orb faset). NPC sentuhan murah sekeluarga (bayangan sisi, kerah, simpul
+  obi, outline kepala). Dash/dodge: tombol Dash di atas Skill tanpa
+  menggeser tombol lama (Kidal + ukuran tombol ikut, keyboard Shift/I),
+  arah joystick atau hadap, 0,22 dtk, i-frame 0,18 dtk inti dash,
+  cooldown 1,20 dtk overlay tombol, TANPA stamina (stamina tetap identitas
+  block), buffer 0,15 dtk, membatalkan recovery serangan/skill, tidak bisa
+  saat block ditahan/guard-break stagger, menembus musuh saat i-frame tapi
+  rumah/pohon/dunia tetap menghentikan (substep anti-tunneling, slide
+  dinding), parry tetap berhadiah damage+counter dan tidak bisa dipicu
+  selama i-frame dash, pendamping tidak dash. Animasi dash: pose condong,
+  lengan/kaki tersapu, rambut/kain/pita tertinggal, afterimage siluet
+  khas karakter 0,24 dtk, semburan debu, whoosh prosedural baru, kamera
+  look-ahead dibatasi. Petunjuk Pak Bimo menyebut Dash. Angka lama
+  (damage/cooldown senjata/parry/skill/save) tidak berubah. 25 tes lama
+  lulus (layout diperluas 8 tombol) + 1 tes dash baru = 26 tes, 0 warning
+  Rust (7 warning deprecation Java toolchain lama), APK 709.147 byte
+  label Muse N One landscape arm64. Belum di-push ke GitHub. PERLU CEK HP:
+  gaya remake subjektif + keterbacaan ukuran nyata, posisi tombol Dash,
+  rasa timing i-frame/cooldown, kejelasan afterimage, whoosh terdengar.
+  Cron tetap mati.
+- 2026-12-12 pagi: tiga item yang dilewati dikerjakan atas kata user
+  (skill gamedev create-game-assets + game-feel + game-ai + Ponytail):
+  (1) pixel-data character art: Muse/Hana pindah dari gambar prosedural
+  ke peta piksel palette-mapped sebagai data di src/sprites.rs (48 frame:
+  hero 48x64 depan/belakang x idle/jalan2/ancang/tebas/skill/guard/
+  hurt/dash + NPC 40x56 x idle/kedip/bicara/gestur), didekode sekali
+  saat startup jadi atlas texture nearest-neighbor; preview sheet
+  dirender dan diinspeksi visual sebelum integrasi (siluet/wajah terbaca
+  di ukuran HP). Senjata/smear/afterimage/efek tetap prosedural di atas
+  sprite supaya pose tempur cair; transform bob/lean/squash/sway/recoil
+  pose system lama dipertahankan. (2) dash pendamping: dash mengejar
+  saat pemain dash menjauh/ketinggalan dan menghindar saat dikeroyok,
+  arah ke target gerak saat ini, tabrakan dunia via dash_step (tidak
+  menembus rumah/pohon; teleport >340 tetap backstop), cooldown 1,60
+  dtk, afterimage warna karakter + pose dash + whoosh volume rendah;
+  tanpa i-frame/hadiah untuk pemain, targeting/stance/volley/seruan
+  tidak berubah. (3) remake NPC penuh: Kakek Gen/Ibu Sari/Pak Bimo
+  kualitas hero (proporsi, shading tiga nilai, outline tinta, wajah/
+  pakaian/prop detail: tongkat, keranjang, topi jerami) dalam pixel-data
+  yang sama, bahasa idle/gestur/kedip/dialog dipertahankan. Angka
+  gameplay/timing pemain tidak berubah. 26 tes lama + 1 tes dash
+  pendamping = 27 tes, 0 warning. Belum di-push ke GitHub. PERLU CEK HP:
+  gaya/keterbacaan pixel art di ukuran nyata, rasa dash pendamping
+  (overshoot/mirroring), NPC tidak mengganggu. Cron tetap mati.
+- 2026-12-12 pagi: tiga item yang dilewati dikerjakan atas kata user
+  (skill gamedev game-feel + game-ai + create-game-assets + Ponytail):
+  (1) partikel dash pendamping: semburan debu di awal dash + debu
+  pengereman di akhir dash, bahasa sama dengan pemain (helper dash_dust
+  bersama), ditint halus biru Muse / merah muda Hana. (2) steering
+  rintangan dash pendamping: companion_dash_steer memilih kandidat
+  belok rapat di sekitar arah target dengan probe dua titik (28+56)
+  dan skor searah target, belok terhalus cap 9 rad/dtk; pendamping
+  mengalir mengelilingi rumah/pagar ke target dash, tabrakan dunia
+  tetap dash_step, dekat target arah dipertahankan anti-overshoot;
+  dash pemain sengaja tidak di-steer. (3) senjata di afterimage dash:
+  siluet senjata yang dipegang (katana/tombak/busur/tongkat, pemain +
+  pendamping) digambar dalam tint afterimage di jangkar tangan pose
+  dash, fade 0,24 dtk dan warna tidak berubah. Angka gameplay/timing
+  pemain, cooldown/pemicu dash pendamping, dan save tidak berubah.
+  27 tes lama + 1 tes steering dash pendamping = 28 tes, 0 warning
+  Rust, APK 709.147 byte label Muse N One landscape arm64. Belum
+  di-push ke GitHub. PERLU CEK HP: keterbacaan partikel dash
+  pendamping, aliran dash pendamping mengelilingi rumah, kejelasan
+  siluet senjata di afterimage. Cron tetap mati.
+- 2026-12-12: rebalance mekanik senjata spek user (skill gamedev-rpg/
+  game-feel/input/audio + Ponytail). Hierarki damage: Pedang = Tombak
+  > Panah > Sihir(+slow). (1) Tombak serangan biasa = tusukan garis
+  sempit reach 150 (bukan ayunan), damage 3, cooldown 0,62 dtk,
+  gerak jauh melambat selama menusuk; skill terjangan tombak tetap 4.
+  (2) Panah TAHAN Serang menarik tali (gerak melambat), lepas menembak:
+  tap damage 1/kecepatan 420, tarikan >=0,35 dtk damage 2, full 0,55
+  dtk kecepatan 840; auto-aim dikunci saat lepas, lurus tanpa homing;
+  cooldown lepas 0,30 dtk; tahan-berulang tidak berlaku untuk panah.
+  (3) Sihir orb damage 1 (di bawah panah) + slow 55% selama 2,5 dtk
+  (gerak/FSM/terjangan musuh, refresh tanpa stack, tint beku + ikon *,
+  ETA cue parry ikut melambat); skill sihir diganti PETIR: sambaran
+  AoE radius 3 blok (96 unit) ke klaster musuh terpadat dalam 560,
+  damage 3 + slow + membatalkan windup (stagger seperti ledakan lama),
+  baut bergerigi + gemuruh prosedural baru, cooldown 8 dtk. Hint NPC
+  diperbarui. 28 tes lama + 1 tes hierarki/tusuk/draw/slow/petir =
+  29 tes, 0 warning Rust, APK 713.243 byte label Muse N One landscape
+  arm64. Belum di-push ke GitHub. PERLU CEK HP: rasa tahan-lepas
+  panah, kelambatan tusukan tombak, keterbacaan slow, rasa AoE petir.
+  Cron tetap mati.

@@ -56,3 +56,37 @@ dan `gamedev-game-feel`.
 
 ## Fase 3 (2026-12-11 malam)
 - Sprite Muse/Hana diperdetail tanpa mengubah siluet/jangkar: iris mata berwarna, alis, kilau rambut, pola kimono, lipatan hakama + lis, tabi/geta, detail senjata (tsuba+hamon katana, cincin tombak, lilitan busur, lonceng tongkat). Biome ke-5 Gunung Kuil: batu lavender, lumut, kelopak sakura, pinus miring + lentera batu. Varian brute: slime ungu-merah 1,45x bertanduk.
+
+## Remake karakter + dash (2026-12-12)
+- Hero digambar ulang prosedural, skala visual +6% (±55 unit), jangkar kaki
+  dan hitbox tetap. Palet tiga nilai (cahaya/dasar/bayangan) per bahan,
+  outline tinta, cahaya konsisten kiri-atas.
+- Muse: wajah meruncing, poni berlapis, sanggul terikat, hachimaki di atas
+  alis dengan ekor meruncing, kimono indigo pola seigaiha, kerah ganda,
+  obi simpul+ekor, hakama berlipit panel depan, balutan lengan, tabi/geta
+  bergigi, katana meruncing + hamon + tsuba + lilitan gagang.
+- Hana: rambut panjang berlapis helai highlight ujung runcing, pita miko
+  dua loop + ekor, haori putih trim merah pola sakura, hakama merah
+  berlipit, tongkat cincin/lonceng/streamer + orb faset berbingkai emas.
+- Ekspresi: kedip, fokus ancang/dash, usaha serangan/skill, hurt/reel.
+  Secondary motion rambut/kain/pita/sleeve mengikuti sway + dash.
+- Dash/dodge: pose condong berkomitmen, afterimage siluet khas karakter,
+  debu, whoosh prosedural. Tombol Dash di atas Skill (tombol lama tetap),
+  i-frame inti dash, cooldown saja tanpa stamina.
+
+## Pixel-data + dash pendamping + remake NPC (2026-12-12)
+- Karakter/NPC kini peta piksel palette-mapped sebagai data di
+  `src/sprites.rs` (palet bersama, RLE per baris), didekode sekali saat
+  startup jadi atlas texture nearest-neighbor: hero 48x64 depan/belakang
+  x 9 pose (idle, jalan 2 frame, ancang, tebas, skill, guard, hurt,
+  dash), NPC 40x56 x idle/kedip/bicara/gestur. Preview sheet diinspeksi
+  visual sebelum integrasi; siluet, wajah, dan identitas kostum terbaca
+  di ukuran HP.
+- Senjata, smear, shield/bubble, afterimage, partikel, dan efek tetap
+  prosedural di atas sprite; transform bob/lean/squash/sway/recoil dari
+  pose system lama dipertahankan supaya animasi tetap cair.
+- NPC remake penuh kualitas hero: Kakek Gen (janggut, tongkat ketuk),
+  Ibu Sari (sanggul, kerudung, keranjang anyaman), Pak Bimo (topi
+  jerami, tangan di pinggang, ketuk kaki); idle/gestur/kedip/dialog sama.
+- Pendamping kini dash mengejar/menghindar dengan afterimage warna
+  karakter + pose dash + whoosh pelan; tabrakan dunia berlaku.

@@ -21,6 +21,8 @@ pub(crate) const SND_CUE_BRUTE_VAR: usize = 19; // 19-22: varian pitch denting b
 pub(crate) const SND_CONTACT: usize = 23; // peringatan bahaya kontak (lembut, rendah)
 pub(crate) const SND_BLOCK: usize = 24; // hantaman guard: thud logam rendah
 pub(crate) const SND_GUARD_BREAK: usize = 25; // guard pecah: retak + nada jatuh kasar
+pub(crate) const SND_DASH: usize = 26; // whoosh dodge: desis naik, bukan denting/thud
+pub(crate) const SND_THUNDER: usize = 27; // petir skill sihir: retak + gemuruh rendah
 pub(crate) const SAMPLE_RATE: u32 = 22050;
 pub(crate) fn wav_bytes(samples: &[i16]) -> Vec<u8> {
     let mut out = Vec::with_capacity(44 + samples.len() * 2);
@@ -152,6 +154,24 @@ pub(crate) fn sfx_bytes(i: usize) -> Vec<u8> {
             }
             a
         }
+        // dash: whoosh noise band sempit naik-turun + sapuan nada lembut;
+        // jelas beda dari denting cue (logam jernih) dan thud block (rendah)
+        SND_DASH => {
+            let mut a = noise_sfx(0.22, 0.62, 0.42, true);
+            for (j, v) in tone(0.20, 520.0, 980.0, 0.16, false).iter().enumerate() {
+                a[j] = (a[j] as i32 + *v as i32).clamp(-32767, 32767) as i16;
+            }
+            a
+        }
+        // petir: retakan noise terang sesaat + gemuruh nada rendah panjang;
+        // beda dari denting cue (logam jernih berkelanjutan) dan thud block
+        SND_THUNDER => {
+            let mut a = tone(0.55, 110.0, 45.0, 0.75, true);
+            for (j, v) in noise_sfx(0.30, 0.55, 0.85, true).iter().enumerate() {
+                a[j] = (a[j] as i32 + *v as i32).clamp(-32767, 32767) as i16;
+            }
+            a
+        }
         SND_CONTACT => {
             let mut a = tone(0.16, 466.0, 349.0, 0.38, false);
             for (j, v) in noise_sfx(0.12, 0.16, 0.08, false).iter().enumerate() {
@@ -180,7 +200,7 @@ pub(crate) fn sfx_bytes(i: usize) -> Vec<u8> {
 }
 pub(crate) async fn load_sfx() -> Vec<Option<Sound>> {
     let mut out = Vec::new();
-    for i in 0..=SND_GUARD_BREAK {
+    for i in 0..=SND_THUNDER {
         out.push(load_sound_from_bytes(&sfx_bytes(i)).await.ok());
     }
     out
