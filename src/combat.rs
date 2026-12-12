@@ -8,7 +8,7 @@ use crate::*;
 pub(crate) enum SlimeState { Wander, Alert, Chase, Windup, Lunge, Recover }
 pub(crate) const AGGRO_R: f32 = 440.0; // radius slime menyadari pemain
 pub(crate) const LEASH_R: f32 = 760.0; // lepas aggro (hysteresis, jauh di atas AGGRO_R)
-pub(crate) const WINDUP_R: f32 = 135.0; // mulai ancang-ancang menerjang
+pub(crate) const WINDUP_R: f32 = 96.0; // 3 m: mulai ancang-ancang menerjang
 pub(crate) fn windup_time(brute: bool) -> f32 { if brute { 0.55 } else { 0.38 } }
 pub(crate) fn slime_transition(state: SlimeState, state_t: f32, dist: f32, atk_ready: bool, windup_t: f32) -> SlimeState {
     use SlimeState::*;
@@ -39,7 +39,54 @@ pub(crate) fn steer_avoid(pos: Vec2, dir: Vec2) -> Vec2 {
 // ---- gerakan karakter (game-feel + physics-tuning): akselerasi dan
 // deselerasi beda laju, belok balik arah dibantu rem ekstra supaya responsif
 // tanpa rasa es. Input analog: target kecepatan sebanding magnitudo joystick.
-pub(crate) const MOVE_SPEED: f32 = 215.0;
+// spek user Fase 1: lari 2 m/dtk, sprint 3,5 m/dtk (1 tile = 1 m = 32 unit)
+pub(crate) const MOVE_SPEED: f32 = 64.0; // 2 m/dtk
+pub(crate) const SPRINT_SPEED: f32 = 112.0; // 3,5 m/dtk
+pub(crate) const SPRINT_RIM: f32 = 0.9; // joystick mentok tepi = sprint
+// cap kecepatan dari magnitudo input: analog proporsional sampai lari
+// penuh di tepi sprint, lalu ramp halus 2 -> 3,5 m/dtk di 10%
+// terakhir joystick (ramp 2 -> 3,5 m/dtk, tidak ada lompatan). Shift = sprint
+// proporsional. Block/tarik panah/guard break (can_sprint false)
+// menahan cap di lari; skala lambatnya diterapkan pemanggil sesudah ini.
+pub(crate) fn move_speed_cap(mag: f32, sprint_key: bool, can_sprint: bool) -> f32 {
+    let mag = mag.clamp(0.0, 1.0);
+    if can_sprint && sprint_key {
+        SPRINT_SPEED * mag
+    } else if can_sprint && mag > SPRINT_RIM {
+        MOVE_SPEED + (SPRINT_SPEED - MOVE_SPEED) * (mag - SPRINT_RIM) / (1.0 - SPRINT_RIM)
+    } else {
+        MOVE_SPEED * (mag / SPRINT_RIM).min(1.0)
+    }
+}
+// input diskala supaya move_velocity (target = input * MOVE_SPEED)
+// menghasilkan cap di atas; arah dipertahankan persis
+pub(crate) fn scaled_move_input(input: Vec2, sprint_key: bool, can_sprint: bool) -> Vec2 {
+    let mag = input.length();
+    if mag < 0.001 { return vec2(0.0, 0.0); }
+    input / mag * (move_speed_cap(mag, sprint_key, can_sprint) / MOVE_SPEED)
+}
+// fase langkah: panjang langkah membesar dengan kecepatan
+// (0,63 m jalan santai -> 1 m sprint), jadi frekuensi langkah
+// terbaca manusiawi di kedua kecepatan, bukan meluncur
+pub(crate) fn walk_phase_rate(speed: f32) -> f32 {
+    let speed = speed.clamp(0.0, 128.0);
+    let step = 20.0 + 12.0 * (speed / SPRINT_SPEED).clamp(0.0, 1.0);
+    speed * std::f32::consts::PI / step
+}
+// kecepatan ikut pendamping/escort: di atas sprint pemain supaya
+// bisa mengejar, proporsional melambat saat dekat target (pemanggil)
+pub(crate) const COMP_FOLLOW_SPEED: f32 = 128.0; // 4 m/dtk
+pub(crate) const COMP_CATCHUP_SPEED: f32 = 160.0; // 5 m/dtk saat jauh
+pub(crate) const ESCORT_SPEED: f32 = 144.0; // 4,5 m/dtk mengejar
+pub(crate) const ESCORT_CROWDED_SPEED: f32 = 128.0; // 4 m/dtk mundur dikeroyok
+// kecepatan musuh diskala ke pemain 2/3,5 m/dtk: chase rata-rata
+// antar-hop = puncak * 0,5 (meluruh exp(-3,2t), hop 0,5 dtk), jadi
+// bab awal rata-rata 1 m/dtk (lari biasa bisa lepas), bab akhir
+// 2,25 m/dtk (harus sprint untuk lepas, sprint tetap menang)
+pub(crate) fn slime_wander_speed() -> f32 { 42.0 } // puncak hop 1,3 m/dtk
+pub(crate) fn slime_chase_speed(chapter: usize, brute: bool) -> f32 {
+    (64.0 + chapter as f32 * 8.0) * if brute { 0.72 } else { 1.0 }
+}
 pub(crate) fn move_velocity(vel: Vec2, input: Vec2, dt: f32) -> Vec2 {
     let target = input * MOVE_SPEED;
     let rate = if input == vec2(0.0, 0.0) {
@@ -353,7 +400,11 @@ pub(crate) const PARRY_CUE_LEAD: f32 = 0.32;
 // Di bawah lantai ini cue dilewati saja (terlalu mepet untuk ditekan).
 pub(crate) fn parry_cue_due(eta: f32) -> bool { (0.10..=PARRY_CUE_LEAD).contains(&eta) }
 pub(crate) fn lunge_speed(brute: bool, chapter: usize) -> f32 {
-    if brute { 300.0 } else { (330.0 + chapter as f32 * 18.0).min(460.0) }
+    // ledakan serangan, bukan kecepatan jalan: dari WINDUP_R 3 m
+    // harus mendarat dalam durasi Lunge 0,42 dtk dan denting parry
+    // 0,32 dtk tetap terpicu; sprint menyamping 0,77 dtk ancang+
+    // terbang menggeser ~2,7 m, jauh di atas radius kontak 30 unit
+    if brute { 215.0 } else { (220.0 + chapter as f32 * 10.0).min(300.0) }
 }
 // ETA terjangan mendarat dari fisika lunge yang sebenarnya: kecepatan
 // meluruh exp(-1,1t), jadi jarak tempuh = speed/1,1 * (1 - exp(-1,1t)).
@@ -413,7 +464,7 @@ pub(crate) fn cue_freq(i: usize) -> Option<f32> {
 // kontak (<30) dalam ~0,45 dtk. Bukan penanda parry: artinya menjauh.
 pub(crate) fn contact_cue_due(state: SlimeState, dist: f32, closing: f32, invuln: f32) -> bool {
     state == SlimeState::Chase && invuln <= 0.0 && dist > 34.0 && dist < 115.0
-        && closing > 45.0 && (dist - 30.0) / closing <= 0.45
+        && closing > 24.0 && (dist - 30.0) / closing <= 0.45
 }
 // ---- skill senjata: satu per senjata, cooldown sendiri-sendiri supaya
 // ganti senjata bukan jalan pintas. Panah: auto-aim HANYA saat dilepas

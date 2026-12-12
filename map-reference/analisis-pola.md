@@ -39,3 +39,14 @@ SMPN 1) di barat laut ~3 km.
 Jalan + bangunan permukiman barat cukup baik. Kampus sendiri, landuse, hutan,
 dan tutupan lahan buruk/kosong. Timur (arah Ulanta/Benteng Ulantha) hampir kosong
 di data: bisa lahan terbuka/bukit nyata, bisa belum terpetakan.
+
+## Tuning 2x2 km (2026-12-12)
+Data OSM kotak 2x2 km berpusat Kampus 4 diambil ulang sebagai
+referensi pola saja (user: "tetep PCG", bukan rasterisasi):
+jalan total 42,5 km (residensial 24,6), bangunan terpetakan hanya
+43 (kampus nyaris tidak terpetakan; klaster 37 di tenggara
+750-1000 m), spine Habibie kurva-S (barat y~+90 m, menurun
++344 m di x+250..500, naik -223 m di x+1000), Kasmat Lahay
+diagonal BL->TG (x-1116 utara ke -489 selatan), anak sungai
+timur-barat selatan y~+570..710 m, drainase barat x~-750 m.
+Parameter PCG dituning mengikuti pola ini; dunia tetap 500x500.

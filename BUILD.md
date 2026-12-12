@@ -36,7 +36,8 @@ itu perlindungan crash sentuhan di Android.
 ## Tes
 
 ```sh
-cargo test          # 49+ tes, termasuk sweep PCG 200 seed
+cargo test          # 54 tes; sweep PCG 40 seed (debug)
+cargo test --release # sweep PCG penuh 200 seed
 ```
 
 ## vendor/ dan .cargo/config.toml (lokal, tidak ikut repo)

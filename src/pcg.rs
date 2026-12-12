@@ -1,4 +1,5 @@
-// Dunia PCG 500x500 tile (1 tile = 10 m, 5x5 km) meniru pola
+// Dunia PCG 1000x1000 tile (1 tile = 1 m, 1x1 km = skala 1:2 dari
+// daerah asli 2x2 km) meniru pola
 // referensi Kampus 4 UNG (map-reference/analisis-pola.md): jalan
 // spine timur-barat melengkung lewat hub kampus, jalan utara-selatan
 // di barat, timur-barat di utara, grid permukiman miring ~15 derajat,
@@ -11,8 +12,8 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-pub(crate) const WORLD_TILES: i32 = 500; // 5 km / 10 m
-pub(crate) const WORLD_HALF: i32 = WORLD_TILES / 2; // tile -250..250
+pub(crate) const WORLD_TILES: i32 = 1000; // 1 km game = 2 km asli (1:2)
+pub(crate) const WORLD_HALF: i32 = WORLD_TILES / 2; // tile -500..500
 pub(crate) const DEFAULT_SEED: u64 = 20261212;
 
 // jenis tile (byte grid)
@@ -35,7 +36,50 @@ pub(crate) struct Building {
     pub(crate) x: i32, pub(crate) y: i32, // tile kiri-atas
     pub(crate) w: i32, pub(crate) h: i32,
     pub(crate) kind: u8, // TK_HOUSE / TK_LANDMARK / TK_CAMPUS
+    // gaya visual deterministik (Fase 2): rumah 0..12 (palet dinding
+    // x bentuk atap; 10-11 gudang), masjid 0..3 warna kubah,
+    // kampus 0..3 aksen. Diturunkan dari hash koordinat, bukan RNG
+    // layout, supaya menambah gaya tidak mengacak dunia.
     pub(crate) variant: u8,
+    // tinggi meter game untuk ekstrusi mesh Fase 3 (dinding + atap
+    // terpisah): rumah dinding 2,3-2,7 atap 1,3-1,9; gudang
+    // 2,6-3,0/0,8-1,1; masjid 3,2-3,8/kubah 2,2; kampus
+    // 3,8-4,4 (utama 6,4 dua lantai)/0,5. Orang 1,7, pintu 2.
+    pub(crate) wall_h: f32,
+    pub(crate) roof_h: f32,
+}
+
+// gaya + tinggi bangunan dari hash koordinat+jenis (procedural-gen:
+// child-stream dekorasi terpisah dari layout). Murni + dites.
+pub(crate) fn building_style(x: i32, y: i32, kind: u8, given: u8)
+    -> (u8, f32, f32) {
+    // finalizer SplitMix: hash koordinat mentah berkorelasi paritas
+    // (varian hanya genap), dicampur supaya sebaran gaya rata
+    let mut h = crate::hash2(x.wrapping_mul(3) + kind as i32,
+                             y.wrapping_mul(5)) as u64;
+    h = (h ^ (h >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    let h = ((h ^ (h >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB)
+        >> 32) as u32;
+    match kind {
+        TK_LANDMARK => ((h % 3) as u8, 3.2 + (h / 3 % 4) as f32 * 0.2, 2.2),
+        TK_CAMPUS => {
+            // variant pemberian = aksen gedung hub; gedung utama
+            // (variant 0, footprint terbesar) dua lantai
+            let wall = if given == 0 { 6.4 }
+                else { 3.8 + (h % 3) as f32 * 0.3 };
+            (given % 3, wall, 0.5)
+        }
+        _ => {
+            let variant = (h % 12) as u8;
+            if variant >= 10 { // gudang: dinding tinggi, atap seng landai
+                (variant, 2.6 + (h / 12 % 3) as f32 * 0.2,
+                 0.8 + (h / 36 % 3) as f32 * 0.15)
+            } else {
+                (variant, 2.3 + (h / 12 % 5) as f32 * 0.1,
+                 1.3 + (h / 60 % 5) as f32 * 0.15)
+            }
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -56,7 +100,7 @@ pub(crate) struct PcgWorld {
     pub(crate) nodes: Vec<(i32, i32, i32)>, // x, y, radius node desa
     pub(crate) stats: PcgStats,
     pub(crate) reachable_ok: bool,
-    // bitset flood-fill terakhir dari spawn (~31 KB): tile tujuan
+    // bitset flood-fill terakhir dari spawn (~0,13 MB): tile tujuan
     // fast travel/quest/spawn slime wajib terhubung jalan kaki ke
     // spawn, bukan cuma bisa diinjak (kantong tertutup rumah/pohon
     // membuat pemain tiba di tempat yang tidak bisa ditinggalkan)
@@ -125,36 +169,44 @@ impl PcgWorld {
             h ^= b as u64;
             h = h.wrapping_mul(0x0000_0100_0000_01b3);
         }
+        // gaya + tinggi bangunan ikut hash: seed sama = tampang sama
+        for b in &self.buildings {
+            h ^= (b.variant as u64) << 8
+                ^ (b.wall_h * 100.0) as u64
+                ^ ((b.roof_h * 100.0) as u64) << 16;
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
         h
     }
 }
 
-// value-noise kasar: sampel lattice tiap 4 tile, bilinear per tile.
-// Field elevasi & kelembapan seed terpisah (tidak berkorelasi).
-fn noise_field(rng: &mut SplitMix64, cell: i32) -> Vec<f32> {
-    let n = (WORLD_TILES / cell + 2) as usize;
-    let mut lat = vec![0.0f32; n * n];
-    for v in lat.iter_mut() { *v = rng.f32(); }
-    // prahitung interpolasi per kolom/baris: loop tile tinggal campur
-    let axis = |g: i32| {
-        let f = g as f32 / cell as f32;
-        let i0 = f.floor() as usize;
-        let t = f - i0 as f32;
-        (i0.min(n - 2), t * t * (3.0 - 2.0 * t))
-    };
-    let cols: Vec<(usize, f32)> = (0..WORLD_TILES).map(axis).collect();
-    let rows: Vec<(usize, f32)> = (0..WORLD_TILES).map(axis).collect();
-    let mut out = vec![0.0f32; (WORLD_TILES * WORLD_TILES) as usize];
-    for (gy, &(y0, sy)) in rows.iter().enumerate() {
-        let (r0, r1) = (y0 * n, (y0 + 1) * n);
-        let base = gy * WORLD_TILES as usize;
-        for (gx, &(x0, sx)) in cols.iter().enumerate() {
-            let top = lat[r0 + x0] * (1.0 - sx) + lat[r0 + x0 + 1] * sx;
-            let bot = lat[r1 + x0] * (1.0 - sx) + lat[r1 + x0 + 1] * sx;
-            out[base + gx] = top * (1.0 - sy) + bot * sy;
-        }
+// value-noise bilinear: kisi hash kecil (sel 100-180 m -> kisi
+// <12x12) + sumbu interpolasi prahitung 1000 posisi, dievaluasi
+// per tile tanpa menyimpan field f32 1000x1000 (4 MB/oktaf).
+struct Noise { lat: Vec<f32>, n: usize, axis: Vec<(usize, f32)> }
+impl Noise {
+    fn new(seed: u64, cell: f32) -> Noise {
+        let n = (WORLD_TILES as f32 / cell).ceil() as usize + 2;
+        let mut rng = SplitMix64::new(seed);
+        let lat = (0..n * n).map(|_| rng.f32()).collect();
+        let axis = (0..WORLD_TILES).map(|g| {
+            let f = g as f32 / cell;
+            let i0 = (f.floor() as usize).min(n - 2);
+            let t = f - i0 as f32;
+            (i0, t * t * (3.0 - 2.0 * t))
+        }).collect();
+        Noise { lat, n, axis }
     }
-    out
+    fn at(&self, x: i32, y: i32) -> f32 {
+        let (x0, sx) = self.axis[(x + WORLD_HALF) as usize];
+        let (y0, sy) = self.axis[(y + WORLD_HALF) as usize];
+        let (r0, r1) = (y0 * self.n, (y0 + 1) * self.n);
+        let top = self.lat[r0 + x0] * (1.0 - sx)
+            + self.lat[r0 + x0 + 1] * sx;
+        let bot = self.lat[r1 + x0] * (1.0 - sx)
+            + self.lat[r1 + x0 + 1] * sx;
+        top * (1.0 - sy) + bot * sy
+    }
 }
 
 const TILT: f32 = 0.2618; // grid permukiman miring ~15 derajat
@@ -187,12 +239,12 @@ fn walk_road(w: &mut PcgWorld, rng: &mut SplitMix64, from: (f32, f32),
     // batas langkah menurut jarak (~2x garis lurus): walker yang
     // mengorbit target tidak menstempel spiral jalan tanpa henti
     let dist0 = ((to.0 - from.0).powi(2) + (to.1 - from.1).powi(2)).sqrt();
-    let max_steps = (dist0 / 1.4 * 2.0) as usize + 60;
+    let max_steps = (dist0 * 2.0) as usize + 100; // langkah 1 m
     for _ in 0..max_steps {
         stamp(w, x, y, width, kind);
         let (dx, dy) = (to.0 - x, to.1 - y);
         let dist = (dx * dx + dy * dy).sqrt();
-        if dist < 3.0 { break; }
+        if dist < 2.0 { break; }
         let want = dy.atan2(dx);
         // bias ke arah grid miring terdekat (kelipatan 45 + 15 derajat)
         let step = std::f32::consts::FRAC_PI_4;
@@ -200,7 +252,7 @@ fn walk_road(w: &mut PcgWorld, rng: &mut SplitMix64, from: (f32, f32),
         // dekat target bias grid dilepas bertahap ke arah target
         // asli: snap murni di dekat target membuat heading berbalik
         // dan walker mengelilingi target sambil menstempel spiral
-        let near = (1.0 - dist / 48.0).clamp(0.0, 1.0);
+        let near = (1.0 - dist / 60.0).clamp(0.0, 1.0);
         let mut diff = want - snapped;
         while diff > std::f32::consts::PI { diff -= std::f32::consts::TAU; }
         while diff < -std::f32::consts::PI { diff += std::f32::consts::TAU; }
@@ -208,12 +260,13 @@ fn walk_road(w: &mut PcgWorld, rng: &mut SplitMix64, from: (f32, f32),
         let mut diff = desired - heading;
         while diff > std::f32::consts::PI { diff -= std::f32::consts::TAU; }
         while diff < -std::f32::consts::PI { diff += std::f32::consts::TAU; }
-        heading += diff.clamp(-0.10, 0.10)
-            + (rng.f32() - 0.5) * wobble * (1.0 - near * 0.7);
-        x += heading.cos() * 1.4;
-        y += heading.sin() * 1.4;
-        x = x.clamp(-246.0, 246.0);
-        y = y.clamp(-246.0, 246.0);
+        // langkah 1 m (skala 1:2): belokan halus, jalan tidak bergerigi
+        heading += diff.clamp(-0.02, 0.02)
+            + (rng.f32() - 0.5) * wobble * 0.15 * (1.0 - near * 0.7);
+        x += heading.cos();
+        y += heading.sin();
+        x = x.clamp(-495.0, 495.0);
+        y = y.clamp(-495.0, 495.0);
     }
     stamp(w, to.0, to.1, width, kind);
 }
@@ -237,126 +290,150 @@ pub(crate) fn generate(seed: u64) -> PcgWorld {
     // ---- field biome: elevasi naik ke timur (bukit/hutan inferensi),
     // kelembapan menentukan hutan; selatan ladang. Palet 5 biome lama:
     // 0 rumput, 1 hutan, 2 kering/ladang, 3 puncak berkabut, 4 gunung.
-    let elev_n = noise_field(&mut rng_field, 28);
-    let moist_n = noise_field(&mut rng_field, 36);
-    let field_n = noise_field(&mut rng_field, 20);
+    let elev_n = Noise::new(rng_field.next_u64(), 140.0);
+    let moist_n = Noise::new(rng_field.next_u64(), 180.0);
+    let field_n = Noise::new(rng_field.next_u64(), 100.0);
+    let east_col: Vec<f32> = (0..WORLD_TILES)
+        .map(|gx| (gx as f32 / WORLD_TILES as f32).powf(1.6)).collect();
     for gy in 0..WORLD_TILES {
         for gx in 0..WORLD_TILES {
             let i = (gy * WORLD_TILES + gx) as usize;
             let (tx, ty) = (gx - WORLD_HALF, gy - WORLD_HALF);
-            let east = (gx as f32 / WORLD_TILES as f32).powf(1.6);
+            let east = east_col[gx as usize];
             let d2 = tx * tx + ty * ty;
-            let hub_flat = if d2 > 8100 { 1.0 }
-                else { ((d2 as f32).sqrt() / 90.0).clamp(0.25, 1.0) };
-            let elev = (elev_n[i] * 0.52 + east * 0.46)
-                * hub_flat;
-            let moist = moist_n[i] + if ty > 60 { 0.08 } else { 0.0 };
+            let hub_flat = if d2 > 175 * 175 { 1.0 }
+                else { ((d2 as f32).sqrt() / 175.0).clamp(0.25, 1.0) };
+            // field hanya dipakai selatan: hemat sepertiga noise
+            let (elev_v, moist_v, field_v) = (elev_n.at(tx, ty),
+                moist_n.at(tx, ty),
+                if ty > 175 { field_n.at(tx, ty) } else { 0.0 });
+            let elev = (elev_v * 0.52 + east * 0.46) * hub_flat;
+            let moist = moist_v + if ty > 125 { 0.08 } else { 0.0 };
             w.biome[i] = if elev > 0.92 { 3 }
                 else if elev > 0.74 { 4 }
                 else if moist > 0.60 && elev > 0.30 { 1 }
-                else if ty > 90 && field_n[i] > 0.42 { 2 }
+                else if ty > 225 && field_v > 0.42 { 2 }
                 else { 0 };
-            if ty > 70 && field_n[i] > 0.46 && elev < 0.7 {
+            if ty > 175 && field_v > 0.54 && elev < 0.7 {
                 w.tiles[i] = TK_FIELD; // sawah/ladang selatan
             }
-            if elev > 0.97 && moist_n[i] > 0.35 {
+            if elev > 0.97 && moist_v > 0.35 {
                 w.tiles[i] = TK_ROCK; // singkapan batu bukit timur
             }
         }
     }
 
-    // ---- sungai random-walk utara->selatan di barat-tengah hub,
-    // lebar 2-3 tile; jalan yang menyeberang jadi jembatan.
+    // ---- air referensi 2x2 km diskala 1:2: drainase utara-selatan
+    // di barat (x~-390 m, lebar ~3 m) + anak sungai timur-barat di
+    // selatan kampus (y~+330 m, lebar ~5 m); jalan menyeberang = jembatan.
     {
-        let base_x = rng_road.range_i32(-95, -55) as f32;
+        // drainase barat: berkelok halus utara -> selatan
+        let base_x = -390.0 + rng_road.range_i32(-30, 31) as f32;
         let mut x = base_x;
-        let mut heading = std::f32::consts::FRAC_PI_2;
-        let mut y = -248.0f32;
-        while y < 248.0 {
-            stamp(&mut w, x, y, 1.3, TK_WATER);
-            // berkelok: tarik halus ke garis tengah bergelombang
-            let target_x = base_x + (y * 0.018).sin() * 30.0;
-            heading += (rng_road.f32() - 0.5) * 0.22 + (target_x - x) * 0.0016;
-            heading = heading.clamp(0.85, 2.3);
-            x += heading.cos() * 1.6;
-            y += heading.sin().abs() * 1.6 + 0.4;
-            x = x.clamp(-180.0, 30.0);
+        let mut y = -495.0f32;
+        while y < 495.0 {
+            stamp(&mut w, x, y, 1.5, TK_WATER);
+            let target_x = base_x + (y * 0.0032).sin() * 45.0;
+            x += (target_x - x) * 0.02 + (rng_road.f32() - 0.5) * 0.5;
+            y += 2.0;
         }
-        // anak sungai dari bukit timur menuju sungai utama (dua segmen)
-        walk_road(&mut w, &mut rng_road, (235.0, -130.0), (70.0, -95.0), 0.7, TK_WATER, 0.16);
-        walk_road(&mut w, &mut rng_road, (70.0, -95.0), (base_x - 55.0, -20.0), 0.7, TK_WATER, 0.16);
+        // anak sungai selatan: timur-barat berkelok di y~+65,
+        // dari bukit timur menuju drainase barat
+        let base_y = 330.0 + rng_road.range_i32(-20, 21) as f32;
+        let mut y = base_y;
+        let mut x = 495.0f32;
+        while x > -495.0 {
+            stamp(&mut w, x, y, 2.5, TK_WATER);
+            let target_y = base_y + (x * 0.004).sin() * 30.0;
+            y += (target_y - y) * 0.02 + (rng_road.f32() - 0.5) * 0.5;
+            x -= 2.0;
+        }
     }
     // irigasi lurus di zona ladang selatan (saluran referensi 11 km)
     for k in 0..7 {
-        let ty = 105 + k * 21 + rng_road.range_i32(-4, 5);
-        for tx in -240..150 {
+        let ty = 260 + k * 33 + rng_road.range_i32(-5, 6);
+        for tx in -480..300 {
             if w.tile(tx, ty) == TK_FIELD {
-                w.set(tx, ty, TK_WATER);
+                w.set(tx, ty, TK_WATER); // saluran 1 m (1:2)
             }
         }
     }
     for k in 0..5 {
-        let tx = -190 + k * 55 + rng_road.range_i32(-6, 7);
-        for ty in 95..245 {
+        let tx = -380 + k * 110 + rng_road.range_i32(-10, 11);
+        for ty in 190..490 {
             if w.tile(tx, ty) == TK_FIELD {
                 w.set(tx, ty, TK_WATER);
             }
         }
     }
 
-    // ---- node desa: 14 titik, bias barat/barat laut, timur laut
-    // kosong; 2 node tenggara renggang (kuadran TS referensi).
+    // ---- node desa: 14 titik cincin mengelilingi hub seperti
+    // permukiman 2x2 km nyata (jalan residensial di semua arah,
+    // lebih padat selatan/barat + klaster tenggara, timur laut
+    // jarang); timur jauh tetap zona tempur bukit.
     let mut attempts = 0;
-    while w.nodes.len() < 14 && attempts < 4000 {
+    while w.nodes.len() < 14 && attempts < 6000 {
         attempts += 1;
-        let se = w.nodes.len() >= 12;
-        let (x, y) = if se {
-            (rng_node.range_i32(50, 165), rng_node.range_i32(45, 185))
-        } else {
-            // bias barat: x condong negatif, y condong utara
-            let x = -235 + (rng_node.f32().powf(1.35) * 300.0) as i32;
-            let y = -235 + (rng_node.f32().powf(1.2) * 400.0) as i32;
-            (x, y)
-        };
-        if x > 45 && y < -35 { continue; } // timur laut kosong
-        if x * x + y * y < 85 * 85 { continue; } // kampus lahan terbuka
-        if w.nodes.iter().any(|&(nx, ny, _)| (nx - x).pow(2) + (ny - y).pow(2) < 52 * 52) {
+        let ang = rng_node.f32() * std::f32::consts::TAU;
+        let rad = 150.0 + rng_node.f32().powf(0.8) * 310.0; // meter game dari hub
+        let (x, y) = ((ang.cos() * rad) as i32, (ang.sin() * rad) as i32);
+        // timur laut jarang (referensi: kuadran TU hampir kosong)
+        if x > 110 && y < -110 && !rng_node.chance(0.18) { continue; }
+        // timur jauh = bukit zona tempur, bukan permukiman
+        if x > 350 && y < 60 { continue; }
+        if w.nodes.iter().any(|&(nx, ny, _)| (nx - x).pow(2) + (ny - y).pow(2) < 115 * 115) {
             continue;
         }
-        let r = rng_node.range_i32(17, 33);
+        let r = rng_node.range_i32(45, 86); // radius desa meter game
         w.nodes.push((x, y, r));
     }
 
-    // ---- jalan utama (referensi: spine Habibie T-B lewat kampus,
-    // Kasmat Lahay U-S barat, Zainal Umar Sidiki T-B utara)
-    let spine_y = 10.0;
-    let (sy_w, sy_e) = (rng_road.range_i32(-14, 15) as f32,
-                        rng_road.range_i32(-20, 21) as f32);
-    walk_road(&mut w, &mut rng_road, (-248.0, spine_y + sy_w),
-        (0.0, spine_y), 1.6, TK_ROAD, 0.05);
-    walk_road(&mut w, &mut rng_road, (0.0, spine_y),
-        (248.0, spine_y + sy_e), 1.6, TK_ROAD, 0.05);
-    let west_x = -150.0 + rng_road.range_i32(-25, 26) as f32;
-    walk_road(&mut w, &mut rng_road, (west_x, -248.0), (west_x + 8.0, spine_y), 1.4, TK_ROAD, 0.05);
-    walk_road(&mut w, &mut rng_road, (west_x + 8.0, spine_y), (west_x - 6.0, 248.0), 1.4, TK_ROAD, 0.05);
-    let north_y = -155.0 + rng_road.range_i32(-25, 26) as f32;
-    walk_road(&mut w, &mut rng_road, (-248.0, north_y), (west_x, north_y + 6.0), 1.4, TK_ROAD, 0.05);
-    let ny_e = rng_road.range_i32(-16, 17) as f32;
-    walk_road(&mut w, &mut rng_road, (west_x, north_y + 6.0),
-        (215.0, north_y + ny_e), 1.4, TK_ROAD, 0.05);
+    // ---- jalan utama meniru geometri 2x2 km: spine Habibie
+    // kurva-S (barat y~+9, lewat selatan hub, menurun ke tenggara
+    // y~+30, lalu naik ke timur laut), Kasmat Lahay diagonal
+    // barat-laut -> tenggara menyatu spine di barat daya hub,
+    // Zainal Umar Sidiki timur-barat di utara.
+    let spine_y = 50.0; // spine lewat selatan hub kampus
+    let spine_pts: [(f32, f32); 8] = [
+        (-495.0, 10.0), (-240.0, 28.0), (-110.0, 43.0), (-20.0, 50.0),
+        (85.0, 50.0), (170.0, 75.0), (290.0, 5.0), (495.0, -90.0),
+    ];
+    for seg in spine_pts.windows(2) {
+        // radius stempel 1,6 m = jalan utama ~3-3,5 m lebar (1:2)
+        walk_road(&mut w, &mut rng_road, seg[0], seg[1], 1.6, TK_ROAD, 0.04);
+    }
+    let west_x = -165.0; // titik temu Kasmat-spine barat daya hub
+    walk_road(&mut w, &mut rng_road, (-335.0, -495.0), (-235.0, -180.0), 1.3, TK_ROAD, 0.04);
+    walk_road(&mut w, &mut rng_road, (-235.0, -180.0), (west_x, spine_y), 1.3, TK_ROAD, 0.04);
+    walk_road(&mut w, &mut rng_road, (west_x, spine_y), (-75.0, 240.0), 1.3, TK_ROAD, 0.04);
+    walk_road(&mut w, &mut rng_road, (-75.0, 240.0), (-35.0, 495.0), 1.3, TK_ROAD, 0.04);
+    let north_y = -275.0 + rng_road.range_i32(-28, 29) as f32;
+    walk_road(&mut w, &mut rng_road, (-495.0, north_y), (-235.0, north_y + 15.0), 1.3, TK_ROAD, 0.04);
+    walk_road(&mut w, &mut rng_road, (-235.0, north_y + 15.0),
+        (430.0, north_y - 20.0), 1.3, TK_ROAD, 0.04);
+    // y spine aproksimasi per x untuk target jalan desa/rumah tepi
+    let spine_at = |x: i32| -> f32 {
+        match x {
+            i32::MIN..=-110 => 35.0,
+            -109..=85 => 50.0,
+            86..=200 => 70.0,
+            201..=320 => 10.0,
+            _ => -55.0,
+        }
+    };
 
     // jalan desa: node -> titik terdekat di spine/jalan barat/utara
-    // (aproksimasi garis), lebar 1-2 tile.
+    // (aproksimasi garis), lebar ~2 m.
     let nodes = w.nodes.clone();
     for &(nx, ny, _) in &nodes {
-        let cands = [(nx as f32, spine_y), (west_x, ny as f32), (nx as f32, north_y)];
+        let cands = [(nx as f32, spine_at(nx)), (west_x, ny as f32), (nx as f32, north_y)];
         let target = cands.iter().copied()
             .min_by_key(|&(cx, cy)| ((cx - nx as f32).powi(2) + (cy - ny as f32).powi(2)) as i32)
-            .unwrap_or((0.0, spine_y));
+            .unwrap_or((0.0, spine_at(nx)));
         walk_road(&mut w, &mut rng_road, (nx as f32, ny as f32), target, 1.0, TK_PATH, 0.09);
     }
 
-    // gang internal node: grid miring 15 derajat, spasi ~7 tile
+    // gang internal node: grid miring 15 derajat, spasi 14/28 m, lebar 2 m
     let (cos_t, sin_t) = (TILT.cos(), TILT.sin());
     for &(nx, ny, r) in &nodes {
         for ty in ny - r..=ny + r {
@@ -365,7 +442,9 @@ pub(crate) fn generate(seed: u64) -> PcgWorld {
                 if dx * dx + dy * dy > (r as f32).powi(2) { continue; }
                 let u = dx * cos_t + dy * sin_t;
                 let v = -dx * sin_t + dy * cos_t;
-                if u.rem_euclid(7.0) < 1.0 || v.rem_euclid(14.0) < 1.0 {
+                let (um, vm) = (u - (u / 14.0).floor() * 14.0,
+                                v - (v / 28.0).floor() * 28.0);
+                if um < 2.0 || vm < 2.0 {
                     let cur = w.tile(tx, ty);
                     if cur == TK_GRASS || cur == TK_FIELD {
                         w.set(tx, ty, TK_PATH);
@@ -376,31 +455,32 @@ pub(crate) fn generate(seed: u64) -> PcgWorld {
     }
 
     // ---- landmark masjid per klaster besar + rumah-rumah.
-    // Footprint median referensi 165 m2 ~ 1,3 tile: mayoritas 1x1,
-    // sebagian 2x1/1x2/2x2, jarang 3x2. Densitas jatuh dari pusat
-    // node; rumah menempel gang/jalan seperti permukiman nyata.
+    // Footprint rumah 4-6 x 4-5 m (1:2 dari 8-12 m asli),
+    // masjid 14x10 m. Densitas jatuh dari
+    // pusat node; rumah menempel gang/jalan seperti permukiman.
     for &(nx, ny, r) in &nodes {
-        if r >= 23 {
+        if r >= 68 {
             // pusat node bisa di sungai/jalan utama/batu: coba offset
             // di sekitar pusat sebelum menyerah, landmark tidak boleh
             // berdiri di air atau memutus jalan utama (place_building
             // menolak tile itu untuk landmark) dan tidak boleh hilang
             // diam-diam di batu bukit
             let mut placed: Option<(i32, i32)> = None;
-            for (ox, oy) in [(0, 0), (-4, 0), (4, 0), (0, -4), (0, 4),
-                             (-4, -4), (4, -4), (-4, 4), (4, 4),
-                             (-7, 0), (7, 0), (0, -7), (0, 7),
-                             (-7, -7), (7, 7)] {
-                if place_building(&mut w, nx - 1 + ox, ny - 1 + oy,
-                                  3, 3, TK_LANDMARK, 0, true) {
+            for (ox, oy) in [(0, 0), (-22, 0), (22, 0), (0, -22), (0, 22),
+                             (-22, -22), (22, -22), (-22, 22), (22, 22),
+                             (-40, 0), (40, 0), (0, -40), (0, 40),
+                             (-40, -40), (40, 40)] {
+                if place_building(&mut w, nx - 7 + ox, ny - 5 + oy,
+                                  14, 10, TK_LANDMARK, 0, true) {
                     placed = Some((nx + ox, ny + oy));
                     break;
                 }
             }
             if let Some((cx, cy)) = placed {
-                for dy in -3i32..=3 {
-                    for dx in -3i32..=3 {
-                        if dx.abs() == 3i32 || dy.abs() == 3i32 {
+                // halaman masjid: cincin gang di luar footprint
+                for dy in -7i32..=7 {
+                    for dx in -9i32..=9 {
+                        if dx.abs() == 9i32 || dy.abs() == 7i32 {
                             let cur = w.tile(cx + dx, cy + dy);
                             if cur == TK_GRASS || cur == TK_FIELD {
                                 w.set(cx + dx, cy + dy, TK_PATH);
@@ -410,37 +490,45 @@ pub(crate) fn generate(seed: u64) -> PcgWorld {
                 }
             }
         }
-        let tries = (r * r * 17 / 20) as usize;
+        let tries = (r * r / 5) as usize; // densitas sama di area 1/4
         for _ in 0..tries {
             let a = rng_house.f32() * std::f32::consts::TAU;
             let d = (rng_house.f32().powf(0.65)) * r as f32;
             let (hx, hy) = (nx + (a.cos() * d) as i32, ny + (a.sin() * d) as i32);
-            let falloff = 1.0 - d / (r as f32 + 6.0);
+            let falloff = 1.0 - d / (r as f32 + 12.0);
             if !rng_house.chance(0.25 + falloff * 0.75) { continue; }
+            // footprint rumah meter game (1:2): lebar 4-6, dalam 4-5
             let (bw, bh) = match rng_house.below(100) {
-                0..=54 => (1, 1),
-                55..=74 => (2, 1),
-                75..=89 => (1, 2),
-                90..=96 => (2, 2),
-                _ => (3, 2),
+                0..=24 => (4, 4),
+                25..=54 => (5, 4),
+                55..=74 => (5, 5),
+                75..=89 => (6, 5),
+                _ => (6, 5),
             };
-            // bonus menempel jalan/gang; jauh dari jalan jarang lolos
-            let near_road = (-2..=2).any(|dy| (-2..=2).any(|dx| {
-                matches!(w.tile(hx + dx, hy + dy), TK_PATH | TK_ROAD)
-            }));
+            // bonus menempel jalan/gang (dalam 2 m dari footprint);
+            // jauh dari jalan jarang lolos
+            let near_road = (hy - 2..hy + bh + 2).any(|ty| {
+                (hx - 2..hx + bw + 2).any(|tx| {
+                    matches!(w.tile(tx, ty), TK_PATH | TK_ROAD)
+                })
+            });
             if !near_road && !rng_house.chance(0.18) { continue; }
             let variant = rng_house.below(3) as u8;
             place_building(&mut w, hx, hy, bw, bh, TK_HOUSE, variant, false);
         }
     }
     // rumah renggang sepanjang spine di luar node (permukiman tepi jalan)
-    for _ in 0..260 {
-        let hx = rng_house.range_i32(-240, 120);
-        let hy = spine_y as i32 + rng_house.range_i32(-9, 10);
-        if hx * hx + hy * hy < 70 * 70 { continue; }
-        if (-2..=2).any(|dy| matches!(w.tile(hx, hy + dy), TK_ROAD)) {
+    for _ in 0..900 {
+        let hx = rng_house.range_i32(-480, 240);
+        let hy = spine_at(hx) as i32 + rng_house.range_i32(-22, 23);
+        if hx * hx + hy * hy < 150 * 150 { continue; } // lahan kampus
+        let (bw, bh) = (rng_house.range_i32(4, 7), rng_house.range_i32(4, 6));
+        let near_road = (hy - 2..hy + bh + 2).any(|ty| {
+            (hx - 2..hx + bw + 2).any(|tx| w.tile(tx, ty) == TK_ROAD)
+        });
+        if near_road {
             let variant = rng_house.below(3) as u8;
-            place_building(&mut w, hx, hy, 1, 1, TK_HOUSE, variant, false);
+            place_building(&mut w, hx, hy, bw, bh, TK_HOUSE, variant, false);
         }
     }
 
@@ -450,13 +538,15 @@ pub(crate) fn generate(seed: u64) -> PcgWorld {
         for tx in -WORLD_HALF..WORLD_HALF {
             let i = ((ty + WORLD_HALF) * WORLD_TILES + tx + WORLD_HALF) as usize;
             if w.tiles[i] != TK_GRASS { continue; }
-            if tx * tx + ty * ty < 55 * 55 { continue; } // lahan kampus terbuka
+            if tx * tx + ty * ty < 110 * 110 { continue; } // lahan kampus terbuka
+            // per 10000 m2: batang pohon solid, kanopi 6-10 m
+            // digambar tumpang tindih; hutan ~1 pohon/11 m
             let density = match w.biome[i] {
-                1 => 17, 4 => 9, 3 => 4, 2 => 2, _ => 5,
+                1 => 140, 4 => 70, 3 => 25, 2 => 5, _ => 25,
             };
             let mut h = seed ^ ((tx as u64) << 32) ^ (ty as u32 as u64);
             h = (h ^ (h >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-            let h = (h ^ (h >> 27)) % 100;
+            let h = (h ^ (h >> 27)) % 10_000;
             if h < density { w.tiles[i] = TK_TREE; }
         }
     }
@@ -468,7 +558,7 @@ pub(crate) fn generate(seed: u64) -> PcgWorld {
     // tenggara, sumur, pagar dengan celah jalan.
     stamp_hub(&mut w);
 
-    // perbatasan dunia: cincin batu 2 tile
+    // perbatasan dunia: cincin batu 2 m
     for t in -WORLD_HALF..WORLD_HALF {
         for k in 0..2 {
             w.set(t, -WORLD_HALF + k, TK_ROCK);
@@ -485,6 +575,7 @@ pub(crate) fn generate(seed: u64) -> PcgWorld {
     // sungai/pohon/rumah lain walau pusat nodenya terjangkau, dan
     // pemain yang fast-travel masuk kantong itu keluar ke tempat
     // yang tidak bisa ditinggalkan jalan kaki.
+    let mut clean_seen: Option<Vec<bool>> = None;
     for iter in 0..4 {
         let seen = flood(&w, crate::SPAWN_TILE);
         let bad: Vec<(i32, i32, i32)> = nodes.iter().copied()
@@ -492,7 +583,7 @@ pub(crate) fn generate(seed: u64) -> PcgWorld {
             .collect();
         let bad_exits: Vec<Building> = w.buildings.iter().copied()
             .filter(|b| {
-                let (ex, ey) = make_interior(seed, *b, &w).exit_outside;
+                let (ex, ey) = exit_outside(&w, b);
                 !idx(ex, ey).map_or(false, |i| seen[i])
             })
             .collect();
@@ -504,7 +595,9 @@ pub(crate) fn generate(seed: u64) -> PcgWorld {
             .filter(|b| !door_enterable(&w, &seen, b))
             .collect();
         if bad.is_empty() && bad_exits.is_empty() && bad_doors.is_empty() {
-            w.reachable_ok = true; break;
+            w.reachable_ok = true;
+            clean_seen = Some(seen); // flood bersih dipakai ulang
+            break;
         }
         for (nx, ny, nr) in bad {
             if iter < 2 {
@@ -515,7 +608,7 @@ pub(crate) fn generate(seed: u64) -> PcgWorld {
                     seed ^ (nx as u64) << 16 ^ ny as u32 as u64
                     ^ (iter as u64) << 40);
                 let target = if iter == 0 {
-                    (nx as f32, spine_y)
+                    (nx as f32, spine_at(nx))
                 } else { (west_x, ny as f32) };
                 walk_road(&mut w, &mut rng_fix, (nx as f32, ny as f32),
                     target, 1.2, TK_PATH, 0.03);
@@ -535,7 +628,7 @@ pub(crate) fn generate(seed: u64) -> PcgWorld {
         }
         for b in bad_exits {
             if !w.buildings.contains(&b) { continue; }
-            let exit = make_interior(seed, b, &w).exit_outside;
+            let exit = exit_outside(&w, &b);
             carve_to_seen(&mut w, &seen, exit, Some(&b));
         }
         for b in bad_doors {
@@ -565,11 +658,11 @@ pub(crate) fn generate(seed: u64) -> PcgWorld {
     // flood terakhir: verdict reachable_ok + bitset untuk query
     // tujuan fast travel/quest/spawn selama permainan
     {
-        let seen = flood(&w, crate::SPAWN_TILE);
+        let seen = clean_seen.unwrap_or_else(|| flood(&w, crate::SPAWN_TILE));
         w.reachable_ok = nodes.iter()
             .all(|&(nx, ny, _)| ring_reachable(&w, &seen, nx, ny))
             && w.buildings.iter().all(|b| {
-                let (ex, ey) = make_interior(seed, *b, &w).exit_outside;
+                let (ex, ey) = exit_outside(&w, b);
                 idx(ex, ey).map_or(false, |i| seen[i])
                     && door_enterable(&w, &seen, b)
             });
@@ -598,7 +691,7 @@ pub(crate) fn generate(seed: u64) -> PcgWorld {
 
 fn place_building(w: &mut PcgWorld, x: i32, y: i32, bw: i32, bh: i32,
                   kind: u8, variant: u8, force: bool) -> bool {
-    // footprint tidak boleh menyentuh cincin batu perbatasan (2 tile):
+    // footprint tidak boleh menyentuh cincin batu perbatasan (2 m):
     // cincin distempel sesudah bangunan dan akan menimpa tile-nya,
     // menyisakan bangunan terdaftar dengan tile batu (invariant
     // tile<->bangunan di sweep) dan pintu yang tidak bisa dimasuki
@@ -637,63 +730,87 @@ fn place_building(w: &mut PcgWorld, x: i32, y: i32, bw: i32, bh: i32,
     }) {
         return false;
     }
-    // jangan menempel rapat bangunan lain di semua sisi (gang napas)
-    if !force && (y - 1..=y + bh).any(|ty| (x - 1..=x + bw).any(|tx| {
-        matches!(w.tile(tx, ty), TK_HOUSE | TK_LANDMARK)
-    })) && bw * bh > 1 {
+    // jangan menempel rapat bangunan lain: celah napas 1 m
+    if !force && (y - 1..y + bh + 1).any(|ty| (x - 1..x + bw + 1).any(|tx| {
+        matches!(w.tile(tx, ty), TK_HOUSE | TK_LANDMARK | TK_CAMPUS)
+    })) {
         return false;
     }
     for ty in y..y + bh {
         for tx in x..x + bw { w.set(tx, ty, kind); }
     }
-    w.buildings.push(Building { x, y, w: bw, h: bh, kind, variant });
+    let (variant, wall_h, roof_h) = building_style(x, y, kind, variant);
+    w.buildings.push(Building { x, y, w: bw, h: bh, kind, variant,
+                                wall_h, roof_h });
     true
 }
 
 fn stamp_hub(w: &mut PcgWorld) {
-    // bersihkan lahan kampus, pelataran + jalan setapak silang
-    for ty in -13..=15 {
-        for tx in -12..=30 {
+    // rumah node bisa menjorok ke lahan kampus: robohkan yang
+    // beririsan sebelum lahan dibersihkan, kalau tidak footprint-nya
+    // tertimpa plaza/jalan (invariant tile<->bangunan rusak)
+    let removed: Vec<Building> = w.buildings.iter().copied()
+        .filter(|b| b.x < 88 && b.x + b.w > -83
+            && b.y < 58 && b.y + b.h > -68).collect();
+    for b in &removed {
+        for ty in b.y..b.y + b.h {
+            for tx in b.x..b.x + b.w { w.set(tx, ty, TK_GRASS); }
+        }
+    }
+    w.buildings.retain(|b| !removed.contains(b));
+    // lahan kampus ~165x120 m (1:2): pelataran + jalan silang,
+    // gedung 16-21 m, masjid kampus 15x11 m, kolam pancing
+    // tenggara ~36x18 m, spine di tepi selatan (y~50).
+    for ty in -65..=55 {
+        for tx in -80..=85 {
             w.set(tx, ty, TK_GRASS);
             if let Some(i) = idx(tx, ty) { w.biome[i] = 0; }
         }
     }
-    for ty in -2..=8 {
-        for tx in -4..=24 {
-            if ty == 0 || tx == 5 || tx == 12 || ty == 8 {
+    // pelataran utama + jalan setapak penghubung gedung
+    for ty in -19..=34 {
+        for tx in -63..=63 {
+            if (-19..=-16).contains(&ty) || (9..=12).contains(&ty)
+                || (-2..=2).contains(&tx) || (-37..=-34).contains(&tx)
+                || (34..=37).contains(&tx) || (31..=34).contains(&ty) {
                 w.set(tx, ty, TK_PLAZA);
             }
         }
     }
-    // spine jalan utama lewat tepi selatan kampus
-    for ty in 9..=11 {
-        for tx in -30..=40 { w.set(tx, ty, TK_ROAD); }
+    // spine jalan utama lewat tepi selatan kampus (lebar 3 m)
+    for ty in 49..=51 {
+        for tx in -80..=85 { w.set(tx, ty, TK_ROAD); }
     }
-    for ty in 8..=11 { w.set(5, ty, TK_PLAZA); } // gerbang kampus
-    // gedung kampus: 3 utama koordinat rumah desa lama + tambahan
+    for ty in 31..=51 { // gerbang kampus: jalan masuk 3 m
+        for tx in -1..=1 { w.set(tx, ty, TK_PLAZA); }
+    }
+    // gedung kampus: 3 utama menghadap pelataran + tambahan
     for (i, &(hx, hy)) in crate::HOUSES.iter().enumerate() {
-        place_building(w, hx, hy, 3, 2, TK_CAMPUS, i as u8, true);
+        place_building(w, hx, hy, 21, 12, TK_CAMPUS, i as u8, true);
     }
-    place_building(w, -9, -9, 6, 3, TK_CAMPUS, 1, true);
-    place_building(w, 20, -9, 6, 3, TK_CAMPUS, 2, true);
-    place_building(w, -9, 3, 4, 3, TK_CAMPUS, 0, true);
-    place_building(w, 24, -3, 4, 3, TK_LANDMARK, 0, true); // masjid kampus
+    place_building(w, -75, -10, 18, 11, TK_CAMPUS, 1, true);
+    place_building(w, 57, -10, 18, 11, TK_CAMPUS, 2, true);
+    place_building(w, -70, 18, 16, 10, TK_CAMPUS, 0, true);
+    place_building(w, 50, 13, 15, 11, TK_LANDMARK, 0, true); // masjid kampus
     // kolam pancing tenggara hub (Ibu Sari: "kolam di tenggara")
-    for ty in 2..=10 {
-        for tx in 15..=27 {
-            let (dx, dy) = ((tx - 21) as f32 / 5.5, (ty - 6) as f32 / 3.4);
+    for ty in 28..=46 {
+        for tx in 28..=68 {
+            let (dx, dy) = ((tx - 48) as f32 / 18.0, (ty - 37) as f32 / 9.0);
             if dx * dx + dy * dy <= 1.0 { w.set(tx, ty, TK_WATER); }
         }
     }
-    // pohon hias kampus + sumur + pagar celah jalan (koordinat lama)
-    for &(tx, ty) in &[(6, -5), (17, -5), (-2, 3), (22, -2), (-6, -6), (28, 7)] {
+    // pohon hias kampus + sumur + pagar celah jalan
+    for &(tx, ty) in &[(13, -23), (40, -23), (-23, 20), (68, -5),
+                       (-48, -23), (75, 30), (-60, 35), (23, 23),
+                       (-15, 16), (15, 16), (-45, 16), (45, 16),
+                       (-15, -9), (15, -9), (-53, -9), (53, -9)] {
         if w.tile(tx, ty) == TK_GRASS { w.set(tx, ty, TK_TREE); }
     }
-    w.set(12, 2, TK_WELL);
-    for &fy in &[-1i32, 3] {
-        for tx in -2..=19 {
+    w.set(18, 18, TK_WELL);
+    for &fy in &[-4i32, 21] {
+        for tx in -48..=48 {
             if w.tile(tx, fy) == TK_GRASS
-                && crate::hash2(tx, fy) % 3 != 0
+                && crate::hash2(tx, fy) % 5 != 0
                 && !crate::NPCS.contains(&(tx, fy)) {
                 w.set(tx, fy, TK_FENCE);
             }
@@ -713,19 +830,26 @@ fn walkable(w: &PcgWorld, tx: i32, ty: i32) -> bool {
 }
 
 fn flood(w: &PcgWorld, from: (i32, i32)) -> Vec<bool> {
-    let walk: Vec<bool> = w.tiles.iter().map(|&t| !matches!(t,
-        TK_WATER | TK_TREE | TK_HOUSE | TK_LANDMARK | TK_CAMPUS
-        | TK_ROCK | TK_FENCE | TK_WELL)).collect();
-    let mut seen = vec![false; walk.len()];
-    let mut stack = vec![from];
-    if let Some(i) = idx(from.0, from.1) { seen[i] = true; }
-    while let Some((x, y)) = stack.pop() {
+    // tanpa salinan grid walkable kedua (4 MB): cek tile langsung;
+    // stack berisi indeks tile, bukan pasangan koordinat
+    let mut seen = vec![false; w.tiles.len()];
+    let mut stack: Vec<i32> = Vec::new();
+    if let Some(i) = idx(from.0, from.1) {
+        seen[i] = true;
+        stack.push(i as i32);
+    }
+    while let Some(i) = stack.pop() {
+        let (x, y) = (i % WORLD_TILES - WORLD_HALF,
+                      i / WORLD_TILES - WORLD_HALF);
         for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
             let (nx, ny) = (x + dx, y + dy);
-            if let Some(i) = idx(nx, ny) {
-                if !seen[i] && walk[i] && !crate::NPCS.contains(&(nx, ny)) {
-                    seen[i] = true;
-                    stack.push((nx, ny));
+            if let Some(ni) = idx(nx, ny) {
+                if !seen[ni] && !matches!(w.tiles[ni],
+                    TK_WATER | TK_TREE | TK_HOUSE | TK_LANDMARK | TK_CAMPUS
+                    | TK_ROCK | TK_FENCE | TK_WELL)
+                    && !crate::NPCS.contains(&(nx, ny)) {
+                    seen[ni] = true;
+                    stack.push(ni as i32);
                 }
             }
         }
@@ -734,7 +858,7 @@ fn flood(w: &PcgWorld, from: (i32, i32)) -> Vec<bool> {
 }
 
 fn ring_reachable(w: &PcgWorld, seen: &[bool], nx: i32, ny: i32) -> bool {
-    (-4..=4).any(|dy| (-4..=4).any(|dx| {
+    (-6..=6).any(|dy| (-6..=6).any(|dx| {
         let (x, y) = (nx + dx, ny + dy);
         walkable(w, x, y) && idx(x, y).map_or(false, |i| seen[i])
     }))
@@ -769,18 +893,19 @@ fn demolish(w: &mut PcgWorld, b: &Building) {
 fn carve_to_seen(w: &mut PcgWorld, seen: &[bool], from: (i32, i32),
                  own: Option<&Building>) {
     use std::cmp::Reverse;
-    use std::collections::BinaryHeap;
-    let n = (WORLD_TILES * WORLD_TILES) as usize;
-    let mut parent = vec![-1i32; n];
-    let mut cost = vec![i32::MAX; n];
+    use std::collections::{BinaryHeap, HashMap};
+    // Dijkstra lokal: peta hash hanya untuk tile yang dijelajahi,
+    // bukan array parent+cost 4M tile (32 MB) per ukiran
+    let mut parent: HashMap<usize, usize> = HashMap::new();
+    let mut cost: HashMap<usize, i32> = HashMap::new();
     let mut heap = BinaryHeap::new();
     let Some(start) = idx(from.0, from.1) else { return };
-    parent[start] = start as i32;
-    cost[start] = 0;
+    parent.insert(start, start);
+    cost.insert(start, 0);
     heap.push(Reverse((0i32, start)));
     let mut goal: Option<usize> = None;
     while let Some(Reverse((c, i))) = heap.pop() {
-        if c != cost[i] { continue; }
+        if cost.get(&i) != Some(&c) { continue; }
         if seen[i] { goal = Some(i); break; }
         let (x, y) = (i as i32 % WORLD_TILES - WORLD_HALF,
                       i as i32 / WORLD_TILES - WORLD_HALF);
@@ -795,10 +920,10 @@ fn carve_to_seen(w: &mut PcgWorld, seen: &[bool], from: (i32, i32),
                 _ if crate::NPCS.contains(&(nx, ny)) => continue,
                 _ => 1,
             };
-            if c + step < cost[ni] {
-                cost[ni] = c + step;
-                parent[ni] = i as i32;
-                heap.push(Reverse((cost[ni], ni)));
+            if c + step < cost.get(&ni).copied().unwrap_or(i32::MAX) {
+                cost.insert(ni, c + step);
+                parent.insert(ni, i);
+                heap.push(Reverse((c + step, ni)));
             }
         }
     }
@@ -807,7 +932,7 @@ fn carve_to_seen(w: &mut PcgWorld, seen: &[bool], from: (i32, i32),
     loop {
         route.push(cur);
         if cur == start { break; }
-        cur = parent[cur] as usize;
+        cur = parent.get(&cur).copied().unwrap_or(start);
     }
     for &i in &route {
         let (tx, ty) = (i as i32 % WORLD_TILES - WORLD_HALF,
@@ -935,7 +1060,7 @@ pub(crate) fn visited_mark(visited: u32, nodes: &[(i32, i32, i32)],
     let mut found = None;
     for (i, &(nx, ny, r)) in nodes.iter().enumerate().take(31) {
         let (dx, dy) = (pos_tile.0 - nx, pos_tile.1 - ny);
-        if dx * dx + dy * dy <= (r + 6) * (r + 6) && out & (1u32 << (i + 1)) == 0 {
+        if dx * dx + dy * dy <= (r + 13) * (r + 13) && out & (1u32 << (i + 1)) == 0 {
             out |= 1u32 << (i + 1);
             found = Some(i);
         }
@@ -949,9 +1074,9 @@ pub(crate) fn can_fast_travel(_visited: u32, dest: usize, in_combat: bool,
     !in_combat && !in_dialog && !inside && dest < 32
 }
 // ongkos perjalanan cepat (rpg pacing): daerah dijelajahi gratis,
-// di luar itu 15 koin + 1 koin per 20 tile jarak. Awal game koin 0
-// dan quest antar membayar 12, jadi lompat ke puncak berkabut
-// (~250 tile = 28 koin) butuh beberapa quest/jualan dulu; akhir
+// di luar itu 15 koin + 1 koin per 100 m jarak (skala 1:2). Awal
+// game koin 0 dan quest antar membayar 12, jadi lompat ke tepi
+// dunia (~500 m = 20 koin) butuh beberapa quest/jualan dulu; akhir
 // game ongkosnya receh dibanding penghasilan quest 14-26.
 pub(crate) fn travel_cost(from: (i32, i32), to: (i32, i32),
                           explored_dest: bool) -> i32 {
@@ -960,7 +1085,7 @@ pub(crate) fn travel_cost(from: (i32, i32), to: (i32, i32),
     if explored_dest || from == to { return 0; }
     let dx = (to.0 - from.0) as f32;
     let dy = (to.1 - from.1) as f32;
-    15 + ((dx * dx + dy * dy).sqrt() / 20.0).ceil() as i32
+    15 + ((dx * dx + dy * dy).sqrt() / 100.0).ceil() as i32
 }
 // tile tiba fast travel: hub = pelataran spawn; node = tile jalan/
 // tanah terjangkau terdekat dari pusat node (cincin membesar).
@@ -969,7 +1094,7 @@ pub(crate) fn arrival_tile(w: &PcgWorld, dest: usize) -> (i32, i32) {
     let Some(&(nx, ny, _)) = w.nodes.get(dest - 1) else {
         return crate::SPAWN_TILE;
     };
-    for r in 0..40i32 {
+    for r in 0..30i32 {
         for dy in -r..=r {
             for dx in -r..=r {
                 if dx.abs().max(dy.abs()) != r { continue; }
@@ -1010,12 +1135,37 @@ impl Interior {
     }
     pub(crate) fn mat_tile(&self) -> (i32, i32) { (self.w / 2, self.h - 2) }
 }
+// tile keluar bangunan: selatan pintu bila terjangkau, else
+// keliling bangunan (deterministik). Tile mati terkepung 4 sisi
+// ditolak: pemain keluar ke kantong 1 tile. Kantong lebih besar
+// diukir gang oleh validasi generate (carve_to_seen).
+fn exit_outside(w: &PcgWorld, b: &Building) -> (i32, i32) {
+    let exit_ok = |x: i32, y: i32| walkable(w, x, y)
+        && [(1, 0), (-1, 0), (0, 1), (0, -1)].iter()
+            .any(|&(dx, dy)| walkable(w, x + dx, y + dy));
+    let mut exit = (door_tile(b).0, b.y + b.h);
+    if !exit_ok(exit.0, exit.1) {
+        'outer: for r in 1..16 {
+            for ty in b.y - r..=b.y + b.h - 1 + r {
+                for tx in b.x - r..=b.x + b.w - 1 + r {
+                    if exit_ok(tx, ty) {
+                        exit = (tx, ty);
+                        break 'outer;
+                    }
+                }
+            }
+        }
+    }
+    exit
+}
 pub(crate) fn door_tile(b: &Building) -> (i32, i32) {
     (b.x + b.w / 2, b.y + b.h - 1) // tengah sisi selatan bangunan
 }
 pub(crate) fn make_interior(seed: u64, b: Building, w: &PcgWorld) -> Interior {
-    let iw = (b.w * 3).clamp(6, 14);
-    let ih = (b.h * 3).clamp(5, 10);
+    // ruangan = footprint meter game apa adanya (rumah 4-6x4-5,
+    // masjid/gedung sampai 21x12), bukan diskala lagi
+    let iw = b.w.clamp(4, 21);
+    let ih = b.h.clamp(4, 12);
     let mut tiles = vec![IN_FLOOR; (iw * ih) as usize];
     for ty in 0..ih {
         for tx in 0..iw {
@@ -1029,85 +1179,69 @@ pub(crate) fn make_interior(seed: u64, b: Building, w: &PcgWorld) -> Interior {
     let mut rng = SplitMix64::new(seed ^ ((b.x as u64) << 32) ^ (b.y as u32 as u64)
         ^ ((b.kind as u64) << 8));
     for tx in 1..iw - 1 {
-        if rng.chance(0.55) { tiles[(iw + tx) as usize] = IN_PROP; }
+        if rng.chance(0.18) { tiles[(iw + tx) as usize] = IN_PROP; }
     }
     for ty in 2..ih - 2 {
-        if rng.chance(0.35) { tiles[(ty * iw + 1) as usize] = IN_PROP; }
-        if rng.chance(0.35) { tiles[(ty * iw + iw - 2) as usize] = IN_PROP; }
+        if rng.chance(0.12) { tiles[(ty * iw + 1) as usize] = IN_PROP; }
+        if rng.chance(0.12) { tiles[(ty * iw + iw - 2) as usize] = IN_PROP; }
     }
     let mat = (iw / 2, ih - 2);
     tiles[(mat.1 * iw + mat.0) as usize] = IN_MAT;
     tiles[((ih - 1) * iw + mat.0) as usize] = IN_MAT; // ambang pintu
-    // tile keluar: selatan pintu bila terjangkau, else keliling
-    // bangunan urutan selatan->timur->barat->utara (deterministik).
-    // Tile mati yang terkepung bangunan di 4 sisi ditolak: pemain
-    // keluar ke kantong 1 tile yang hanya bisa ditinggalkan lewat
-    // pintu lagi atau fast travel. Kantong lebih besar diukir gang
-    // oleh validasi generate (carve_to_seen).
-    let door = door_tile(&b);
-    let exit_ok = |x: i32, y: i32| walkable(w, x, y)
-        && [(1, 0), (-1, 0), (0, 1), (0, -1)].iter()
-            .any(|&(dx, dy)| walkable(w, x + dx, y + dy));
-    let mut exit = (door.0, b.y + b.h);
-    if !exit_ok(exit.0, exit.1) {
-        'outer: for r in 1..8 {
-            for ty in b.y - r..=b.y + b.h - 1 + r {
-                for tx in b.x - r..=b.x + b.w - 1 + r {
-                    if exit_ok(tx, ty) {
-                        exit = (tx, ty);
-                        break 'outer;
-                    }
-                }
-            }
-        }
-    }
-    Interior { building: b, w: iw, h: ih, tiles, door, exit_outside: exit }
+    Interior { building: b, w: iw, h: ih, tiles,
+               door: door_tile(&b), exit_outside: exit_outside(w, &b) }
 }
 
-// ---- raster minimap (murni): downsample 2 tile/piksel, prioritas
+// ---- raster minimap (murni): downsample 4 tile/piksel, prioritas
 // bangunan > jalan > air > gang > sawah > pohon > biome. Lapisan
 // statis di-cache jadi tekstur di main; marker digambar per frame.
 pub(crate) fn minimap_rgba(w: &PcgWorld) -> (u16, u16, Vec<u8>) {
-    let n = (WORLD_TILES / 2) as u16;
-    let mut px = vec![0u8; n as usize * n as usize * 4];
+    // downsample 4 tile/piksel (1000 m -> 250 px, 4 m per piksel):
+    // satu lintasan atas grid, prioritas per piksel disimpan kecil
+    let n = (WORLD_TILES / 4) as usize;
+    let mut best_prio = vec![0u8; n * n];
+    let mut best_tile = vec![TK_GRASS; n * n];
+    let mut best_biome = vec![0u8; n * n];
     let prio = |t: u8| match t {
         TK_HOUSE | TK_LANDMARK | TK_CAMPUS => 7,
         TK_ROAD => 6, TK_WATER => 5, TK_PATH | TK_PLAZA => 4,
         TK_FIELD => 3, TK_TREE => 2, TK_ROCK => 1, _ => 0,
     };
-    for gy in 0..n as i32 {
-        for gx in 0..n as i32 {
-            let mut best = (0u8, TK_GRASS, 0usize);
-            for dy in 0..2 {
-                for dx in 0..2 {
-                    let (tx, ty) = (gx * 2 + dx - WORLD_HALF, gy * 2 + dy - WORLD_HALF);
-                    let t = w.tile(tx, ty);
-                    if prio(t) >= best.0 { best = (prio(t), t, w.biome_at(tx, ty)); }
-                }
+    for gy in 0..WORLD_TILES {
+        for gx in 0..WORLD_TILES {
+            let i = (gy * WORLD_TILES + gx) as usize;
+            let p = prio(w.tiles[i]);
+            let pi = (gy as usize / 4) * n + gx as usize / 4;
+            if p >= best_prio[pi] {
+                best_prio[pi] = p;
+                best_tile[pi] = w.tiles[i];
+                best_biome[pi] = w.biome[i];
             }
-            let c: [u8; 3] = match best.1 {
-                TK_HOUSE => [196, 120, 70],
-                TK_LANDMARK => [90, 200, 170],
-                TK_CAMPUS => [240, 220, 150],
-                TK_ROAD => [70, 70, 80],
-                TK_WATER => [50, 110, 200],
-                TK_PATH => [190, 160, 110],
-                TK_PLAZA => [205, 198, 180],
-                TK_FIELD => [150, 195, 80],
-                TK_TREE => [35, 110, 45],
-                TK_ROCK => [130, 130, 140],
-                _ => match best.2 {
-                    1 => [70, 140, 70], 2 => [215, 195, 120],
-                    3 => [235, 240, 248], 4 => [150, 150, 160],
-                    _ => [95, 175, 85],
-                },
-            };
-            let i = ((gy * n as i32 + gx) * 4) as usize;
-            px[i..i + 3].copy_from_slice(&c);
-            px[i + 3] = 255;
         }
     }
-    (n, n, px)
+    let mut px = vec![0u8; n * n * 4];
+    for pi in 0..n * n {
+        let c: [u8; 3] = match best_tile[pi] {
+            TK_HOUSE => [196, 120, 70],
+            TK_LANDMARK => [90, 200, 170],
+            TK_CAMPUS => [240, 220, 150],
+            TK_ROAD => [70, 70, 80],
+            TK_WATER => [50, 110, 200],
+            TK_PATH => [190, 160, 110],
+            TK_PLAZA => [205, 198, 180],
+            TK_FIELD => [150, 195, 80],
+            TK_TREE => [35, 110, 45],
+            TK_ROCK => [130, 130, 140],
+            _ => match best_biome[pi] {
+                1 => [70, 140, 70], 2 => [215, 195, 120],
+                3 => [235, 240, 248], 4 => [150, 150, 160],
+                _ => [95, 175, 85],
+            },
+        };
+        px[pi * 4..pi * 4 + 3].copy_from_slice(&c);
+        px[pi * 4 + 3] = 255;
+    }
+    (n as u16, n as u16, px)
 }
 pub(crate) fn interior_active() -> bool {
     INTERIOR.with(|c| c.borrow().is_some())
@@ -1116,16 +1250,16 @@ pub(crate) fn interior_active() -> bool {
 // ---- penghuni + toko interior (murni, deterministik seed+koordinat
 // bangunan: rumah yang sama selalu penghuni yang sama, tanpa data
 // tambahan di grid/save). Toko: satu rumah per klaster besar
-// (radius node >= 23, ambang yang sama dengan masjid landmark) =
+// (radius node >= 68 m, ambang sama dengan masjid landmark) =
 // rumah terdekat ke pusat node; ditandai papan TOKO di dunia +
 // marker di minimap desa yang sudah ditemukan.
 pub(crate) fn shop_buildings(w: &PcgWorld) -> Vec<Building> {
     let mut out = Vec::new();
     for &(nx, ny, r) in &w.nodes {
-        if r < 23 { continue; }
+        if r < 68 { continue; }
         let best = w.buildings.iter().copied()
             .filter(|b| b.kind == TK_HOUSE)
-            .filter(|b| (b.x - nx).pow(2) + (b.y - ny).pow(2) <= (r + 4).pow(2))
+            .filter(|b| (b.x - nx).pow(2) + (b.y - ny).pow(2) <= (r + 8).pow(2))
             .min_by_key(|b| (b.x - nx).pow(2) + (b.y - ny).pow(2));
         if let Some(b) = best {
             if !out.contains(&b) { out.push(b); }
@@ -1174,10 +1308,10 @@ pub(crate) fn resident_for(seed: u64, shops: &[Building],
             TK_LANDMARK => (40, 3, crate::PLACE_MOSQUE),
             _ => {
                 // geografi sekitar rumah: air vs sawah dalam radius
-                // 18 tile (180 m), jarak ke hub kampus
+                // 30 m, disampel tiap 2 m; jarak ke hub kampus
                 let (mut water, mut field) = (0i32, 0i32);
-                for ty in cy - 18..=cy + 18 {
-                    for tx in cx - 18..=cx + 18 {
+                for ty in (cy - 30..=cy + 30).step_by(2) {
+                    for tx in (cx - 30..=cx + 30).step_by(2) {
                         match w.tile(tx, ty) {
                             TK_WATER => water += 1,
                             TK_FIELD => field += 1,
@@ -1187,14 +1321,14 @@ pub(crate) fn resident_for(seed: u64, shops: &[Building],
                 }
                 let hub_d2 = (cx - crate::SPAWN_TILE.0).pow(2)
                     + (cy - crate::SPAWN_TILE.1).pow(2);
-                if hub_d2 <= 55 * 55 {
+                if hub_d2 <= 150 * 150 {
                     (60, if h % 3 == 0 { 2 } else { 4 },
                      crate::PLACE_CAMPUS)
-                } else if water >= 8 && water * 2 >= field {
+                } else if water >= 10 && water * 2 >= field {
                     (60, 1, crate::PLACE_RIVER)
-                } else if field >= 25 || cy > 70 {
+                } else if field >= 75 || cy > 175 {
                     (60, 0, crate::PLACE_FIELDS)
-                } else if water >= 2 && h % 3 == 0 {
+                } else if water >= 3 && h % 3 == 0 {
                     (60, 1, crate::PLACE_RIVER)
                 } else {
                     (60, if h % 4 == 0 { 2 } else { 0 },
@@ -1241,17 +1375,17 @@ pub(crate) fn quest_offer(seed: u64, w: &PcgWorld, b: &Building,
     let giver = (b.x, b.y);
     let target = if matches!(kind, crate::QUEST_VISIT | crate::QUEST_ESCORT) {
         // kandidat: hub + node desa; pilih deterministik di antara
-        // yang 60..=260 tile jauhnya (tidak trivial, tidak menyeberang
+        // yang 125..=450 m jauhnya (tidak trivial, tidak menyeberang
         // seluruh dunia), fallback hub
         let mut cands: Vec<(i32, i32)> = Vec::new();
         let hub_d2 = (crate::SPAWN_TILE.0 - b.x).pow(2)
             + (crate::SPAWN_TILE.1 - b.y).pow(2);
-        if (60 * 60..=260 * 260).contains(&hub_d2) {
+        if (125 * 125..=450 * 450).contains(&hub_d2) {
             cands.push(crate::SPAWN_TILE);
         }
         for (i, &(nx, ny, _)) in w.nodes.iter().enumerate() {
             let d2 = (nx - b.x).pow(2) + (ny - b.y).pow(2);
-            if (60 * 60..=260 * 260).contains(&d2) {
+            if (125 * 125..=450 * 450).contains(&d2) {
                 cands.push(arrival_tile(w, i + 1));
             }
         }
@@ -1273,23 +1407,23 @@ pub(crate) fn quest_offer(seed: u64, w: &PcgWorld, b: &Building,
 // tidak bisa dilompati di menit pertama tanpa penghasilan.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum FreeTravelErr { Blocked }
-pub(crate) const EXPLORE_HUB_R: i32 = 95; // tile dari spawn kampus
+pub(crate) const EXPLORE_HUB_R: i32 = 175; // meter game dari spawn kampus
 pub(crate) fn explored(visited: u32, nodes: &[(i32, i32, i32)],
                        tx: i32, ty: i32) -> bool {
     let (dx, dy) = (tx - crate::SPAWN_TILE.0, ty - crate::SPAWN_TILE.1);
     if dx * dx + dy * dy <= EXPLORE_HUB_R * EXPLORE_HUB_R { return true; }
     nodes.iter().enumerate().take(31).any(|(i, &(nx, ny, r))| {
         visited & (1u32 << (i + 1)) != 0
-            && (tx - nx).pow(2) + (ty - ny).pow(2) <= (r + 24).pow(2)
+            && (tx - nx).pow(2) + (ty - ny).pow(2) <= (r + 40).pow(2)
     })
 }
 pub(crate) fn free_travel_dest(w: &PcgWorld, visited: u32,
                                tx: i32, ty: i32)
     -> Result<(i32, i32), FreeTravelErr> {
-    // snap: cincin membesar maks 6 tile; dalam cincin yang sama
+    // snap: cincin membesar maks 8 m (ketukan peta 1 km kasar);
     // jalan/gang/pelataran menang atas tanah biasa
     let mut best: Option<(i32, i32, i32)> = None; // x, y, skor
-    for r in 0..=6i32 {
+    for r in 0..=8i32 {
         for dy in -r..=r {
             for dx in -r..=r {
                 if dx.abs().max(dy.abs()) != r { continue; }

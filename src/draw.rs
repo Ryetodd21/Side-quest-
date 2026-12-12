@@ -83,97 +83,41 @@ pub(crate) fn draw_house(gx: f32, gy: f32, s: f32, variant: usize, time: f32) {
     draw_circle(gx + 53.0 * s, gy - 25.0 * s, 2.2 * s, Color::new(0.85, 0.68, 0.3, 1.0));
     draw_rectangle(gx + 36.0 * s, gy - 8.0 * s, 24.0 * s, 4.0 * s, Color::new(0.65, 0.3, 0.25, 1.0));
 }
-// bangunan PCG: rumah desa 1-3 tile, masjid klaster (kubah+menara),
-// gedung kampus (atap datar + lis biru). gx,gy = kiri-bawah layar.
-// Gedung utama kampus 3x2 memakai draw_house lama yang detail.
-pub(crate) fn draw_building(gx: f32, gy: f32, w: i32, h: i32, s: f32,
-                            variant: usize, kind: u8, time: f32) {
-    if kind == TK_CAMPUS && w == 3 && h == 2 {
-        draw_house(gx, gy, s, variant, time);
-        return;
-    }
-    let bw = w as f32 * T;
-    let wall_h = 30.0 + h as f32 * 13.0;
-    shadow(gx + bw / 2.0 * s, gy + 3.0 * s, bw * 0.62, s, 0.25);
-    let (wall, roof) = match kind {
-        TK_LANDMARK => (Color::new(0.96, 0.94, 0.88, 1.0), Color::new(0.16, 0.55, 0.42, 1.0)),
-        TK_CAMPUS => (Color::new(0.92, 0.90, 0.84, 1.0), Color::new(0.25, 0.40, 0.68, 1.0)),
-        _ => (Color::new(0.94, 0.88, 0.74, 1.0),
-              [Color::new(0.72, 0.28, 0.20, 1.0), Color::new(0.30, 0.42, 0.62, 1.0),
-               Color::new(0.20, 0.55, 0.50, 1.0)][variant % 3]),
-    };
-    draw_rectangle(gx, gy - wall_h * s, bw * s, wall_h * s, wall);
-    draw_rectangle(gx, gy - 7.0 * s, bw * s, 7.0 * s, Color::new(0.55, 0.55, 0.58, 1.0));
-    // jendela menyala berderet
-    let cols = (w * 2).max(1);
-    for c in 0..cols {
-        let wx = gx + (6.0 + c as f32 * (bw - 12.0) / cols.max(1) as f32) * s;
-        if (wx - (gx + bw / 2.0 * s)).abs() < 9.0 * s { continue; } // pintu tengah
-        draw_rectangle(wx, gy - (wall_h - 12.0) * s, 9.0 * s, 12.0 * s,
-            Color::new(1.0, 0.82, 0.38, 1.0));
-        draw_rectangle_lines(wx, gy - (wall_h - 12.0) * s, 9.0 * s, 12.0 * s,
-            2.0 * s, Color::new(0.38, 0.24, 0.13, 1.0));
-    }
-    // pintu tengah
-    draw_rectangle(gx + (bw / 2.0 - 7.0) * s, gy - 26.0 * s, 14.0 * s, 26.0 * s,
-        Color::new(0.45, 0.28, 0.14, 1.0));
-    match kind {
-        TK_LANDMARK => { // kubah + menara masjid klaster
-            draw_ellipse(gx + bw / 2.0 * s, gy - wall_h * s, bw * 0.34 * s, 20.0 * s, 0.0, roof);
-            draw_rectangle(gx + (bw / 2.0 - 2.0) * s, gy - (wall_h + 30.0) * s, 4.0 * s, 14.0 * s, roof);
-            draw_circle(gx + bw / 2.0 * s, gy - (wall_h + 34.0) * s, 4.0 * s,
-                Color::new(0.95, 0.80, 0.30, 1.0));
-            let mx = gx + (bw - 8.0) * s;
-            draw_rectangle(mx, gy - (wall_h + 42.0) * s, 8.0 * s, (wall_h + 42.0) * s, wall);
-            draw_triangle(vec2(mx - 3.0 * s, gy - (wall_h + 42.0) * s),
-                vec2(mx + 11.0 * s, gy - (wall_h + 42.0) * s),
-                vec2(mx + 4.0 * s, gy - (wall_h + 58.0) * s), roof);
-        }
-        TK_CAMPUS => { // atap datar + lis biru kampus
-            draw_rectangle(gx - 3.0 * s, gy - (wall_h + 9.0) * s, (bw + 6.0) * s, 9.0 * s, roof);
-            draw_rectangle(gx, gy - (wall_h - 4.0) * s, bw * s, 4.0 * s, roof);
-        }
-        _ => { // atap genting rumah desa
-            draw_triangle(vec2(gx - 5.0 * s, gy - wall_h * s),
-                vec2(gx + (bw + 5.0) * s, gy - wall_h * s),
-                vec2(gx + bw / 2.0 * s, gy - (wall_h + 24.0 + w as f32 * 4.0) * s), roof);
-        }
-    }
-}
-// warga desa beranimasi idle: napas, goyang badan, kedip, lirik
-// (menghadap pemain bila dekat, melirik keliling bila jauh), kain/rambut
-// secondary motion, idle khas per warga, angguk+gestur+mulut saat bicara.
+// Bangunan PCG Fase 2 (siap mesh 3D): tinggi dinding/atap dari
+// data Building (meter), varian gaya deterministik, dinding +
+// fondasi + pintu + jendela bertekstur atlas (sel yang sama akan
+// dipakai mesh Fase 3), atap warna sel atlas + garis struktur.
+// Cahaya kiri-atas: tepi kiri terang, sisi kanan bayangan.
+// gx,gy = kiri-bawah layar (tepi selatan footprint), s skala.
 // face: -1..1 arah pandang ke pemain (0 = santai), talk: 0..1 bicara.
 pub(crate) fn npc_blink(time: f32, variant: usize) -> f32 {
     // kedip berkala beda fase per warga: 1 mata terbuka, ~0 terpejam
     let cyc = (time * 0.85 + variant as f32 * 1.73).rem_euclid(3.9);
     if cyc < 0.13 { 0.08 } else if cyc < 0.26 { (cyc - 0.13) / 0.13 } else { 1.0 }
 }
-pub(crate) fn draw_npc(atlas: &SpriteAtlas, cx: f32, feet_y: f32, s: f32,
-             variant: usize, time: f32, face: f32, talk: f32) {
-    // remake penuh pixel-data: frame idle/kedip/bicara/gestur per warga,
-    // bahasa gerak lama dipertahankan lewat offset napas/goyang/condong
-    let ph = variant as f32 * 2.1;
-    let bob = (time * 2.6 + ph).sin() * 1.2 * s; // napas
-    let sway = (time * 1.7 + ph).sin() * [0.6, 1.5, 1.1][variant % 3] * s;
-    let nod = talk * (time * 7.0 + ph).sin() * 1.0 * s; // angguk bicara
-    let frame = if talk > 0.0 {
-        if (time * 1.7 + ph) % 1.0 < 0.55 { 2 } else { 3 } // bicara <-> gestur
-    } else if npc_blink(time, variant) < 0.5 {
-        1 // kedip berkala beda fase
-    } else if (time / 2.4 + variant as f32 * 0.37) % 1.0 < 0.18 {
-        3 // idle khas berkala: ketuk tongkat / angkat lengan / ketuk kaki
-    } else { 0 };
-    shadow(cx, feet_y + 2.0 * s, 13.5, s, 0.30);
-    draw_sprite(atlas, npc_frame(variant, frame),
-        cx + sway + face * 1.3 * s, feet_y - bob - nod,
-        46.0 * s, 61.3 * s, face < -0.15, WHITE,
-        sway / (220.0 * s.max(0.01)));
-}
-// pohon/kaktus/pinus per biome, berdetail + bayangan
 pub(crate) fn draw_tree(gx: f32, gy: f32, s: f32, biome_i: usize, seed: u32, time: f32) {
     shadow(gx + 16.0 * s, gy + 2.0 * s, 20.0, s, 0.22);
     let sway = (time * 1.4 + seed as f32 * 0.7).sin() * 1.5 * s;
+    // kelapa tropis dataran rendah (Gorontalo): 1 dari 3 pohon biome 0/2
+    if matches!(biome_i, 0 | 2) && seed % 3 == 0 {
+        let lean = if seed % 2 == 0 { 6.0 } else { -6.0 };
+        for i in 0..5 {
+            let f = i as f32 / 5.0;
+            draw_rectangle(gx + (14.0 + lean * f * f) * s, gy - (12.0 + i as f32 * 11.0) * s,
+                5.0 * s, 12.0 * s, Color::new(0.55, 0.42, 0.30, 1.0));
+        }
+        let (txp, typ) = (gx + (16.5 + lean) * s + sway, gy - 66.0 * s);
+        for i in 0..7 {
+            let a = i as f32 / 7.0 * std::f32::consts::TAU;
+            let (ex, ey) = (txp + a.cos() * 26.0 * s, typ + a.sin().abs() * 12.0 * s - 6.0 * s);
+            draw_line(txp, typ, ex, ey, 3.2 * s, Color::new(0.18, 0.58, 0.26, 1.0));
+            draw_line(txp, typ, (txp + ex) / 2.0, (typ + ey) / 2.0 - 5.0 * s, 3.2 * s,
+                Color::new(0.28, 0.70, 0.32, 1.0));
+        }
+        draw_circle(txp - 4.0 * s, typ + 4.0 * s, 3.6 * s, Color::new(0.45, 0.32, 0.16, 1.0));
+        draw_circle(txp + 4.0 * s, typ + 4.0 * s, 3.6 * s, Color::new(0.52, 0.38, 0.20, 1.0));
+        return;
+    }
     match biome_i {
         2 => { // kaktus berbunga
             let g = Color::new(0.22, 0.55, 0.30, 1.0);
@@ -305,9 +249,8 @@ pub(crate) fn draw_hero(atlas: &SpriteAtlas, kind: usize, cx: f32, feet_y: f32, 
              speed_f: f32, atk: f32, weapon: usize, time: f32,
              lean: f32, squash: f32, guard: bool, shield: bool, combo: u8,
              face_x: f32, skill: f32, dash: f32, sway: f32, hurt: Vec2, reel: f32) {
-    // remake: skala visual +6% (anchor kaki & hitbox tidak berubah),
-    // palet tiga nilai per bahan, cahaya konsisten dari kiri-atas
-    let s = s * 1.06;
+    // proporsi meter: hero 54,5 unit = 1,7 m, pintu 64 unit = 2 m,
+    // katana 25,5 unit = 0,8 m; cahaya konsisten dari kiri-atas
     let ink = Color::new(0.07, 0.06, 0.11, 1.0);
     let skin = Color::new(0.98, 0.80, 0.63, 1.0);
     let skin_d = Color::new(0.90, 0.66, 0.50, 1.0);
@@ -773,76 +716,6 @@ pub(crate) fn draw_hero(atlas: &SpriteAtlas, kind: usize, cx: f32, feet_y: f32, 
 
 // Afterimage dash: siluet hero tembus pandang (bukan salinan penuh),
 // warna khas karakter, senjata tetap terbaca, memudar 0,24 dtk.
-pub(crate) fn draw_hero_ghost(atlas: &SpriteAtlas, kind: usize, cx: f32,
-             feet_y: f32, s: f32, weapon: usize, face_x: f32, dir: Vec2,
-             alpha: f32) {
-    // afterimage dash: frame dash pixel-data bertint warna khas karakter
-    let s = s * 1.06;
-    let a = alpha.clamp(0.0, 1.0);
-    let tint = if kind == 0 { Color::new(0.45, 0.78, 1.0, 0.42 * a) }
-        else { Color::new(1.0, 0.58, 0.76, 0.42 * a) };
-    draw_ellipse(cx, feet_y + 2.0 * s, 15.0 * s, 4.2 * s, 0.0,
-        Color::new(0.05, 0.10, 0.05, 0.18 * a));
-    draw_sprite(atlas, hero_frame(kind, dir.y < -0.4, POSE_DASH),
-        cx + dir.x * 3.0 * s, feet_y, 40.0 * s, 54.5 * s,
-        face_x < 0.0, tint, dir.x * 0.03);
-    // siluet senjata di tangan pose dash (create-game-assets: siluet
-    // harus terbaca di ukuran game), tint yang sama sedikit lebih pekat
-    // supaya bentuknya tidak tenggelam di siluet badan. Jangkar tangan
-    // mengikuti draw_hero saat dashing (tangan tersapu ke belakang).
-    let wt = if kind == 0 { Color::new(0.45, 0.78, 1.0, 0.60 * a) }
-        else { Color::new(1.0, 0.58, 0.76, 0.60 * a) };
-    let flip = if face_x < 0.0 { -1.0 } else { 1.0 };
-    let px = |lx: f32| cx + dir.x * 3.0 * s + flip * lx * s;
-    let py = |ly: f32| feet_y - ly * s;
-    let ln = |x1: f32, y1: f32, x2: f32, y2: f32, t: f32| {
-        draw_line(px(x1), py(y1), px(x2), py(y2), t * s, wt);
-    };
-    let tri = |p1: (f32, f32), p2: (f32, f32), p3: (f32, f32)| {
-        draw_triangle(vec2(px(p1.0), py(p1.1)), vec2(px(p2.0), py(p2.1)),
-            vec2(px(p3.0), py(p3.1)), wt);
-    };
-    let (hx, hy) = (-7.5, 16.5); // tangan kanan pose dash (lokal hero)
-    match weapon {
-        0 => { // katana tertinggal ke belakang-bawah (sudut dash draw_hero)
-            let (dx, dy) = (2.45f32.cos(), -2.45f32.sin());
-            ln(hx - dx * 6.5, hy - dy * 6.5, hx, hy, 3.2); // gagang
-            tri((hx - dy * 1.8, hy + dx * 1.8), (hx + dy * 1.8, hy - dx * 1.8),
-                (hx + dx * 28.5, hy + dy * 28.5)); // bilah meruncing
-            draw_circle(px(hx + dx * 1.2), py(hy + dy * 1.2), 2.6 * s, wt); // tsuba
-        }
-        1 => { // tombak diagonal: gagang + mata daun + rumbai
-            ln(hx - 3.0, hy - 14.0, hx + 6.0, hy + 26.0, 3.2);
-            tri((hx + 2.4, hy + 23.6), (hx + 9.6, hy + 23.6),
-                (hx + 6.0, hy + 37.0));
-            ln(hx + 2.0, hy + 8.0, hx - 2.0, hy + 1.0, 1.8);
-            draw_circle(px(hx + 2.0), py(hy + 8.0), 2.4 * s, wt);
-        }
-        2 => { // busur: lengkung + tali, tanpa panah (pose dash)
-            let mut prev: Option<Vec2> = None;
-            let (mut top, mut bot) = (vec2(0.0, 0.0), vec2(0.0, 0.0));
-            for i in 0..=10 {
-                let ang = -1.15 + i as f32 * 0.23;
-                let pt = vec2(hx + ang.cos() * 5.0, hy + ang.sin() * 14.0);
-                if i == 0 { bot = pt; }
-                if i == 10 { top = pt; }
-                if let Some(q) = prev { ln(q.x, q.y, pt.x, pt.y, 3.0); }
-                prev = Some(pt);
-            }
-            ln(top.x, top.y, hx, hy, 1.4); // tali
-            ln(bot.x, bot.y, hx, hy, 1.4);
-            ln(hx + 4.6, hy - 3.4, hx + 4.6, hy + 3.4, 3.6); // grip
-        }
-        _ => { // tongkat: batang miring + orb + cincin + lonceng
-            ln(hx, hy - 18.5, hx + 1.5, hy + 20.0, 3.2);
-            draw_circle(px(hx + 1.5), py(hy + 23.0), 4.4 * s, wt); // orb
-            draw_circle_lines(px(hx + 1.5), py(hy + 23.0), 6.7 * s, 1.6 * s, wt);
-            draw_circle(px(hx - 2.5), py(hy + 17.0), 1.8 * s, wt); // lonceng
-            draw_circle(px(hx + 5.5), py(hy + 17.0), 1.8 * s, wt);
-        }
-    }
-}
-
 // Layout tombol sentuh + joystick (posisi terverifikasi di HP: jangan
 // geser tanpa cek perangkat). Kidal mencerminkan sumbu x.
 pub(crate) fn button_layout(view_w: f32, s: f32, oy: f32, btn_scale: f32,
@@ -871,6 +744,22 @@ pub(crate) fn button_layout(view_w: f32, s: f32, oy: f32, btn_scale: f32,
     }
     let joy_r = 80.0 * s * btn_scale;
     (btns, btn_r, joy_home, joy_r)
+}
+
+// Layout pill Kidal/Tombol/Peta: baris KEDUA di bawah panel
+// atas (panel hero kiri + panel bab kanan). Baris yang sama
+// bertabrakan di aspek HP (screenshot bug 2026-12-12: pill 3D
+// menimpa panel bab). Murni supaya dites anti-overlap.
+pub(crate) fn pill_layout(view_w: f32, s: f32, oy: f32,
+                          pill_w: [f32; 3])
+    -> ([(f32, f32); 3], f32, f32) {
+    let pill_y = oy + 112.0 * s;
+    let pill_h = 36.0 * s;
+    let pill_x = (view_w * s - pill_w.iter().sum::<f32>() - 24.0 * s) / 2.0;
+    ([(pill_x, pill_w[0]),
+      (pill_x + pill_w[0] + 12.0 * s, pill_w[1]),
+      (pill_x + pill_w[0] + pill_w[1] + 24.0 * s, pill_w[2])],
+     pill_y, pill_h)
 }
 
 // Layout UI layar judul (game-ui-ux: target sentuh besar >=52 unit

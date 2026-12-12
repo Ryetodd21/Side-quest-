@@ -29,6 +29,10 @@ pub(crate) struct SaveData {
     // cerita -> Lanjut masuk cerita lagi, bukan hilang selamanya).
     // Save lama tanpa field ini default -1 = langsung main.
     pub(crate) story: i32,
+    // meter per tile saat save ditulis; 0 = save lama skala 10 m
+    // (posisi/koordinat quest tidak berlaku di dunia 1 m, migrasi
+    // di main.rs: respawn hub, quest dipetakan ke bangunan terdekat)
+    pub(crate) scale: i32,
 }
 pub(crate) fn save_serialize(d: &SaveData) -> String {
     let q = d.quest.unwrap_or(SideQuest {
@@ -37,13 +41,13 @@ pub(crate) fn save_serialize(d: &SaveData) -> String {
     let qcd = d.quest_cds.iter()
         .map(|((x, y), t)| format!("{t},{x},{y}"))
         .collect::<Vec<_>>().join(";");
-    format!("version=1\nchapter={}\nkills={}\nhp={}\nbahan={}\nikan={}\nkoin={}\nweapon={}\nleader={}\nmirror={}\nbtn={}\nx={}\ny={}\nseed={}\nvisited={}\nquest={},{},{},{},{},{},{},{},{},{}\nstock={}\nrestock={}\nqcd={}\nstory={}\n",
+    format!("version=1\nchapter={}\nkills={}\nhp={}\nbahan={}\nikan={}\nkoin={}\nweapon={}\nleader={}\nmirror={}\nbtn={}\nx={}\ny={}\nseed={}\nvisited={}\nquest={},{},{},{},{},{},{},{},{},{}\nstock={}\nrestock={}\nqcd={}\nstory={}\nscale={}\n",
         d.chapter, d.kills, d.hp, d.bahan, d.ikan, d.koin, d.weapon, d.leader,
         d.mirror as i32, (d.btn_scale * 100.0).round() as i32,
         d.pos.x.round() as i32, d.pos.y.round() as i32, d.seed, d.visited,
         q.kind, q.stage, q.giver.0, q.giver.1, q.target.0, q.target.1,
         q.need, q.progress, q.reward_koin, q.reward_bahan,
-        d.stock, d.restock_t, qcd, d.story)
+        d.stock, d.restock_t, qcd, d.story, d.scale)
 }
 pub(crate) fn save_parse(text: &str) -> Option<SaveData> {
     let get = |k: &str| -> Option<i64> {
@@ -89,6 +93,7 @@ pub(crate) fn save_parse(text: &str) -> Option<SaveData> {
         restock_t: get("restock").unwrap_or(180).clamp(0, 180) as i32,
         quest_cds,
         story: get("story").unwrap_or(-1).clamp(-1, 99) as i32,
+        scale: get("scale").unwrap_or(0).clamp(0, 99) as i32,
     })
 }
 pub(crate) fn save_write(path: &std::path::Path, d: &SaveData) -> bool {
@@ -194,7 +199,7 @@ fn parse_quest(text: &str) -> Option<SideQuest> {
     if nums.len() != 10 { return None; }
     let kind = nums[0];
     if !(1..=5).contains(&kind) { return None; }
-    let coord = |v: i64| v.clamp(-250, 249) as i32;
+    let coord = |v: i64| v.clamp(-1000, 999) as i32;
     let need = nums[6].clamp(1, 99) as i32;
     let progress = nums[7].clamp(0, 99) as i32;
     Some(SideQuest {
@@ -228,8 +233,8 @@ fn parse_qcd(text: &str) -> Vec<((i32, i32), i32)> {
         if nums.len() != 3 { continue; }
         let secs = nums[0].clamp(0, QUEST_COOLDOWN as i64) as i32;
         if secs <= 0 { continue; }
-        let giver = (nums[1].clamp(-250, 249) as i32,
-                     nums[2].clamp(-250, 249) as i32);
+        let giver = (nums[1].clamp(-1000, 999) as i32,
+                     nums[2].clamp(-1000, 999) as i32);
         if let Some((_, t)) = out.iter_mut().find(|(g, _)| *g == giver) {
             *t = (*t).max(secs);
         } else if out.len() < QUEST_CD_MAX {

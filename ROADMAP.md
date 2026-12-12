@@ -914,3 +914,243 @@ Proyek: `~/workspace/your_files/pixel/` — APK hasil build: `~/workspace/your_f
   APK 807.451 byte, patch miniquad terverifikasi di .so. Belum
   di-push. PERLU CEK HP: hadiah quest tiga jalur, feedback hit
   tempur, HUD tidak berubah, judul/dialog mulus.
+- 2026-12-12 siang: upgrade besar atas feedback user ("maps gak akurat
+  hampir 2x2 km kampus 4, upgrade pixel, proporsi orang-bangunan,
+  upgrade karakter") + koreksi user "tetep PCG": dunia tetap PCG seed
+  500x500 (sistem/bab/ekonomi utuh), pola inti dituning ke referensi
+  OSM 2x2 km Kampus 4 (spine Habibie kurva-S selatan hub lalu ke
+  timur laut, Kasmat Lahay diagonal BL->TG, drainase barat, anak
+  sungai selatan y~+65, node cincin bias selatan/barat + klaster
+  tenggara, TU jarang). Proporsi: hero 58->40 unit (1,25 tile),
+  NPC 61->45, rumah min 2 tile lebar, dinding/pintu 34 unit,
+  kamera VIEW_H 18->15 tile; hitbox/jangkauan/timing tidak berubah.
+  Pixel art: tepi pasir air, marka tepi aspal, batu gang, kilau
+  sawah, bangunan berfondasi/tirai/atap berlapis/kubah sabit/kolom
+  kampus, pohon kelapa tropis; karakter outline+highlight decoder
+  + palet wajah lebih bersih. Preview sprite & peta diinspeksi 2
+  putaran. 49 tes lulus, 0 warning, sweep 200 seed nol gagal,
+  APK 811.547 byte. Belum push GitHub.
+- 2026-12-12 sore: rescale 1 tile = 1 meter atas perintah user
+  ("Perkecil rasio tapi 1 tail 1m"), tetap PCG seed + pola
+  referensi Kampus 4 UNG 2x2 km. Dunia 2000x2000 tile (2x2 km,
+  bukan 5x5 km): grid tile+biome 8 MB + bitset reachable 0,5 MB,
+  generate release ~0,21 dtk di host (noise kisi kecil + sumbu
+  prahitung, flood tanpa salinan grid, Dijkstra ukiran lokal
+  hashmap, minimap downsample 8 m/piksel ~10 ms). Semua parameter
+  generator kini meter: node cincin 300-920 m radius 90-170 m,
+  jalan utama lebar ~6-7 m, jalan desa ~4 m, gang 3 m spasi
+  28/56 m, drainase barat ~6 m, sungai selatan ~10 m, irigasi
+  2 m, rumah footprint 8-12x7-10 m (981 rumah seed bawaan),
+  masjid 28x20 m, gedung kampus 32-42 m, hub kampus ~320x240 m,
+  pohon batang solid kanopi gambar ~6 m tinggi ~8 m. Proporsi
+  gambar: hero/NPC 54,5/54 unit = 1,7 m (skala 0,74 dihapus),
+  pintu 64 unit = 2 m, dinding rumah 2,4 m atap total ~4,2 m,
+  kamera VIEW_H 15 m. Interior = footprint meter apa adanya.
+  Angka berubah: ongkos fast travel 15 + 1 koin/200 m (tepi
+  dunia ~20 koin), discovery radius node +25 m, explored hub
+  350 m/node +80 m, snap titik bebas 16 m, quest visit/escort
+  target 250-900 m selesai radius 12 m, HP slime +1 per 300 m
+  dari hub, warung/masjid node radius >=135 m. Senjata/timing/
+  damage/cooldown/aggro/dash tidak berubah (unit sudah meter:
+  tombak 4,7 m, dash 4,6 m, auto-aim panah 19 m); lari
+  6,7 m/dtk: desa terdekat seed bawaan 334 m ~50 dtk, hub->tepi
+  1000 m ~2,5 mnt, seberang dunia ~5 mnt. Save: field scale=1;
+  save lama skala 10 m mempertahankan progres/seed/koin/quest,
+  respawn hub, koordinat quest/cooldown dipetakan ke bangunan
+  terdekat posisi fisik lama. Sweep: 200 seed di release, 40 di
+  debug (generate debug ~3,6 dtk/seed). 49 tes lulus release
+  (sweep 200 nol gagal + assert proporsi/lebar jalan/sungai/
+  anggaran generate), 0 warning Rust, APK 811.547 byte. Belum
+  push GitHub. PERLU CEK HP: proporsi orang vs pintu/rumah/pohon,
+  jalan hub->desa terdekat terasa, jangkauan tempur, minimap,
+  performa desa padat/hutan, save lama lanjut respawn hub.
+- 2026-12-12 sore: kecepatan gerak spek user persis "Lari 1,5 per
+  detik, sprint 2,5m perdetik": MOVE_SPEED 215 -> 48 unit/dtk
+  (1,5 m/dtk), SPRINT_SPEED 80 unit/dtk (2,5 m/dtk). Sprint =
+  joystick mentok tepi (magnitudo >0,9, ramp halus 1,5->2,5 di
+  10% terakhir, analog proporsional di bawahnya, lari penuh di
+  0,9) atau Shift ditahan (keyboard; dash keyboard kini I saja +
+  tombol, Shift tidak lagi dash); tanpa drain stamina; tidak
+  sprint saat block/tarik panah/guard break (skala lambat lama
+  proporsional). Animasi: fase langkah dari panjang langkah
+  0,63->1 m, lean/squash/sway/anim dinormalisasi sprint, debu
+  kaki saat sprint (>2 m/dtk). Koherensi: pendamping ikut
+  255/360 -> 96/128 unit/dtk (3/4 m/dtk, di atas sprint),
+  escort 255/150 -> 112/96; musuh wander puncak 62 -> 32,
+  chase puncak 100+14/bab -> 48+6/bab (rata-rata antar-hop
+  ~setengah puncak: bab awal 0,75 m/dtk lari biasa bisa lepas,
+  bab akhir 1,7 m/dtk harus sprint, sprint selalu menang),
+  brute x0,72 tetap; lunge 330+18/bab cap 460 -> 175+8/bab cap
+  240, brute 300 -> 170, WINDUP_R 135 -> 96 unit (3 m) supaya
+  terjangan mendarat dalam durasi Lunge 0,42 dtk dan denting
+  parry 0,32 dtk tetap terpicu (tes cue simulasi hijau);
+  ambang peringatan kontak closing 45 -> 18; ring spawn slime
+  min 500 -> 460 unit. Senjata/timing/damage/cooldown/dash/
+  parry/block/proyektil identik. Pacing jujur: desa terdekat
+  334 m = ~223 dtk lari / ~134 dtk sprint, hub->tepi 1000 m
+  sprint 400 dtk, seberang dunia sprint 800 dtk; perjalanan
+  jauh ditutup fast travel (gratis daerah dijelajahi, berbayar
+  di luarnya), kecepatan tidak dinaikkan diam-diam. Tes baru
+  kecepatan persis 48/80 + threshold/gate sprint + catch-up
+  pendamping/escort + rasio musuh + terjangan mendarat/sprint
+  menghindar: 50 tes lulus release (sweep 200 seed nol gagal),
+  0 warning Rust, APK 811.547 byte, patch miniquad terverifikasi
+  di .so. Belum push GitHub. PERLU CEK HP: rasa jalan vs
+  sprint, ambang tepi joystick, lepas dari slime bab awal/akhir,
+  escort/pendamping mengikuti sprint.
+
+## Fase 1 PLAN-3D (2026-12-12): skala 1:2, hapus map lama, lari 2 m/dtk
+- Dunia 1000x1000 tile (1 tile = 1 m, 1x1 km mewakili 2x2 km Kampus 4),
+  tetap PCG pola sama; parameter spasial diskala setengah: node radius
+  45-85 m, rumah 4-6x4-5 m, masjid 14x10, gedung kampus 16-21 m,
+  jalan utama 3-3,5 m, sungai ~5 m, hub ~165x120 m, kolam 36x18 m.
+  Orang 1,7 m/pintu 2 m/dinding tidak ikut setengah (kompresi JRPG).
+- Lari 2 m/dtk (64 unit), sprint 3,5 m/dtk (112) default plan;
+  pendamping 4/5, escort 4,5/4, slime wander puncak 1,3, chase
+  puncak 64+8/bab (rata-rata bab awal 1, akhir 2,25), lunge
+  220+10/bab cap 300 brute 215; parry/denting/senjata identik.
+- Save scale=2; save lama respawn hub, progres/koin/quest utuh,
+  koordinat quest/cooldown dipetakan (scale1 x1/2, scale0 x5).
+- Seed bawaan: gen 63 ms host, 14 node, 1051 rumah, 5 masjid,
+  node terdekat 166 m (83 dtk lari / 48 dtk sprint), hub->tepi
+  500 m sprint 143 dtk, seberang 1000 m sprint 286 dtk.
+- Ongkos travel 15 + 1/100 m, discovery +13 m, explored hub 175 m,
+  quest target 125-450 m, HP slime +1/150 m.
+- 50 tes lulus release (sweep 200 seed nol gagal konektivitas/
+  pintu/footprint), 0 warning Rust, APK 815.643 byte, patch
+  miniquad terverifikasi di .so. Belum push GitHub.
+- PERLU CEK HP: pola rapat inti Kampus 4, lari vs sprint, desa
+  terdekat ~48 dtk sprint, proporsi orang vs pintu/rumah, save lama
+  Lanjut di hub, minimap/fast travel/quest.
+
+## Fase 2 PLAN-3D (2026-12-12): gedung & grafik 2D siap 3D
+- Atlas tekstur prosedural baru `src/atlas.rs`: 256x128, 32 sel
+  32x32 (tanah/jalan/sawah/air/dinding/atap/kayu/batu/pintu/
+  jendela/kubah/aksen/tenda), deterministik, nearest, UV inset
+  setengah texel untuk mesh Fase 3. Tanah + dinding + fondasi +
+  pintu + jendela 2D bertekstur atlas, detail prosedural di atas.
+- Data tinggi per bangunan (wall_h/roof_h meter, hash koordinat,
+  tanpa menggeser RNG layout): rumah 2,3-2,7/1,3-1,9, gudang
+  2,6-3,0/0,8-1,1, masjid 3,2-3,8/2,2, kampus 3,8-4,4
+  (utama 6,4)/0,5. grid_hash ikut gaya+tinggi.
+- Varian: rumah 12 gaya (5 dinding x pelana/perisai/datar +
+  gudang seng pintu geser X), warung tenda garis + peti, masjid
+  kubah 3 warna + drum + menara kiri/kanan, kampus aksen
+  biru/teal/marun + kolom + papan nama berbingkai.
+- Preview sheet diinspeksi 2 putaran skala HP: kubah dipersempit
+  + ditinggikan, parapet atap datar ditipiskan, tenda warung
+  diturunkan, checker rumput dilembutkan, bayangan sisi
+  disempitkan. Bug ditemukan tes: varian hanya genap (korelasi
+  paritas hash) -> finalizer SplitMix di building_style.
+- 51 tes lulus release (sweep 200 seed nol gagal + assert
+  tinggi/varian/atlas), 0 warning Rust. Renderer tetap 2D,
+  gameplay/save tidak berubah. Belum push GitHub.
+- PERLU CEK HP: jenis gedung terbaca dari jauh, palet menyatu,
+  tile berulang tidak mengganggu, performa desa padat.
+
+- 2026-12-12: Fase 3 PLAN-3D dieksekusi (Opsi A voxel Minecraft
+  versi RPG pixel, arahan user). Modul baru `src/render3d.rs`:
+  chunk mesh 32x32 m dari grid PCG yang sama (tanah/jalan/sawah/
+  air -0,28 m + tepi pasir/jembatan dek kayu/bukit batu voxel/
+  pohon kanopi kotak + kelapa/pagar/sumur/bunga voxel), gedung
+  kotak dari data tinggi Fase 2 (dinding per meter muka selatan,
+  pintu/jendela, atap pelana/perisai/datar, kubah masjid
+  bertingkat + menara, slab kampus + kolom, tenda warung),
+  tekstur atlas Fase 2 nearest, arsiran sisi tetap. Kamera
+  miring ~55 derajat tanpa orbit mengikuti cam smoothing lama,
+  fog shader 34-74 m (gagal compile = pipeline bawaan, tanpa
+  crash), langit biru. Hero/pendamping/NPC/escort billboard
+  pixel sprite lama + bayangan blob; slime kubus voxel squash
+  per state + mata + tanduk brute + "!" alert; proyektil kubus
+  kecil. Toggle pill "3D: Nyala/Mati" + tombol V, bawaan nyala;
+  interior + HUD/minimap/dialog tetap 2D overlay. Logika,
+  angka gameplay, save tidak berubah. Performa host release:
+  bangun chunk 0,045 ms, ~5,8-6,7 ribu vertex/chunk, 9 chunk
+  terlihat ~54 ribu vertex/27 ribu segitiga, 11 draw call dunia.
+  52 tes lulus (baru: mesh deterministik/batas/indeks/cakupan/
+  galian/warung), sweep 200 seed nol gagal, 0 warning Rust,
+  APK 840.219 byte. Belum push GitHub.
+- PERLU CEK HP (gerbang Fase 3): kamera miring enak/pusing,
+  gedung/jalan/sungai terbaca, FPS desa padat + hutan, panas
+  HP 10 menit, billboard tidak tenggelam/melayang, toggle 2D/3D
+  + sentuh agresif tanpa crash (screenshot strip merah bila ada).
+
+- 2026-12-12: Item dilewati Fase 3 dikerjakan dengan skill
+  gamedev = Fase 4 + Fase 5 PLAN-3D. Efek tempur voxel 3D:
+  busur slash katana mengikuti combo + ghost arc (emas saat
+  counter), garis tusuk tombak sepanjang SPEAR_REACH, garis
+  bidik + cincin target tarikan panah, orb sihir berhalo +
+  jejak, petir direka vertikal dari partikel baut + cincin
+  sambarannya, cue parry cincin emas menyusut + "!" voxel
+  sinkron denting 0,32 dtk, busur guard selebar kerucut depan
+  + bubble sihir + tameng Muse, bintang guard break, cincin
+  ECS di tanah, partikel kubus, afterimage dash billboard,
+  telegraph windup oranye + busur arah, bintang slow, jejak
+  volley emas pendamping, pelampung + tali pancing. Senjata
+  terlihat di tangan hero + pendamping untuk keempat senjata
+  (katana/tombak/busur+tali+anak panah/tongkat+orb berdenyut),
+  pose billboard penuh sama seperti 2D (dash/skill/ancang/
+  tebas/guard/hurt/jalan/idle + bob), ganti senjata/karakter
+  langsung berubah. Interior 3D voxel cutaway: dinding utara
+  2,6 m + jendela, samping 1,7 m, selatan 0,85 m, perabot
+  rak buku, karpet, keset + kusen pintu, meja warung +
+  dagangan; penghuni/pedagang billboard pose bicara/gestur,
+  pendamping ikut masuk, escort tetap di luar, label nama/
+  "!"/Keluar terproyeksi; aturan masuk/keluar/save sama.
+  Label overlay terproyeksi: nama NPC + "!", TOKO, Q quest
+  (emas siap/ungu), Q escort, callout pendamping, COUNTER!,
+  kilat parry, "!" gigitan pancing. Kedip kebal alpha 0,55
+  (di atas discard 0,45 shader fog: tembus, bukan hilang).
+  Semua efek digabung ke 2 mesh entitas yang ada: draw call
+  dunia tetap 11. Timing/angka gameplay/save tidak berubah.
+  Renderer 2D + toggle TIDAK dihapus (Fase 6, menunggu
+  verdict gerbang Fase 3 dari HP). 53 tes lulus (baru: mesh
+  senjata/slash/interior/proyeksi label), sweep 200 seed nol
+  gagal, 0 warning Rust, APK 856.603 byte. Belum push GitHub.
+- PERLU CEK HP: efek tempur terbaca (slash/tombak/panah/
+  sihir/petir/cue parry), senjata terlihat di tangan saat
+  idle/jalan/serang/ganti, interior 3D masuk/keluar tanpa
+  terjebak (rumah/masjid/kampus/warung), FPS + panas,
+  toggle 2D/3D tetap aman.
+- BUG HP 2026-12-12 (screenshot user, seed 91888241): dunia 3D
+  putih semua, pita langit biru, hero siluet putih. Akar:
+  shader fog kustom tidak membagi atribut color0 (Byte4
+  0..255, tidak ternormalisasi) dengan 255 seperti shader
+  bawaan macroquad -> warna vertex ~255x -> clamp putih.
+  Fix ponytail-review + gamedev: color0/255.0, fog dihitung
+  per-vertex (varying posisi mediump Mali kehilangan presisi
+  di koordinat ~500 m), pill Kidal/Tombol/Peta/3D pindah baris
+  kedua di bawah panel atas (sebelumnya menimpa panel bab di
+  aspek HP), banner turun + latar lebih pekat, seed berlatar
+  gelap, glyph bullet (tidak ada di font, tampil kotak)
+  diganti "-". Tes regresi shader + layout HUD anti-overlap
+  4 aspek. 54 tes lulus release, sweep 200 seed nol gagal,
+  0 warning Rust, APK 856.603 byte, shader terverifikasi di
+  .so. Renderer 2D + toggle tetap dipertahankan.
+- PERLU CEK HP ULANG: seed 91888241 spawn, dunia berwarna
+  (tanah/jalan/gedung/pohon), hero berwarna, pill tidak
+  menimpa panel bab, toggle 3D mati/nyala bandingkan.
+- FASE 6 PLAN-3D SELESAI 2026-12-12 ("Lanjutkan fasenya"):
+  poles/performa/audit + hapus renderer dunia 2D. Voxel 3D
+  satu-satunya renderer dunia/interior; toggle pill/V dan
+  mode3d dihapus, pill tinggal Kidal/Tombol/Peta. draw() 2D
+  (~660 baris), draw_interior 2D, draw_building/draw_npc/
+  draw_hero_ghost, biome_colors, TileWorld.visible/items,
+  atlas cell_color/draw_cell, world is_tree dihapus (dead code
+  yang dibuka penghapusan, 0 warning). Performa terukur host:
+  bangun chunk 0,078 ms, chunk 5,8-6,7 ribu vertex, 9 chunk
+  terlihat ~54 ribu vertex/27 ribu segitiga, 11 draw call
+  dunia; mesh ruangan interior kini di-cache per bangunan
+  (sebelumnya dibangun ulang tiap frame), buffer builder
+  entitas dipakai ulang antar-frame, clone callout per frame
+  dihapus. Shader fog color0/255 dipertahankan + tes kunci.
+  Ponytail review+audit era 3D: temuan Must/Should yang
+  ditemukan (alokasi per frame interior/entitas, dead code
+  renderer ganda) diperbaiki langsung; tidak ada temuan
+  gameplay/save baru. 54 tes lulus release, sweep 200 seed
+  nol gagal, 0 warning Rust (7 deprecation Java toolchain),
+  APK 815.643 byte, alignment terverifikasi, patch miniquad
+  di .so. PLAN-3D semua fase selesai. Belum push GitHub.
+- PERLU CEK HP FINAL: dunia 3D berwarna (seed 91888241),
+  tempur/interior voxel, FPS + panas 10-15 menit, HUD pill
+  3 tidak tumpang tindih, save lama Lanjut utuh.

@@ -171,7 +171,7 @@ impl ShopAction {
             ShopAction::BeliBahan | ShopAction::JualBahan => s.bahan,
             ShopAction::BeliIkan | ShopAction::JualIkan => s.ikan,
         };
-        format!("{} • Stok {}", self.label(), stok)
+        format!("{} - Stok {}", self.label(), stok)
     }
 }
 

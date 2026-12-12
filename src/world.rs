@@ -1,4 +1,4 @@
-// Dunia: tile/biome dari grid PCG 500x500 (pcg.rs, 1 tile = 10 m,
+// Dunia: tile/biome dari grid PCG 1000x1000 (pcg.rs, 1 tile = 1 m skala 1:2,
 // pola referensi Kampus 4 UNG), garis tembak, galian, memancing.
 use crate::*;
 
@@ -8,36 +8,25 @@ pub(crate) fn biome(tx: i32, ty: i32) -> usize {
     if crate::pcg::interior_active() { return 0; }
     with_world(|w| w.biome_at(tx, ty))
 }
-pub(crate) fn biome_colors(b: usize) -> (Color, Color, Color) {
-    match b {
-        0 => (Color::new(0.32, 0.72, 0.29, 1.0), Color::new(0.26, 0.63, 0.24, 1.0),
-              Color::new(0.42, 0.82, 0.36, 1.0)),
-        1 => (Color::new(0.17, 0.52, 0.25, 1.0), Color::new(0.13, 0.44, 0.20, 1.0),
-              Color::new(0.24, 0.64, 0.30, 1.0)),
-        2 => (Color::new(0.94, 0.80, 0.50, 1.0), Color::new(0.89, 0.72, 0.41, 1.0),
-              Color::new(0.98, 0.87, 0.60, 1.0)),
-        3 => (Color::new(0.94, 0.97, 1.0, 1.0), Color::new(0.84, 0.90, 0.98, 1.0),
-              Color::new(1.0, 1.0, 1.0, 1.0)),
-        _ => (Color::new(0.62, 0.60, 0.68, 1.0), Color::new(0.52, 0.50, 0.60, 1.0),
-              Color::new(0.55, 0.72, 0.45, 1.0)), // batu gunung + lumut
-    }
-}
 pub(crate) fn hash(tx: i32) -> u32 { (tx as i64).wrapping_mul(2654435761) as u32 ^ (tx as u32).wrapping_mul(40503) }
 pub(crate) fn hash2(a: i32, b: i32) -> u32 { hash(a.wrapping_mul(31) ^ b.wrapping_mul(101)) }
 // hub kampus buatan tangan di tengah grid PCG (bekas Desa Hikari)
-pub(crate) fn in_hub(tx: i32, ty: i32) -> bool { (-12..=30).contains(&tx) && (-13..=15).contains(&ty) }
-pub(crate) const SPAWN_TILE: (i32, i32) = (5, 2); // pelataran kampus
-pub(crate) const HOUSES: [(i32, i32); 3] = [(1, -3), (8, -3), (14, -3)]; // gedung utama kampus 3x2
-pub(crate) const NPCS: [(i32, i32); 3] = [(4, -1), (11, -1), (17, -1)];
+pub(crate) fn in_hub(tx: i32, ty: i32) -> bool { (-80..=85).contains(&tx) && (-65..=55).contains(&ty) }
+pub(crate) const SPAWN_TILE: (i32, i32) = (0, 10); // pelataran kampus
+pub(crate) const HOUSES: [(i32, i32); 3] = [(-63, -35), (-11, -35), (42, -35)]; // gedung utama 21x12 m
+pub(crate) const NPCS: [(i32, i32); 3] = [(-35, -18), (0, -18), (35, -18)];
+// posisi kaki pemimpin di tile spawn (tengah tile, dekat tepi selatan)
+pub(crate) fn spawn_pos() -> Vec2 {
+    vec2(SPAWN_TILE.0 as f32 * T + 16.0, (SPAWN_TILE.1 + 1) as f32 * T - 2.0)
+}
 pub(crate) fn is_path(tx: i32, ty: i32) -> bool {
     matches!(tile_at(tx, ty), TK_PATH | TK_ROAD | TK_PLAZA)
 }
 pub(crate) fn is_water(tx: i32, ty: i32) -> bool { tile_at(tx, ty) == TK_WATER }
-pub(crate) fn is_tree(tx: i32, ty: i32) -> bool { tile_at(tx, ty) == TK_TREE }
 pub(crate) fn solid(tx: i32, ty: i32) -> bool { solid_for(tx, ty, false) }
 // tile pintu hanya bebas untuk pemimpin yang mau masuk interior:
 // untuk slime/pendamping/escort pintu tetap dinding, kalau tidak
-// rumah 1x1 jadi koridor utara-selatan yang bisa ditembus makhluk
+// rumah jadi koridor utara-selatan yang bisa ditembus makhluk
 // lain dan rumah tidak bisa diandalkan sebagai perlindungan.
 pub(crate) fn solid_leader(tx: i32, ty: i32) -> bool {
     solid_for(tx, ty, true)
@@ -56,13 +45,13 @@ pub(crate) fn proj_solid(tx: i32, ty: i32) -> bool {
         TK_TREE | TK_HOUSE | TK_LANDMARK | TK_CAMPUS | TK_ROCK)
 }
 pub(crate) fn proj_origin(hero: Vec2) -> Vec2 {
-    for dy in [14.0, 7.0, 0.0, -7.0] {
+    for dy in [10.0, 5.0, 0.0, -5.0] {
         let p = hero - vec2(0.0, dy);
         if !proj_solid((p.x / T).floor() as i32, (p.y / T).floor() as i32) {
             return p;
         }
     }
-    hero - vec2(0.0, 14.0)
+    hero - vec2(0.0, 10.0)
 }
 // garis tembak/serang tertutup rumah/pohon? Memakai cast yang sama
 // dengan resolusi hit proyektil (proj_wall_t): sampel titik tiap 16
@@ -123,7 +112,7 @@ pub(crate) fn proj_wall_t(from: Vec2, to: Vec2) -> Option<f32> {
 // blocked = makhluk lain (pintu solid), blocked_leader = pemimpin
 // (pintu bebas diinjak untuk masuk, hanya saat allow_door: masuk
 // terkunci selama guard break/jeda keluar, pemimpin pun tidak
-// boleh menembus rumah 1x1 saat itu)
+// boleh menembus rumah saat itu)
 pub(crate) fn blocked(pos: Vec2) -> bool { blocked_for(pos, false) }
 pub(crate) fn blocked_leader(pos: Vec2, allow_door: bool) -> bool {
     blocked_for(pos, allow_door)

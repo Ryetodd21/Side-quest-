@@ -24,7 +24,7 @@ const COLS: usize = 8;
 pub(crate) const PALETTE: &[(u8, [u8; 4])] = &[
     (b'K', [18, 15, 28, 255]),
     (b'S', [250, 204, 161, 255]),
-    (b's', [230, 168, 128, 255]),
+    (b's', [238, 186, 148, 255]),
     (b'L', [255, 227, 189, 255]),
     (b'W', [250, 248, 240, 255]),
     (b'w', [216, 208, 196, 255]),
@@ -55,7 +55,7 @@ pub(crate) const PALETTE: &[(u8, [u8; 4])] = &[
     (b'J', [115, 89, 166, 255]),
     (b'j', [82, 61, 128, 255]),
     (b'X', [245, 158, 158, 255]),
-    (b'Z', [122, 46, 41, 255]),
+    (b'Z', [196, 96, 92, 255]),
     (b'D', [184, 140, 82, 255]),
     (b'd', [140, 107, 56, 255]),
 ];
@@ -165,10 +165,19 @@ pub(crate) fn decode_atlas() -> (usize, usize, Vec<u8>) {
         let (dx, dy) = (ox + (CELL_W - fw) / 2, oy + CELL_H - fh);
         decode_frame(frame, fw, fh, aw, dx, dy, &mut bytes);
     }
+    enhance_atlas(aw, ah, &mut bytes);
     (aw, ah, bytes)
 }
 
 impl SpriteAtlas {
+    // tekstur + UV frame untuk billboard 3D Fase 3
+    pub(crate) fn texture(&self) -> Texture2D { self.tex.clone() }
+    pub(crate) fn frame_uv(&self, frame: usize) -> (f32, f32, f32, f32) {
+        let rows = FRAMES.len().div_ceil(COLS) as f32;
+        let (cx, cy) = ((frame % COLS) as f32, (frame / COLS) as f32);
+        (cx / COLS as f32, cy / rows,
+         (cx + 1.0) / COLS as f32, (cy + 1.0) / rows)
+    }
     pub(crate) fn new() -> SpriteAtlas {
         let (aw, ah, bytes) = decode_atlas();
         let tex = Texture2D::from_rgba8(aw as u16, ah as u16, &bytes);
@@ -206,3 +215,39 @@ pub(crate) fn draw_sprite(atlas: &SpriteAtlas, frame: usize, cx: f32,
         });
 }
 
+
+// Poles pixel-art (create-game-assets: siluet terbaca, cahaya
+// kiri-atas konsisten): outline tinta pada piksel transparan yang
+// menempel badan, highlight tepi atas/kiri, bayangan tepi bawah.
+// Deterministik, per sel frame supaya tidak bocor antar-frame.
+fn enhance_atlas(aw: usize, ah: usize, bytes: &mut [u8]) {
+    let src = bytes.to_vec();
+    let alpha = |x: i32, y: i32| -> u8 {
+        if x < 0 || y < 0 || x as usize >= aw || y as usize >= ah { 0 }
+        else { src[(y as usize * aw + x as usize) * 4 + 3] }
+    };
+    for y in 0..ah as i32 {
+        for x in 0..aw as i32 {
+            let i = (y as usize * aw + x as usize) * 4;
+            // batas sel: tetangga di sel lain dianggap kosong
+            let same = |nx: i32, ny: i32| {
+                nx / CELL_W as i32 == x / CELL_W as i32
+                    && ny / CELL_H as i32 == y / CELL_H as i32
+                    && alpha(nx, ny) > 0
+            };
+            if src[i + 3] == 0 {
+                if same(x - 1, y) || same(x + 1, y) || same(x, y - 1) || same(x, y + 1) {
+                    bytes[i..i + 4].copy_from_slice(&[24, 20, 38, 255]);
+                }
+                continue;
+            }
+            let f = if !same(x, y - 1) || !same(x - 1, y) { 1.16 }
+                else if !same(x, y + 1) { 0.82 } else { 1.0 };
+            if f != 1.0 {
+                for k in 0..3 {
+                    bytes[i + k] = (src[i + k] as f32 * f).min(255.0) as u8;
+                }
+            }
+        }
+    }
+}

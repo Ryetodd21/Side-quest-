@@ -1,22 +1,24 @@
 # Muse N One — Art Direction Brief
 
-Acuan: RPG pixel klasik Final Fantasy I–VI, open world 2D TAMPAK ATAS (top-down,
-jalan atas/bawah/kiri/kanan — bukan platformer), dibuat sebagai pixel modern
-terarah baik dengan sentuhan semi-3D gaya HD-2D sebisa macroquad 2D. Karakter/NPC
-adalah sprite pixel-data palette-mapped di `src/sprites.rs` (tanpa aset gambar
-eksternal); dunia, senjata, dan efek digambar prosedural dengan kode.
+Acuan: RPG pixel klasik Final Fantasy I–VI, dunia voxel 3D gaya Minecraft
+versi RPG (kamera miring top-down ~55°, jalan segala arah — bukan
+platformer), tekstur pixel chunky nearest. Karakter/NPC adalah sprite
+pixel-data palette-mapped di `src/sprites.rs` (tanpa aset gambar eksternal)
+yang digambar billboard di dunia 3D; terrain/gedung/pohon/efek adalah mesh
+voxel prosedural dari grid PCG + atlas `src/atlas.rs`. Renderer dunia 2D
+sudah dihapus di Fase 6; HUD/dialog/minimap tetap overlay 2D.
 Panduan: skill `gamedev-create-game-assets` (+ art-direction, raster-pipeline)
 dan `gamedev-game-feel`.
 
 ## Kerangka teknis (terkunci)
-- Tile dunia 32 unit; pandangan 800×576 unit, diskala integer-ish ke layar landscape.
-- Dua karakter chibi ±50 unit tinggi, jangkar di tengah kaki (bottom-center):
+- Tile dunia 32 unit = 1 meter; kamera tinggi 15 m (480 unit), lebar mengikuti aspek landscape.
+- Dua karakter chibi 54,5 unit = 1,7 m tinggi, jangkar di tengah kaki (bottom-center):
   Muse si samurai (topknot, hachimaki, kimono biru, katana) dan Hana si miko
   (rambut panjang, pita merah, atasan putih, hakama merah, tongkat). Bisa
   berganti dimainkan; yang tidak aktif mengikuti di belakang (party ala FF).
-- Rumah PCG footprint 1–3 tile (1 tile = 10 m), hub Kampus Hikari di tengah.
+- Rumah PCG footprint 4–6×4–5 m, pintu 2 m, masjid 14×10 m, gedung kampus 16–21 m, hub Kampus Hikari ~165×120 m di tengah dunia PCG 1000×1000 tile (1×1 km = skala 1:2 dari 2×2 km asli).
 - NPC sprite 40×56, hero 48×64. Slime ±30×22. Semua entitas punya bayangan elips lembut di tanah.
-- Urutan gambar entitas berdasarkan y kaki (y-sort) supaya terasa berdimensi.
+- Entitas billboard + mesh voxel diurutkan depth test GPU; bayangan blob di tanah.
 
 ## Sistem visual
 - **Bentuk:** chunky dan ramah; siluet harus terbaca di skala game (topknot +
@@ -43,14 +45,16 @@ dan `gamedev-game-feel`.
   (sanggul/kerudung/topi jerami).
 
 ## Biome
-- Dunia PCG 500×500 tile meniru pola sekitar Kampus 4 UNG: padang rumput,
+- Dunia PCG 1000×1000 tile (1 tile = 1 m, 1:2) meniru pola sekitar Kampus 4 UNG: padang rumput,
   hutan, ladang/sawah selatan + irigasi, sungai, bukit/puncak berkabut dan
   Gunung Kuil di timur. Tile permukaan selalu berdetail (fringe, bintik,
   batu), tidak ada kotak polos.
 
-## Yang sengaja tidak dilakukan tahap ini
-- Bukan 3D sungguhan (macroquad 2D); semi-3D hanya lewat parallax, y-sort,
-  bayangan, dan overlay cahaya.
+## Yang sengaja tidak dilakukan
+- Bukan model karakter low-poly/skeletal: karakter tetap billboard pixel
+  (identitas samurai/miko), dunia yang 3D voxel.
+- Tidak ada shadow map/orbit kamera bebas: bayangan blob + arsiran sisi
+  tetap, kamera miring mengikuti pemain.
 - Kontrol joystick: logikanya sudah masuk dari fase 2 yang dihentikan;
   tahap ini hanya melengkapi gambarnya supaya game utuh. Penyempurnaan
   kontrol menunggu feedback user berikutnya.
@@ -91,3 +95,33 @@ dan `gamedev-game-feel`.
   jerami, tangan di pinggang, ketuk kaki); idle/gestur/kedip/dialog sama.
 - Pendamping kini dash mengejar/menghindar dengan afterimage warna
   karakter + pose dash + whoosh pelan; tabrakan dunia berlaku.
+
+## Fase 2 PLAN-3D (2026-12-12): gedung & grafik siap 3D
+- Atlas tekstur prosedural `src/atlas.rs`: satu tekstur 256×128, 32 sel
+  32×32 px (rumput/hutan/sawah/aspal/tanah/plaza/air/pasir/batu,
+  dinding krem/putih/biru/hijau/bata/masjid/kampus, atap
+  merah/biru/teal/cokelat/seng, kayu, fondasi batu, pintu, jendela,
+  kubah, aksen kampus, tenda warung). Pola deterministik, nearest
+  filter, UV inset setengah texel — sel yang sama dipakai mesh
+  Fase 3 apa adanya. Tanah/jalan/sawah/air/dinding/fondasi/pintu/
+  jendela bertekstur atlas; sel yang sama jadi tekstur mesh voxel.
+- Data tinggi per bangunan di `Building` (dinding + atap meter,
+  deterministik hash koordinat): rumah 2,3–2,7/1,3–1,9, gudang
+  2,6–3,0/0,8–1,1, masjid 3,2–3,8/kubah 2,2, kampus 3,8–4,4
+  (utama 6,4 dua lantai)/0,5. Siap ekstrusi mesh Fase 3.
+- Varian gaya: rumah 12 (5 palet dinding × atap pelana/perisai/
+  datar + 2 gudang seng pintu geser), warung tenda garis + peti,
+  masjid kubah 3 warna + menara kiri/kanan, kampus aksen
+  biru/teal/marun + kolom + papan nama. Cahaya kiri-atas tetap:
+  tepi kiri terang, sisi kanan bayangan.
+- Preview sheet atlas/bangunan/landmark diinspeksi visual dua
+  putaran di skala HP; kubah, parapet atap datar, tenda warung,
+  dan checker rumput dituning dari hasil lihat.
+
+## Fase 6 PLAN-3D (2026-12-12): 3D satu-satunya renderer dunia
+- Renderer dunia/interior 2D + toggle dihapus; voxel 3D
+  (`src/render3d.rs`) satu-satunya jalur gambar dunia. Layar judul
+  tetap seni 2D (rumah/pohon/hero dekorasi), HUD/dialog/minimap/
+  toko overlay 2D.
+- Shader fog: color0 Byte4 macroquad tidak ternormalisasi, wajib
+  dibagi 255 (bug dunia putih HP 2026-12-12, dites).
