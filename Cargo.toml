@@ -1,7 +1,11 @@
 [package]
 name = "pixel"
-version = "0.2.0"
-edition = "2021"
+version = "0.5.0"
+# edition 2024: APK dibangun tools/build-apk.sh (cargo cdylib +
+# aapt2/d8/apksigner resmi), bukan cargo-quad-apk yang parser
+# Cargo-nya menolak edition 2024 (teruji 2026-12-12).
+edition = "2024"
+autobins = false
 
 [dependencies]
 macroquad = { version = "0.4", features = ["audio"] }
@@ -19,3 +23,23 @@ build_targets = ["aarch64-linux-android"]
 # Salinan crate utuh di patches/ supaya ikut repo; vendor/ tetap lokal.
 [patch.crates-io]
 miniquad = { path = "patches/miniquad" }
+
+# Profil rilis (upgrade engine 2026-12-12): LTO penuh + satu
+# codegen unit + strip simbol = .so lebih kecil dan cepat;
+# panic tetap unwind (panic hook strip crash bergantung padanya).
+[profile.release]
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
+
+# cdylib Android (lib.rs meng-include main.rs yang sama; quad_main
+# diekspor di main.rs). Bin tetap untuk jalan/tes host; test=false
+# supaya tes tidak jalan dua kali.
+[lib]
+crate-type = ["cdylib"]
+path = "src/lib.rs"
+
+[[bin]]
+name = "pixel"
+path = "src/main.rs"
+test = false

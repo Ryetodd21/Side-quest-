@@ -1,3 +1,6 @@
 /target
 /vendor
 /.cargo/
+# OGG sumber lokal untuk tools/gen-sfx-data.py; yang ikut repo
+# hanya base64 teksnya di src/sfx_data.rs (snapshot teks)
+/assets/

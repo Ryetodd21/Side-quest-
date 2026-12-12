@@ -88,6 +88,7 @@ pub(crate) struct PcgStats {
     pub(crate) houses: usize, pub(crate) nodes: usize,
     pub(crate) landmarks: usize, pub(crate) trees: usize,
     pub(crate) water_tiles: usize, pub(crate) field_tiles: usize,
+    pub(crate) rock_tiles: usize,
 }
 
 pub(crate) struct PcgWorld {
@@ -317,7 +318,7 @@ pub(crate) fn generate(seed: u64) -> PcgWorld {
             if ty > 175 && field_v > 0.54 && elev < 0.7 {
                 w.tiles[i] = TK_FIELD; // sawah/ladang selatan
             }
-            if elev > 0.97 && moist_v > 0.35 {
+            if elev > 0.93 && moist_v > 0.30 {
                 w.tiles[i] = TK_ROCK; // singkapan batu bukit timur
             }
         }
@@ -332,7 +333,7 @@ pub(crate) fn generate(seed: u64) -> PcgWorld {
         let mut x = base_x;
         let mut y = -495.0f32;
         while y < 495.0 {
-            stamp(&mut w, x, y, 1.5, TK_WATER);
+            stamp(&mut w, x, y, 2.0, TK_WATER);
             let target_x = base_x + (y * 0.0032).sin() * 45.0;
             x += (target_x - x) * 0.02 + (rng_road.f32() - 0.5) * 0.5;
             y += 2.0;
@@ -343,7 +344,7 @@ pub(crate) fn generate(seed: u64) -> PcgWorld {
         let mut y = base_y;
         let mut x = 495.0f32;
         while x > -495.0 {
-            stamp(&mut w, x, y, 2.5, TK_WATER);
+            stamp(&mut w, x, y, 3.0, TK_WATER);
             let target_y = base_y + (x * 0.004).sin() * 30.0;
             y += (target_y - y) * 0.02 + (rng_road.f32() - 0.5) * 0.5;
             x -= 2.0;
@@ -363,6 +364,47 @@ pub(crate) fn generate(seed: u64) -> PcgWorld {
         for ty in 190..490 {
             if w.tile(tx, ty) == TK_FIELD {
                 w.set(tx, ty, TK_WATER);
+            }
+        }
+    }
+
+    // ---- danau tenggara di kaki bukit timur + tebing batu di
+    // utara danau: air terjun digambar renderer di muka tebing
+    // yang berbatasan air (gunung+air, landmark alam zona timur).
+    // Distempel sebelum jalan/rumah: jalan menyeberang = jembatan,
+    // place_building menolak footprint di air/batu.
+    {
+        let (lx, ly) = (390 + rng_road.range_i32(-25, 26),
+                        335 + rng_road.range_i32(-15, 16));
+        for ty in ly - 34..=ly + 34 {
+            for tx in lx - 52..=lx + 52 {
+                let (dx, dy) = ((tx - lx) as f32 / 52.0,
+                                (ty - ly) as f32 / 34.0);
+                let wob = 1.0 + ((tx * 7 + ty * 13) % 5) as f32 * 0.02;
+                if dx * dx + dy * dy < wob {
+                    w.set(tx, ty, TK_WATER);
+                }
+            }
+        }
+        // punggung tebing melengkung di tepi utara danau
+        for tx in lx - 46..=lx + 46 {
+            let edge = ly - 30 + ((tx - lx) * (tx - lx)) / 90;
+            for ty in edge - 7..=edge {
+                if w.tile(tx, ty) != TK_WATER {
+                    w.set(tx, ty, TK_ROCK);
+                }
+            }
+        }
+        // kolam kecil barat laut dekat drainase (bambu tepi air)
+        let (px, py) = (-330 + rng_road.range_i32(-20, 21),
+                        -300 + rng_road.range_i32(-20, 21));
+        for ty in py - 13..=py + 13 {
+            for tx in px - 19..=px + 19 {
+                let (dx, dy) = ((tx - px) as f32 / 19.0,
+                                (ty - py) as f32 / 13.0);
+                if dx * dx + dy * dy < 1.0 {
+                    w.set(tx, ty, TK_WATER);
+                }
             }
         }
     }
@@ -542,7 +584,7 @@ pub(crate) fn generate(seed: u64) -> PcgWorld {
             // per 10000 m2: batang pohon solid, kanopi 6-10 m
             // digambar tumpang tindih; hutan ~1 pohon/11 m
             let density = match w.biome[i] {
-                1 => 230, 4 => 115, 3 => 45, 2 => 14, _ => 58,
+                1 => 310, 4 => 165, 3 => 80, 2 => 22, _ => 92,
             };
             let mut h = seed ^ ((tx as u64) << 32) ^ (ty as u32 as u64);
             h = (h ^ (h >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
@@ -680,6 +722,7 @@ pub(crate) fn generate(seed: u64) -> PcgWorld {
             TK_TREE => w.stats.trees += 1,
             TK_WATER => w.stats.water_tiles += 1,
             TK_FIELD => w.stats.field_tiles += 1,
+            TK_ROCK => w.stats.rock_tiles += 1,
             _ => {}
         }
     }
@@ -1572,7 +1615,7 @@ pub(crate) fn pois(w: &PcgWorld, shops: &[Building]) -> Vec<Poi> {
     for b in shops {
         // warung milik node terdekat (reputasi desa yang sama)
         let node = w.nodes.iter().enumerate()
-            .min_by_key(|(_, &(nx, ny, _))|
+            .min_by_key(|&(_, &(nx, ny, _))|
                 (b.x - nx).pow(2) + (b.y - ny).pow(2))
             .map_or(0, |(i, _)| i + 1);
         out.push(Poi {

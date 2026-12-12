@@ -1821,7 +1821,23 @@ fn fase2_tinggi_varian_bangunan_dan_atlas() {
     let bytes = build_atlas_bytes();
     assert_eq!(bytes.len(), ATLAS_W * ATLAS_H * 4);
     assert_eq!(bytes, build_atlas_bytes(), "atlas deterministik");
-    assert!(bytes.chunks(4).all(|p| p[3] == 255), "atlas opak");
+    // opak penuh kecuali sel foliage alpha (sprite silang)
+    for cell in 0..TX_CELLS {
+        let (cx, cy) = ((cell % ATLAS_COLS) * CELL,
+                        (cell / ATLAS_COLS) * CELL);
+        let mut alphas: Vec<u8> = Vec::new();
+        for y in 0..CELL { for x in 0..CELL {
+            alphas.push(bytes[((cy + y) * ATLAS_W + cx + x) * 4 + 3]);
+        } }
+        if cell_has_alpha(cell) {
+            assert!(alphas.iter().any(|&a| a == 0)
+                && alphas.iter().any(|&a| a == 255),
+                "sel alpha {cell} punya lubang + isi");
+        } else {
+            assert!(alphas.iter().all(|&a| a == 255),
+                "sel {cell} opak");
+        }
+    }
     for cell in 0..TX_CELLS {
         let (cx, cy) = ((cell % ATLAS_COLS) * CELL,
                         (cell / ATLAS_COLS) * CELL);
@@ -2049,6 +2065,7 @@ fn cakupan_chunk_fog_dan_kapasitas_batch() {
     let edits = HashSet::new();
     let mut worst_v = 0usize;
     let mut worst_i = 0usize;
+    let t0 = std::time::Instant::now();
     for (cx, cy) in [(0, 0), (-2, -2), (3, 3), (1, 0), (-6, -4),
                      (8, 0), (0, 8), (-10, 2)] {
         let m = build_chunk(&w, &edits, &shops, cx, cy);
@@ -2062,7 +2079,9 @@ fn cakupan_chunk_fog_dan_kapasitas_batch() {
             .all(|&i| (i as usize) < m.vertices.len()));
     }
     eprintln!("chunk terpadat sampel: {worst_v} vertex {worst_i} indeks \
-               (cap {BATCH_VERT_CAP}/{BATCH_INDEX_CAP})");
+               (cap {BATCH_VERT_CAP}/{BATCH_INDEX_CAP}), \
+               bangun 8 chunk {:.2} ms",
+              t0.elapsed().as_secs_f32() * 1000.0);
     // 9 chunk terlihat muat beberapa batch, bukan terpotong
     assert!(worst_v * 9 < BATCH_VERT_CAP * 3);
 }
@@ -2400,14 +2419,14 @@ fn nice_to_have_volume_startup_audio_dan_overlay() {
     assert_eq!(sound_rate(SND_VOICE + 10), AMBIENT_RATE);
     assert_eq!(sound_rate(SND_PARRY), SAMPLE_RATE);
     assert_eq!(sound_rate(SND_THUNDER), SAMPLE_RATE);
-    // partisi tertunda/esensial: tepat 83, tanpa duplikat,
+    // partisi tertunda/esensial: tepat 87 suara, tanpa duplikat,
     // musik+siang+efek siap di startup, warga+lapisan lain nanti
     let deferred = sfx_deferred();
     let mut seen = deferred.clone();
     seen.sort_unstable();
     seen.dedup();
     assert_eq!(seen.len(), deferred.len(), "tanpa duplikat");
-    assert_eq!(deferred.len(), 40);
+    assert_eq!(deferred.len(), 44); // 36 warga + 8 lapisan
     for i in [SND_AMBIENT, SND_AMB_DAY, SND_BLIP, SND_SWING,
               SND_PARRY, SND_STEP_GRASS] {
         assert!(!deferred.contains(&i), "esensial {i} di startup");
@@ -2463,4 +2482,233 @@ fn nice_to_have_volume_startup_audio_dan_overlay() {
             }
         }
     }
+}
+
+#[test]
+fn pixel_art_spesies_gunung_air_dan_kepadatan() {
+    // PIXEL ART (prioritas user): palet terbatas per sel + total,
+    // cluster 2x2 utuh (tidak ada piksel tunggal acak/speckle)
+    let bytes = build_atlas_bytes();
+    let mut total = std::collections::HashSet::new();
+    for cell in 0..TX_CELLS {
+        let (cx, cy) = ((cell % ATLAS_COLS) * CELL,
+                        (cell / ATLAS_COLS) * CELL);
+        let mut colors = std::collections::HashSet::new();
+        for y in 0..CELL {
+            for x in 0..CELL {
+                let i = ((cy + y) * ATLAS_W + cx + x) * 4;
+                let px = [bytes[i], bytes[i + 1], bytes[i + 2],
+                          bytes[i + 3]];
+                colors.insert(px);
+                if px[3] == 255 { total.insert(px); }
+                // cluster 2x2: piksel fisik = piksel logisnya
+                let j = ((cy + y / 2 * 2) * ATLAS_W
+                    + cx + x / 2 * 2) * 4;
+                assert_eq!(&bytes[i..i + 4], &bytes[j..j + 4],
+                    "cluster 2x2 sel {cell} di {x},{y}");
+            }
+        }
+        assert!(colors.len() <= 8,
+            "sel {cell} {} warna > 8 (palet pixel terbatas)",
+            colors.len());
+    }
+    eprintln!("atlas pixel: {} sel, {} warna opak total",
+              TX_CELLS, total.len());
+    assert!(total.len() <= 96, "palet total {} > 96", total.len());
+
+    // aset alam: spesies pohon bervariasi + aturan geografi,
+    // danau/tebing/air terjun hadir, kepadatan naik
+    let w = generate(DEFAULT_SEED);
+    let mut species = [0usize; 8];
+    let (mut bamboo_near, mut bamboo_far) = (0usize, 0usize);
+    for ty in -500..500 {
+        for tx in -500..500 {
+            if w.tile(tx, ty) != TK_TREE { continue; }
+            let sp = tree_species(&w, tx, ty);
+            species[sp as usize] += 1;
+            if sp == SP_BAMBOO {
+                let near = (-6..=6).any(|dy| (-6..=6).any(|dx| {
+                    w.tile(tx + dx, ty + dy) == TK_WATER
+                }));
+                if near { bamboo_near += 1; } else { bamboo_far += 1; }
+            }
+        }
+    }
+    eprintln!("spesies pohon seed default: umum {} bambu {} \
+               jati {} pinus {} mangga {} beringin {} trembesi {} \
+               kelapa {} | air {} batu {}",
+              species[0], species[1], species[2], species[3],
+              species[4], species[5], species[6], species[7],
+              w.stats.water_tiles, w.stats.rock_tiles);
+    assert!(species[SP_BAMBOO as usize] > 150, "bambu hadir");
+    assert!(species[SP_TEAK as usize] > 300, "jati hadir");
+    assert!(species[SP_PINE as usize] > 100, "pinus hadir");
+    assert!(species[SP_MANGO as usize] > 200, "mangga hadir");
+    assert!(species[SP_RAIN as usize] > 50, "trembesi hadir");
+    assert!(species[SP_COCONUT as usize] > 100, "kelapa hadir");
+    assert_eq!(bamboo_far, 0, "bambu hanya dekat air");
+    assert!(bamboo_near == species[SP_BAMBOO as usize]);
+    let trees: usize = species.iter().sum();
+    assert!(trees > 9500, "pohon lebih padat dari 8713: {trees}");
+    assert!(w.stats.water_tiles > 9000,
+        "air lebih hadir (sungai lebar+danau): {}",
+        w.stats.water_tiles);
+    assert!(w.stats.rock_tiles > 6000,
+        "gunung/batu hadir: {}", w.stats.rock_tiles);
+    // tebing berbatasan air = titik air terjun nyata
+    let falls = (-500..499).flat_map(|y| (-500..500).map(move |x| (x, y)))
+        .filter(|&(x, y)| w.tile(x, y) == TK_ROCK
+            && w.tile(x, y + 1) == TK_WATER
+            && rock_height(&w, x, y) > 1.6).count();
+    eprintln!("titik air terjun: {falls}");
+    assert!(falls >= 8, "air terjun tebing-danau hadir: {falls}");
+    // gunung menjulang di atas rumah; singkapan tunggal rendah
+    let peak = (-500..500).flat_map(|y| (-500..500).map(move |x| (x, y)))
+        .filter(|&(x, y)| w.tile(x, y) == TK_ROCK)
+        .map(|(x, y)| rock_height(&w, x, y))
+        .fold(0.0f32, f32::max);
+    assert!(peak > 6.0, "puncak gunung {peak:.1} m di atas atap");
+    // lapisan ambient alam: bus musik, tertunda, rate separuh
+    for i in SND_AMB_BAMBOO..=SND_AMB_FALLS {
+        assert_eq!(sfx_bus(i), BUS_MUSIC);
+        assert_eq!(sound_rate(i), AMBIENT_RATE);
+        assert!(sfx_deferred().contains(&i),
+            "lapisan alam {i} digenerasi tertunda");
+    }
+    assert_eq!(AMB_LAYERS, SND_AMB_FALLS - SND_AMB_DAY + 1);
+}
+
+// preview atlas untuk inspeksi visual host (abaikan bawaan):
+// cargo test --release preview_atlas -- --ignored
+#[test]
+#[ignore]
+fn preview_atlas_pixel() {
+    let bytes = build_atlas_bytes();
+    let mut ppm = format!("P6\n{} {}\n255\n", ATLAS_W, ATLAS_H)
+        .into_bytes();
+    for px in bytes.chunks(4) {
+        // alpha digambar magenta supaya lubang foliage terlihat
+        if px[3] == 0 { ppm.extend_from_slice(&[255, 0, 255]); }
+        else { ppm.extend_from_slice(&px[..3]); }
+    }
+    std::fs::write("/tmp/atlas-preview.ppm", ppm).unwrap();
+}
+
+// Profiling host kasus terberat (skill performance-optimization:
+// budget 16,67 ms, ukur scene terburuk, laporkan angka). Diabaikan
+// di tes biasa; jalankan: cargo test --release profil -- --ignored
+// --nocapture. Angka host BUKAN FPS HP: GPU/panas hanya overlay
+// FPS di HP user yang bisa verdict.
+#[test]
+#[ignore]
+fn profil_frame_host() {
+    let t0 = std::time::Instant::now();
+    let w = generate(DEFAULT_SEED);
+    eprintln!("generate dunia: {:.1} ms", t0.elapsed().as_secs_f32() * 1e3);
+    let edits: HashSet<(i32, i32)> = HashSet::new();
+    let shops: Vec<Building> = Vec::new();
+    // pindai semua chunk: terpadat vertex + kategori scene terburuk
+    let (mut dense, mut forest, mut mountain) = ((0, 0, 0usize), (0, 0, 0usize), (0, 0, 0usize));
+    for cy in -15..15 {
+        for cx in -15..15 {
+            let (mut trees, mut rocks) = (0usize, 0usize);
+            for dy in 0..CHUNK { for dx in 0..CHUNK {
+                match w.tile(cx * CHUNK + dx, cy * CHUNK + dy) {
+                    TK_TREE => trees += 1,
+                    TK_ROCK => rocks += 1,
+                    _ => {}
+                }
+            } }
+            let v = build_chunk(&w, &edits, &shops, cx, cy).vertices.len();
+            if v > dense.2 { dense = (cx, cy, v); }
+            if trees > forest.2 { forest = (cx, cy, trees); }
+            if rocks > mountain.2 { mountain = (cx, cy, rocks); }
+        }
+    }
+    let bench = |name: &str, cx: i32, cy: i32| {
+        let m = build_chunk(&w, &edits, &shops, cx, cy);
+        let t = std::time::Instant::now();
+        for _ in 0..300 { std::hint::black_box(build_chunk(&w, &edits, &shops, cx, cy)); }
+        eprintln!("{name} chunk ({cx},{cy}): {} vertex, {} segitiga, \
+                   bangun {:.3} ms/chunk",
+                  m.vertices.len(), m.indices.len() / 3,
+                  t.elapsed().as_secs_f32() * 1e3 / 300.0);
+        m.vertices.len()
+    };
+    let dv = bench("terpadat", dense.0, dense.1);
+    bench("hutan terrapat", forest.0, forest.1);
+    bench("gunung terbanyak", mountain.0, mountain.1);
+    bench("hub/pasar kampus", 0, 0);
+    // 9 chunk terlihat radius 1 di sekitar chunk terpadat
+    let mut total = 0usize;
+    let t = std::time::Instant::now();
+    for _ in 0..100 {
+        total = 0;
+        for dy in -1..=1 { for dx in -1..=1 {
+            total += build_chunk(&w, &edits, &shops,
+                                 dense.0 + dx, dense.1 + dy).vertices.len();
+        } }
+        std::hint::black_box(total);
+    }
+    eprintln!("9 chunk terpadat: {total} vertex, bangun semua {:.2} ms \
+               (hanya saat pindah chunk; steady-state 0)",
+              t.elapsed().as_secs_f32() * 1e3 / 100.0);
+    assert!(dv < 60_000, "chunk terpadat di bawah cap batch vertex");
+    assert!(total < 9 * 60_000, "9 chunk dalam cap batch x9");
+    // mesh entitas tempur per frame: orang + senjata + slash
+    let t = std::time::Instant::now();
+    let mut ev = 0usize;
+    for _ in 0..1000 {
+        ev = person_mesh().vertices.len()
+            + weapon_mesh(0).vertices.len() + slash_mesh().vertices.len();
+        std::hint::black_box(ev);
+    }
+    eprintln!("mesh entitas (orang+pedang+slash): {ev} vertex, \
+               {:.3} ms/set", t.elapsed().as_secs_f32() * 1e3 / 1000.0);
+}
+
+#[test]
+fn suara_rekaman_asli_terembed_valid() {
+    // 39 suara rekaman berlisensi bebas (SOUNDS.md) ter-embed
+    // OGG Vorbis; sisanya fallback sintesis WAV. Header OggS +
+    // penanda vorbis, ukuran masuk akal, total di bawah 1 MB
+    // supaya APK tetap ramping.
+    let mut count = 0usize;
+    let mut total = 0usize;
+    for i in 0..SND_COUNT {
+        match real_sfx(i) {
+            Some(b) => {
+                count += 1;
+                total += b.len();
+                assert_eq!(&b[0..4], b"OggS", "suara asli {i} OGG");
+                assert!(b.windows(6).any(|w| w == b"vorbis"),
+                        "suara asli {i} Vorbis");
+                assert!(b.len() > 4_000 && b.len() < 80_000,
+                        "ukuran suara asli {i}: {}", b.len());
+                assert_eq!(load_bytes(i), b);
+                // byte hasil decode base64 identik OGG asli:
+                // checksum FNV-1a64 dari generator cocok
+                let want = crate::sfx_data::SFX_B64.iter()
+                    .find(|(idx, _, _)| *idx == i)
+                    .map(|(_, h, _)| *h).unwrap();
+                let mut h = 0xcbf29ce484222325u64;
+                for &x in &b {
+                    h = (h ^ x as u64).wrapping_mul(0x100000001b3);
+                }
+                assert_eq!(h, want, "checksum suara asli {i}");
+            }
+            None => assert_eq!(&load_bytes(i)[0..4], b"RIFF",
+                               "fallback sintesis {i} WAV"),
+        }
+    }
+    assert_eq!(count, 39, "39 kategori suara rekaman asli");
+    assert!(total < 1024 * 1024, "total aset suara {total}");
+    // yang sengaja tetap sintesis: musik, cue parry, warga, masjid
+    for i in [SND_AMBIENT, SND_CUE, SND_CUE_BRUTE, SND_VOICE,
+              SND_AMB_MOSQUE] {
+        assert!(real_sfx(i).is_none(), "sintesis dipertahankan {i}");
+    }
+    // indeks tak dikenal tetap senyap pendek
+    assert!(real_sfx(999).is_none());
+    assert!(load_bytes(999).len() < 44 + 1000);
 }

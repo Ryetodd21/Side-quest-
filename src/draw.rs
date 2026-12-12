@@ -898,6 +898,16 @@ pub(crate) fn draw_title(atlas: &SpriteAtlas, s: f32, time: f32, has_save: bool,
     let sw2 = measure_text(sub, None, (30.0 * s) as u16, 1.0).width;
     draw_text(sub, (screen_width() - sw2) / 2.0, screen_height() * 0.28 + 50.0 * s, 30.0 * s,
         Color::new(1.0, 0.92, 0.55, 1.0));
+    // badge versi (sumber tunggal Cargo.toml) di bawah subjudul,
+    // di atas panel seed (py = 0.52 tinggi layar): tidak tumpang tindih
+    let ver = concat!("v", env!("CARGO_PKG_VERSION"));
+    let vw = measure_text(ver, None, (20.0 * s) as u16, 1.0).width;
+    draw_rectangle((screen_width() - vw) / 2.0 - 10.0 * s,
+        screen_height() * 0.28 + 64.0 * s, vw + 20.0 * s, 28.0 * s,
+        Color::new(0.04, 0.07, 0.26, 0.78));
+    draw_text(ver, (screen_width() - vw) / 2.0,
+        screen_height() * 0.28 + 85.0 * s, 20.0 * s,
+        Color::new(0.82, 0.90, 1.0, 1.0));
     // panel seed + tombol mulai (seed terbaca untuk dibagikan)
     let lay = title_layout(screen_width(), screen_height(), s);
     let pw = (640.0 * s).min(screen_width() - 32.0 * s);

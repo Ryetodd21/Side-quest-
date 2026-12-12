@@ -19,6 +19,7 @@ mod ecs;
 mod pcg;
 mod render3d;
 mod save;
+mod sfx_data;
 mod sprites;
 mod world;
 pub(crate) use atlas::*;
@@ -262,11 +263,11 @@ struct Settings {
     sound_open: bool, // panel suara (pause lembut seperti toko)
     sound_sel: usize, // baris terpilih panel suara (keyboard)
     sfx_pending: Vec<usize>, // suara tertunda, digenerasi per frame
-    amb_vol: [f32; 5], // volume lapisan ambient saat ini
-    amb_applied: [f32; 5], // volume lapisan terakhir dikirim ke audio
+    amb_vol: [f32; AMB_LAYERS], // volume lapisan ambient saat ini
+    amb_applied: [f32; AMB_LAYERS], // volume lapisan terakhir dikirim ke audio
     mus_applied: f32, // volume musik terakhir dikirim
     amb_duck: f32, // faktor ducking ambient/musik saat ini
-    amb_target: [f32; 5], // target volume per tempat/waktu
+    amb_target: [f32; AMB_LAYERS], // target volume per tempat/waktu
     amb_t: f32, // timer hitung ulang target ambient
     chatter_t: f32, // timer gumam warga dekat
     voice_cd: f32, // cooldown suara warga anti-spam ketukan panel
@@ -498,7 +499,7 @@ impl Game {
         }
         // lapisan ambient tempat/waktu: loop dari awal volume 0,
         // dinaikkan/diturunkan halus oleh update_ambient (ducking)
-        for i in SND_AMB_DAY..=SND_AMB_NIGHT {
+        for i in SND_AMB_DAY..=SND_AMB_FALLS {
             if let Some(Some(layer)) = sounds.get(i) {
                 play_sound(layer, PlaySoundParams { looped: true, volume: 0.0 });
             }
@@ -632,9 +633,9 @@ impl Game {
             perf_samples: VecDeque::new(),
             vol, muted, sound_open: false, sound_sel: 0,
             sfx_pending: sfx_deferred(),
-            amb_vol: [0.0; 5], amb_applied: [0.0; 5],
+            amb_vol: [0.0; AMB_LAYERS], amb_applied: [0.0; AMB_LAYERS],
             mus_applied: -1.0, amb_duck: 1.0,
-            amb_target: [0.0; 5], amb_t: 0.0,
+            amb_target: [0.0; AMB_LAYERS], amb_t: 0.0,
             chatter_t: 4.0, voice_cd: 0.0, clock_cache: None } }
     }
 
@@ -661,7 +662,7 @@ impl Game {
             if self.settings.sfx_pending.is_empty() { break; }
             let i = self.settings.sfx_pending.remove(0);
             self.settings.sounds[i] = load_one_sfx(i).await;
-            if (SND_AMB_WATER..=SND_AMB_NIGHT).contains(&i) {
+            if (SND_AMB_WATER..=SND_AMB_FALLS).contains(&i) {
                 if let Some(Some(layer)) = self.settings.sounds.get(i) {
                     play_sound(layer, PlaySoundParams {
                         looped: true,
@@ -2294,7 +2295,7 @@ impl Game {
             self.settings.amb_t = 0.25;
             let leader = self.player.hero_pos[self.player.leader];
             let phase = phase_of(self.world.clock);
-            let mut t = [0.0f32; 5]; // hari, air, pasar, masjid, malam
+            let mut t = [0.0f32; AMB_LAYERS]; // hari, air, pasar, masjid, malam, bambu, hutan, gunung, terjun
             if self.world.interior.is_some() {
                 // interior: dunia luar sayup, ikut siang/malam
                 if phase == Phase::Night { t[4] = 0.03; }
@@ -2335,6 +2336,43 @@ impl Game {
                     t[2] = t[2].max(0.16);
                 }
             }
+            if self.world.interior.is_none() {
+                // lapisan alam aset baru: bambu tepi air, hutan
+                // jati, angin gunung, air terjun tebing-danau
+                let (ltx, lty) = ((leader.x / T) as i32,
+                                  (leader.y / T) as i32);
+                let (mut trees, mut rocks, mut waters) = (0, 0, 0);
+                for dy in (-12..=12).step_by(3) {
+                    for dx in (-12..=12).step_by(3) {
+                        match tile_at(ltx + dx, lty + dy) {
+                            TK_TREE => trees += 1,
+                            TK_ROCK => rocks += 1,
+                            TK_WATER => waters += 1,
+                            _ => {}
+                        }
+                    }
+                }
+                if trees >= 3 && waters >= 1
+                    && phase != Phase::Night {
+                    t[5] = 0.20; // rumpun bambu berdesir
+                }
+                if biome(ltx, lty) == 1 && phase != Phase::Night {
+                    t[6] = 0.20; // hutan jati
+                }
+                if matches!(biome(ltx, lty), 3 | 4) || rocks >= 6 {
+                    t[7] = 0.22; // angin gunung
+                }
+                // air terjun: batu berbatasan air di selatan
+                // dalam 30 m (tebing danau tenggara)
+                let falls = (-30..=30).step_by(3).any(|dy| {
+                    (-30..=30).step_by(3).any(|dx| {
+                        tile_at(ltx + dx, lty + dy) == TK_ROCK
+                            && tile_at(ltx + dx, lty + dy + 1)
+                                == TK_WATER
+                    })
+                });
+                if falls { t[8] = 0.30; t[1] = t[1].max(0.18); }
+            }
             // ducking: dialog/toko/peta/sosial menurunkan ambient+musik
             let duck = if self.progress.state == State::Talk
                 || self.progress.state == State::Story
@@ -2355,7 +2393,7 @@ impl Game {
                 set_sound_volume(mus, mus_vol);
             }
         }
-        for k in 0..5 {
+        for k in 0..AMB_LAYERS {
             let cur = self.settings.amb_vol[k];
             let tgt = self.settings.amb_target[k];
             let next = cur + (tgt - cur) * (1.0 - (-fr.raw_dt * 1.6).exp());
@@ -4788,3 +4826,11 @@ async fn main() {
 
 #[cfg(test)]
 mod tests;
+
+// Entry Android: miniquad memanggil quad_main() dari JNI; macroquad::main
+// hanya membuat fn main() biasa (cargo-quad-apk me-rename-nya saat link).
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+pub extern "C" fn quad_main() {
+    main()
+}

@@ -1,4 +1,4 @@
-# Muse N One — Art Direction Brief
+# Muse N One — Art Direction Brief (v0.5.0)
 
 Acuan: RPG pixel klasik Final Fantasy I–VI, dunia voxel 3D gaya Minecraft
 versi RPG (kamera miring top-down ~55°, jalan segala arah — bukan
@@ -126,3 +126,34 @@ dan `gamedev-game-feel`.
   toko overlay 2D.
 - Shader fog: color0 Byte4 macroquad tidak ternormalisasi, wajib
   dibagi 255 (bug dunia putih HP 2026-12-12, dites).
+
+## Pass pixel art + alam (2026-12-12, arahan user "Game pixel art sekali lagi")
+- **Prioritas terkunci: pixel art di atas realisme voxel.**
+  Setiap permukaan harus terbaca pixel art buatan tangan di zoom
+  HP; pilihan yang menukar keterbacaan pixel dengan realisme
+  dimenangkan pixel art.
+- Atlas ditulis ulang: 256x192, 48 sel 32x32, pola grid logis
+  16x16 dengan cluster 2x2 px (texel chunky konsisten), ramp
+  palet terbatas per bahan (hijau 6, tanah 5, air 4, batu 4,
+  kayu 4, genting 4, krem 3 + aksen), tiap sel <= 8 warna,
+  total 75 warna opak (dites). Tanpa gradien halus dan tanpa
+  speckle noise per-piksel: variasi = cluster bentuk (helai,
+  baris genting, ruas bambu, gelombang) + dither checker dua
+  warna untuk transisi tepi tanah/jalan/air/sawah.
+- Sel foliage alpha (daun bambu, semak, rumpun, bunga, padi)
+  digambar sprite bidang silang: murah dan siluet pixel bersih.
+- Spesies pohon bersiluet beda + aturan geografi: bambu rumpun
+  beruas 7-9 m hanya dekat air, jati tegakan hutan batang lurus
+  8-10 m, pinus bertingkat dataran tinggi, mangga pekarangan
+  berbuah, beringin akar gantung, trembesi payung, kelapa
+  pelepah. Pohon lebih tinggi dari rumah; orang tetap 1,7 m.
+- Gunung tebing berstrata (tinggi dari massa punggungan, puncak
+  > 6 m), danau tenggara + tebing utara dengan air terjun
+  bergaris pixel + buih, sungai/drainase lebih lebar, kolam
+  barat laut. Scatter padang padat: rumpun/semak/bunga/batu.
+- Karakter: wajah pixel utuh (mata anime/alis/blush/mulut) +
+  pola kerah baju di muka depan; bangunan: teras berpilar, lis
+  trim, atap rumbia sebagian rumah, bayangan kontak tanah.
+- Preview atlas diinspeksi visual host (tes abaikan
+  `preview_atlas_pixel` -> /tmp/atlas-preview.ppm); verdict
+  keterbacaan akhir tetap layar HP user.

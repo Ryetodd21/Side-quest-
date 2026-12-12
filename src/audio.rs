@@ -1,5 +1,6 @@
-// Audio prosedural HD: sintesis stereo di kode, TANPA aset file
-// dan tanpa sampel berhak cipta. Mesin: osilator harmonik, noise
+// Audio HD: 39 suara rekaman asli berlisensi bebas ter-embed
+// (base64 di sfx_data.rs, kredit SOUNDS.md) + sintesis di kode
+// untuk musik/cue/warga/masjid. Mesin: osilator harmonik, noise
 // terfilter (lowpass/highpass sweep), partial logam inharmonik,
 // suara vokal forman (suku kata), reverb ruang kecil (comb+allpass),
 // soft-clip + normalisasi puncak -1 dB (audio-design: headroom,
@@ -11,6 +12,10 @@
 // musik, lapisan ambient, dan suara warga 22,05 kHz -- isinya di
 // bawah ~6 kHz (pad, angin, air, forman <=5,2 kHz) jadi separuh
 // memori + waktu generasi tanpa kehilangan yang terdengar.
+// Karakter bunyi ditargetkan ke referensi MyInstants terpilih
+// (SOUNDS.md): file situs TIDAK di-embed (lisensi personal
+// nonkomersial, unggahan user) -- semua suara sintesis orisinal
+// di kode yang meniru timbre/ritme/envelope referensinya.
 // Suara warga + lapisan ambient non-siang digenerasi tertunda
 // sesudah frame pertama (startup tidak menunggu semuanya).
 use crate::*;
@@ -65,7 +70,14 @@ pub(crate) const SND_AMB_WATER: usize = 79;
 pub(crate) const SND_AMB_MARKET: usize = 80;
 pub(crate) const SND_AMB_MOSQUE: usize = 81;
 pub(crate) const SND_AMB_NIGHT: usize = 82;
-pub(crate) const SND_COUNT: usize = 83;
+// lapisan alam aset baru: rumpun bambu, hutan jati, angin
+// gunung, air terjun (loop 4 dtk, digenerasi tertunda)
+pub(crate) const SND_AMB_BAMBOO: usize = 83;
+pub(crate) const SND_AMB_FOREST: usize = 84;
+pub(crate) const SND_AMB_MOUNTAIN: usize = 85;
+pub(crate) const SND_AMB_FALLS: usize = 86;
+pub(crate) const SND_COUNT: usize = 87;
+pub(crate) const AMB_LAYERS: usize = 9; // SND_AMB_DAY..=SND_AMB_FALLS
 pub(crate) const SAMPLE_RATE: u32 = 44100;
 pub(crate) const AMBIENT_RATE: u32 = 22050;
 
@@ -86,7 +98,7 @@ pub(crate) fn bus_gain(slider: f32) -> f32 {
 // sisanya efek (termasuk UI). Tidak ada suara yang lolos bus.
 pub(crate) fn sfx_bus(i: usize) -> usize {
     if (SND_VOICE..SND_AMB_DAY).contains(&i) { BUS_VOICE }
-    else if i == SND_AMBIENT || (SND_AMB_DAY..=SND_AMB_NIGHT).contains(&i) {
+    else if i == SND_AMBIENT || (SND_AMB_DAY..=SND_AMB_FALLS).contains(&i) {
         BUS_MUSIC
     } else { BUS_SFX }
 }
@@ -100,7 +112,7 @@ pub(crate) fn sound_rate(i: usize) -> u32 {
 // efek siap sebelum judul tampil). Urutan: lapisan dulu supaya
 // ambient tempat lengkap lebih cepat, lalu warga.
 pub(crate) fn sfx_deferred() -> Vec<usize> {
-    let mut v: Vec<usize> = (SND_AMB_WATER..=SND_AMB_NIGHT).collect();
+    let mut v: Vec<usize> = (SND_AMB_WATER..=SND_AMB_FALLS).collect();
     v.extend(SND_VOICE..SND_AMB_DAY);
     v
 }
@@ -435,20 +447,24 @@ pub(crate) fn ambient_loop() -> Vec<i16> {
     master(loop_wrap(b, 8.0), 0.42, 0.35)
 }
 fn amb_layer(i: usize) -> Vec<i16> {
-    let mut b = buf(6.8);
+    // lapisan alam baru loop 4 dtk (memori startup dijaga);
+    // lapisan lama 6 dtk seperti sebelumnya
+    let dur = if i >= SND_AMB_BAMBOO { 4.8 } else { 6.8 };
+    let mut b = buf(dur);
     let mut rng = Rng(0xa11ce ^ i as u32 * 7919);
     match i {
         SND_AMB_DAY => { // angin + daun + burung pagi/siang
             noise(&mut b, 0.0, 6.8, 0.16, -0.3, 0.012, 0.02, 0.10, 2, 11);
             noise(&mut b, 0.0, 6.8, 0.13, 0.35, 0.02, 0.010, 0.14, 2, 23);
-            for k in 0..7 {
-                bird(&mut b, rng.range(0.2, 5.6), rng.range(2400.0, 4200.0),
+            for k in 0..10 {
+                bird(&mut b, rng.range(0.2, 5.6), rng.range(2200.0, 4200.0),
                      rng.range(-0.8, 0.8), 0.16, 100 + k);
             }
         }
         SND_AMB_WATER => { // sungai/kolam: desis air + tetes
-            noise(&mut b, 0.0, 6.8, 0.42, -0.25, 0.05, 0.035, 0.30, 2, 31);
-            noise(&mut b, 0.0, 6.8, 0.38, 0.3, 0.035, 0.055, 0.34, 2, 47);
+            noise(&mut b, 0.0, 6.8, 0.40, -0.25, 0.045, 0.030, 0.26, 2, 31);
+            noise(&mut b, 0.0, 6.8, 0.36, 0.3, 0.030, 0.048, 0.30, 2, 47);
+            noise(&mut b, 0.0, 6.8, 0.18, 0.0, 0.10, 0.14, 0.35, 2, 53);
             for k in 0..10 {
                 let f = rng.range(900.0, 1900.0);
                 osc(&mut b, rng.range(0.1, 6.2), 0.14, f, f * 0.55, 0.10,
@@ -457,10 +473,10 @@ fn amb_layer(i: usize) -> Vec<i16> {
             }
         }
         SND_AMB_MARKET => { // gumam keramaian + langkah + denting jauh
-            for k in 0..26 {
+            for k in 0..40 {
                 let st = rng.range(0.0, 5.9);
                 let base = rng.range(105.0, 235.0);
-                syllable(&mut b, st, rng.range(0.14, 0.30), base,
+                syllable(&mut b, st, rng.range(0.12, 0.28), base,
                          base * rng.range(0.92, 1.12), 0.16,
                          rng.range(-0.85, 0.85), rng.range(460.0, 720.0),
                          1500.0, 0.1);
@@ -480,18 +496,52 @@ fn amb_layer(i: usize) -> Vec<i16> {
             bird(&mut b, 1.4, 3100.0, -0.6, 0.07, 201);
             bird(&mut b, 4.6, 2700.0, 0.65, 0.06, 207);
         }
-        _ => { // malam: jangkrik stereo + angin rendah + burung hantu
+        SND_AMB_BAMBOO => { // daun bambu berdesir + ketuk ruas
+            noise(&mut b, 0.0, dur, 0.20, -0.35, 0.10, 0.16, 0.30, 2, 211);
+            noise(&mut b, 0.0, dur, 0.16, 0.4, 0.16, 0.09, 0.26, 2, 223);
+            for k in 0..7 {
+                // ketukan batang bambu: partial berongga pendek
+                let f = rng.range(620.0, 980.0);
+                osc(&mut b, rng.range(0.1, 4.2), 0.16, f, f * 0.94,
+                    0.13, rng.range(-0.8, 0.8),
+                    &[(1.0, 1.0), (2.76, 0.4), (5.4, 0.15)], 14.0);
+                let _ = k;
+            }
+        }
+        SND_AMB_FOREST => { // hutan jati: angin kanopi + burung
+            noise(&mut b, 0.0, dur, 0.15, -0.3, 0.014, 0.022, 0.12, 2, 227);
+            noise(&mut b, 0.0, dur, 0.12, 0.35, 0.02, 0.012, 0.16, 2, 229);
+            for k in 0..6 {
+                bird(&mut b, rng.range(0.1, 3.8),
+                     rng.range(2100.0, 3600.0),
+                     rng.range(-0.85, 0.85), 0.15, 300 + k);
+            }
+            // ranting patah sesekali
+            noise(&mut b, 2.6, 0.07, 0.22, 0.55, 0.4, 0.1, 0.3, 0, 233);
+        }
+        SND_AMB_MOUNTAIN => { // angin gunung: desau rendah bergelombang
+            noise(&mut b, 0.0, dur, 0.30, -0.25, 0.006, 0.010, 0.05, 2, 239);
+            noise(&mut b, 0.0, dur, 0.24, 0.3, 0.009, 0.006, 0.07, 2, 241);
+            bird(&mut b, 1.2, 2600.0, -0.6, 0.06, 401);
+            bird(&mut b, 3.4, 2900.0, 0.65, 0.05, 409);
+        }
+        SND_AMB_FALLS => { // air terjun: deru air jatuh + gemuruh
+            noise(&mut b, 0.0, dur, 0.55, -0.2, 0.05, 0.04, 0.42, 2, 251);
+            noise(&mut b, 0.0, dur, 0.48, 0.25, 0.035, 0.06, 0.46, 2, 257);
+            noise(&mut b, 0.0, dur, 0.30, 0.0, 0.008, 0.012, 0.10, 2, 263);
+        }
+        SND_AMB_NIGHT => { // malam: jangkrik stereo + angin rendah + burung hantu
             noise(&mut b, 0.0, 6.8, 0.07, 0.0, 0.008, 0.012, 0.04, 2, 83);
             for k in 0..3 {
                 let pan = [-0.75f32, 0.15, 0.8][k];
                 let f = [4300.0f32, 4800.0, 3950.0][k];
                 let mut t = k as f32 * 0.37;
                 while t < 6.4 {
-                    for j in 0..4 {
-                        osc(&mut b, t + j as f32 * 0.07, 0.045, f, f,
+                    for j in 0..6 {
+                        osc(&mut b, t + j as f32 * 0.055, 0.04, f, f,
                             0.055, pan, &[(1.0, 1.0)], 3.0);
                     }
-                    t += rng.range(0.75, 1.5);
+                    t += rng.range(0.55, 1.15);
                 }
             }
             osc(&mut b, 3.1, 0.42, 392.0, 370.0, 0.10, -0.5,
@@ -499,8 +549,9 @@ fn amb_layer(i: usize) -> Vec<i16> {
             osc(&mut b, 3.75, 0.55, 370.0, 349.0, 0.09, -0.5,
                 &[(1.0, 1.0), (2.0, 0.18)], 2.4);
         }
+        _ => {} // bukan lapisan: senyap (tidak dipanggil)
     }
-    master(loop_wrap(b, 6.0), 0.50, 0.0)
+    master(loop_wrap(b, dur - 0.8), 0.50, 0.0)
 }
 fn melody_st(notes: &[(f32, f32)], vol: f32, pan: f32) -> Buf {
     let total: f32 = notes.iter().map(|n| n.1).sum::<f32>() + 0.25;
@@ -525,15 +576,18 @@ pub(crate) fn sfx_samples(i: usize) -> (Buf, f32, f32) {
         // tebasan katana: whoosh band naik + siulan bilah tipis
         SND_SWING => {
             let mut b = buf(0.24);
-            noise(&mut b, 0.0, 0.20, 0.85, 0.15, 0.03, 0.55, 0.85, 1, 101);
-            osc(&mut b, 0.02, 0.16, 2400.0, 900.0, 0.10, 0.2,
-                &[(1.0, 1.0)], 3.0);
+            noise(&mut b, 0.0, 0.20, 0.85, 0.15, 0.03, 0.65, 0.9, 1, 101);
+            osc(&mut b, 0.02, 0.16, 3200.0, 1100.0, 0.12, 0.2,
+                &[(1.0, 1.0), (2.76, 0.35)], 3.0);
+            metal(&mut b, 0.05, 4186.0, 0.10, 0.25, 0.18);
             (b, 0.78, 0.08)
         }
         // tusukan tombak: whoosh sempit cepat + hentakan poros kayu
         SND_SPEAR => {
             let mut b = buf(0.30);
-            noise(&mut b, 0.0, 0.24, 0.75, -0.1, 0.02, 0.38, 0.8, 1, 103);
+            noise(&mut b, 0.0, 0.24, 0.75, -0.1, 0.02, 0.45, 0.85, 1, 103);
+            osc(&mut b, 0.03, 0.18, 2600.0, 1500.0, 0.07, -0.05,
+                &[(1.0, 1.0)], 3.5);
             thump(&mut b, 0.16, 180.0, 90.0, 0.35, 0.0, 0.12);
             (b, 0.78, 0.08)
         }
@@ -599,8 +653,8 @@ pub(crate) fn sfx_samples(i: usize) -> (Buf, f32, f32) {
             let mut b = buf(0.55);
             noise(&mut b, 0.0, 0.45, 0.8, 0.0, 0.22, 0.05, 0.45, 0, 137);
             let mut rng = Rng(139);
-            for _ in 0..7 {
-                let f = rng.range(800.0, 2100.0);
+            for _ in 0..11 {
+                let f = rng.range(700.0, 2200.0);
                 osc(&mut b, rng.range(0.02, 0.30), 0.12, f, f * 0.5,
                     0.14, rng.range(-0.6, 0.6),
                     &[(1.0, 1.0), (2.7, 0.3)], 10.0);
@@ -656,7 +710,9 @@ pub(crate) fn sfx_samples(i: usize) -> (Buf, f32, f32) {
             let mut b = buf(0.42);
             osc(&mut b, 0.0, 0.30, 196.0, 185.0, 0.55, 0.0,
                 &[(1.0, 1.0), (2.0, 0.5), (3.0, 0.28), (4.0, 0.14)], 9.0);
-            noise(&mut b, 0.02, 0.32, 0.65, 0.25, 0.04, 0.55, 0.9, 1, 181);
+            noise(&mut b, 0.02, 0.32, 0.65, 0.25, 0.04, 0.6, 0.9, 1, 181);
+            osc(&mut b, 0.04, 0.30, 2100.0, 1250.0, 0.10, 0.3,
+                &[(1.0, 1.0)], 2.8);
             (b, 0.82, 0.10)
         }
         // terluka: dentum + napas tersentak (bukan nada kotak)
@@ -676,7 +732,8 @@ pub(crate) fn sfx_samples(i: usize) -> (Buf, f32, f32) {
         SND_PARRY => {
             let mut b = buf(0.65);
             metal(&mut b, 0.0, 2093.0, 0.75, 0.0, 0.6);
-            metal(&mut b, 0.012, 2637.0, 0.35, 0.15, 0.45);
+            metal(&mut b, 0.012, 2637.0, 0.38, 0.15, 0.45);
+            noise(&mut b, 0.0, 0.05, 0.5, 0.0, 0.8, 0.5, 0.85, 0, 271);
             thump(&mut b, 0.0, 320.0, 160.0, 0.3, 0.0, 0.12);
             (b, 0.89, 0.20)
         }
@@ -717,10 +774,11 @@ pub(crate) fn sfx_samples(i: usize) -> (Buf, f32, f32) {
         }
         // petir: retakan awal + gemuruh bergulung stereo
         SND_THUNDER => {
-            let mut b = buf(1.25);
-            noise(&mut b, 0.0, 0.16, 0.95, 0.0, 0.9, 0.4, 0.9, 0, 227);
-            noise(&mut b, 0.05, 1.05, 0.85, -0.3, 0.05, 0.012, 0.05, 0, 229);
-            noise(&mut b, 0.18, 0.95, 0.7, 0.35, 0.04, 0.010, 0.04, 0, 233);
+            let mut b = buf(1.6);
+            noise(&mut b, 0.0, 0.14, 0.95, 0.0, 0.9, 0.35, 0.92, 0, 227);
+            noise(&mut b, 0.04, 1.45, 0.85, -0.3, 0.05, 0.010, 0.05, 0, 229);
+            noise(&mut b, 0.22, 1.3, 0.7, 0.35, 0.04, 0.008, 0.04, 0, 233);
+            noise(&mut b, 0.55, 0.9, 0.45, 0.0, 0.02, 0.006, 0.03, 0, 239);
             osc(&mut b, 0.0, 0.9, 110.0, 42.0, 0.65, 0.0,
                 &[(1.0, 1.0), (2.0, 0.3)], 2.6);
             (b, 0.89, 0.30)
@@ -729,7 +787,8 @@ pub(crate) fn sfx_samples(i: usize) -> (Buf, f32, f32) {
         SND_COIN => {
             let mut b = buf(0.42);
             metal(&mut b, 0.0, 2637.0, 0.5, -0.15, 0.35);
-            metal(&mut b, 0.07, 3520.0, 0.42, 0.2, 0.38);
+            metal(&mut b, 0.06, 3520.0, 0.46, 0.2, 0.38);
+            metal(&mut b, 0.13, 4699.0, 0.20, 0.3, 0.3);
             (b, 0.68, 0.16)
         }
         // quest selesai: fanfare marimba + koin
@@ -788,7 +847,7 @@ pub(crate) fn sfx_bytes(i: usize) -> Vec<u8> {
     let samples = with_rate(sound_rate(i), || {
         if i == SND_AMBIENT {
             ambient_loop()
-        } else if (SND_AMB_DAY..=SND_AMB_NIGHT).contains(&i) {
+        } else if (SND_AMB_DAY..=SND_AMB_FALLS).contains(&i) {
             amb_layer(i)
         } else {
             let (b, peak, rev) = sfx_samples(i);
@@ -796,6 +855,43 @@ pub(crate) fn sfx_bytes(i: usize) -> Vec<u8> {
         }
     });
     wav_bytes(&samples, sound_rate(i))
+}
+// Suara rekaman asli berlisensi bebas (CC0/CC-BY, kredit di
+// SOUNDS.md) ter-embed OGG Vorbis sebagai base64 teks di
+// sfx_data.rs (repo snapshot teks menolak biner; regenerasi
+// via tools/gen-sfx-data.py). Indeks tanpa rekaman asli
+// (musik, cue parry pitch presisi, suara warga forman,
+// masjid) tetap sintesis sfx_bytes sebagai fallback.
+fn b64_decode(s: &str) -> Vec<u8> {
+    let mut out = Vec::with_capacity(s.len() * 3 / 4);
+    let (mut acc, mut nbits) = (0u32, 0u32);
+    for &c in s.as_bytes() {
+        let v = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => continue, // padding '=' dan whitespace
+        } as u32;
+        acc = (acc << 6) | v;
+        nbits += 6;
+        if nbits >= 8 {
+            nbits -= 8;
+            out.push((acc >> nbits) as u8);
+        }
+    }
+    out
+}
+pub(crate) fn real_sfx(i: usize) -> Option<Vec<u8>> {
+    crate::sfx_data::SFX_B64.iter()
+        .find(|(idx, _, _)| *idx == i)
+        .map(|(_, _, b64)| b64_decode(b64))
+}
+// byte yang benar-benar dimuat: rekaman asli bila ada,
+// selain itu WAV sintesis (termasuk indeks tak dikenal senyap)
+pub(crate) fn load_bytes(i: usize) -> Vec<u8> {
+    real_sfx(i).unwrap_or_else(|| sfx_bytes(i))
 }
 // startup: hanya suara esensial (musik, lapisan siang, semua
 // efek); sisanya sfx_deferred() digenerasi per frame sesudah
@@ -807,13 +903,13 @@ pub(crate) async fn load_sfx() -> Vec<Option<Sound>> {
         if deferred.contains(&i) {
             out.push(None);
         } else {
-            out.push(load_sound_from_bytes(&sfx_bytes(i)).await.ok());
+            out.push(load_sound_from_bytes(&load_bytes(i)).await.ok());
         }
     }
     out
 }
 pub(crate) async fn load_one_sfx(i: usize) -> Option<Sound> {
-    load_sound_from_bytes(&sfx_bytes(i)).await.ok()
+    load_sound_from_bytes(&load_bytes(i)).await.ok()
 }
 pub(crate) fn play_sfx(sounds: &[Option<Sound>], i: usize, vol: f32) {
     if let Some(Some(snd)) = sounds.get(i) {

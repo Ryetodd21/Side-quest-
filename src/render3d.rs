@@ -92,26 +92,68 @@ impl B {
     // barat, bawah) + arsiran cahaya kiri-atas konsisten ART.md
     fn bx(&mut self, x0: f32, y0: f32, z0: f32, x1: f32, y1: f32,
           z1: f32, cells: [usize; 6], tint: Color) {
+        self.bx_faces(x0, y0, z0, x1, y1, z1, cells, tint,
+                      [true; 5]);
+    }
+    // arsiran arah tetap (AO pixel): atas terang, selatan hangat,
+    // utara/timur/barat makin gelap -- cahaya kiri-atas ART.md.
+    // faces = [atas, selatan, utara, timur, barat]; bawah tidak
+    // pernah digambar (kamera miring, hemat vertex).
+    #[allow(clippy::too_many_arguments)]
+    fn bx_faces(&mut self, x0: f32, y0: f32, z0: f32, x1: f32,
+                y1: f32, z1: f32, cells: [usize; 6], tint: Color,
+                faces: [bool; 5]) {
         let sh = |f: f32| Color::new(tint.r * f, tint.g * f,
                                       tint.b * f, tint.a);
-        // atas
-        self.quad([vec3(x0, y1, z1), vec3(x1, y1, z1),
-                   vec3(x1, y1, z0), vec3(x0, y1, z0)], cells[0], sh(1.0));
-        // selatan (menghadap kamera)
-        self.quad([vec3(x0, y0, z1), vec3(x1, y0, z1),
-                   vec3(x1, y1, z1), vec3(x0, y1, z1)], cells[1], sh(0.94));
-        // utara
-        self.quad([vec3(x1, y0, z0), vec3(x0, y0, z0),
-                   vec3(x0, y1, z0), vec3(x1, y1, z0)], cells[2], sh(0.66));
-        // timur
-        self.quad([vec3(x1, y0, z1), vec3(x1, y0, z0),
-                   vec3(x1, y1, z0), vec3(x1, y1, z1)], cells[3], sh(0.80));
-        // barat
-        self.quad([vec3(x0, y0, z0), vec3(x0, y0, z1),
-                   vec3(x0, y1, z1), vec3(x0, y1, z0)], cells[4], sh(0.74));
-        // bawah tidak digambar: tidak pernah terlihat dari kamera
-        // miring, hemat 1/6 vertex kotak (performance budget)
+        if faces[0] { // atas
+            self.quad([vec3(x0, y1, z1), vec3(x1, y1, z1),
+                       vec3(x1, y1, z0), vec3(x0, y1, z0)],
+                      cells[0], sh(1.0));
+        }
+        if faces[1] { // selatan (menghadap kamera)
+            self.quad([vec3(x0, y0, z1), vec3(x1, y0, z1),
+                       vec3(x1, y1, z1), vec3(x0, y1, z1)],
+                      cells[1], sh(0.94));
+        }
+        if faces[2] { // utara
+            self.quad([vec3(x1, y0, z0), vec3(x0, y0, z0),
+                       vec3(x0, y1, z0), vec3(x1, y1, z0)],
+                      cells[2], sh(0.62));
+        }
+        if faces[3] { // timur
+            self.quad([vec3(x1, y0, z1), vec3(x1, y0, z0),
+                       vec3(x1, y1, z0), vec3(x1, y1, z1)],
+                      cells[3], sh(0.78));
+        }
+        if faces[4] { // barat
+            self.quad([vec3(x0, y0, z0), vec3(x0, y0, z1),
+                       vec3(x0, y1, z1), vec3(x0, y1, z0)],
+                      cells[4], sh(0.70));
+        }
         let _ = cells[5];
+    }
+    // sprite pixel bidang silang (foliage alpha): 2 quad tegak
+    // menyilang, jauh lebih murah dari kubus dan terbaca pixel
+    // art dari kamera miring (semak/rumpun/bunga/daun bambu).
+    fn cross(&mut self, cx: f32, y0: f32, cz: f32, w: f32,
+             h: f32, cell: usize, tint: Color) {
+        debug_assert!(cell_has_alpha(cell), "cross = sel alpha");
+        let hw = w / 2.0;
+        self.quad([vec3(cx - hw, y0, cz), vec3(cx + hw, y0, cz),
+                   vec3(cx + hw, y0 + h, cz), vec3(cx - hw, y0 + h, cz)],
+                  cell, tint);
+        self.quad([vec3(cx, y0, cz - hw), vec3(cx, y0, cz + hw),
+                   vec3(cx, y0 + h, cz + hw), vec3(cx, y0 + h, cz - hw)],
+                  cell, shade(tint, 0.86));
+    }
+    // bayangan kontak tanah (AO pixel): quad gelap di kaki
+    // pohon/bangunan, mengikat objek ke tanah tanpa shadow map
+    fn contact(&mut self, cx: f32, cz: f32, rx: f32, rz: f32) {
+        self.quad([vec3(cx - rx, 0.012, cz + rz),
+                   vec3(cx + rx, 0.012, cz + rz),
+                   vec3(cx + rx, 0.012, cz - rz),
+                   vec3(cx - rx, 0.012, cz - rz)],
+                  TX_GRASS_DARK, Color::new(0.34, 0.46, 0.34, 1.0));
     }
     // kotak satu sel semua sisi
     fn cube(&mut self, x0: f32, y0: f32, z0: f32, x1: f32, y1: f32,
@@ -134,52 +176,252 @@ fn shade(c: Color, f: f32) -> Color {
 // palet tidak berubah saat toggle (create-game-assets: satu
 // keluarga aset, satu palet)
 fn ground_cell(biome: usize, tx: i32, ty: i32) -> (usize, Color) {
+    // petak 4x4 m bergantian dua sel rumput + tint petak halus:
+    // permukaan besar tidak terbaca ubin berulang (anti-tiling
+    // pixel art), tetap satu keluarga palet hijau
     let checker = ((tx >> 2) + (ty >> 2)) % 2 == 0;
+    let patch = [0.96f32, 1.0, 1.04, 0.99]
+        [(hash2(tx.div_euclid(8), ty.div_euclid(8)) % 4) as usize];
+    let tint = |c: Color| shade(c, patch);
     match biome {
-        1 => (TX_FOREST, WHITE),
-        2 => (TX_GRASS, Color::new(1.15, 1.05, 0.62, 1.0)),
-        3 => (TX_GRASS, Color::new(1.25, 1.28, 1.30, 1.0)),
-        4 => (TX_GRASS_DARK, Color::new(0.92, 1.0, 0.94, 1.0)),
-        _ => (if checker { TX_GRASS } else { TX_GRASS_DARK }, WHITE),
+        1 => (if checker { TX_FOREST } else { TX_GRASS_DARK },
+              tint(WHITE)),
+        2 => (TX_GRASS, tint(Color::new(1.15, 1.05, 0.62, 1.0))),
+        3 => (TX_GRASS, tint(Color::new(1.18, 1.22, 1.26, 1.0))),
+        4 => (TX_GRASS_DARK, tint(Color::new(0.92, 1.0, 0.94, 1.0))),
+        _ => (if checker { TX_GRASS } else { TX_GRASS_DARK },
+              tint(WHITE)),
+    }
+}
+// strip transisi tepi tile (dither pixel): rumput menempel
+// jalan/air/sawah mendapat lis tanah/pasir tipis di sisi itu,
+// batas permukaan tidak keras seperti potongan kertas
+fn edge_strips(b: &mut B, w: &PcgWorld, tx: i32, ty: i32) {
+    let (x, z) = (tx as f32, ty as f32);
+    for (dx, dy) in [(0, -1), (0, 1), (-1, 0), (1, 0)] {
+        let n = w.tile(tx + dx, ty + dy);
+        let cell = match n {
+            TK_WATER => TX_SAND,
+            TK_PATH | TK_ROAD => TX_DIRT,
+            TK_FIELD => TX_DIRT,
+            _ => continue,
+        };
+        let (x0, z0, x1, z1) = match (dx, dy) {
+            (0, -1) => (x, z, x + 1.0, z + 0.2),
+            (0, 1) => (x, z + 0.8, x + 1.0, z + 1.0),
+            (-1, 0) => (x, z, x + 0.2, z + 1.0),
+            _ => (x + 0.8, z, x + 1.0, z + 1.0),
+        };
+        b.quad([vec3(x0, 0.008, z0), vec3(x1, 0.008, z0),
+                vec3(x1, 0.008, z1), vec3(x0, 0.008, z1)],
+               cell, shade(WHITE, 0.96));
+    }
+}
+// tinggi gunung voxel: biome + massa tetangga batu (punggung
+// gunung menjulang, singkapan tunggal rendah). Murni/dites.
+pub(crate) fn rock_height(w: &PcgWorld, tx: i32, ty: i32) -> f32 {
+    let biome = w.biome_at(tx, ty);
+    let mass = [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1),
+                (1, 1), (-1, 1), (1, -1)].iter()
+        .filter(|&&(dx, dy)| w.tile(tx + dx, ty + dy) == TK_ROCK)
+        .count() as f32;
+    let base = match biome { 3 => 3.4, 4 => 2.2, _ => 1.1 };
+    base + mass * 0.55 + (hash2(tx, ty) % 3) as f32 * 0.4
+}
+
+// ---- spesies pohon (aset alam bervariasi, aturan geografi):
+// bambu dekat air, jati tegakan hutan, pinus dataran tinggi,
+// mangga pekarangan desa, beringin langka, trembesi payung,
+// kelapa dataran rendah. Deterministik hash koordinat + sel
+// kasar 24 m untuk tegakan (jati/bambu mengelompok, bukan acak
+// per pohon). Murni: dites jumlah + aturan penempatan.
+pub(crate) const SP_GENERIC: u8 = 0;
+pub(crate) const SP_BAMBOO: u8 = 1;
+pub(crate) const SP_TEAK: u8 = 2;
+pub(crate) const SP_PINE: u8 = 3;
+pub(crate) const SP_MANGO: u8 = 4;
+pub(crate) const SP_BANYAN: u8 = 5;
+pub(crate) const SP_RAIN: u8 = 6;
+pub(crate) const SP_COCONUT: u8 = 7;
+
+pub(crate) fn tree_species(w: &PcgWorld, tx: i32, ty: i32) -> u8 {
+    let biome = w.biome_at(tx, ty);
+    let h = hash2(tx, ty);
+    // tegakan: hash sel kasar menentukan kawasan spesies
+    let stand = hash2(tx.div_euclid(24), ty.div_euclid(24)) % 100;
+    // dekat air (radius 6 m): bambu rumpun tepi sungai/danau
+    let near_water = (-6..=6).any(|dy| (-6..=6).any(|dx| {
+        w.tile(tx + dx, ty + dy) == TK_WATER
+    }));
+    if near_water && biome != 3 && (stand < 55 || h % 3 == 0) {
+        return SP_BAMBOO;
+    }
+    match biome {
+        3 => SP_PINE, // puncak berkabut: pinus tinggi
+        4 => if h % 4 == 0 { SP_PINE } else { SP_GENERIC },
+        1 => { // hutan: tegakan jati + trembesi + beringin langka
+            if stand < 38 { SP_TEAK }
+            else if h % 23 == 0 { SP_BANYAN }
+            else if h % 5 == 0 { SP_RAIN }
+            else { SP_GENERIC }
+        }
+        2 => if h % 3 == 0 { SP_MANGO } else { SP_GENERIC },
+        _ => {
+            // dataran rendah/desa: mangga pekarangan, kelapa,
+            // trembesi peneduh jalan, beringin langka
+            if h % 29 == 0 { SP_BANYAN }
+            else if h % 4 == 0 { SP_MANGO }
+            else if h % 5 == 1 { SP_COCONUT }
+            else if h % 7 == 0 { SP_RAIN }
+            else { SP_GENERIC }
+        }
     }
 }
 
-// pohon voxel Minecraft: batang kotak + kanopi kotak bertingkat;
-// kelapa tropis (hash) batang tinggi + pelepah kotak menyilang.
-// Deterministik dari koordinat, sama di semua seed/build.
-fn tree(b: &mut B, tx: i32, ty: i32, biome: usize) {
+// pohon voxel pixel per spesies: siluet beda jelas dari kamera
+// miring (bambu rumpun tinggi, jati batang lurus menjulang,
+// pinus bertingkat, mangga bulat lebar, beringin akar gantung,
+// trembesi payung datar, kelapa pelepah). Tinggi 5-11 m:
+// pohon lebih tinggi dari rumah (permintaan user), orang 1,7 m.
+fn tree(b: &mut B, w: &PcgWorld, tx: i32, ty: i32) {
     let h = hash2(tx, ty);
+    let biome = w.biome_at(tx, ty);
     let (cx, cz) = (tx as f32 + 0.5, ty as f32 + 0.5);
-    let leaf = match biome {
-        1 => Color::new(0.55, 0.95, 0.55, 1.0),
-        3 => Color::new(0.85, 1.0, 0.90, 1.0),
-        4 => Color::new(0.70, 0.95, 0.70, 1.0),
-        _ => WHITE,
-    };
-    if h % 5 == 0 && biome != 3 && biome != 4 {
-        // kelapa dataran rendah Gorontalo
-        b.cube(cx - 0.16, 0.0, cz - 0.16, cx + 0.16, 4.2, cz + 0.16,
-               TX_WOOD, Color::new(0.85, 0.75, 0.65, 1.0));
-        for (dx, dz) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
-            b.cube(cx + dx * 0.9 - 0.75, 4.35, cz + dz * 0.9 - 0.22,
-                   cx + dx * 0.9 + 0.75, 4.62, cz + dz * 0.9 + 0.22,
-                   TX_FOREST, shade(leaf, 1.15));
+    let v = (h % 5) as f32 * 0.22; // variasi tinggi deterministik
+    b.contact(cx, cz, 1.15, 0.85);
+    match tree_species(w, tx, ty) {
+        SP_BAMBOO => {
+            // rumpun 5 batang beruas menjulang 7-9 m + daun
+            // bidang silang alpha di pucuk tiap batang
+            for k in 0..5 {
+                let a = k as f32 * 1.256 + (h % 7) as f32 * 0.2;
+                let (ox, oz) = (a.cos() * 0.34, a.sin() * 0.34);
+                let bh = 6.6 + v + (k % 3) as f32 * 0.8;
+                b.cube(cx + ox - 0.09, 0.0, cz + oz - 0.09,
+                       cx + ox + 0.09, bh, cz + oz + 0.09,
+                       TX_BAMBOO, WHITE);
+                b.cross(cx + ox, bh - 1.7, cz + oz, 1.9, 1.9,
+                        TX_BAMBOO_LEAF, WHITE);
+            }
         }
-        b.cube(cx - 0.4, 4.5, cz - 0.4, cx + 0.4, 5.1, cz + 0.4,
-               TX_FOREST, shade(leaf, 1.25));
-        return;
+        SP_TEAK => {
+            // jati: batang lurus tinggi beralur, kanopi lebar
+            // bertingkat di pucuk (8-10 m)
+            let th = 5.6 + v * 1.6;
+            b.cube(cx - 0.24, 0.0, cz - 0.24, cx + 0.24, th,
+                   cz + 0.24, TX_TEAK_BARK, WHITE);
+            b.cube(cx - 1.55, th, cz - 1.55, cx + 1.55, th + 1.5,
+                   cz + 1.55, TX_TEAK_LEAF, WHITE);
+            b.cube(cx - 1.05, th + 1.5, cz - 1.05, cx + 1.05,
+                   th + 2.7, cz + 1.05, TX_TEAK_LEAF,
+                   shade(WHITE, 1.10));
+            b.cube(cx - 0.5, th + 2.7, cz - 0.5, cx + 0.5,
+                   th + 3.5, cz + 0.5, TX_TEAK_LEAF,
+                   shade(WHITE, 1.20));
+        }
+        SP_PINE => {
+            // pinus dataran tinggi: batang + 4 tingkat kerucut
+            let th = 2.6 + v;
+            b.cube(cx - 0.18, 0.0, cz - 0.18, cx + 0.18, th + 1.2,
+                   cz + 0.18, TX_TEAK_BARK, WHITE);
+            for i in 0..4 {
+                let f = i as f32;
+                let wdt = 1.45 - f * 0.32;
+                let y = th + f * 1.25;
+                b.cube(cx - wdt, y, cz - wdt, cx + wdt, y + 1.15,
+                       cz + wdt, TX_PINE_LEAF,
+                       shade(WHITE, 0.92 + f * 0.09));
+            }
+        }
+        SP_MANGO => {
+            // mangga pekarangan: batang pendek bercabang, kanopi
+            // bulat lebar rendah + buah cluster oranye
+            b.cube(cx - 0.26, 0.0, cz - 0.26, cx + 0.26, 2.2,
+                   cz + 0.26, TX_WOOD, WHITE);
+            b.cube(cx - 1.7, 2.0, cz - 1.7, cx + 1.7, 3.6,
+                   cz + 1.7, TX_MANGO_LEAF, WHITE);
+            b.cube(cx - 1.15, 3.6, cz - 1.15, cx + 1.15, 4.7,
+                   cz + 1.15, TX_MANGO_LEAF, shade(WHITE, 1.12));
+            for k in 0..4 {
+                let a = k as f32 * 1.7 + (h % 5) as f32;
+                cube_at(b, vec3(cx + a.cos() * 1.55, 2.35,
+                                cz + a.sin() * 1.55),
+                        0.24, TX_FIELD_GOLD,
+                        Color::new(1.5, 0.95, 0.4, 1.0));
+            }
+        }
+        SP_BANYAN => {
+            // beringin: batang besar, kanopi sangat lebar, akar
+            // gantung tipis ke tanah (landmark desa/hutan)
+            b.cube(cx - 0.42, 0.0, cz - 0.42, cx + 0.42, 3.4,
+                   cz + 0.42, TX_TEAK_BARK, WHITE);
+            b.cube(cx - 2.3, 3.2, cz - 2.3, cx + 2.3, 4.9,
+                   cz + 2.3, TX_TEAK_LEAF, shade(WHITE, 0.94));
+            b.cube(cx - 1.5, 4.9, cz - 1.5, cx + 1.5, 6.0,
+                   cz + 1.5, TX_TEAK_LEAF, shade(WHITE, 1.08));
+            for k in 0..6 {
+                let a = k as f32 * 1.047 + 0.4;
+                let (ox, oz) = (a.cos() * 1.9, a.sin() * 1.9);
+                b.cube(cx + ox - 0.07, 0.0, cz + oz - 0.07,
+                       cx + ox + 0.07, 3.3, cz + oz + 0.07,
+                       TX_WOOD, shade(WHITE, 0.8));
+            }
+        }
+        SP_RAIN => {
+            // trembesi: batang bercabang payung datar lebar
+            b.cube(cx - 0.28, 0.0, cz - 0.28, cx + 0.28, 3.6,
+                   cz + 0.28, TX_WOOD, WHITE);
+            b.cube(cx - 2.2, 3.6, cz - 2.2, cx + 2.2, 4.5,
+                   cz + 2.2, TX_LEAF_LIGHT, WHITE);
+            b.cube(cx - 1.4, 4.5, cz - 1.4, cx + 1.4, 5.2,
+                   cz + 1.4, TX_LEAF_LIGHT, shade(WHITE, 1.12));
+        }
+        SP_COCONUT => {
+            // kelapa Gorontalo: batang tinggi miring semu +
+            // pelepah menyilang + buah
+            b.cube(cx - 0.17, 0.0, cz - 0.17, cx + 0.17, 5.6 + v,
+                   cz + 0.17, TX_WOOD,
+                   Color::new(0.9, 0.8, 0.68, 1.0));
+            let top = 5.6 + v;
+            for (dx, dz) in [(1.0f32, 0.0f32), (-1.0, 0.0),
+                             (0.0, 1.0), (0.0, -1.0),
+                             (0.7, 0.7), (-0.7, -0.7)] {
+                b.cube(cx + dx * 1.05 - 0.85, top + 0.25,
+                       cz + dz * 1.05 - 0.24,
+                       cx + dx * 1.05 + 0.85, top + 0.55,
+                       cz + dz * 1.05 + 0.24,
+                       TX_FOREST, shade(WHITE, 1.15));
+            }
+            b.cube(cx - 0.42, top + 0.4, cz - 0.42, cx + 0.42,
+                   top + 1.05, cz + 0.42, TX_FOREST,
+                   shade(WHITE, 1.2));
+            for k in 0..3 {
+                cube_at(b, vec3(cx + (k as f32 - 1.0) * 0.3,
+                                top + 0.05, cz + 0.25),
+                        0.22, TX_WOOD,
+                        Color::new(0.55, 0.75, 0.35, 1.0));
+            }
+        }
+        _ => {
+            // pohon umum: batang + kanopi bertingkat lebih
+            // tinggi dari sebelumnya (5,5-7 m)
+            let leaf = match biome {
+                1 => TX_TEAK_LEAF, 4 => TX_PINE_LEAF,
+                _ => TX_MANGO_LEAF,
+            };
+            let th = 2.7 + v * 1.2;
+            b.cube(cx - 0.21, 0.0, cz - 0.21, cx + 0.21, th + 0.7,
+                   cz + 0.21, TX_WOOD, WHITE);
+            let w1 = 1.3 + (h / 3 % 3) as f32 * 0.18;
+            b.cube(cx - w1, th, cz - w1, cx + w1, th + 1.5,
+                   cz + w1, leaf, WHITE);
+            b.cube(cx - w1 * 0.7, th + 1.5, cz - w1 * 0.7,
+                   cx + w1 * 0.7, th + 2.6, cz + w1 * 0.7,
+                   leaf, shade(WHITE, 1.12));
+            b.cube(cx - 0.45, th + 2.6, cz - 0.45, cx + 0.45,
+                   th + 3.4, cz + 0.45, leaf, shade(WHITE, 1.24));
+        }
     }
-    let th = 1.9 + (h % 3) as f32 * 0.35; // tinggi batang
-    b.cube(cx - 0.19, 0.0, cz - 0.19, cx + 0.19, th + 0.6, cz + 0.19,
-           TX_WOOD, WHITE);
-    let w1 = 1.15 + (h / 3 % 3) as f32 * 0.16;
-    b.cube(cx - w1, th, cz - w1, cx + w1, th + 1.25, cz + w1,
-           TX_FOREST, leaf);
-    b.cube(cx - w1 * 0.68, th + 1.25, cz - w1 * 0.68,
-           cx + w1 * 0.68, th + 2.2, cz + w1 * 0.68,
-           TX_FOREST, shade(leaf, 1.12));
-    b.cube(cx - 0.42, th + 2.2, cz - 0.42, cx + 0.42, th + 2.95,
-           cz + 0.42, TX_FOREST, shade(leaf, 1.24));
 }
 
 // gedung voxel dari data tinggi Fase 2: dinding kotak per meter
@@ -203,6 +445,7 @@ fn building(b: &mut B, bd: &Building, is_shop: bool) {
         TK_CAMPUS => [TX_ACCENT_BLUE, TX_ACCENT_TEAL,
                       TX_ACCENT_MAROON][v % 3],
         _ if gudang => TX_ROOF_CORRUGATED,
+        _ if v % 8 == 7 => TX_THATCH, // rumah rumbia
         _ => [TX_ROOF_RED, TX_ROOF_BLUE, TX_ROOF_TEAL,
               TX_ROOF_BROWN][v % 4],
     };
@@ -213,13 +456,38 @@ fn building(b: &mut B, bd: &Building, is_shop: bool) {
     // dinding: kotak utuh, tekstur direntangkan per sisi; segmen
     // per meter hanya muka selatan (yang dibaca pemain) supaya
     // pola bata/panel berulang seperti blok Minecraft
-    b.bx(x0, 0.0, z0, x1, wh, z1,
-         [wall, wall, wall, wall, wall, wall], WHITE);
+    b.bx_faces(x0, 0.0, z0, x1, wh, z1,
+               [wall, wall, wall, wall, wall, wall], WHITE,
+               [true, false, true, true, true]);
     for c in 0..bd.w {
         let sx = x0 + c as f32;
         b.quad([vec3(sx, 0.38, z1 + 0.01), vec3(sx + 1.0, 0.38, z1 + 0.01),
                 vec3(sx + 1.0, wh, z1 + 0.01), vec3(sx, wh, z1 + 0.01)],
                wall, shade(WHITE, 0.94));
+    }
+    // lis trim bawah atap + bayangan kontak halaman
+    if bd.kind == TK_HOUSE && !gudang {
+        b.quad([vec3(x0 - 0.04, wh - 0.24, z1 + 0.04),
+                vec3(x1 + 0.04, wh - 0.24, z1 + 0.04),
+                vec3(x1 + 0.04, wh, z1 + 0.04),
+                vec3(x0 - 0.04, wh, z1 + 0.04)],
+               TX_WOOD, shade(WHITE, 0.94));
+        b.contact((x0 + x1) / 2.0, z1 + 0.55,
+                  bd.w as f32 / 2.0 + 0.4, 0.75);
+        // teras berpilar sebagian rumah: atap miring kecil di
+        // atas pintu + dua pilar kayu (siluet rumah desa)
+        if hash2(bd.x, bd.y) % 3 != 0 {
+            let dcx0 = x0 + bd.w as f32 / 2.0;
+            b.quad([vec3(dcx0 - 1.35, 2.28, z1 + 1.0),
+                    vec3(dcx0 + 1.35, 2.28, z1 + 1.0),
+                    vec3(dcx0 + 1.35, 2.72, z1),
+                    vec3(dcx0 - 1.35, 2.72, z1)],
+                   roof_cell, shade(WHITE, 0.96));
+            for px in [dcx0 - 1.22, dcx0 + 1.08] {
+                b.cube(px, 0.0, z1 + 0.82, px + 0.14, 2.3,
+                       z1 + 0.96, TX_WOOD, WHITE);
+            }
+        }
     }
     // pintu selatan tengah (tile pintu = tengah footprint)
     let dcx = x0 + bd.w as f32 / 2.0;
@@ -666,10 +934,21 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
               corner(-0.38 * s, -0.30 * s, 0.38 * s + bob * s)],
              TX_WALL_WHITE, a(style.bottom));
     }
-    // badan + sabuk aksen
+    // badan + sabuk aksen; muka depan pola kerah pixel (TX_CLOTH
+    // di-tint warna pakaian: kerah V + lipatan terbaca)
     obox(bt, base, side, d, 0.27 * s, 0.17 * s,
          0.80 * s + bob * s, 1.34 * s + bob * s,
          TX_WALL_WHITE, a(style.top));
+    {
+        let f = |ss: f32, y: f32| vec3(
+            base.x + side.x * ss + d.x * 0.185 * s, y,
+            base.z + side.y * ss + d.y * 0.185 * s);
+        bt.quad([f(-0.27 * s, 0.80 * s + bob * s),
+                 f(0.27 * s, 0.80 * s + bob * s),
+                 f(0.27 * s, 1.34 * s + bob * s),
+                 f(-0.27 * s, 1.34 * s + bob * s)],
+                TX_CLOTH, a(style.top));
+    }
     obox(bt, base, side, d, 0.29 * s, 0.19 * s,
          0.96 * s + bob * s, 1.08 * s + bob * s,
          TX_WALL_WHITE, a(style.accent));
@@ -737,12 +1016,18 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
     obox(bt, head_c, side, d, 0.23 * s, 0.21 * s,
          1.34 * s + bob * s, 1.74 * s + bob * s,
          TX_WALL_WHITE, a(style.skin));
-    for sgn in [-1.0f32, 1.0] { // mata muka depan
-        let eye = head_c + vec3(side.x * sgn * 0.10 * s + d.x * 0.22 * s,
-                                1.56 * s + bob * s,
-                                side.y * sgn * 0.10 * s + d.y * 0.22 * s);
-        cube_at(bt, eye, 0.055 * s, TX_ROCK,
-                a(Color::new(0.08, 0.07, 0.10, 1.0)));
+    // wajah pixel utuh di muka depan (mata/alis/blush/mulut
+    // cluster TX_FACE): identitas anime terbaca di zoom HP,
+    // menggantikan kubus mata polos
+    {
+        let f = |ss: f32, y: f32| vec3(
+            head_c.x + side.x * ss + d.x * 0.225 * s, y,
+            head_c.z + side.y * ss + d.y * 0.225 * s);
+        bt.quad([f(-0.23 * s, 1.34 * s + bob * s),
+                 f(0.23 * s, 1.34 * s + bob * s),
+                 f(0.23 * s, 1.74 * s + bob * s),
+                 f(-0.23 * s, 1.74 * s + bob * s)],
+                TX_FACE, a(WHITE));
     }
     // rambut atas + belakang
     obox(bt, head_c, side, d, 0.25 * s, 0.23 * s,
@@ -887,29 +1172,60 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                     b.top(tx, ty, 0.04,
                           if gold { TX_FIELD_GOLD } else { TX_FIELD_GREEN },
                           WHITE);
-                    // rumpun padi voxel: sawah tidak datar kosong
+                    // rumpun padi sprite silang: sawah hidup,
+                    // 8 vertex menggantikan kubus 20
                     let h = hash2(tx, ty);
                     if h % 3 != 0 {
-                        let (x, z) = (tx as f32 + 0.2 + (h % 4) as f32 * 0.16,
-                                      ty as f32 + 0.3);
-                        b.cube(x, 0.04, z, x + 0.34, 0.42, z + 0.34,
-                               if gold { TX_FIELD_GOLD }
-                               else { TX_FIELD_GREEN },
-                               shade(WHITE, 1.18));
+                        b.cross(tx as f32 + 0.5, 0.04,
+                                ty as f32 + 0.5, 0.85, 0.62,
+                                TX_CROP,
+                                if gold { shade(WHITE, 1.1) }
+                                else { WHITE });
                     }
                 }
                 TK_ROCK => {
-                    // bukit voxel: blok batu bertingkat dari hash
-                    let hgt = 0.9 + (hash2(tx, ty) % 3) as f32 * 0.75
-                        + if biome == 3 { 0.8 } else { 0.0 };
-                    b.cube(tx as f32, -0.2, ty as f32, tx as f32 + 1.0,
-                           hgt, ty as f32 + 1.0, TX_ROCK,
-                           if biome == 3 { Color::new(1.15, 1.18, 1.22, 1.0) }
-                           else { WHITE });
+                    // gunung voxel pixel: blok tebing berstrata,
+                    // tinggi dari massa punggungan (rock_height),
+                    // sisi menempel batu sama/lebih tinggi di-cull
+                    let hgt = rock_height(w, tx, ty);
+                    let side = |dx: i32, dy: i32| {
+                        w.tile(tx + dx, ty + dy) != TK_ROCK
+                            || rock_height(w, tx + dx, ty + dy)
+                                < hgt - 0.01
+                    };
+                    let mist = if biome == 3 {
+                        Color::new(1.14, 1.18, 1.24, 1.0)
+                    } else { WHITE };
+                    b.bx_faces(tx as f32, -0.2, ty as f32,
+                               tx as f32 + 1.0, hgt, ty as f32 + 1.0,
+                               [TX_ROCK, TX_CLIFF, TX_CLIFF,
+                                TX_CLIFF, TX_CLIFF, TX_CLIFF],
+                               mist,
+                               [true, side(0, 1), side(0, -1),
+                                side(1, 0), side(-1, 0)]);
+                    // air terjun: muka selatan tebing berbatasan
+                    // air -> kolom garis air + buih di kaki
+                    if w.tile(tx, ty + 1) == TK_WATER && hgt > 1.6 {
+                        let (x, z) = (tx as f32, ty as f32 + 1.0);
+                        b.quad([vec3(x + 0.14, -0.2, z + 0.03),
+                                vec3(x + 0.86, -0.2, z + 0.03),
+                                vec3(x + 0.86, hgt - 0.25, z + 0.03),
+                                vec3(x + 0.14, hgt - 0.25, z + 0.03)],
+                               TX_FALLS, WHITE);
+                        b.cube(x + 0.1, -0.26, z + 0.05, x + 0.9,
+                               -0.1, z + 0.55, TX_WALL_WHITE,
+                               Color::new(1.35, 1.55, 1.7, 1.0));
+                    }
+                    // pinus/rumput di bahu gunung rendah jarang
+                    if hgt < 2.4 && hash2(tx, ty) % 6 == 0 {
+                        b.cross(tx as f32 + 0.5, hgt,
+                                ty as f32 + 0.5, 0.8, 0.7,
+                                TX_TUFT, WHITE);
+                    }
                 }
                 TK_TREE => {
                     b.top(tx, ty, 0.0, gcell, gtint);
-                    tree(&mut b, tx, ty, biome);
+                    tree(&mut b, w, tx, ty);
                 }
                 TK_FENCE => {
                     b.top(tx, ty, 0.0, gcell, gtint);
@@ -936,7 +1252,8 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                            z + 0.8, TX_ROOF_BROWN, WHITE);
                 }
                 TK_HOUSE | TK_LANDMARK | TK_CAMPUS => {
-                    b.top(tx, ty, 0.0, TX_DIRT, shade(WHITE, 0.92));
+                    // tertutup fondasi/dinding bangunan: quad
+                    // tanah di sini tidak pernah terlihat
                 }
                 _ => {
                     if dug {
@@ -944,23 +1261,29 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                               Color::new(0.45, 0.36, 0.28, 1.0));
                     } else {
                         b.top(tx, ty, 0.0, gcell, gtint);
-                        // bunga/rumput voxel jarang (pixel RPG):
-                        // kubus kecil deterministik, bukan partikel
+                        edge_strips(&mut b, w, tx, ty);
+                        // scatter pixel padat bervariasi (sprite
+                        // silang 8 vertex): rumpun, semak, bunga,
+                        // batu kecil -- padang tidak hampa
                         let h = hash2(tx, ty);
-                        if h % 9 == 0 {
-                            // rumpun rumput voxel: padang tidak botak
-                            let (x, z) = (tx as f32 + 0.3, ty as f32 + 0.35);
-                            b.cube(x, 0.0, z, x + 0.4, 0.34, z + 0.4,
-                                   TX_FOREST, shade(WHITE, 1.12));
-                        }
-                        if h % 29 == 0 {
-                            let (x, z) = (tx as f32 + 0.3 + (h % 5) as f32 * 0.1,
-                                          ty as f32 + 0.35);
-                            b.cube(x, 0.0, z, x + 0.09, 0.3, z + 0.09,
-                                   TX_FOREST, WHITE);
-                            b.cube(x - 0.07, 0.3, z - 0.07, x + 0.16,
-                                   0.48, z + 0.16, TX_ACCENT_MAROON,
-                                   Color::new(1.7, 0.75, 0.95, 1.0));
+                        let (cx, cz) = (tx as f32 + 0.5
+                            + ((h >> 8) % 5) as f32 * 0.09 - 0.18,
+                            ty as f32 + 0.5
+                            + ((h >> 12) % 5) as f32 * 0.09 - 0.18);
+                        match h % 23 {
+                            0..=4 => b.cross(cx, 0.0, cz, 0.8, 0.55,
+                                             TX_TUFT, WHITE),
+                            5 => b.cross(cx, 0.0, cz, 1.05, 0.8,
+                                         TX_BUSH, WHITE),
+                            6 => b.cross(cx, 0.0, cz, 0.55, 0.6,
+                                         TX_FLOWER, WHITE),
+                            7 => b.cube(cx - 0.22, 0.0, cz - 0.2,
+                                        cx + 0.24, 0.34, cz + 0.22,
+                                        TX_ROCK, WHITE),
+                            8 if biome == 1 => b.cross(
+                                cx, 0.0, cz, 1.3, 1.1,
+                                TX_BAMBOO_LEAF, shade(WHITE, 0.92)),
+                            _ => {}
                         }
                     }
                 }

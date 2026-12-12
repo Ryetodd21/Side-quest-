@@ -1263,3 +1263,98 @@ Proyek: `~/workspace/your_files/pixel/` — APK hasil build: `~/workspace/your_f
   tutup-buka aplikasi volume tetap, startup terasa lebih
   cepat, loop ambient tanpa klik/putus, sapaan warga tetap
   jelas, overlay FPS worst + posisi tidak menutup kontrol.
+- Pass pixel art + alam padat (2026-12-12, user: desain/grafik
+  masih AI slop, map hampa, tambah aset bervariasi bambu/jati/
+  pohon tinggi/gunung/air, suara realistis, "Game pixel art
+  sekali lagi"): atlas pixel-art ditulis ulang (48 sel, cluster
+  2x2, palet ramp terbatas 75 warna, dither transisi, foliage
+  alpha bidang silang), spesies pohon beraturan geografi
+  (bambu dekat air 282, jati 2795, pinus 390, mangga 2069,
+  beringin 333, trembesi 1080, kelapa 369; pohon total
+  8713 -> 12407 seed default), danau tenggara + tebing air
+  terjun (49 titik), sungai lebih lebar (air 18780 tile),
+  gunung berstrata (batu 8094 tile, puncak > 6 m), scatter
+  padang, wajah/pola baju pixel, teras+lis+rumbia bangunan.
+  Optimasi: culling muka tersembunyi (selatan bangunan, sisi
+  gunung), tanah bawah bangunan tidak digambar, sprite silang
+  8 vertex ganti kubus scatter; chunk terpadat sampel
+  9516 -> 10348 vertex walau pohon +42%, bangun ~0,11 ms/chunk
+  host. Suara: 4 lapisan ambient alam baru (bambu berdesir+
+  ketuk ruas, hutan jati, angin gunung, air terjun) terpicu
+  kedekatan aset, bus musik + ducking sama, tertunda;
+  87 suara, 9,83 MB WAV, esensial startup tetap 43 suara.
+  62 tes lulus release, sweep 200 seed nol gagal, 0 warning.
+- PERLU CEK HP (pixel art/alam): tampang kohesif tidak slop,
+  bambu tepi sungai/danau, tegakan jati hutan, pinus gunung,
+  danau+air terjun tenggara, map terasa padat, FPS overlay di
+  hutan/pasar, lapisan suara bambu/hutan/gunung/terjun terdengar.
+- SELESAI (upgrade engine + versi 0.5, arahan user "Upgrade
+  engine rust dan naik ke versi 0.5 dengan skill game dev"):
+  rustc/cargo 1.100.1 = stable terbaru (rustup check), macroquad
+  0.4.16 + miniquad 0.4.11 patch = terbaru crates.io (0.5 belum
+  ada), cargo update 0 paket naik. edition 2024 teruji migrasi
+  1 baris + 62 tes lulus tetapi ditolak parser cargo-quad-apk,
+  jadi edition tetap 2021 (alasan di Cargo.toml + BUILD.md).
+  Profil release LTO fat + codegen-units 1 + strip: APK
+  897.563 -> 823.835 byte. Game 0.2.0 -> 0.5.0, badge v0.5.0
+  layar judul, versionName APK 0.5.0, save lama tetap termuat
+  (format save tidak berubah). 62 tes lulus release, sweep 200
+  seed nol gagal, 0 warning, alignment + patch miniquad + shader
+  fog terverifikasi di APK/.so.
+- PERLU CEK HP (v0.5): badge v0.5.0 di judul, Lanjut save lama,
+  sentuh agresif tanpa crash, FPS overlay tidak mundur.
+- SELESAI (item dilewati upgrade engine + "Upgrade engine game
+  ke versi terbaru stabil"): cargo-quad-apk 0.1.4 = terakhir di
+  crates.io dan parser-nya menolak edition 2024; cargo-apk/
+  xbuild jalur NativeActivity tidak cocok miniquad (tidak ada
+  ANativeActivity_onCreate). Diganti tools/build-apk.sh resmi
+  (cargo cdylib + javac + aapt2 + d8 + zipalign + apksigner),
+  manifest/dex/signer identik keluaran lama. Edition naik
+  2024 (quad_main #[unsafe(no_mangle)] di main.rs, lib.rs
+  include main.rs). Toolchain stable terbaru: rustc 1.100.1,
+  macroquad 0.4.16/miniquad 0.4.11 patch (terbaru crates.io),
+  49 dependensi 0 naik, NDK r30, build-tools 37, platform
+  37.1, JDK 25 LTS (zip resmi sha1 terverifikasi; sdkmanager
+  gagal proxy Java, unduh langsung dl.google.com). Profiling
+  host (tes profil_frame_host, diabaikan bawaan): generate
+  ~76 ms, chunk terpadat 12.586 vertex bangun 0,104 ms, hutan
+  0,109 ms, gunung 0,085 ms, hub 0,082 ms, 9 chunk terpadat
+  99.490 vertex bangun 0,87 ms hanya saat pindah chunk, mesh
+  entitas 0,010 ms/set — semua jauh di bawah budget 16,67 ms,
+  tidak ada hot spot untuk diperbaiki. FPS/panas HP tetap
+  verdict overlay FPS user.
+- PERLU CEK HP (engine terbaru): install di atas APK lama
+  (signer sama), judul v0.5.0, Lanjut save lama, sentuh
+  agresif, FPS overlay desa padat/hutan/gunung + panas
+  10-15 menit, laporkan FPS/ms/worst.
+
+- Suara referensi MyInstants (2026-12-12): lisensi situs hanya personal nonkomersial + unggahan user berhak cipta, jadi TIDAK ada file yang di-embed; pilihan generik terbaik per kategori (pedang, parry, tombak, panah, petir, koin, air, burung/hutan, pasar, jangkrik) jadi target timbre/ritme, sintesis orisinal disesuaikan. Detail + URL di SOUNDS.md. NPC tetap forman, masjid tanpa rekaman religi.
+
+- Suara rekaman asli berlisensi bebas (2026-12-12): user
+  menegaskan game pribadi nonkomersial, boleh platform lain.
+  File MyInstants tetap TIDAK di-embed (lisensi akses personal
+  saja, repo publik). 39 suara asli CC0/CC-BY ter-embed OGG
+  (Kenney RPG/Impact/UI/Jingles, rubberduck 80 RPG/100 SFX/
+  splash-slime, Thimras park ambiences, Wolfgang_ jangkrik,
+  StarNinjas keramaian+kunyah, pyranostudios whoosh,
+  artisticdude swish, kurt air terjun CC-BY 3.0): senjata,
+  parry/block, petir, langkah 5 permukaan, koin, quest,
+  pancing, masak, makan, ambient burung/sungai/pasar/malam/
+  bambu/hutan/gunung/air terjun. Kredit per file di SOUNDS.md.
+  Tetap sintesis: musik, cue parry pitch presisi, suara warga
+  forman, ambient masjid. Aset OGG 829 KB, APK 1.516.179 byte,
+  63 tes lulus. PERLU CEK HP: suara asli terdengar, ambient
+  loop mulus, bus/ducking, startup.
+
+- Suara pushable sebagai teks (2026-12-12): snapshot push
+  GitHub menolak file biner (`assets/sfx/snd00.ogg is not
+  UTF-8`), jadi 39 OGG rekaman asli dikonversi base64 ke
+  `src/sfx_data.rs` (@generated `tools/gen-sfx-data.py`,
+  checksum FNV-1a64 per suara dites) + decoder kecil di
+  `audio.rs` tanpa dependensi baru; `assets/` dihapus +
+  di-gitignore, kredit CC0/CC-BY tetap di SOUNDS.md. Byte
+  hasil decode SHA-256 identik 39/39 dengan OGG asli,
+  perilaku runtime sama (bus/deferred/fallback sintesis/
+  indeks tak dikenal senyap), 63 tes lulus. Clone segar
+  compile tanpa assets; push cukup sertakan src/sfx_data.rs
+  + tools/gen-sfx-data.py + SOUNDS.md, JANGAN assets/.
