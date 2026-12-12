@@ -593,3 +593,49 @@ pub(crate) fn auto_aim_direction(slimes: impl Iterator<Item = (Vec2, Vec2, f32)>
         _ => facing,
     }
 }
+
+// ---- lompat (gamedev-game-feel/input): busur parabola murni,
+// tinggi ~0,89 m, udara ~0,74 dtk: cukup melewati pagar/sumur
+// rendah, tidak cukup menembus rumah/air. Buffer 0,12 dtk di
+// pemanggil supaya ketuk sesaat sebelum mendarat tetap lompat.
+pub(crate) const JUMP_V: f32 = 4.8; // m/dtk
+pub(crate) const JUMP_G: f32 = 13.0; // m/dtk^2
+pub(crate) fn jump_step(z: f32, v: f32, dt: f32) -> (f32, f32, bool) {
+    if z <= 0.0 && v <= 0.0 { return (0.0, 0.0, false); }
+    let v = v - JUMP_G * dt;
+    let z = z + v * dt;
+    if z <= 0.0 { (0.0, 0.0, true) } else { (z, v, false) }
+}
+pub(crate) fn jump_can(grounded: bool, blocking: bool,
+        guard_break: bool, aboard: bool, dialog: bool) -> bool {
+    grounded && !blocking && !guard_break && !aboard && !dialog
+}
+// ---- NPC bisa menyerang (gamedev-game-ai FSM): state warga
+// 4 peringatan -> 5 kejar -> 6 ancang (telegraph) -> 7 pulih;
+// HP rendah = kabur (2). Anak tidak pernah menyerang; penjaga
+// masjid (role 3) membela desa lebih cepat. Damage NPC 1
+// (bandit 2 sesekali di pemanggil): pemain 10 HP tahan lama,
+// block chip tetap 1, parry membalas 2 seperti ke slime.
+pub(crate) fn npc_should_defend(provoke: u8, rep: i32, role: usize,
+        age: u8) -> bool {
+    age != 1 && (provoke >= 2 || rep <= -12
+        || (role == 3 && provoke >= 1))
+}
+pub(crate) fn npc_combat_step(state: u8, timer: f32, dt: f32,
+        dist: f32, hp: i32, max_hp: i32) -> (u8, f32, bool) {
+    if hp * 4 <= max_hp { return (2, 3.2, false); } // kalah: kabur
+    let t = timer - dt;
+    match state {
+        4 if t <= 0.0 => (5, 0.0, false),
+        5 if dist > 420.0 => (0, 0.0, false), // pemain pergi: tenang
+        5 if dist <= 48.0 => (6, 0.45, false),
+        6 if t <= 0.0 => (7, 0.75, dist <= 62.0),
+        7 if t <= 0.0 => (5, 0.0, false),
+        _ => (state, t.max(0.0), false),
+    }
+}
+// hewan ambient: terlihat penuh sampai 26 m, menyusut halus
+// 26-30 m (bukan hilang mendadak saat mendekat/menjauh).
+pub(crate) fn animal_fade(dist_m: f32) -> f32 {
+    ((30.0 - dist_m) / 4.0).clamp(0.0, 1.0)
+}

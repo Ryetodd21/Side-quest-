@@ -1487,3 +1487,41 @@ Proyek: `~/workspace/your_files/pixel/` — APK hasil build: `~/workspace/your_f
   di ART.md, grade global + emas HUD satu warna master, sel
   atlas 64px grid logis 32x32 (4x detail, palet tetap <=8/sel,
   91 warna total), preview satu-gaya + pixel-padat.
+
+- [x] Revisi world/biome (2026-12-12): 16 biome suhu/kelembapan/
+  elevasi/pantai + transisi dither, flora/fauna/ambient per biome,
+  273 titik minat + jalur setapak mengisi tempat sepi (radius
+  kosong 389 -> 76 m seed default), preview art-preview/biome.png,
+  72 tes + sweep 200 seed. Gameplay/ekonomi tidak berubah; dunia
+  seed sama bergeser (jalur/titik minat baru), progres tersimpan.
+  PERLU CEK HP: batas biome terbaca, titik minat terlihat dari
+  kamera miring, jalur setapak tidak membingungkan, FPS/heat.
+
+- [x] Gerakan/tempur NPC/hewan (2026-12-12): LOMPAT tombol
+  sentuh Lompat (kolom tengah atas) + Space (parry keyboard
+  pindah ke L saja, F1/README diperbarui), busur 0,89 m/0,74
+  dtk, buffer 0,12 dtk, lewati pagar/sumur rendah saat tinggi,
+  air/rumah/pohon tetap solid, darat terblokir digeser ke
+  titik bebas, tidak bisa saat block/guard-break/perahu,
+  kontrol udara terbatas, pendamping ikut lompat, debu+bunyi
+  mendarat, pose udara + bayangan menyusut. NPC MENYERANG:
+  bandit gelap-merah di alam liar tiap node desa hostile,
+  warga membela diri setelah diejek berulang/reputasi <=-12
+  (penjaga masjid lebih cepat, anak kabur), FSM peringatan ->
+  kejar -> ancang telegraph 0,45 dtk -> pukul -> pulih ->
+  kabur HP rendah; damage warga 1/bandit 2, lantai 1 HP
+  pemain (mengusir, tidak membunuh), block chip 1, parry
+  membalas 2, senjata pemain kena NPC, NPC tidak pernah mati
+  (menyerah/kabur, quest/toko aman), pukul warga = reputasi
+  -2, pendamping menembak NPC hostile. HEWAN: penyebab hilang
+  = cap partikel bersama 420 + urutan pindai; kini pass hewan
+  duluan cap 64, fade skala 26-30 m, model 1,28x + mata/
+  kaki/ekor/bayangan, hadap arah jalan. GERAKAN: amplitudo
+  ayunan menurut kecepatan, gestur idle garuk/melambai,
+  menoleh melihat sekitar, ayunan bawa senjata, hop NPC
+  mengejar. Kecepatan lari 2/sprint 3,5 tetap; akselerasi
+  rate 11, balik arah 17, berhenti 9 (tanpa input lag).
+  Preview art-preview/gerakan.png, 75 tes + sweep 200 seed.
+  PERLU CEK HP: tombol Lompat terjangkau jempol, lompat
+  pagar, bandit/warga menyerang terbaca, hewan tidak hilang
+  saat mendekat, FPS.

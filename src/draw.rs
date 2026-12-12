@@ -79,6 +79,11 @@ pub(crate) fn pixel_icon(kind: usize, cx: f32, cy: f32, s: f32,
                     Color::new(0.72, 0.50, 0.30, 1.0));
                 r(-6.0, -11.0, 12.0, 4.0, gold);
                 r(-3.0, -1.0, 6.0, 6.0, gold); } // tas
+        12 => { for i in 0..4 { r(-10.0 + i as f32 * 3.0,
+                                 2.0 - i as f32 * 3.0, 3.6, 3.6, col);
+                                r(6.0 - i as f32 * 3.0,
+                                 2.0 - i as f32 * 3.0, 3.6, 3.6, col); }
+                r(-11.0, 10.0, 22.0, 3.0, gold); } // lompat: chevron naik
         _ => { for k in 0..8 { let a = k as f32
                     * std::f32::consts::FRAC_PI_4;
                     r(a.cos() * 10.0 - 3.0, a.sin() * 10.0 - 3.0,
@@ -789,20 +794,21 @@ pub(crate) fn draw_hero(atlas: &SpriteAtlas, kind: usize, cx: f32, feet_y: f32, 
 // geser tanpa cek perangkat). Kidal mencerminkan sumbu x.
 pub(crate) fn button_layout(view_w: f32, s: f32, oy: f32, btn_scale: f32,
                             mirror: bool)
-    -> ([(f32, f32); 8], [f32; 8], Vec2, f32) {
+    -> ([(f32, f32); 9], [f32; 9], Vec2, f32) {
     // Revisi HUD user: tiga kolom jempol aksi; Tas menggantikan
     // tombol Senjata (ganti senjata hanya dari Tas/equipment),
     // konteks (indeks 1) hanya tampil bila ada konteks/alat gali,
     // switch Karakter pindah ke bawah panel HP (kiri; kidal:
     // panel HP cermin ke kanan, switch ikut di bawahnya).
     // Indeks tetap: 0 Tas 1 Konteks/Gali 2 Serang 3 Karakter
-    // 4 Bantu 5 Parry 6 Skill 7 Dash.
+    // 4 Bantu 5 Parry 6 Skill 7 Dash 8 Lompat (kolom tengah
+    // baris atas, di atas Tas; Bantu tetap kanan atas).
     // Layout grid 3 kolom jarak tetap (124 x 108): tidak ada
     // lingkaran bersinggungan bahkan di ukuran Besar 1,18x
     // (dulu kolom 116-122 + radius besar = tombol menempel).
     // Baris bawah Serang/Skill/Konteks, tengah Parry/Tas/Dash,
     // atas Bantu saja: tengah layar lebih terbuka.
-    let mut btn_r = [38.0f32, 38.0, 50.0, 38.0, 36.0, 40.0, 40.0, 36.0]
+    let mut btn_r = [38.0f32, 38.0, 50.0, 38.0, 36.0, 40.0, 40.0, 36.0, 36.0]
         .map(|r| r * btn_scale);
     btn_r[3] = 38.0; // switch karakter tetap: tidak menabrak panel HP
     let (a, b, c) = (view_w * s - 72.0 * s, view_w * s - 196.0 * s,
@@ -816,6 +822,7 @@ pub(crate) fn button_layout(view_w: f32, s: f32, oy: f32, btn_scale: f32,
         (a, oy + VIEW_H * s - 176.0 * s), // Parry
         (b, oy + VIEW_H * s - 68.0 * s),  // Skill
         (c, oy + VIEW_H * s - 176.0 * s), // Dash
+        (b, oy + VIEW_H * s - 284.0 * s), // Lompat
     ];
     let mut joy_home = vec2(100.0 * s, oy + VIEW_H * s - 100.0 * s);
     if mirror { // layout kidal: joystick kanan, tombol kiri,

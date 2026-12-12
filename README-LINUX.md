@@ -39,7 +39,8 @@ muse-n-one
 | Shift | Sprint |
 | F / J | Serang (tahan: tarik panah) |
 | R / U | Skill senjata |
-| Space / L | Parry (tahan: block) |
+| Space | Lompat (lewati pagar/sumur rendah) |
+| L | Parry (tahan: block) |
 | I | Dash |
 | E / K | Bantu (volley pendamping) |
 | G | Konteks: bicara/masuk/pancing/naik-turun perahu/gali |

@@ -31,6 +31,41 @@ pub(crate) const TK_FENCE: u8 = 10;
 pub(crate) const TK_WELL: u8 = 11;
 pub(crate) const TK_PLAZA: u8 = 12; // pelataran kampus
 
+// Biome (revisi world 2026-12-12): field suhu/kelembapan/elevasi/
+// jarak-pantai diklasifikasi jadi 16 biome; ID lama 0-4 dipertahankan
+// supaya palet lama tidak bergeser. Aturan lengkap di ART.md.
+// Batas mengikuti geografi (noise sel besar + air/elevasi), transisi
+// tanah digambar strip dither di render3d::edge_strips/ground_cell.
+pub(crate) const BI_PADANG: u8 = 0;   // meadow rumput
+pub(crate) const BI_JATI: u8 = 1;     // hutan jati lembap
+pub(crate) const BI_SAWAH: u8 = 2;    // petak sawah + irigasi
+pub(crate) const BI_PUNCAK: u8 = 3;   // puncak berkabut
+pub(crate) const BI_GUNUNG: u8 = 4;   // lereng gunung batu
+pub(crate) const BI_BAMBU: u8 = 5;    // rumpun bambu dekat air
+pub(crate) const BI_PINUS: u8 = 6;    // dataran tinggi pinus
+pub(crate) const BI_BUNGA: u8 = 7;    // padang bunga
+pub(crate) const BI_SAVANA: u8 = 8;   // rumput kering panas
+pub(crate) const BI_SUNGAI: u8 = 9;   // tepi sungai
+pub(crate) const BI_DANAU: u8 = 10;   // tepi danau/kolam
+pub(crate) const BI_PESISIR: u8 = 11; // pantai pasir
+pub(crate) const BI_LAUT: u8 = 12;    // laut selatan
+pub(crate) const BI_MANGROVE: u8 = 13;// pantai bakau
+pub(crate) const BI_DESA: u8 = 14;    // permukiman desa
+pub(crate) const BI_KAMPUS: u8 = 15;  // hub Kampus Hikari
+pub(crate) const BIOME_COUNT: usize = 16;
+pub(crate) const BIOME_NAMES: [&str; BIOME_COUNT] = [
+    "Padang", "Hutan Jati", "Sawah", "Puncak", "Gunung", "Bambu",
+    "Pinus", "Padang Bunga", "Savana", "Tepi Sungai", "Tepi Danau",
+    "Pesisir", "Laut", "Mangrove", "Desa", "Kampus",
+];
+// jenis titik minat pengisi tempat luas sepi (grid jitter ~64 m)
+pub(crate) const IP_BUNGA: u8 = 0;  // clearing bunga
+pub(crate) const IP_BATU: u8 = 1;   // formasi batu
+pub(crate) const IP_KUIL: u8 = 2;   // batu kuil/ruin + lentera
+pub(crate) const IP_KEMAH: u8 = 3;  // kemah api unggun
+pub(crate) const IP_RUMPUN: u8 = 4; // rumpun pohon landmark
+pub(crate) const IP_KOLAM: u8 = 5;  // kolam kecil pancing
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Building {
     pub(crate) x: i32, pub(crate) y: i32, // tile kiri-atas
@@ -89,6 +124,11 @@ pub(crate) struct PcgStats {
     pub(crate) landmarks: usize, pub(crate) trees: usize,
     pub(crate) water_tiles: usize, pub(crate) field_tiles: usize,
     pub(crate) rock_tiles: usize, pub(crate) sea_tiles: usize,
+    // titik minat + radius kosong terbesar (m) sebelum/sesudahnya:
+    // jarak sampel darat ke node/hub terdekat vs +titik minat
+    pub(crate) interest: usize,
+    pub(crate) empty_before: i32, pub(crate) empty_after: i32,
+    pub(crate) biome_tiles: [usize; BIOME_COUNT],
 }
 
 pub(crate) struct PcgWorld {
@@ -99,6 +139,7 @@ pub(crate) struct PcgWorld {
     pub(crate) buildings: Vec<Building>,
     pub(crate) doors: std::collections::HashSet<(i32, i32)>,
     pub(crate) nodes: Vec<(i32, i32, i32)>, // x, y, radius node desa
+    pub(crate) interest: Vec<(i32, i32, u8)>, // x, y, IP_* titik minat
     pub(crate) stats: PcgStats,
     pub(crate) reachable_ok: bool,
     // bitset flood-fill terakhir dari spawn (~0,13 MB): tile tujuan
@@ -322,6 +363,7 @@ pub(crate) fn generate(seed: u64) -> PcgWorld {
     let mut w = PcgWorld {
         seed, tiles: vec![TK_GRASS; n], biome: vec![0; n],
         buildings: Vec::new(), doors: Default::default(), nodes: Vec::new(),
+        interest: Vec::new(),
         stats: PcgStats::default(), reachable_ok: false,
         reachable: vec![0; n.div_ceil(64)],
     };
@@ -377,12 +419,15 @@ pub(crate) fn generate(seed: u64) -> PcgWorld {
     }
 
 
-    // ---- field biome: elevasi naik ke timur (bukit/hutan inferensi),
-    // kelembapan menentukan hutan; selatan ladang. Palet 5 biome lama:
-    // 0 rumput, 1 hutan, 2 kering/ladang, 3 puncak berkabut, 4 gunung.
+    // ---- field biome: elevasi naik ke timur, kelembapan + suhu
+    // memilih hutan/bambu/savana/bunga; selatan sawah/pesisir.
+    // Noise suhu/bunga digambar SESUDAH tiga noise lama supaya
+    // elevasi/kelembapan/sawah seed lama tidak bergeser.
     let elev_n = Noise::new(rng_field.next_u64(), 140.0);
     let moist_n = Noise::new(rng_field.next_u64(), 180.0);
     let field_n = Noise::new(rng_field.next_u64(), 100.0);
+    let temp_n = Noise::new(rng_field.next_u64(), 220.0);
+    let flower_n = Noise::new(rng_field.next_u64(), 85.0);
     let east_col: Vec<f32> = (0..WORLD_TILES)
         .map(|gx| (gx as f32 / WORLD_TILES as f32).powf(1.6)).collect();
     for gy in 0..WORLD_TILES {
@@ -422,11 +467,26 @@ pub(crate) fn generate(seed: u64) -> PcgWorld {
                 && !near_node && elev < 0.68
                 && plot && field_v > 0.34
                 && (2..28).contains(&plx) && (2..20).contains(&ply);
-            w.biome[i] = if elev > 0.97 { 3 }
-                else if elev > 0.84 { 4 }
-                else if moist > 0.56 && elev > 0.26 { 1 }
-                else if field_plot || (ty > 225 && field_v > 0.50 && !near_node) { 2 }
-                else { 0 };
+            // suhu: noise besar + hangat ke selatan, dingin naik
+            // elevasi (puncak berkabut dingin, savana panas kering)
+            let temp = temp_n.at(tx, ty) + ty as f32 / 500.0 * 0.10
+                - elev * 0.28;
+            w.biome[i] = if elev > 0.905 { BI_PUNCAK }
+                else if elev > 0.80 { BI_GUNUNG }
+                else if elev > 0.62 && moist > 0.34 { BI_PINUS }
+                else if field_plot { BI_SAWAH }
+                else if moist > 0.63 && elev < 0.56 { BI_BAMBU }
+                else if moist > 0.56 && elev > 0.26 { BI_JATI }
+                else if temp > 0.64 && moist < 0.46 && elev < 0.55 {
+                    BI_SAVANA
+                }
+                else if ty > 225 && field_v > 0.50 && !near_node {
+                    BI_SAVANA // ladang kering lama = savana selatan
+                }
+                else if flower_n.at(tx, ty) > 0.69
+                    && (0.34..0.66).contains(&moist) && elev < 0.62 {
+                    BI_BUNGA
+                } else { BI_PADANG };
             if field_plot {
                 w.tiles[i] = TK_FIELD;
             }
@@ -871,11 +931,16 @@ pub(crate) fn generate(seed: u64) -> PcgWorld {
                     520.0 // rumpun bambu tepi air
                 } else {
                     match w.biome[i] {
-                        1 => 80.0 + grove * grove * 1500.0, // hutan
-                        4 => 90.0 + grove * grove * 520.0,   // gunung
-                        3 => 45.0 + grove * grove * 260.0,   // puncak
-                        2 => 18.0 + grove * grove * 90.0,    // ladang
-                        _ => 8.0 + grove.powi(4) * 300.0,    // padang
+                        BI_JATI => 80.0 + grove * grove * 1500.0,
+                        BI_BAMBU => 160.0 + grove * grove * 1700.0,
+                        BI_PINUS => 70.0 + grove * grove * 760.0,
+                        BI_GUNUNG => 90.0 + grove * grove * 520.0,
+                        BI_PUNCAK => 45.0 + grove * grove * 260.0,
+                        BI_SAWAH => 18.0 + grove * grove * 90.0,
+                        // bunga/savana terbuka: pohon payung jarang
+                        BI_BUNGA => 4.0 + grove.powi(4) * 120.0,
+                        BI_SAVANA => 6.0 + grove.powi(4) * 150.0,
+                        _ => 8.0 + grove.powi(4) * 300.0, // padang
                     }
                 };
                 let mut h = seed ^ ((tx as u64) << 32)
@@ -912,7 +977,7 @@ pub(crate) fn generate(seed: u64) -> PcgWorld {
         let mut fill: Vec<(i32, i32, u8)> = Vec::new();
         for ty in -WORLD_HALF + 1..WORLD_HALF - 1 {
             for tx in -WORLD_HALF + 1..WORLD_HALF - 1 {
-                if w.tile(tx, ty) != TK_GRASS { continue; }
+                if !matches!(w.tile(tx, ty), TK_GRASS | TK_ROCK) { continue; }
                 let (mut road, mut path, mut plaza) = (0, 0, 0);
                 for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
                     match w.tile(tx + dx, ty + dy) {
@@ -931,6 +996,130 @@ pub(crate) fn generate(seed: u64) -> PcgWorld {
         }
         if fill.is_empty() { break; }
         for (tx, ty, kind) in fill { w.set(tx, ty, kind); }
+    }
+
+
+    // ---- titik minat pengisi tempat luas sepi (level-design:
+    // landmark + jalur penghubung, bukan scatter acak): grid
+    // jitter 46 m, satu titik per sel darat jauh dari desa/hub/
+    // rute/air; jenis mengikuti biome; jalur setapak tipis ke
+    // rute terdekat supaya pemain menemukan + bisa kembali.
+    // Prop kebanyakan bisa diinjak (clearing/kemah/kolam tepi);
+    // batu/kuil/rumpun solid kecil, tidak menutup koridor.
+    {
+        let mut rng_ip = SplitMix64::new(seed ^ 0x6269_6f6d_6521);
+        for cy in -10..11 {
+            for cx in -10..11 {
+                let jx = (rng_ip.f32() - 0.5) * 36.0;
+                let jy = (rng_ip.f32() - 0.5) * 36.0;
+                // 5 percobaan offset per sel: sel pesisir/gunung
+                // tidak kosong hanya karena jitter pertama buruk
+                for (ox, oy) in [(0, 0), (18, 10), (-18, -12),
+                                 (12, -18), (-14, 16)] {
+                let (tx, ty) = (cx * 46 + 23 + jx as i32 + ox,
+                                cy * 46 + 23 + jy as i32 + oy);
+                if tx.abs() > 484 || ty.abs() > 484 { continue; }
+                if ty > sea_coast_y(seed, tx) - 6 { continue; } // bukan pulau/laut
+                if tx * tx + ty * ty < 100 * 100 { continue; } // hub
+                if w.nodes.iter().any(|&(nx, ny, r)| {
+                    (tx - nx).pow(2) + (ty - ny).pow(2)
+                        <= (r + 8) * (r + 8)
+                }) { continue; }
+                if !matches!(w.tile(tx, ty), TK_GRASS | TK_ROCK) { continue; }
+                // jauh dari rute/air/bangunan: titik minat di
+                // tempat sepi, bukan menempel jalan desa
+                let mut clear = true;
+                for dy in -5..=5 {
+                    for dx in -5..=5 {
+                        let t = w.tile(tx + dx, ty + dy);
+                        // air boleh 4-5 m (kemah pesisir/tepi
+                        // sungai), rute/bangunan tetap jauh
+                        if matches!(t, TK_ROAD | TK_PATH | TK_PLAZA
+                            | TK_HOUSE | TK_LANDMARK | TK_CAMPUS
+                            | TK_FIELD | TK_WELL)
+                            || (t == TK_WATER
+                                && dx.abs() <= 3 && dy.abs() <= 3)
+                            || (t == TK_ROCK && (dx, dy) != (0, 0)
+                                && dx.abs() <= 2 && dy.abs() <= 2) {
+                            clear = false;
+                        }
+                    }
+                }
+                if !clear { continue; }
+                let bi = w.biome_at(tx, ty) as u8;
+                let h = rng_ip.next_u64() % 100;
+                let kind = match bi {
+                    BI_BUNGA | BI_PADANG if h < 45 => IP_BUNGA,
+                    BI_GUNUNG | BI_PINUS | BI_PUNCAK if h < 70 => IP_BATU,
+                    BI_JATI | BI_BAMBU if h < 50 => IP_RUMPUN,
+                    _ if h < 22 => IP_KUIL,
+                    _ if h < 42 => IP_KOLAM,
+                    _ if h < 68 => IP_KEMAH,
+                    _ => IP_BUNGA,
+                };
+                // stempel bentuk dasar per jenis
+                match kind {
+                    IP_BUNGA => {
+                        stamp(&mut w, tx as f32, ty as f32, 3.2, TK_PLAZA);
+                        if let Some(i) = idx(tx, ty) { w.biome[i] = BI_BUNGA; }
+                    }
+                    IP_BATU => {
+                        stamp(&mut w, tx as f32, ty as f32, 2.6, TK_PLAZA);
+                        for (dx, dy) in [(0, 0), (2, 1), (-2, 1)] {
+                            w.set(tx + dx, ty + dy, TK_ROCK);
+                        }
+                    }
+                    IP_KUIL => {
+                        stamp(&mut w, tx as f32, ty as f32, 3.0, TK_PLAZA);
+                        for (dx, dy) in [(-2, -2), (2, -2), (0, -3)] {
+                            w.set(tx + dx, ty + dy, TK_ROCK);
+                        }
+                    }
+                    IP_KEMAH => stamp(&mut w, tx as f32, ty as f32,
+                                      3.0, TK_PATH),
+                    IP_RUMPUN => {
+                        stamp(&mut w, tx as f32, ty as f32, 3.4, TK_PLAZA);
+                        for (dx, dy) in [(-5, -3), (5, -3), (-5, 3),
+                                         (5, 3), (0, -6)] {
+                            // jarak batang ortogonal >= 2 m
+                            if w.tile(tx + dx, ty + dy) == TK_GRASS
+                                && [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                                    .iter().all(|&(ax, ay)| {
+                                        w.tile(tx + dx + ax,
+                                               ty + dy + ay) != TK_TREE
+                                    }) {
+                                w.set(tx + dx, ty + dy, TK_TREE);
+                            }
+                        }
+                    }
+                    _ => { // kolam kecil: air + tepi plaza pasir
+                        stamp(&mut w, tx as f32, ty as f32, 4.2, TK_PLAZA);
+                        stamp(&mut w, tx as f32, ty as f32, 2.8, TK_WATER);
+                    }
+                }
+                // jalur ke rute terdekat (sampel tiap 2 m, <=110 m)
+                let (mut best, mut bd) = (None, i32::MAX);
+                for sy in (ty - 110..=ty + 110).step_by(2) {
+                    for sx in (tx - 110..=tx + 110).step_by(2) {
+                        if matches!(w.tile(sx, sy),
+                            TK_ROAD | TK_PATH | TK_PLAZA) {
+                            let d = (sx - tx).pow(2) + (sy - ty).pow(2);
+                            if d < bd { bd = d; best = Some((sx, sy)); }
+                        }
+                    }
+                }
+                if let Some((sx, sy)) = best {
+                    let mut rng_t = SplitMix64::new(
+                        seed ^ (tx as u64) << 20 ^ ty as u32 as u64);
+                    walk_road(&mut w, &mut rng_t,
+                        (tx as f32, ty as f32 + 3.0),
+                        (sx as f32, sy as f32), 0.75, TK_PATH, 0.05);
+                }
+                w.interest.push((tx, ty, kind));
+                break;
+                }
+            }
+        }
     }
 
     // ---- validasi flood-fill dari spawn; node tak terjangkau
@@ -1034,6 +1223,121 @@ pub(crate) fn generate(seed: u64) -> PcgWorld {
         for (i, &v) in seen.iter().enumerate() {
             if v { w.reachable[i / 64] |= 1u64 << (i % 64); }
         }
+    }
+
+
+    // ---- finalisasi biome mengikuti geografi akhir: laut/
+    // pesisir/mangrove dari jarak pantai, tepi sungai/danau dari
+    // jarak air darat, sawah dari tile, desa/kampus dari node/hub.
+    // Bambu jauh dari air turun jadi hutan jati (bambu = tepi air).
+    {
+        let n_tiles = w.tiles.len();
+        let mut near_water = vec![false; n_tiles]; // radius 3
+        let mut near_water6 = vec![false; n_tiles];
+        for ty in -WORLD_HALF..WORLD_HALF {
+            for tx in -WORLD_HALF..WORLD_HALF {
+                if w.tile(tx, ty) != TK_WATER || is_sea(seed, tx, ty) {
+                    continue;
+                }
+                for (mask, r) in [(&mut near_water, 3),
+                                  (&mut near_water6, 6)] {
+                    for dy in -r..=r {
+                        for dx in -r..=r {
+                            if dx * dx + dy * dy <= r * r + r {
+                                if let Some(i) = idx(tx + dx, ty + dy) {
+                                    mask[i] = true;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        for ty in -WORLD_HALF..WORLD_HALF {
+            for tx in -WORLD_HALF..WORLD_HALF {
+                let i = ((ty + WORLD_HALF) * WORLD_TILES
+                    + tx + WORLD_HALF) as usize;
+                let t = w.tiles[i];
+                let coast_d = sea_coast_y(seed, tx) - ty; // >0 darat
+                w.biome[i] = if t == TK_WATER && is_sea(seed, tx, ty) {
+                    BI_LAUT
+                } else if crate::in_hub(tx, ty) && t != TK_WATER {
+                    BI_KAMPUS
+                } else if w.nodes.iter().any(|&(nx, ny, r)| {
+                    (tx - nx).pow(2) + (ty - ny).pow(2) <= r * r
+                }) && t != TK_WATER && t != TK_FIELD {
+                    BI_DESA
+                } else if t == TK_FIELD {
+                    BI_SAWAH
+                } else if t == TK_ROCK {
+                    // batu selalu gunung/puncak/pinus, bukan
+                    // tepi danau/pesisir (tinggi kontinu)
+                    if matches!(w.biome[i],
+                        BI_PUNCAK | BI_GUNUNG | BI_PINUS) {
+                        w.biome[i]
+                    } else { BI_GUNUNG }
+                } else if (0..=7).contains(&coast_d) && t != TK_WATER {
+                    // petak bakau 24 m bergantian pantai pasir
+                    if crate::hash2(tx.div_euclid(24),
+                                    ty.div_euclid(24)) % 100 < 42 {
+                        BI_MANGROVE
+                    } else { BI_PESISIR }
+                } else if near_water[i] && t != TK_WATER {
+                    // danau timur + kolam hub/barat-laut vs sungai
+                    if (tx > 290 && ty > 150) || crate::in_hub(tx, ty)
+                        || (tx < -260 && ty < -220) {
+                        BI_DANAU
+                    } else { BI_SUNGAI }
+                } else if w.biome[i] == BI_BAMBU && !near_water6[i] {
+                    BI_JATI
+                } else { w.biome[i] };
+                w.stats.biome_tiles[w.biome[i] as usize] += 1;
+            }
+        }
+        // ukur kekosongan: sampel darat tiap 8 m, jarak ke
+        // node/hub (sebelum) vs +titik minat (sesudah)
+        let (mut before, mut after) = (0i32, 0i32);
+        // interior bermain saja: strip perbatasan 40 m
+        // dikeluarkan dari metrik (dinyatakan di ART.md)
+        for ty in (-460..460).step_by(8) {
+            for tx in (-460..460).step_by(8) {
+                if !w.is_reachable(tx, ty)
+                    || matches!(w.tile(tx, ty), TK_WATER | TK_ROCK
+                    | TK_HOUSE | TK_LANDMARK | TK_CAMPUS) { continue; }
+                let mut d0 = tx * tx + ty * ty; // hub di asal
+                for &(nx, ny, _) in &w.nodes {
+                    d0 = d0.min((tx - nx).pow(2) + (ty - ny).pow(2));
+                }
+                let mut d1 = d0;
+                for &(ix, iy, _) in &w.interest {
+                    d1 = d1.min((tx - ix).pow(2) + (ty - iy).pow(2));
+                }
+                before = before.max((d0 as f32).sqrt() as i32);
+                after = after.max((d1 as f32).sqrt() as i32);
+            }
+        }
+        // jalur setapak tidak menyisakan pohon menempel rute
+        // (invariant penempatan): pohon tepi jalur jadi rumput,
+        // kecuali pohon authored hub/desa
+        let mut clear_trees = Vec::new();
+        for ty in -WORLD_HALF..WORLD_HALF {
+            for tx in -WORLD_HALF..WORLD_HALF {
+                if w.tile(tx, ty) != TK_TREE { continue; }
+                if crate::in_hub(tx, ty) { continue; }
+                if w.nodes.iter().any(|&(nx, ny, r)| {
+                    (tx - nx).pow(2) + (ty - ny).pow(2) <= r * r
+                }) { continue; }
+                if [(1, 0), (-1, 0), (0, 1), (0, -1)].iter()
+                    .any(|&(dx, dy)| matches!(w.tile(tx + dx, ty + dy),
+                        TK_ROAD | TK_PATH | TK_PLAZA)) {
+                    clear_trees.push((tx, ty));
+                }
+            }
+        }
+        for (tx, ty) in clear_trees { w.set(tx, ty, TK_GRASS); }
+        w.stats.interest = w.interest.len();
+        w.stats.empty_before = before;
+        w.stats.empty_after = after;
     }
 
     w.doors = w.buildings.iter().map(door_tile).collect();
@@ -1623,8 +1927,14 @@ pub(crate) fn minimap_rgba(w: &PcgWorld) -> (u16, u16, Vec<u8>) {
             TK_TREE => [35, 110, 45],
             TK_ROCK => [130, 130, 140],
             _ => match best_biome[pi] {
-                1 => [70, 140, 70], 2 => [215, 195, 120],
-                3 => [235, 240, 248], 4 => [150, 150, 160],
+                BI_JATI => [70, 140, 70], BI_SAWAH => [215, 195, 120],
+                BI_PUNCAK => [235, 240, 248], BI_GUNUNG => [150, 150, 160],
+                BI_BAMBU => [90, 185, 95], BI_PINUS => [55, 125, 90],
+                BI_BUNGA => [150, 205, 105], BI_SAVANA => [220, 185, 95],
+                BI_SUNGAI => [95, 180, 130], BI_DANAU => [100, 175, 150],
+                BI_PESISIR => [240, 220, 165], BI_LAUT => [50, 110, 200],
+                BI_MANGROVE => [60, 145, 95], BI_DESA => [175, 185, 110],
+                BI_KAMPUS => [190, 215, 140],
                 _ => [95, 175, 85],
             },
         };

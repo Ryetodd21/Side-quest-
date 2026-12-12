@@ -45,11 +45,28 @@ dan `gamedev-game-feel`.
 - NPC satu keluarga visual: kimono warna beda + penanda kepala beda
   (sanggul/kerudung/topi jerami).
 
-## Biome
-- Dunia PCG 1000×1000 tile (1 tile = 1 m, 1:2) meniru pola sekitar Kampus 4 UNG: padang rumput,
-  hutan, ladang/sawah selatan + irigasi, sungai, bukit/puncak berkabut dan
-  Gunung Kuil di timur. Tile permukaan selalu berdetail (fringe, bintik,
-  batu), tidak ada kotak polos.
+## Biome (revisi world 2026-12-12)
+- Dunia PCG 1000×1000 tile (1 tile = 1 m, 1:2) pola Kampus 4 UNG.
+  16 biome dari field suhu/kelembapan/elevasi/jarak-pantai
+  (noise sel 85–220 m, batas mengikuti geografi, bukan checkerboard;
+  transisi = strip dither warna biome tetangga di tepi tile):
+  Padang, Hutan Jati (lembap), Sawah (petak + irigasi), Puncak
+  (elevasi >0,905), Gunung (>0,80), Bambu (sangat lembap dekat air),
+  Pinus (elevasi >0,62), Padang Bunga (noise bunga), Savana
+  (panas-kering + ladang kering selatan), Tepi Sungai, Tepi Danau,
+  Pesisir, Laut, Mangrove (petak bakau pantai), Desa (radius node),
+  Kampus (hub). ID lama 0–4 dipertahankan.
+- Tiap biome: palet tanah sendiri (satu keluarga hue-shift Codixel),
+  flora scatter berkelompok petak 10 m, spesies pohon, fauna
+  (kambing savana/gunung, bebek/katak tepi air, ayam padang/bunga),
+  penekanan ambient dari lapisan rekaman berlisensi bebas lama
+  (tanpa aset baru; siang/malam tetap koheren). Nama biome tampil
+  di judul peta. Preview: art-preview/biome.png (Codixel pixel.js).
+- Tempat luas sepi diisi titik minat grid jitter 46 m (273 di seed
+  default): clearing bunga, formasi batu, batu kuil + lentera,
+  kemah api unggun, rumpun pohon landmark, kolam kecil; jalur
+  setapak tipis ke rute terdekat. Radius kosong terbesar interior
+  bermain (|±460| m, sampel 8 m): 389 m -> 76 m.
 
 ## Yang sengaja tidak dilakukan
 - Bukan model karakter low-poly/skeletal: karakter tetap billboard pixel
@@ -380,3 +397,12 @@ outline+rim, dither strip, ocean/waterfall band datar):
 - Preview: art-preview/satu-gaya.png (semua kategori satu
   sheet) + art-preview/pixel-padat.png (16 vs 32), generator
   gen_satu_gaya.js (pixel.js), diinspeksi + iterasi wajah/HUD.
+- GERAKAN (2026-12-12): pose udara kaki menekuk + lengan
+  terangkat + condong depan, bayangan blob menyusut mengikuti
+  tinggi lompat (tetap di tanah); ancang NPC lengan terangkat
+  + tanda seru merah-oranye (telegraph terbaca); bandit gelap
+  ungu + aksen merah + cap (hostile terbaca sebelum menyerang);
+  hewan 1,28x siluet lebih besar + mata/hidung/kaki/ekor +
+  bayangan blob, hadap arah jalan sebenarnya, fade skala
+  halus 26-30 m bukan pop-out. Preview art-preview/gerakan.png
+  (gen_gerakan.js, pixel.js).

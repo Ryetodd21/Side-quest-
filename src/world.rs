@@ -117,6 +117,26 @@ pub(crate) fn blocked(pos: Vec2) -> bool { blocked_for(pos, false) }
 pub(crate) fn blocked_leader(pos: Vec2, allow_door: bool) -> bool {
     blocked_for(pos, allow_door)
 }
+// saat melompat cukup tinggi (z>0,4 m) pagar + sumur rendah
+// dilewati; air/pohon/rumah/batu tetap solid (tidak bisa
+// mendarat di air/atap = tidak ada soft-lock)
+pub(crate) fn blocked_jump(pos: Vec2, allow_door: bool,
+        high: bool) -> bool {
+    if !high { return blocked_for(pos, allow_door); }
+    let (x0, x1) = (pos.x - 10.0, pos.x + 9.0);
+    let (y0, y1) = (pos.y - 12.0, pos.y - 1.0);
+    for ty in (y0 / T).floor() as i32..=(y1 / T).floor() as i32 {
+        for tx in (x0 / T).floor() as i32..=(x1 / T).floor() as i32 {
+            if matches!(tile_at(tx, ty), TK_FENCE | TK_WELL) {
+                continue;
+            }
+            let hit = if allow_door { solid_leader(tx, ty) }
+                else { solid(tx, ty) };
+            if hit { return true; }
+        }
+    }
+    false
+}
 fn blocked_for(pos: Vec2, leader_door: bool) -> bool {
     let (x0, x1) = (pos.x - 10.0, pos.x + 9.0);
     let (y0, y1) = (pos.y - 12.0, pos.y - 1.0);

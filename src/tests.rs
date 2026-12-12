@@ -10,7 +10,8 @@ fn peta_hub_kampus_masuk_akal() {
     assert!(solid(-1, -24) && !solid_leader(-1, -24));
     assert!(solid(18, 18)); // sumur padat
     assert!(!solid(0, -4) && !solid(0, 21)); // celah pagar di pelataran
-    assert_eq!(biome(SPAWN_TILE.0, SPAWN_TILE.1), 0); // hub rumput
+    assert_eq!(biome(SPAWN_TILE.0, SPAWN_TILE.1),
+               BI_KAMPUS as usize); // hub = biome kampus
     assert!(is_water(48, 37)); // kolam pancing tenggara hub
     assert!(is_path(0, 50)); // spine jalan utama tepi selatan kampus
     assert!(solid(-500, 0) && solid(499, 0) && solid(0, -500)); // perbatasan
@@ -705,7 +706,7 @@ fn layout_tombol_remake_tidak_tumpang_tindih_dan_kidal_cermin() {
                     }
                 }
             }
-            let (b, r, j, jr) = (b, r, j, jr);
+            let (j, jr) = (j, jr);
             assert!(j.x - jr >= 0.0 && j.x + jr <= view_w
                     && j.y + jr <= VIEW_H, "joystick keluar layar");
         }
@@ -1364,6 +1365,20 @@ fn pcg_sweep_seed_nol_gagal_konektivitas() {
     for seed in 0..sweep {
         let w = generate(10_000 + seed);
         assert!(w.reachable_ok, "seed {} node tak terjangkau", 10_000 + seed);
+        // biome geografis selalu hadir + titik minat mengisi sepi
+        for bi in [BI_PADANG, BI_SAWAH, BI_GUNUNG, BI_SUNGAI,
+                   BI_PESISIR, BI_LAUT, BI_MANGROVE, BI_DESA,
+                   BI_KAMPUS] {
+            assert!(w.stats.biome_tiles[bi as usize] > 100,
+                "seed {} biome {} hilang", 10_000 + seed,
+                BIOME_NAMES[bi as usize]);
+        }
+        assert!(w.stats.interest >= 120,
+            "seed {} titik minat {}", 10_000 + seed,
+            w.stats.interest);
+        assert!(w.stats.empty_after < w.stats.empty_before,
+            "seed {} kosong {} -> {}", 10_000 + seed,
+            w.stats.empty_before, w.stats.empty_after);
         // desa nelayan pesisir + tambatan perahu selalu ada:
         // node pantai terdaftar, tile tambatan air, pulau ada
         assert!(w.nodes.contains(&coastal_node(10_000 + seed)),
@@ -2901,8 +2916,13 @@ fn bangunan_gunung_codixel_punggungan_dan_band_tebing() {
             let h = rock_height(&w, tx, ty);
             lo = lo.min(h); hi = hi.max(h);
             if w.tile(tx + 1, ty) == TK_ROCK {
-                max_jump = max_jump
-                    .max((h - rock_height(&w, tx + 1, ty)).abs());
+                let j = (h - rock_height(&w, tx + 1, ty)).abs();
+                if j > max_jump {
+                    max_jump = j;
+                    eprintln!("lompat {j:.2} di {tx},{ty} biome {}->{}",
+                              w.biome_at(tx, ty),
+                              w.biome_at(tx + 1, ty));
+                }
             }
             // tinggi terkuantisasi teras 0,45 m disengaja
             assert!((h / 0.45 - (h / 0.45).round()).abs() < 0.01);
@@ -2944,7 +2964,11 @@ fn penempatan_jalan_rumput_pohon_masuk_akal() {
                         .filter(|&&(dx, dy)| matches!(
                             w.tile(tx + dx, ty + dy),
                             TK_ROAD | TK_PATH | TK_PLAZA)).count();
-                    if deg <= 1 { endpoints += 1; }
+                    // ujung jalur titik minat = tujuan, bukan stub
+                    let at_interest = w.interest.iter().any(
+                        |&(ix, iy, _)| (tx - ix).pow(2)
+                            + (ty - iy).pow(2) <= 36);
+                    if deg <= 1 && !at_interest { endpoints += 1; }
                 }
                 if kind != TK_TREE { continue; }
                 // pohon authored hub kampus dikecualikan (disengaja)
@@ -3009,9 +3033,10 @@ fn penempatan_jalan_rumput_pohon_masuk_akal() {
         let (mut forest, mut mountain) = (0, 0);
         for ty in -500..500 {
             for tx in 150..500 {
-                match w.biome_at(tx, ty) {
-                    1 => forest += 1,
-                    3 | 4 => mountain += 1,
+                // hutan timur kini jati+bambu+pinus
+                match w.biome_at(tx, ty) as u8 {
+                    BI_JATI | BI_BAMBU | BI_PINUS => forest += 1,
+                    BI_PUNCAK | BI_GUNUNG => mountain += 1,
                     _ => {}
                 }
             }
@@ -3224,4 +3249,102 @@ fn save_desktop_xdg() {
             "/home/u/.local/share/muse-n-one")));
     assert_eq!(xdg_save_dir(Some(""), Some("")), None);
     assert_eq!(xdg_save_dir(None, None), None);
+}
+
+#[test]
+fn biome_world_titik_minal() {
+    // 16 biome hadir di seed default + titik minat mengisi
+    // tempat sepi (radius kosong terbesar turun jauh)
+    let w = generate(DEFAULT_SEED);
+    for (i, &n) in w.stats.biome_tiles.iter().enumerate() {
+        eprintln!("biome {} {}: {n}", i, BIOME_NAMES[i]);
+        assert!(n > 200, "biome {} {} hanya {n} tile",
+                i, BIOME_NAMES[i]);
+    }
+    eprintln!("titik minat {} kosong {} -> {} m",
+              w.stats.interest, w.stats.empty_before,
+              w.stats.empty_after);
+    assert!(w.stats.interest >= 150, "titik minat {}",
+            w.stats.interest);
+    assert!(w.stats.empty_after < w.stats.empty_before / 2,
+            "kosong {} -> {}", w.stats.empty_before,
+            w.stats.empty_after);
+    { let (mut bd, mut bp) = (0, (0, 0));
+      for ty in (-460..460).step_by(8) { for tx in (-460..460).step_by(8) {
+        if !w.is_reachable(tx, ty) { continue; }
+        let mut d = tx*tx+ty*ty;
+        for &(nx,ny,_) in &w.nodes { d=d.min((tx-nx).pow(2)+(ty-ny).pow(2)); }
+        for &(ix,iy,_) in &w.interest { d=d.min((tx-ix).pow(2)+(ty-iy).pow(2)); }
+        if d > bd { bd = d; bp = (tx, ty); } } }
+      eprintln!("sampel terjauh {:?} biome {} tile {}", bp,
+                w.biome_at(bp.0, bp.1), w.tile(bp.0, bp.1)); }
+    assert!(w.stats.empty_after <= 85, "kosong sesudah {}",
+            w.stats.empty_after);
+    // titik minat bisa dicapai jalan kaki (jalur setapak) dan
+    // tidak menimpa bangunan/air laut
+    for &(ix, iy, kind) in &w.interest {
+        assert!(kind <= IP_KOLAM);
+        assert!(!matches!(w.tile(ix, iy),
+            TK_HOUSE | TK_LANDMARK | TK_CAMPUS));
+        let near = (-4..=4).any(|dy| (-4..=4).any(|dx| {
+            w.is_reachable(ix + dx, iy + dy)
+        }));
+        assert!(near, "titik minat {ix},{iy} tak terjangkau");
+    }
+    // deterministik: seed sama = biome + titik minat sama
+    let w2 = generate(DEFAULT_SEED);
+    assert_eq!(w.stats.biome_tiles, w2.stats.biome_tiles);
+    assert_eq!(w.interest, w2.interest);
+    // fauna per biome (seam murni)
+    assert_eq!(animal_at_biome(TK_GRASS, 173, None, BI_SAVANA),
+               Some(AN_GOAT));
+    assert_eq!(animal_at_biome(TK_WATER, 131, None, BI_DANAU),
+               Some(AN_FROG));
+    assert_eq!(animal_at_biome(TK_GRASS, 229, None, BI_BUNGA),
+               Some(AN_CHICKEN));
+}
+#[test]
+fn lompat_busur_darat_dan_aturan() {
+    let (mut z, mut v, mut peak, mut air) = (0.0f32, JUMP_V, 0.0f32, 0.0f32);
+    loop {
+        let (nz, nv, landed) = jump_step(z, v, 1.0 / 120.0);
+        z = nz; v = nv; peak = peak.max(z); air += 1.0 / 120.0;
+        if landed { break; }
+        assert!(air < 2.0, "lompat tidak boleh menggantung");
+    }
+    assert!((0.75..1.0).contains(&peak), "puncak lompat {peak} m");
+    assert!((0.6..0.9).contains(&air), "waktu udara {air} dtk");
+    assert_eq!(z, 0.0);
+    assert!(jump_can(true, false, false, false, false));
+    assert!(!jump_can(false, false, false, false, false));
+    assert!(!jump_can(true, true, false, false, false)); // block
+    assert!(!jump_can(true, false, true, false, false)); // guard break
+    assert!(!jump_can(true, false, false, true, false)); // perahu
+    assert!(!jump_can(true, false, false, false, true)); // dialog
+}
+#[test]
+fn npc_tempur_fsm_peringatan_telegraph_kabur() {
+    assert!(!npc_should_defend(1, 0, 0, 0)); // sekali: peringatan saja
+    assert!(npc_should_defend(2, 0, 0, 0)); // berulang: membela diri
+    assert!(npc_should_defend(0, -12, 0, 0)); // reputasi sangat buruk
+    assert!(npc_should_defend(1, 0, 3, 0)); // penjaga masjid lebih cepat
+    assert!(!npc_should_defend(9, -20, 0, 1)); // anak tidak menyerang
+    assert_eq!(npc_combat_step(4, 0.1, 0.2, 100.0, 6, 6).0, 5);
+    assert_eq!(npc_combat_step(5, 0.0, 0.016, 40.0, 6, 6), (6, 0.45, false));
+    let (s, _, strike) = npc_combat_step(6, 0.1, 0.2, 50.0, 6, 6);
+    assert_eq!((s, strike), (7, true)); // pukulan mendarat di jangkauan
+    assert!(!npc_combat_step(6, 0.1, 0.2, 90.0, 6, 6).2); // meleset jauh
+    assert_eq!(npc_combat_step(7, 0.1, 0.2, 50.0, 6, 6).0, 5);
+    assert_eq!(npc_combat_step(5, 0.0, 0.016, 500.0, 6, 6).0, 0);
+    assert_eq!(npc_combat_step(5, 0.0, 0.016, 50.0, 1, 6).0, 2); // HP rendah kabur
+}
+#[test]
+fn hewan_terlihat_konsisten_dalam_radius() {
+    assert_eq!(animal_fade(0.0), 1.0);
+    assert_eq!(animal_fade(26.0), 1.0);
+    assert!(animal_fade(29.0) > 0.0 && animal_fade(29.0) < 1.0);
+    assert_eq!(animal_fade(30.0), 0.0);
+    let mut prev = 1.0;
+    for d in 0..=30 { let f = animal_fade(d as f32);
+        assert!(f <= prev && f >= 0.0); prev = f; }
 }
