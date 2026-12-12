@@ -130,6 +130,102 @@ fn blocked_for(pos: Vec2, leader_door: bool) -> bool {
     false
 }
 
+// ---- perahu nelayan desa (gratis dipakai, bukan milik pribadi:
+// tidak ada beli/sewa, jadi tidak ada arbitrase ekonomi; posisi
+// + status naik tersimpan supaya tutup aplikasi di tengah laut
+// aman). Lambung hanya boleh di tile air: lima titik sampel
+// (haluan, buritan, dua cadik, tengah) semua harus TK_WATER,
+// gerak per sumbu supaya meluncur di pantai/dermaga/batu dan
+// tidak pernah terdampar soft-lock (physics-tuning: substep
+// segmen, kecepatan maks 5 m/dtk = lebih cepat dari sprint
+// 3,5 tapi belok lambat berasa perahu).
+#[derive(Clone, Copy)]
+pub(crate) struct Boat {
+    pub(crate) pos: Vec2, pub(crate) vel: Vec2,
+    pub(crate) dir: Vec2, pub(crate) aboard: bool,
+    pub(crate) creak_t: f32, // timer bunyi kayu berkala
+}
+pub(crate) const BOAT_MAX_SPEED: f32 = 160.0; // 5 m/dtk
+pub(crate) const BOAT_BOARD_R: f32 = 124.0;
+// tambatan awal: sisi timur ujung dermaga, haluan ke laut
+pub(crate) fn boat_spawn(seed: u64) -> Boat {
+    let px = crate::pcg::pier_x(seed);
+    let cy = crate::pcg::sea_coast_y(seed, px);
+    Boat { pos: vec2((px + 5) as f32 * T + 16.0,
+                     (cy + 29) as f32 * T + 16.0),
+           vel: Vec2::ZERO, dir: vec2(0.0, 1.0),
+           aboard: false, creak_t: 0.0 }
+}
+pub(crate) fn boat_water_ok(pos: Vec2, dir: Vec2) -> bool {
+    let side = vec2(-dir.y, dir.x);
+    [Vec2::ZERO, dir * 42.0, dir * -42.0,
+     side * 27.0, side * -27.0].iter().all(|&o| {
+        let p = pos + o;
+        is_water((p.x / T).floor() as i32,
+                 (p.y / T).floor() as i32)
+    })
+}
+// satu langkah berlayar murni: input joystick -1..1, akselerasi
+// eksponensial + drag air, tabrakan per sumbu (meluncur).
+pub(crate) fn boat_step(b: &mut Boat, input: Vec2, dt: f32) {
+    let want = if input.length() > 0.12 {
+        input.normalize() * BOAT_MAX_SPEED
+            * input.length().min(1.0)
+    } else { Vec2::ZERO };
+    let rate = if want == Vec2::ZERO { 1.1 } else { 1.7 };
+    b.vel += (want - b.vel) * (1.0 - (-dt * rate).exp());
+    if b.vel.length() > 24.0 {
+        b.dir = turn_capped(b.dir, b.vel.normalize(), 1.5, dt);
+    }
+    // putaran haluan sendiri bisa menyapu cadik ke darat di
+    // tempat sempit: kalau arah baru tidak muat, tahan arah lama
+    // (perahu tetap bisa mundur/keluar, tidak terkunci)
+    let steps = ((b.vel.length() * dt / 14.0).ceil() as i32)
+        .clamp(1, 8);
+    for _ in 0..steps {
+        let d = b.vel * dt / steps as f32;
+        let nx = vec2(b.pos.x + d.x, b.pos.y);
+        if boat_water_ok(nx, b.dir) { b.pos = nx; }
+        else { b.vel.x *= 0.25; }
+        let ny = vec2(b.pos.x, b.pos.y + d.y);
+        if boat_water_ok(ny, b.dir) { b.pos = ny; }
+        else { b.vel.y *= 0.25; }
+    }
+    if !boat_water_ok(b.pos, b.dir) {
+        // arah hadap hasil belok menyentuh darat: luruskan ke
+        // arah gerak/tegak terdekat yang muat, posisi tidak diubah
+        for cand in [b.vel.normalize_or_zero(), vec2(0.0, 1.0),
+                     vec2(0.0, -1.0), vec2(1.0, 0.0),
+                     vec2(-1.0, 0.0)] {
+            if cand != Vec2::ZERO && boat_water_ok(b.pos, cand) {
+                b.dir = cand;
+                break;
+            }
+        }
+    }
+}
+// titik turun terdekat: pusat tile darat yang bisa diinjak
+// dalam jangkauan lompat dari perahu (dermaga/pantai/pulau).
+// None di tengah laut = tombol konteks jadi Pancing.
+pub(crate) fn boat_landing(pos: Vec2) -> Option<Vec2> {
+    let (cx, cy) = ((pos.x / T).floor() as i32,
+                    (pos.y / T).floor() as i32);
+    let mut best: Option<Vec2> = None;
+    for ty in cy - 4..=cy + 4 {
+        for tx in cx - 4..=cx + 4 {
+            if is_water(tx, ty) { continue; }
+            let c = vec2(tx as f32 * T + 16.0,
+                         (ty + 1) as f32 * T - 2.0);
+            if (c - pos).length() > 138.0 || blocked(c) { continue; }
+            if best.map_or(true, |b| (c - pos).length()
+                           < (b - pos).length()) {
+                best = Some(c);
+            }
+        }
+    }
+    best
+}
+
 // hit-stop (gamedev-game-feel tier medium): pukulan kena membekukan simulasi
 // sesaat; timer pulih memakai waktu nyata, buffer/cooldown ikut membeku
 // (waktu game) jadi input tidak hilang. Trigger memakai max: pukulan tumpang

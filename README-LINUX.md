@@ -1,0 +1,66 @@
+# Muse N One 0.5.0 — Linux (Arch)
+
+JRPG pixel open-world (Rust + macroquad). Versi desktop Linux
+x86_64, kontrol keyboard primer, mouse opsional untuk menu.
+
+## Jalan cepat (tarball)
+
+```sh
+tar xzf muse-n-one-0.5.0-linux-x86_64.tar.gz
+cd muse-n-one-0.5.0-linux-x86_64
+./muse-n-one
+```
+
+Dependensi runtime Arch: `glibc alsa-lib libx11 mesa`
+(binary hanya menaut langsung libasound/libc/libm; libX11 dan
+libGL dimuat miniquad saat runtime). Wayland: jalan lewat
+XWayland (backend X11 bawaan miniquad).
+
+## Install Arch (makepkg)
+
+Taruh `PKGBUILD` dan tarball di folder yang sama, lalu:
+
+```sh
+makepkg -si
+muse-n-one
+```
+
+## Save
+
+`$XDG_DATA_HOME/muse-n-one/` atau
+`~/.local/share/muse-n-one/` (`muse_n_one_save.txt` +
+`.bak`). Terpisah dari save Android.
+
+## Kontrol keyboard
+
+| Tombol | Aksi |
+|---|---|
+| WASD / Panah | Gerak / kemudi perahu |
+| Shift | Sprint |
+| F / J | Serang (tahan: tarik panah) |
+| R / U | Skill senjata |
+| Space / L | Parry (tahan: block) |
+| I | Dash |
+| E / K | Bantu (volley pendamping) |
+| G | Konteks: bicara/masuk/pancing/naik-turun perahu/gali |
+| C | Ganti karakter |
+| B / Q / Tab | Tas / equipment (ganti senjata hanya di sini) |
+| M | Peta (Tab pilih tujuan, Enter jalan, Y/N konfirmasi) |
+| P | Pengaturan |
+| V | Suara / volume |
+| O | Ganti pakaian |
+| 1–4 / 1–8 | Pilihan sosial / baris Tas |
+| Panah + Enter | Navigasi panel (Pengaturan/Tas/Toko/Suara) |
+| Y / N | Ya / tidak (quest, toko, peta) |
+| Enter / Space | Lanjut dialog/cerita |
+| Esc | Tutup panel |
+| F1 | Bantuan kontrol di dalam game |
+| F3 | Overlay FPS |
+| F11 / Alt+Enter | Layar penuh |
+
+Judul: Enter mulai, N dunia baru, R seed acak, Panah kiri/kanan
+ganti seed, ketik angka untuk seed.
+
+## Kredit suara
+
+39 suara rekaman CC0/CC-BY, kredit lengkap di `SOUNDS.md`.

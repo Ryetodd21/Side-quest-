@@ -115,3 +115,24 @@ snippet config, verifikasi `cargo test --release --offline`
   terverifikasi), APK terbangun + align + sign terverifikasi.
 - `[profile.release]`: `lto = "fat"`, `codegen-units = 1`,
   `strip = "symbols"` (panic tetap unwind untuk panic hook).
+
+## Build Linux (Arch) + keyboard
+
+Binary native x86_64 glibc, window 1280x720 resizable,
+F11/Alt+Enter layar penuh, vsync hint swap_interval=1.
+Keyboard primer (F1 bantuan di game, tabel di
+`README-LINUX.md`), mouse opsional menu, HUD desktop tanpa
+joystick/tombol sentuh. Save di
+`$XDG_DATA_HOME/muse-n-one` atau `~/.local/share/muse-n-one`.
+
+```sh
+cargo build --release --offline --bin pixel
+./target/release/pixel --help
+```
+
+Runtime Arch: `glibc alsa-lib libx11 mesa` (ldd langsung:
+libasound/libc/libm; libX11/libGL di-dlopen miniquad).
+Wayland lewat XWayland. Paket: tarball
+`muse-n-one-0.5.0-linux-x86_64.tar.gz` (binary + README +
+SOUNDS.md + .desktop + PKGBUILD); install Arch taruh
+PKGBUILD + tarball sefolder lalu `makepkg -si`.

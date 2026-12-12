@@ -21,11 +21,11 @@
 //   mesh (render3d) memakai faktor tetap per arah muka.
 use crate::*;
 
-pub(crate) const CELL: usize = 32;
+pub(crate) const CELL: usize = 64; // pixel padat: grid logis 32x32, cluster 2x2 fisik
 pub(crate) const ATLAS_COLS: usize = 8;
-pub(crate) const ATLAS_ROWS: usize = 10;
+pub(crate) const ATLAS_ROWS: usize = 11;
 pub(crate) const ATLAS_W: usize = CELL * ATLAS_COLS; // 256
-pub(crate) const ATLAS_H: usize = CELL * ATLAS_ROWS; // 288
+pub(crate) const ATLAS_H: usize = CELL * ATLAS_ROWS; // 320
 
 // indeks sel atlas
 pub(crate) const TX_GRASS: usize = 0;
@@ -117,7 +117,10 @@ pub(crate) const TX_CLIFF_VEG: usize = 76;
 pub(crate) const TX_SCREE: usize = 77;
 pub(crate) const TX_PEAK: usize = 78;
 pub(crate) const TX_SIGN: usize = 79;
-pub(crate) const TX_CELLS: usize = 80;
+// sel perahu v2 Codixel: lambung teal berplank + layar lateen
+pub(crate) const TX_BOAT_HULL: usize = 80;
+pub(crate) const TX_SAIL: usize = 81;
+pub(crate) const TX_CELLS: usize = 82;
 
 // sel ber-alpha (sprite bidang silang); sisanya opak penuh
 pub(crate) fn cell_has_alpha(cell: usize) -> bool {
@@ -723,6 +726,28 @@ fn env_map(cell: usize, x: usize, y: usize) -> Option<Option<[u8; 3]>> {
                 b'n' => WOOD[0], b'O' => WOOD[2], b'G' => GOLD,
                 _ => CREAM[2],
             })),
+        TX_BOAT_HULL => (&[
+            "jjjjjjjjjjjjjjjj","rrrrrrrrrrrrrrrr","tttttttttttttttt",
+            "TTtTTTTtTTTTtTTT","tttttttttttttttt","kkkkkkkkkkkkkkkk",
+            "TTtTTTTtTTTTtTTT","tttttttttttttttt","kkkkkkkkkkkkkkkk",
+            "tTTTTtTTTTtTTTTt","tttttttttttttttt","kkkkkkkkkkkkkkkk",
+            "RRRRRRRRRRRRRRRR","RRrRRRRrRRRRrRRR","RRRRRRRRRRRRRRRR",
+            "kkkkkkkkkkkkkkkk"], |ch, _| Some(match ch {
+                b'j' => CREAM[2], b'r' => RED, b'R' => ROOF[1],
+                b'T' => [58, 158, 142], b'k' => [28, 96, 88],
+                _ => [40, 128, 116],
+            })),
+        TX_SAIL => (&[
+            "jjjjjjjjjjjjjjjj","jjjjqjjjjqjjjjjj","jjjjqjjjjqjjjjjj",
+            "jjjjqjjjjqjjjjjj","qqqqqqqqqqqqqqqq","jjjjqjjjPPqjjjjj",
+            "jjjjqjjjPPqjjjjj","jjjjqjjjjqjjjjjj","rrrrrrrrrrrrrrrr",
+            "RRRRRRRRRRRRRRRR","jjjjqjjjjqjjjjjj","jjjjqjjjjqjjjjjj",
+            "jjjjqjjjjqjjjjjj","qqqqqqqqqqqqqqqq","jjjjqjjjjqjjjjjj",
+            "tttttttttttttttt"], |ch, _| Some(match ch {
+                b'q' => CREAM[0], b'P' => CREAM[1], b'r' => RED,
+                b'R' => ROOF[1], b't' => [40, 128, 116],
+                _ => CREAM[2],
+            })),
         _ => return None,
     };
     let ch = rows[y].as_bytes()[x];
@@ -839,7 +864,7 @@ fn cell_pixel(cell: usize, x: usize, y: usize) -> [u8; 4] {
         // bata: baris bata offset tegas + nat krem
         TX_WALL_BRICK => {
             if y % 3 == 2 || (x + (y / 3) * 4) % 8 == 0 { CREAM[0] }
-            else if h % 7 == 0 { ROOF[0] } else { ROOF[1] }
+            else if h % 13 == 0 { ROOF[0] } else { ROOF[1] }
         }
         // genting: baris genting ramp + tik vertikal offset;
         // warna per jenis atap, pola sama (satu keluarga)
@@ -1065,7 +1090,7 @@ fn cell_pixel(cell: usize, x: usize, y: usize) -> [u8; 4] {
         TX_BEARD => {
             if x % 3 == 0 { ROCK[1] }
             else if y > 12 && dith { ROCK[2] }
-            else if h % 7 == 0 { CREAM[2] } else { ROCK[3] }
+            else if h % 13 == 0 { CREAM[2] } else { ROCK[3] }
         }
         // trim emas: garis + stud berkala (bingkai/aksen)
         TX_GOLDTRIM => {
@@ -1078,6 +1103,60 @@ fn cell_pixel(cell: usize, x: usize, y: usize) -> [u8; 4] {
     rgba(c)
 }
 
+
+// ---- SATU GAYA Codixel + PIXEL PADAT (2026-12-12) ----
+// Grid logis naik 16x16 -> 32x32 per sel (CELL 32 -> 64 px):
+// peta authored 16 tetap jadi struktur, lapisan detail 32
+// menambah rim kiri-atas (hangat) + shade kanan-bawah (dingin)
+// di pertemuan warna dan cluster mikro bahan. Grade global
+// menyatukan saturasi/kontras semua kategori: terang ditarik
+// ke krem hangat, gelap ke tinta dingin (hue-shift Codixel).
+fn grade(c: [u8;3]) -> [u8;3] {
+    let lum = (c[0] as u32 * 3 + c[1] as u32 * 6 + c[2] as u32) / 10;
+    let mix = |v: u8, t: u8, p: u32| ((v as u32 * (100 - p) + t as u32 * p) / 100) as u8;
+    if lum > 170 { [mix(c[0],255,10), mix(c[1],244,10), mix(c[2],214,10)] }
+    else if lum < 80 { [mix(c[0],38,12), mix(c[1],44,12), mix(c[2],74,12)] }
+    else { c }
+}
+// piksel logis padat (lx,ly 0..32)
+fn cell_pixel_dense(cell: usize, lx: usize, ly: usize) -> [u8;4] {
+    let (bx, by) = (lx / 2, ly / 2);
+    let base = cell_pixel(cell, bx, by);
+    if base[3] == 0 { return base; }
+    let c = [base[0], base[1], base[2]];
+    // wajah authored: pertahankan persis (keterbacaan mata)
+    if matches!(cell, TX_FACE | TX_FACE_F | TX_FACE_OLD | TX_SLIME_FACE) {
+        return rgba(grade(c));
+    }
+    let nb = |dx: i32, dy: i32| -> [u8;4] {
+        let (nx, ny) = (bx as i32 + dx, by as i32 + dy);
+        if nx < 0 || ny < 0 || nx > 15 || ny > 15 { base }
+        else { cell_pixel(cell, nx as usize, ny as usize) }
+    };
+    let (sx, sy) = (lx % 2, ly % 2);
+    // dither strip pertemuan (Codixel): subpiksel tepi memakai
+    // warna tetangga apa adanya -- padat tanpa warna baru,
+    // palet per sel tetap <=8.
+    let lum = |n: [u8;4]| n[0] as i32 * 3 + n[1] as i32 * 6 + n[2] as i32;
+    if sx == 0 && sy == 0 {
+        let n = if lum(nb(-1,0)) > lum(nb(0,-1)) { nb(-1,0) } else { nb(0,-1) };
+        if n[3] == 255 && lum(n) > lum(base) + 300 { return rgba(grade([n[0],n[1],n[2]])); }
+    }
+    if sx == 1 && sy == 1 {
+        let n = if lum(nb(1,0)) < lum(nb(0,1)) { nb(1,0) } else { nb(0,1) };
+        if n[3] == 255 && lum(n) < lum(base) - 300 { return rgba(grade([n[0],n[1],n[2]])); }
+    }
+    // cluster mikro bahan: subpiksel meminjam warna sel
+    // tetangga diagonal (tekstur padat, bukan speckle)
+    let h = cl_hash(cell ^ 0x5eed, bx, by);
+    if h % 9 == 0 && sy == (h >> 3) as usize % 2 && sx == 0 {
+        let n = nb(1, 1);
+        if n[3] == 255 && n != base { return rgba(grade([n[0],n[1],n[2]])); }
+    }
+    let out = c;
+    rgba(grade(out))
+}
+
 // byte RGBA atlas utuh: fungsi murni, dites tanpa GPU.
 pub(crate) fn build_atlas_bytes() -> Vec<u8> {
     let mut bytes = vec![0u8; ATLAS_W * ATLAS_H * 4];
@@ -1085,8 +1164,8 @@ pub(crate) fn build_atlas_bytes() -> Vec<u8> {
         let (cx, cy) = ((cell % ATLAS_COLS) * CELL, (cell / ATLAS_COLS) * CELL);
         for y in 0..CELL {
             for x in 0..CELL {
-                // cluster 2x2: piksel fisik membaca piksel logis
-                let p = cell_pixel(cell, x / 2, y / 2);
+                // cluster 2x2 fisik per piksel logis padat 32x32
+                let p = cell_pixel_dense(cell, x / 2, y / 2);
                 let i = ((cy + y) * ATLAS_W + cx + x) * 4;
                 bytes[i..i + 4].copy_from_slice(&p);
             }

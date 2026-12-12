@@ -77,7 +77,8 @@ fn save_roundtrip_korup_dan_versi_asing() {
         scale: 2, outfit_sel: [2, 3], outfit_owned: [0b0111, 0b1111],
         rep: vec![8, -3, 12], clock: 12345,
         social: vec![(2, 17, -1), (-3, 17, 16)],
-        vol: [80, 60, 100, 40, 1], tool: [3, 2] };
+        vol: [80, 60, 100, 40, 1], tool: [3, 2],
+        boat: [4321, 9876, 1, 0, 100] };
     assert_eq!(save_parse(&save_serialize(&d)), Some(d.clone()));
     // cerita tertunda tersimpan apa adanya (tutup aplikasi di tengah
     // cerita -> Lanjut masuk cerita lagi); save lama tanpa field
@@ -650,15 +651,17 @@ fn layout_tombol_remake_tidak_tumpang_tindih_dan_kidal_cermin() {
     // remake Codixel + revisi HUD: tiga kolom jempol aksi,
     // Serang terbesar di sudut, switch Karakter di bawah
     // panel HP (kiri; kidal cermin ke kanan di bawah HP)
+    // grid 3 kolom jarak tetap 124x108 (layout diperbagus):
+    // Serang sudut, Parry di atasnya, Dash kolom ketiga tengah
     let (btns, btn_r, joy, joy_r) = button_layout(900.0, 2.0, 10.0, 1.0, false);
-    assert_eq!(btns[2], (900.0 * 2.0 - 92.0 * 2.0, 10.0 + VIEW_H * 2.0 - 96.0 * 2.0)); // Serang
-    assert_eq!(btns[5].0, 900.0 * 2.0 - 330.0 * 2.0); // Parry kolom ketiga
-    assert_eq!(joy, vec2(118.0 * 2.0, 10.0 + VIEW_H * 2.0 - 118.0 * 2.0));
-    assert_eq!((btn_r[2], joy_r), (60.0, 152.0));
-    assert_eq!(btns[7], (900.0 * 2.0 - 330.0 * 2.0, 10.0 + VIEW_H * 2.0 - 292.0 * 2.0)); // Dash
-    assert_eq!(btn_r[7], 42.0);
-    assert_eq!(btns[3], (58.0 * 2.0, 10.0 + 154.0 * 2.0)); // Karakter bawah HP
-    assert_eq!(btn_r[3], 42.0);
+    assert_eq!(btns[2], (900.0 * 2.0 - 72.0 * 2.0, 10.0 + VIEW_H * 2.0 - 68.0 * 2.0)); // Serang
+    assert_eq!(btns[5], (900.0 * 2.0 - 72.0 * 2.0, 10.0 + VIEW_H * 2.0 - 176.0 * 2.0)); // Parry
+    assert_eq!(joy, vec2(100.0 * 2.0, 10.0 + VIEW_H * 2.0 - 100.0 * 2.0));
+    assert_eq!((btn_r[2], joy_r), (50.0, 132.0));
+    assert_eq!(btns[7], (900.0 * 2.0 - 320.0 * 2.0, 10.0 + VIEW_H * 2.0 - 176.0 * 2.0)); // Dash
+    assert_eq!(btn_r[7], 36.0);
+    assert_eq!(btns[3], (50.0 * 2.0, 10.0 + 148.0 * 2.0)); // Karakter bawah HP
+    assert_eq!(btn_r[3], 38.0);
     let (mbtns, _, mjoy, _) = button_layout(900.0, 2.0, 10.0, 1.0, true);
     for i in 0..8 { assert_eq!(mbtns[i].0, 900.0 * 2.0 - btns[i].0); assert_eq!(mbtns[i].1, btns[i].1); }
     assert_eq!(mjoy.x, 900.0 * 2.0 - joy.x);
@@ -677,22 +680,32 @@ fn layout_tombol_remake_tidak_tumpang_tindih_dan_kidal_cermin() {
             let dj = ((bb[3].0 - bj.x).powi(2)
                       + (bb[3].1 - bj.y).powi(2)).sqrt();
             assert!(dj >= br[3] + bjr, "Karakter vs joystick Besar");
-            for i in 0..8 {
-                assert!(b[i].0 - r[i] >= 0.0 && b[i].0 + r[i] <= view_w,
-                        "tombol {i} keluar layar {view_w} mirror={mirror}");
-                let top_min = if i == 3 { 102.0 } else { 140.0 };
-                assert!(b[i].1 - r[i] >= top_min && b[i].1 + r[i] <= VIEW_H,
-                        "tombol {i} menyentuh HUD/bawah {view_w}");
-                let dj = ((b[i].0 - j.x).powi(2)
-                          + (b[i].1 - j.y).powi(2)).sqrt();
-                assert!(dj >= r[i] + jr, "tombol {i} menabrak joystick");
-                for k in i + 1..8 {
-                    let dd = ((b[i].0 - b[k].0).powi(2)
-                              + (b[i].1 - b[k].1).powi(2)).sqrt();
-                    assert!(dd >= r[i] + r[k],
-                            "tombol {i}/{k} tumpang tindih {view_w}");
+            // tanpa tumpang tindih di SEMUA ukuran tombol
+            // (Kecil/Sedang/Besar), bukan hanya Sedang
+            for scale in [0.85f32, 1.0, 1.18] {
+                let (b, r, j, jr) =
+                    button_layout(view_w, 1.0, 0.0, scale, mirror);
+                for i in 0..8 {
+                    assert!(b[i].0 - r[i] >= 0.0
+                            && b[i].0 + r[i] <= view_w,
+                            "tombol {i} keluar layar {view_w} s={scale}");
+                    let top_min = if i == 3 { 102.0 } else { 140.0 };
+                    assert!(b[i].1 - r[i] >= top_min
+                            && b[i].1 + r[i] <= VIEW_H,
+                            "tombol {i} menyentuh HUD/bawah {view_w}");
+                    let dj = ((b[i].0 - j.x).powi(2)
+                              + (b[i].1 - j.y).powi(2)).sqrt();
+                    assert!(dj >= r[i] + jr,
+                            "tombol {i} menabrak joystick s={scale}");
+                    for k in i + 1..8 {
+                        let dd = ((b[i].0 - b[k].0).powi(2)
+                                  + (b[i].1 - b[k].1).powi(2)).sqrt();
+                        assert!(dd >= r[i] + r[k],
+                                "tombol {i}/{k} tumpang tindih {view_w} s={scale}");
+                    }
                 }
             }
+            let (b, r, j, jr) = (b, r, j, jr);
             assert!(j.x - jr >= 0.0 && j.x + jr <= view_w
                     && j.y + jr <= VIEW_H, "joystick keluar layar");
         }
@@ -1320,7 +1333,7 @@ fn pcg_deterministik_dan_statistik_masuk_akal() {
     };
     let road_w = run(-200, 0, 70, TK_ROAD);
     assert!((2..=5).contains(&road_w), "lebar jalan utama {road_w} m");
-    let river_w = run(200, 280, 390, TK_WATER);
+    let river_w = run(200, 205, 285, TK_WATER);
     assert!((3..=9).contains(&river_w), "lebar sungai {river_w} m");
     // dump pratinjau peta untuk inspeksi visual (env-gated, bukan tes)
     if std::env::var("PCG_DUMP").is_ok() {
@@ -1351,6 +1364,18 @@ fn pcg_sweep_seed_nol_gagal_konektivitas() {
     for seed in 0..sweep {
         let w = generate(10_000 + seed);
         assert!(w.reachable_ok, "seed {} node tak terjangkau", 10_000 + seed);
+        // desa nelayan pesisir + tambatan perahu selalu ada:
+        // node pantai terdaftar, tile tambatan air, pulau ada
+        assert!(w.nodes.contains(&coastal_node(10_000 + seed)),
+            "seed {} tanpa desa nelayan", 10_000 + seed);
+        let bs = boat_spawn(10_000 + seed);
+        assert_eq!(w.tile((bs.pos.x / T).floor() as i32,
+                          (bs.pos.y / T).floor() as i32), TK_WATER,
+            "seed {} tambatan perahu bukan air", 10_000 + seed);
+        for (ix, iy, _) in sea_islands(10_000 + seed) {
+            assert_eq!(w.tile(ix, iy), TK_ROCK,
+                "seed {} pulau hilang", 10_000 + seed);
+        }
         assert!((12..=17).contains(&w.stats.nodes));
         // random-walk jalan tidak mengorbit: tile jalan+gang masuk
         // akal untuk densitas referensi, bukan spiral raksasa
@@ -2076,9 +2101,11 @@ fn shader_fog_color0_dinormalisasi_dan_hud_tidak_tumpang_tindih() {
                         && r.1 >= 0.0 && r.1 + r.3 <= 102.0,
                         "pojok dalam layar {view_w} mirror={mirror}");
             }
+            assert_eq!(top[1].2, 132.0, "label Pengaturan muat");
+            assert!(top[0].2 >= 88.0);
             // pojok tidak menimpa panel HP (330 lebar sisi HP)
-            let hp = if mirror { (view_w - 340.0, 10.0, 330.0, 92.0) }
-                     else { (10.0, 10.0, 330.0, 92.0) };
+            let hp = if mirror { (view_w - 342.0, 10.0, 330.0, 92.0) }
+                     else { (12.0, 10.0, 330.0, 92.0) };
             for r in top {
                 let overlap = r.0 < hp.0 + hp.2 && r.0 + r.2 > hp.0
                     && r.1 < hp.1 + hp.3 && r.1 + r.3 > hp.1;
@@ -2191,9 +2218,10 @@ fn kepadatan_poi_dan_warga_aktif() {
     assert!(all_pois.len() >= 6 + w.nodes.len(),
             "tiap desa minimal satu lokasi aktif: {}", all_pois.len());
     assert!(all_pois.iter().all(|p| !p.name.is_empty()));
-    // warga aktif: 8 hub + 5 per desa, rumah tidak di air/bangunan
+    // warga aktif: 78 lama di depan (indeks sosial save tetap)
+    // + 4 per desa + 4 hub anak/lansia/pekerja khas di akhir
     let folks = villagers(DEFAULT_SEED, &w, &shops);
-    assert_eq!(folks.len(), 8 + 5 * w.nodes.len());
+    assert_eq!(folks.len(), 12 + 9 * w.nodes.len());
     for v in &folks {
         let t = w.tile(v.home.0, v.home.1);
         assert!(t != TK_WATER && t != TK_HOUSE && t != TK_CAMPUS,
@@ -2585,12 +2613,13 @@ fn pixel_art_spesies_gunung_air_dan_kepadatan() {
             }
         }
         assert!(colors.len() <= 8,
-            "sel {cell} {} warna > 8 (palet pixel terbatas)",
+            "sel {cell} {} warna > 8 (palet pixel padat terbatas)",
             colors.len());
     }
     eprintln!("atlas pixel: {} sel, {} warna opak total",
               TX_CELLS, total.len());
     assert!(total.len() <= 96, "palet total {} > 96", total.len());
+    assert_eq!(CELL, 64, "pixel padat: sel 64px grid logis 32");
 
     // aset alam: spesies pohon bervariasi + aturan geografi,
     // danau/tebing/air terjun hadir, kepadatan naik
@@ -2847,7 +2876,7 @@ fn environment_codixel_angin_air_daun_malam_dan_cap() {
             "senja lebih jingga");
     // cap partikel environment + sel atlas efek ada
     assert!(ENV_PARTICLE_CAP <= 500);
-    assert_eq!(TX_CELLS, 80);
+    assert_eq!(TX_CELLS, 82);
     assert!(cell_has_alpha(TX_FLAME) && cell_has_alpha(TX_LEAF)
             && cell_has_alpha(TX_SMOKE) && cell_has_alpha(TX_EMBER));
     assert!(!cell_has_alpha(TX_BANNER) && !cell_has_alpha(TX_WORN));
@@ -2889,4 +2918,310 @@ fn bangunan_gunung_codixel_punggungan_dan_band_tebing() {
             && (hash2(b.x * 7 + 3, b.y * 11 + 5) >> 8) % 4 == 3)
         .count();
     assert!(plank > 100, "rumah papan hadir: {plank}");
+}
+
+#[test]
+fn penempatan_jalan_rumput_pohon_masuk_akal() {
+    // invariant penempatan (level-design + procedural-gen):
+    // pohon tidak menempel rute/bangunan/pintu, jarak batang,
+    // sawah tidak menembus inti desa, spesies sesuai zona,
+    // jaringan jalan tidak penuh stub/pulau rumput
+    for seed in [DEFAULT_SEED, 10_001, 10_777] {
+        let w = generate(seed);
+        assert!(w.reachable_ok, "seed {seed} konektivitas");
+        let doors: std::collections::HashSet<(i32, i32)> = w.buildings
+            .iter().map(|b| (b.x + b.w / 2, b.y + b.h)).collect();
+        let (mut adj_route, mut adj_build, mut adj_door, mut spacing) =
+            (0, 0, 0, 0);
+        let (mut bamboo_far, mut teak_out, mut pine_out, mut mango_out) =
+            (0, 0, 0, 0);
+        let mut endpoints = 0;
+        for ty in -498..498 {
+            for tx in -498..498 {
+                let kind = w.tile(tx, ty);
+                if matches!(kind, TK_ROAD | TK_PATH | TK_PLAZA) {
+                    let deg = [(1, 0), (-1, 0), (0, 1), (0, -1)].iter()
+                        .filter(|&&(dx, dy)| matches!(
+                            w.tile(tx + dx, ty + dy),
+                            TK_ROAD | TK_PATH | TK_PLAZA)).count();
+                    if deg <= 1 { endpoints += 1; }
+                }
+                if kind != TK_TREE { continue; }
+                // pohon authored hub kampus dikecualikan (disengaja)
+                if tx.abs() < 92 && ty.abs() < 80 { continue; }
+                for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                    match w.tile(tx + dx, ty + dy) {
+                        TK_ROAD | TK_PATH | TK_PLAZA => adj_route += 1,
+                        TK_HOUSE | TK_LANDMARK | TK_CAMPUS =>
+                            adj_build += 1,
+                        _ => {}
+                    }
+                    if doors.contains(&(tx + dx, ty + dy)) {
+                        adj_door += 1;
+                    }
+                }
+                if w.tile(tx + 1, ty) == TK_TREE
+                    || w.tile(tx, ty + 1) == TK_TREE { spacing += 1; }
+                match tree_species(&w, tx, ty) {
+                    SP_BAMBOO => {
+                        let near = (-6..=6).any(|dy| (-6..=6).any(|dx| {
+                            w.tile(tx + dx, ty + dy) == TK_WATER
+                        }));
+                        if !near { bamboo_far += 1; }
+                    }
+                    SP_TEAK if w.biome_at(tx, ty) != 1 => teak_out += 1,
+                    SP_PINE if w.biome_at(tx, ty) < 3 => pine_out += 1,
+                    SP_MANGO => {
+                        let in_node = w.nodes.iter().any(|&(nx, ny, r)| {
+                            (tx - nx).pow(2) + (ty - ny).pow(2)
+                                <= (r + 8) * (r + 8)
+                        });
+                        if !in_node { mango_out += 1; }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        assert_eq!(adj_route, 0, "seed {seed} pohon menempel jalan");
+        assert_eq!(adj_build, 0, "seed {seed} pohon menempel bangunan");
+        assert_eq!(adj_door, 0, "seed {seed} pohon di pintu");
+        assert_eq!(spacing, 0, "seed {seed} batang pohon menempel");
+        assert_eq!(bamboo_far, 0, "seed {seed} bambu jauh dari air");
+        assert_eq!(teak_out, 0, "seed {seed} jati di luar hutan");
+        assert_eq!(pine_out, 0, "seed {seed} pinus di dataran rendah");
+        assert_eq!(mango_out, 0, "seed {seed} mangga di luar pekarangan");
+        assert!(endpoints < 320,
+            "seed {seed} ujung jalan buntu {endpoints}");
+        // sawah tidak di inti desa; rumah tidak di petak sawah
+        for &(nx, ny, r) in &w.nodes {
+            let rr = (r as f32 * 0.8) as i32;
+            for ty in ny - rr..=ny + rr {
+                for tx in nx - rr..=nx + rr {
+                    if (tx - nx).pow(2) + (ty - ny).pow(2) <= rr * rr {
+                        assert_ne!(w.tile(tx, ty), TK_FIELD,
+                            "seed {seed} sawah di inti desa {nx},{ny}");
+                    }
+                }
+            }
+        }
+        // hutan + gunung benar-benar hadir di timur, bukan rumput
+        // polos seragam; padang barat tetap terbuka
+        let (mut forest, mut mountain) = (0, 0);
+        for ty in -500..500 {
+            for tx in 150..500 {
+                match w.biome_at(tx, ty) {
+                    1 => forest += 1,
+                    3 | 4 => mountain += 1,
+                    _ => {}
+                }
+            }
+        }
+        assert!(forest > 20_000, "seed {seed} hutan timur {forest}");
+        assert!(mountain > 3_000, "seed {seed} gunung timur {mountain}");
+        eprintln!("penempatan seed {seed}: ujung jalan {endpoints}, \
+                   hutan timur {forest}, gunung timur {mountain}");
+    }
+}
+
+#[test]
+fn ambient_hewan_rumput_lampu_zona_dan_cap() {
+    // zona hewan: ayam/kambing darat, bebek/katak air,
+    // kucing/anjing jalan/plaza; tile lain kosong
+    assert_eq!(animal_at(TK_GRASS, 0), Some(AN_CHICKEN));
+    assert_eq!(animal_at(TK_FIELD, 0), Some(AN_GOAT));
+    assert_eq!(animal_at(TK_WATER, 0), Some(AN_DUCK));
+    assert_eq!(animal_at(TK_WATER, 7), Some(AN_FROG));
+    assert_eq!(animal_at(TK_PATH, 0), Some(AN_CAT));
+    assert_eq!(animal_at(TK_PLAZA, 3), Some(AN_DOG));
+    assert_eq!(animal_at(TK_ROAD, 0), None);
+    assert_eq!(animal_at(TK_HOUSE, 0), None);
+    assert_eq!(animal_at(TK_GRASS, 1), None);
+    // wander terbatas radius + bergerak
+    for i in 0..500 {
+        let (x, z) = wander_off(i as f32 * 0.37, 12345, 1.6);
+        assert!(x * x + z * z <= 1.6 * 1.6 + 0.001);
+    }
+    assert_ne!(wander_off(1.0, 9, 1.6), wander_off(9.0, 9, 1.6));
+    // kepadatan anchor di radius pandang 61x61 terbatas:
+    // hewan hidup tapi bukan peternakan, cap partikel aman
+    let w = generate(DEFAULT_SEED);
+    let mut counts = [0usize; 6];
+    for ty in -30..=30 { for tx in -30..=30 {
+        if let Some(k) = animal_at(w.tile(tx, ty), hash2(tx, ty)) {
+            counts[k as usize] += 1;
+        }
+    }}
+    let total: usize = counts.iter().sum();
+    assert!(total <= 40, "hewan radius pandang {total} {counts:?}");
+    // sawah tidak menembus dekat desa (patchwork screenshot):
+    // tidak ada TK_FIELD dalam radius node+10
+    for &(nx, ny, r) in &w.nodes {
+        for ty in ny - r - 10..=ny + r + 10 {
+            for tx in nx - r - 10..=nx + r + 10 {
+                if (tx - nx).pow(2) + (ty - ny).pow(2)
+                    <= (r + 10) * (r + 10) {
+                    assert_ne!(w.tile(tx, ty), TK_FIELD,
+                               "sawah di desa {tx},{ty}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn desa_hidup_identitas_warga_hewan_prop() {
+    // identitas tiap desa valid + beragam di seed default,
+    // label POI pasar menyebut identitasnya
+    let w = generate(DEFAULT_SEED);
+    let shops = shop_buildings(&w);
+    let kinds: Vec<u8> = (0..w.nodes.len())
+        .map(|i| village_kind(&w, i, &shops)).collect();
+    assert!(kinds.iter().all(|&k| k <= VK_KAMPUS));
+    let mut uniq = kinds.clone(); uniq.sort(); uniq.dedup();
+    eprintln!("identitas desa seed default: {kinds:?}");
+    assert!(uniq.len() >= 3, "desa beragam: {uniq:?}");
+    for p in pois(&w, &shops).iter()
+        .filter(|p| p.kind == POI_MARKET && p.node > 0) {
+        assert!(p.name.contains("Desa "), "label identitas: {}", p.name);
+    }
+    // warga: anak + lansia ada di tiap desa, peran khas ada,
+    // rumah tetap tidak di air/bangunan
+    let folks = villagers(DEFAULT_SEED, &w, &shops);
+    for i in 0..w.nodes.len() {
+        let mine: Vec<_> = folks.iter()
+            .filter(|v| v.node == i + 1).collect();
+        assert_eq!(mine.len(), 9, "9 warga desa {i}");
+        assert!(mine.iter().any(|v| v.age == 1), "anak desa {i}");
+        assert!(mine.iter().any(|v| v.age == 2), "lansia desa {i}");
+    }
+    assert!(folks.iter().filter(|v| v.node == 0).count() >= 12);
+    // jadwal umur: anak main siang, lansia masjid subuh,
+    // semua pulang malam
+    assert_eq!(activity_age(4, 1, Phase::Night, 0), Activity::Home);
+    assert!(matches!(activity_age(4, 1, Phase::Morning, 0),
+                     Activity::Plaza));
+    assert_eq!(activity_age(2, 2, Phase::Dawn, 0), Activity::Mosque);
+    assert_eq!(activity_age(0, 0, Phase::Morning, 0),
+               Activity::Fields);
+    // laut selatan ~20%: terukur, desa pesisir nelayan,
+    // dermaga ada, tidak ada node tenggelam
+    let sea_pct = w.stats.sea_tiles as f32 / 10_000.0;
+    eprintln!("laut selatan: {} tile = {sea_pct:.2}%", w.stats.sea_tiles);
+    assert!((17.0..=23.0).contains(&sea_pct), "laut {sea_pct}%");
+    assert_eq!(w.nodes.len(), 14);
+    assert!(w.nodes.iter().all(|&(nx, ny, _)|
+        ny < sea_coast_y(w.seed, nx) - 20));
+    let coast = coastal_node(w.seed);
+    assert!(w.nodes.contains(&coast));
+    let ci = w.nodes.iter().position(|&n| n == coast).unwrap();
+    assert_eq!(kinds[ci], VK_NELAYAN);
+    let px = pier_x(w.seed);
+    assert_eq!(w.tile(px, sea_coast_y(w.seed, px) + 20), TK_PATH);
+    assert!(pois(&w, &shops).iter()
+        .any(|p| p.name.starts_with("Dermaga")));
+    assert!(w.reachable_ok);
+    // hewan per identitas: jenis mengikuti desa, luar desa lama
+    assert_eq!(animal_at_kind(TK_WATER, 0, Some(VK_NELAYAN)),
+               Some(AN_DUCK));
+    assert_eq!(animal_at_kind(TK_FIELD, 0, Some(VK_PETANI)),
+               Some(AN_GOAT));
+    assert_eq!(animal_at_kind(TK_GRASS, 0, Some(VK_GUNUNG)),
+               Some(AN_GOAT));
+    assert_eq!(animal_at_kind(TK_PLAZA, 0, Some(VK_PASAR)),
+               Some(AN_CAT));
+    assert_eq!(animal_at_kind(TK_GRASS, 1, None), None);
+    assert_ne!(village_color(VK_NELAYAN), village_color(VK_PASAR));
+    // kepadatan hewan radius pandang di desa terpadat terbatas
+    let (nx, ny, _) = w.nodes[0];
+    let kind0 = kinds[0];
+    let mut total = 0usize;
+    for ty in ny - 30..=ny + 30 { for tx in nx - 30..=nx + 30 {
+        if animal_at_kind(w.tile(tx, ty), hash2(tx, ty),
+                          node_at(&w, tx, ty).map(|i| kinds[i]))
+            .is_some() { total += 1; }
+    }}
+    eprintln!("hewan radius desa0 kind{kind0}: {total}");
+    assert!(total <= 64, "hewan desa tidak peternakan: {total}");
+    // chunk desa terbangun dengan prop/gerbang di bawah cap batch
+    let (cx, cy) = (nx.div_euclid(CHUNK), ny.div_euclid(CHUNK));
+    let m = build_chunk(&w, &Default::default(), &shops, cx, cy);
+    assert!(m.vertices.len() < BATCH_VERT_CAP);
+    assert!(m.indices.len() < BATCH_INDEX_CAP);
+}
+
+#[test]
+fn perahu_air_saja_meluncur_dan_darat() {
+    pcg_init(DEFAULT_SEED);
+    let mut b = boat_spawn(DEFAULT_SEED);
+    // tambatan di air, bisa dinaiki dari plaza ujung dermaga,
+    // dan bisa turun lagi di situ (tidak soft-lock)
+    assert!(boat_water_ok(b.pos, b.dir));
+    let px = pier_x(DEFAULT_SEED);
+    let cy = sea_coast_y(DEFAULT_SEED, px);
+    let plaza = vec2((px + 2) as f32 * T + 16.0, (cy + 29) as f32 * T + 16.0);
+    assert!((b.pos - plaza).length() < BOAT_BOARD_R);
+    assert!(boat_landing(b.pos).is_some());
+    // berlayar ke laut lepas: cepat tapi terbatas, selalu air,
+    // di tengah laut tidak ada titik turun (konteks = Pancing)
+    for _ in 0..900 {
+        boat_step(&mut b, vec2(0.0, 1.0), 1.0 / 60.0);
+        assert!(boat_water_ok(b.pos, b.dir));
+        assert!(b.vel.length() <= BOAT_MAX_SPEED + 1.0);
+    }
+    assert!(b.pos.y > plaza.y + 1500.0, "perahu melaju jauh");
+    assert!(boat_landing(b.pos).is_none());
+    // menabrak pantai dari laut: tidak pernah naik darat,
+    // meluncur menyamping saat input diagonal
+    let mut c = boat_spawn(DEFAULT_SEED);
+    for _ in 0..1800 {
+        boat_step(&mut c, vec2(0.7, -0.7), 1.0 / 60.0);
+        assert!(boat_water_ok(c.pos, c.dir));
+    }
+    assert!(c.pos.x > b.pos.x + 400.0, "meluncur di pantai");
+    // pulau: darat rumput + batu tengah, perahu bisa merapat
+    // dan turun di pantainya
+    for (ix, iy, ir) in sea_islands(DEFAULT_SEED) {
+        assert_eq!(tile_at(ix, iy), TK_ROCK);
+        assert_eq!(tile_at(ix + ir, iy), TK_GRASS);
+        let near = vec2((ix + ir + 6) as f32 * T + 16.0,
+                        iy as f32 * T + 16.0);
+        assert!(boat_water_ok(near, vec2(0.0, 1.0)));
+        assert!(boat_landing(near).is_some());
+    }
+    // save perahu: roundtrip naik di tengah laut; save lama
+    // tanpa field = tambatan; korup di-clamp
+    assert_eq!(parse_boat("boat=100,200,1,0,100\n"),
+               [100, 200, 1, 0, 100]);
+    assert_eq!(parse_boat("version=1\n"), [0, 0, 0, 0, 0]);
+    assert_eq!(parse_boat("boat=999999,0,7,999,-999\n"),
+               [16000, 0, 1, 100, -100]);
+    assert_eq!(save_parse("version=1\nchapter=2\n").map(|x| x.boat),
+               Some([0, 0, 0, 0, 0]));
+    // laut tetap ~20% sesudah pulau di-stamp
+    let sea_water = with_world(|w| {
+        let mut n = 0usize;
+        for ty in -WORLD_HALF..WORLD_HALF {
+            for tx in -WORLD_HALF..WORLD_HALF {
+                if is_sea(w.seed, tx, ty)
+                    && w.tile(tx, ty) == TK_WATER { n += 1; }
+            }
+        }
+        n
+    });
+    let frac = sea_water as f32 / 1_000_000.0;
+    eprintln!("laut sesudah pulau: {frac:.4}");
+    assert!((0.17..0.215).contains(&frac), "laut {frac}");
+}
+
+#[test]
+fn save_desktop_xdg() {
+    // Linux: XDG_DATA_HOME menang, lalu ~/.local/share;
+    // kosong = None (cadangan "." di save_dirs)
+    assert_eq!(xdg_save_dir(Some("/data"), Some("/home/u")),
+        Some(std::path::PathBuf::from("/data/muse-n-one")));
+    assert_eq!(xdg_save_dir(None, Some("/home/u")),
+        Some(std::path::PathBuf::from(
+            "/home/u/.local/share/muse-n-one")));
+    assert_eq!(xdg_save_dir(Some(""), Some("")), None);
+    assert_eq!(xdg_save_dir(None, None), None);
 }

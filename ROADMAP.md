@@ -1419,3 +1419,71 @@ Proyek: `~/workspace/your_files/pixel/` — APK hasil build: `~/workspace/your_f
   puncak/strata/vegetasi/scree, pinus bahu. 66 tes, sweep
   200 seed, chunk terpadat 13.514 vertex bangun 0,116 ms.
   PERLU CEK HP: fasad terbaca, siluet gunung landmark, FPS.
+- Perbaikan penempatan environment (2026-12-12, Codixel +
+  gamedev level-design/procedural-gen/create-game-assets):
+  diagnosis peta overhead + statistik, lalu jalan hierarki
+  (aspal>konektor tanah>jalan desa/alun-alun>cabang gang),
+  konektor menempel poliline jalan utama, spine ganda hub
+  dihapus, rumah di sepanjang jalan desa, sawah petak 30x22 m
+  di luar inti desa + irigasi hanya dalam sawah, rumput petak
+  16 m tanpa checkerboard + bahu hierarki, pohon rumpun grove
+  + clearing + jarak batang + zona spesies ketat. Seed default:
+  gang 37.646->18.800 tile, ujung buntu jaringan 447->172,
+  sawah 98.970->42.803, pohon 12.407->13.870 (0 menempel
+  jalan/bangunan/pintu di luar hub), rumah 1.446->1.320.
+  Dunia seed sama bergeser dekorasi/rumah; progres/quest/save
+  tetap, posisi terblokir respawn aman (logika lama). Preview
+  art-preview/peta-penempatan.png + zoom hub/desa/sawah/hutan.
+  PERLU CEK HP: ikuti jalan desa->konektor->aspal, transisi
+  rumput/hutan/sawah, zona pohon, kejelasan desa/alun-alun.
+- Ambient hidup: patchwork tanah desa diperbaiki, hewan
+  ambient (ayam/bebek/kambing/kucing/anjing/katak/kupu/
+  capung/ikan), rumput goyang+menyibak, kilau air, pijar
+  lampu senja + cahaya jendela malam. 68 tes.
+- Layout diperbagus: grid tombol 3 kolom tanpa singgungan
+  di semua ukuran, pojok Peta/Pengaturan label muat, chip
+  seed ke Pengaturan, prop desa tepi saja + lampu jalan
+  berirama. Preview art-preview/layout.png. 68 tes.
+  PERLU CEK HP: jangkauan jempol grid baru, kidal, Besar.
+- Desa hidup + laut selatan: identitas 6 jenis desa, warga
+  78->138 (anak/lansia/pekerja khas), prop+gerbang spanduk,
+  laut selatan 19,87% + desa nelayan pesisir wajib
+  (dermaga/mercusuar/perahu/camar/kepiting). Preview
+  art-preview/desa-hidup.png + pesisir-selatan.png. 69 tes.
+  PERLU CEK HP: kunjungi desa nelayan pesisir + 2 jenis lain,
+  hidup siang/sore/malam, dermaga+pancing, FPS overlay.
+- Naik perahu (permintaan user): perahu nelayan desa GRATIS
+  tertambat di sisi ujung dermaga (bukan beli/sewa, tanpa
+  arbitrase); tombol konteks Naik Perahu, pendamping duduk
+  di bangku haluan, joystick berlayar maks 5 m/dtk dengan
+  akselerasi/drag/belok lambat, lambung 5 titik sampel hanya
+  di air + meluncur di pantai/dermaga/batu (tidak terdampar).
+  Di perahu: Turun dekat dermaga/pantai/pulau, Pancing di
+  tengah laut; serang/skill/parry/dash/Bantu mati, slime
+  tidak bisa mencapai air (tanpa farming aman), escort tidak
+  bisa naik, perjalanan cepat ditolak sampai turun. Posisi +
+  status naik tersimpan (bangun di perahu aman; rusak =
+  tambatan). 3 pulau kecil + pelampung merah-putih di laut
+  selatan, penanda Perahu di peta. Preview
+  art-preview/perahu.png. 70 tes.
+  PERLU CEK HP: naik di dermaga, berlayar+belok+nabrak
+  pantai, pancing tengah laut, turun di pulau, tutup-buka
+  aplikasi di perahu.
+- Revisi art perahu v2 (verdict user atas preview v1):
+  jukung cadik ganda lambung teal berplank + layar lateen
+  berjahitan, atlas +2 sel (82), perahu tambat ambient
+  disamakan. Preview art-preview/perahu-v2.png (3 ronde).
+  Mekanik/save perahu tidak berubah. 70 tes.
+  PERLU CEK HP: perahu tertambat + berlayar semua arah
+  terbaca, label Naik Perahu muat.
+
+- 2026-12-12 Linux Arch + keyboard: binary native x86_64
+  1280x720 resizable, F11 layar penuh, HUD desktop tanpa
+  tombol sentuh, bantuan F1, navigasi keyboard
+  Pengaturan/Tas/Toko/Peta, save XDG, tarball + PKGBUILD +
+  .desktop; APK Android tetap terbangun (71 tes).
+
+- [x] Satu gaya Codixel + pixel padat (2026-12-12): style bible
+  di ART.md, grade global + emas HUD satu warna master, sel
+  atlas 64px grid logis 32x32 (4x detail, palet tetap <=8/sel,
+  91 warna total), preview satu-gaya + pixel-padat.

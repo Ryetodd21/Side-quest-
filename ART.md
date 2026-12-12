@@ -254,3 +254,129 @@ Gunung = punggungan lattice halus dua oktaf (puncak/pelana
 kontinu, teras 0,45 m), band muka per tinggi: puncak terang,
 tebing strata, vegetasi, scree kaki; pinus bahu. Bukan tinggi
 hash per tile.
+
+## Penempatan jalan/rumput/pohon (2026-12-12)
+Diagnosis preview overhead + statistik dulu (Codixel preview-
+first; aturan dari gamedev level-design/procedural-gen/create-
+game-assets): desa waffle lingkaran sempurna, gang 37.646 tile
+505 ujung buntu, spine ganda selatan hub, sawah amoeba 98.970
+tile menembus desa + irigasi lurus memotong desa, rumput
+checkerboard 4 m, pohon scatter seragam (11,4% dalam 2 m dari
+jalan/plaza), timur nyaris rumput polos.
+Aturan sekarang: hierarki aspal utama 3-4 m > konektor tanah
+2 m menempel persis poliline jalan utama > jalan desa/alun-
+alun pusat + cabang gang terbatas; rumah disampel di sepanjang
+jalan desa; tepi desa tidak beraturan. Sawah petak 30x22 m
+berpematang di luar inti desa, warna per petak, irigasi hanya
+di dalam sawah. Rumput petak 16 m berkelompok (bukan checker-
+board), lantai hutan gelap vs padang terang, bahu jalan tanah/
+lis aus/pematang/pasir per hierarki, scatter berkelompok per
+biome dengan bahu bersih. Pohon rumpun grove-noise 42 m +
+clearing, jarak batang >=2 m, tidak menempel jalan/gang/plaza/
+bangunan/pintu/sawah; spesies per zona: bambu tepi air, jati
+tegakan hutan, pinus gunung/puncak, mangga pekarangan, kelapa
+tepi air selatan, trembesi peneduh jalan/desa, beringin langka.
+Preview: art-preview/peta-penempatan.png + peta-hub/desa/sawah/
+hutan.png via gen_peta_penempatan.js (Codixel P.sheet).
+
+## Ambient hidup (screenshot desa patchwork)
+- Diagnosis: tint biome kering kuning kuat di petak 16 m +
+  sawah terlalu dekat inti desa = patchwork emas/hijau.
+  Tint kini hangat tipis, sawah/biome kering menjauhi node
+  +24 m (dites: nol sawah radius node+10).
+- Hewan ambient deterministik hash+waktu (preview Codixel
+  art-preview/ambient.png): ayam pekarangan mematuk, bebek +
+  katak air, kambing sawah/rumput merumput, kucing/anjing
+  jalan/plaza, kupu-kupu, capung, ikan melompat. Wander
+  terbatas, kabur pemain/dash, non-solid non-hostile.
+- Rumput goyang gust + menyibak dilewati pemain, bunga
+  mengangguk, kilau air bergerak, pijar lampu sejak senja,
+  cahaya jendela rumah malam. Cap partikel tetap 420.
+
+## Layout diperbagus (HUD + desa)
+- Preview Codixel art-preview/layout.png (gen_layout.js):
+  mock 20:9, 4:3, kidal; diinspeksi + iterasi (objektif
+  quest digeser agar tidak menyentuh panel HP di 4:3).
+- Tombol aksi grid 3 kolom jarak tetap 124x108, radius
+  Serang 50 / Skill+Parry 40 / Tas+Konteks 38 / Bantu+Dash
+  36: tidak bersinggungan di ukuran Kecil/Sedang/Besar
+  (dites semua), baris atas hanya Bantu, tengah terbuka.
+- Pojok Peta 88 + Pengaturan 132 (label muat penuh, dulu
+  terpotong), margin grid 12 sejajar panel HP; chip seed
+  dicabut dari HUD (ada di Pengaturan), satu chip
+  jam/reputasi + objektif quest di bawahnya.
+- Karakter r38 di bawah panel HP, joystick r66.
+- Desa: prop gang/plaza hanya membingkai tepi (tengah
+  jalur/alun-alun bersih), lampu aspal berirama tetap
+  tiap 24 m di tepi jalan, celah pagar pintu lebih lebar.
+
+## Desa hidup + laut selatan 20%
+- Preview Codixel art-preview/desa-hidup.png (6 identitas desa)
+  + art-preview/pesisir-selatan.png (pantai/dermaga/perahu/
+  mercusuar), diinspeksi + iterasi proporsi orang/gunung.
+- Identitas desa dari geografi: Nelayan/Petani/Hutan Jati/
+  Gunung/Pasar/Kampus — spanduk gerbang warna khas, label POI
+  pasar menyebut identitas, campuran pohon/hewan/peran warga
+  mengikuti identitas. Seed default: Nelayan 5, Hutan 4,
+  Petani 2, Gunung 2, Kampus 1, Pasar 0 (geografi dominan).
+- Warga 78 -> 138 (9/desa + 12 hub): anak main siang, lansia
+  masjid subuh/plaza sore, pekerja khas identitas; jadwal/
+  sosial/reputasi lama utuh, warga lama tetap indeks awal.
+- Prop tepi gang/plaza: tiang spanduk, kandang ayam, tumpukan
+  kayu bakar, jemuran ikan/padi/cucian per identitas, petak
+  bunga + pagar bambu; tengah jalur/pintu bersih.
+- LAUT SELATAN 19,87% tile terukur (198.664/1.000.000):
+  garis pantai bergelombang y~302, pantai pasir, pita
+  kedalaman dangkal->dalam, buih/kilau animasi lama.
+  Desa nelayan pesisir wajib tiap seed: dermaga kayu 30 m
+  ke laut + POI Dermaga (nelayan pagi, spot pancing),
+  mercusuar garis merah, perahu bergoyang, camar, kepiting
+  pantai, kelapa; ambient air rekaman asli lebih keras di
+  tepi laut. Node acak tidak tenggelam (y<=208), danau/
+  sungai selatan digeser utara laut, sawah dipadatkan di
+  zona tersisa. Kolisi air lama: tidak bisa jalan ke laut.
+  Dunia seed sama bergeser di selatan; save/quest tetap.
+- 69 tes lulus (sweep 200 seed), perf host: chunk terpadat
+  16.888 vertex bangun 0,22 ms, 9 chunk 96.580 vertex.
+
+## Perahu nelayan v2 (Codixel, art-preview/perahu-v2.png)
+Revisi art style atas verdict user (v1 terbaca lemah: lambung
+cokelat pipih, layar kotak bergaris, cadik dash). Jukung
+cadik ganda: lambung teal dicat berplank (sel atlas baru
+TX_BOAT_HULL) + lis krem + garis merah + bawah merah tua,
+haluan melengkung naik berujung emas, papan nama buritan
+beraksen emas, geladak plank + dua bangku, cadik bambu
+beruas runcing + palang melengkung + ikatan merah, tiang
+miring + yard diagonal + layar lateen krem berjahitan/pita
+merah/tambalan (TX_SAIL), bendera segitiga, lentera haluan
+beratap merah, keranjang ikan + ikan perak, gulungan tali,
+dayung. Perahu tambat ambient = desain sama versi mini.
+Bob + tilt cadik + pitch kecepatan, busa haluan + jejak V.
+Atlas 80->82 sel (256x320), palet warna lama dipakai ulang.
+Preview 3 ronde iterasi ditolak sendiri sebelum integrasi.
+
+## SATU GAYA Codixel + PIXEL PADAT (2026-12-12)
+Style bible tunggal (acuan contoh repo Codixel: hue_shift,
+outline+rim, dither strip, ocean/waterfall band datar):
+- Ramp per bahan hue-shift: gelap ke dingin (biru/ungu),
+  terang ke hangat (kuning), saturasi puncak di tengah.
+- Cahaya kiri-atas di semua kategori; rim terang sisi cahaya,
+  shade dingin sisi lawan; outline selektif dari ramp sendiri,
+  bukan hitam.
+- Dither HANYA strip pertemuan dua band/warna; tanpa gradien
+  halus, tanpa speckle per-piksel, cluster bentuk deliberate.
+- Grade global atlas: terang ditarik krem hangat 10%, gelap
+  ke tinta dingin 12% -- saturasi/kontras satu keluarga di
+  karakter/senjata/efek/HUD/terrain/air/bangunan/gunung/
+  pohon/hewan/perahu/interior/judul. Emas HUD disnap satu
+  warna master (0.91,0.71,0.30), panel navy + teks krem tetap.
+- PIXEL PADAT: sel atlas 32->64 px, grid logis 16x16 ->
+  32x32 (4x piksel logis/sel), cluster fisik tetap 2x2.
+  Lapisan detail 32 = dither strip pertemuan warna tetangga
+  + cluster mikro bahan meminjam warna tetangga: padat
+  tanpa warna baru, palet tetap <=8 warna/sel, total 91
+  warna opak (dites). Wajah authored dipertahankan persis.
+  Geometri/draw call sama; tekstur 512x704 (dari 256x320).
+- Preview: art-preview/satu-gaya.png (semua kategori satu
+  sheet) + art-preview/pixel-padat.png (16 vs 32), generator
+  gen_satu_gaya.js (pixel.js), diinspeksi + iterasi wajah/HUD.

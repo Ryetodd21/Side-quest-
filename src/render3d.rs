@@ -176,20 +176,26 @@ fn shade(c: Color, f: f32) -> Color {
 // palet tidak berubah saat toggle (create-game-assets: satu
 // keluarga aset, satu palet)
 fn ground_cell(biome: usize, tx: i32, ty: i32) -> (usize, Color) {
-    // petak 4x4 m bergantian dua sel rumput + tint petak halus:
-    // permukaan besar tidak terbaca ubin berulang (anti-tiling
-    // pixel art), tetap satu keluarga palet hijau
-    let checker = ((tx >> 2) + (ty >> 2)) % 2 == 0;
-    let patch = [0.96f32, 1.0, 1.04, 0.99]
-        [(hash2(tx.div_euclid(8), ty.div_euclid(8)) % 4) as usize];
-    let tint = |c: Color| shade(c, patch);
+    // Codixel: petak besar 16 m berkelompok (bukan checkerboard
+    // 4 m bergantian yang terbaca papan catur), tint 24 m halus.
+    // Lantai hutan gelap vs padang terang beda jelas; transisi
+    // biome dibantu strip tepi + scatter per biome.
+    let patch = hash2(tx.div_euclid(16), ty.div_euclid(16)) % 100;
+    let tintf = [0.97f32, 1.0, 1.03, 0.99]
+        [(hash2(tx.div_euclid(24), ty.div_euclid(24)) % 4) as usize];
+    let tint = |c: Color| shade(c, tintf);
     match biome {
-        1 => (if checker { TX_FOREST } else { TX_GRASS_DARK },
-              tint(WHITE)),
-        2 => (TX_GRASS, tint(Color::new(1.15, 1.05, 0.62, 1.0))),
+        1 => (if patch < 72 { TX_FOREST } else { TX_GRASS_DARK },
+              tint(Color::new(0.92, 1.0, 0.90, 1.0))),
+        // biome kering: tint hangat TIPIS saja -- tint kuning
+        // kuat lama (biru 0.62) membuat petak 16 m bergantian
+        // emas/hijau = patchwork di screenshot desa
+        2 => (if patch < 30 { TX_GRASS_DARK } else { TX_GRASS },
+              tint(Color::new(1.05, 1.02, 0.90, 1.0))),
         3 => (TX_GRASS, tint(Color::new(1.18, 1.22, 1.26, 1.0))),
-        4 => (TX_GRASS_DARK, tint(Color::new(0.92, 1.0, 0.94, 1.0))),
-        _ => (if checker { TX_GRASS } else { TX_GRASS_DARK },
+        4 => (if patch < 65 { TX_GRASS_DARK } else { TX_FOREST },
+              tint(Color::new(0.92, 1.0, 0.94, 1.0))),
+        _ => (if patch < 24 { TX_GRASS_DARK } else { TX_GRASS },
               tint(WHITE)),
     }
 }
@@ -200,17 +206,20 @@ fn edge_strips(b: &mut B, w: &PcgWorld, tx: i32, ty: i32) {
     let (x, z) = (tx as f32, ty as f32);
     for (dx, dy) in [(0, -1), (0, 1), (-1, 0), (1, 0)] {
         let n = w.tile(tx + dx, ty + dy);
-        let cell = match n {
-            TK_WATER => TX_SAND,
-            TK_PATH | TK_ROAD => TX_DIRT,
-            TK_FIELD => TX_DIRT,
+        // bahu jalan: aspal bahu tanah lebar, gang lis aus sempit,
+        // sawah pematang, air pasir (hierarki terbaca di tepi)
+        let (cell, wd) = match n {
+            TK_WATER => (TX_SAND, 0.30),
+            TK_ROAD => (TX_DIRT, 0.30),
+            TK_PATH | TK_PLAZA => (TX_WORN, 0.20),
+            TK_FIELD => (TX_DIRT, 0.25),
             _ => continue,
         };
         let (x0, z0, x1, z1) = match (dx, dy) {
-            (0, -1) => (x, z, x + 1.0, z + 0.2),
-            (0, 1) => (x, z + 0.8, x + 1.0, z + 1.0),
-            (-1, 0) => (x, z, x + 0.2, z + 1.0),
-            _ => (x + 0.8, z, x + 1.0, z + 1.0),
+            (0, -1) => (x, z, x + 1.0, z + wd),
+            (0, 1) => (x, z + 1.0 - wd, x + 1.0, z + 1.0),
+            (-1, 0) => (x, z, x + wd, z + 1.0),
+            _ => (x + 1.0 - wd, z, x + 1.0, z + 1.0),
         };
         b.quad([vec3(x0, 0.008, z0), vec3(x1, 0.008, z0),
                 vec3(x1, 0.008, z1), vec3(x0, 0.008, z1)],
@@ -281,32 +290,50 @@ pub(crate) const SP_COCONUT: u8 = 7;
 pub(crate) fn tree_species(w: &PcgWorld, tx: i32, ty: i32) -> u8 {
     let biome = w.biome_at(tx, ty);
     let h = hash2(tx, ty);
-    // tegakan: hash sel kasar menentukan kawasan spesies
     let stand = hash2(tx.div_euclid(24), ty.div_euclid(24)) % 100;
-    // dekat air (radius 6 m): bambu rumpun tepi sungai/danau
     let near_water = (-6..=6).any(|dy| (-6..=6).any(|dx| {
         w.tile(tx + dx, ty + dy) == TK_WATER
     }));
-    if near_water && biome != 3 && (stand < 55 || h % 3 == 0) {
-        return SP_BAMBOO;
-    }
+    let in_node = w.nodes.iter().any(|&(nx, ny, r)| {
+        (tx - nx).pow(2) + (ty - ny).pow(2) <= (r + 8) * (r + 8)
+    });
+    let near_road = (-4..=4).any(|dy| (-4..=4).any(|dx| {
+        matches!(w.tile(tx + dx, ty + dy), TK_ROAD | TK_PATH | TK_PLAZA)
+    }));
+    // bambu hanya rumpun tepi air; kelapa sisa tepi air selatan
+    if near_water && biome != 3 && stand < 55 { return SP_BAMBOO; }
+    if near_water && ty > 60 && h % 2 == 0 { return SP_COCONUT; }
     match biome {
-        3 => SP_PINE, // puncak berkabut: pinus tinggi
-        4 => if h % 4 == 0 { SP_PINE } else { SP_GENERIC },
-        1 => { // hutan: tegakan jati + trembesi + beringin langka
-            if stand < 38 { SP_TEAK }
-            else if h % 23 == 0 { SP_BANYAN }
-            else if h % 5 == 0 { SP_RAIN }
+        3 => SP_PINE,
+        4 => if h % 2 == 0 { SP_PINE } else { SP_GENERIC },
+        1 => { // hutan: tegakan jati, trembesi, beringin langka
+            if stand < 30 { SP_TEAK }
+            else if h % 61 == 0 { SP_BANYAN }
+            else if h % 10 == 0 { SP_RAIN }
             else { SP_GENERIC }
         }
-        2 => if h % 3 == 0 { SP_MANGO } else { SP_GENERIC },
         _ => {
-            // dataran rendah/desa: mangga pekarangan, kelapa,
-            // trembesi peneduh jalan, beringin langka
-            if h % 29 == 0 { SP_BANYAN }
-            else if h % 4 == 0 { SP_MANGO }
-            else if h % 5 == 1 { SP_COCONUT }
-            else if h % 7 == 0 { SP_RAIN }
+            // pekarangan desa mengikuti identitas: nelayan
+            // kelapa/bambu, petani mangga, hutan jati/bambu,
+            // gunung pinus, pasar/kampus trembesi peneduh
+            if in_node && h % 53 == 0 { SP_BANYAN }
+            else if in_node {
+                let kind = node_at(w, tx, ty)
+                    .map(|i| village_kind(w, i, &[]));
+                match kind {
+                    Some(VK_NELAYAN) if h % 3 == 0 => SP_COCONUT,
+                    Some(VK_NELAYAN) if h % 3 == 1 && near_water => SP_BAMBOO,
+                    Some(VK_HUTAN) if h % 3 == 0 => SP_RAIN,
+                    Some(VK_HUTAN) if h % 3 == 1 && near_water => SP_BAMBOO,
+                    Some(VK_GUNUNG) if h % 3 == 0 => SP_RAIN,
+                    Some(VK_PASAR | VK_KAMPUS) if h % 3 == 0 =>
+                        SP_RAIN,
+                    _ if h % 4 < 3 => SP_MANGO,
+                    _ if h % 8 == 0 => SP_RAIN,
+                    _ => SP_GENERIC,
+                }
+            }
+            else if near_road && h % 8 == 0 { SP_RAIN }
             else { SP_GENERIC }
         }
     }
@@ -634,7 +661,7 @@ fn building(b: &mut B, bd: &Building, is_shop: bool) {
         if h % 3 == 0 {
             let mut fx = x0;
             while fx < x1 - 0.5 {
-                if (fx + 0.5 - dcx).abs() > 0.95 {
+                if (fx + 0.5 - dcx).abs() > 1.15 {
                     b.cube(fx, 0.0, z1 + 1.15, fx + 0.14, 0.72,
                            z1 + 1.29, TX_WOOD, WHITE);
                     b.cube(fx, 0.48, z1 + 1.18, fx + 1.0, 0.60,
@@ -793,8 +820,11 @@ fn lamp(b: &mut B, x: f32, z: f32) {
     b.cube(x - 0.24, 3.0, z - 0.24, x + 0.38, 3.16, z + 0.38,
            TX_ROOF_BROWN, WHITE);
 }
-// prop gang desa: lampu/papan arah/sumur kecil jarang di tepi tile
-fn prop_path(b: &mut B, tx: i32, ty: i32) {
+// prop gang desa: lampu/papan arah/sumur hanya di tile tepi
+// gang (level-design: tengah jalur tetap bersih dilewati,
+// prop membingkai jalan, bukan menghalangi golden path)
+fn prop_path(b: &mut B, tx: i32, ty: i32, edge: bool) {
+    if !edge { return; }
     let h = hash2(tx * 7 + 3, ty * 11 + 5);
     let (x, z) = (tx as f32, ty as f32);
     match h % 43 {
@@ -805,7 +835,7 @@ fn prop_path(b: &mut B, tx: i32, ty: i32) {
             b.cube(x + 0.05, 1.12, z + 0.42, x + 0.95, 1.48, z + 0.58,
                    TX_WOOD, Color::new(1.05, 0.85, 0.6, 1.0));
             b.cube(x + 0.2, 0.72, z + 0.42, x + 0.8, 1.02, z + 0.58,
-                   TX_WOOD, Color::new(0.9, 0.72, 0.5, 1.0));
+                   TX_WOOD, Color::new(0.91, 0.71, 0.30, 1.0));
         }
         2 => { // sumur kecil tepi gang
             b.cube(x + 0.18, 0.0, z + 0.18, x + 0.82, 0.55, z + 0.82,
@@ -818,7 +848,79 @@ fn prop_path(b: &mut B, tx: i32, ty: i32) {
 }
 // prop plaza/pasar: lapak tenda + peti (pasar terasa aktif walau
 // warga sedang di tempat lain), lampu plaza
-fn prop_plaza(b: &mut B, tx: i32, ty: i32) {
+// prop identitas desa di tepi tile (visual, non-solid, tengah
+// jalur/pintu tetap bersih): spanduk warna desa, kandang ayam,
+// tumpukan kayu bakar, rak jemur hasil, petak bunga/pagar bambu
+fn village_prop(b: &mut B, w: &PcgWorld, shops: &[Building],
+                tx: i32, ty: i32) {
+    let Some(i) = node_at(w, tx, ty) else { return };
+    let kind = village_kind(w, i, shops);
+    let h = hash2(tx * 19 + 7, ty * 23 + 3);
+    let (x, z) = (tx as f32, ty as f32);
+    let col = village_color(kind);
+    match h % 47 {
+        0 => { // tiang spanduk warna identitas desa
+            b.cube(x + 0.44, 0.0, z + 0.44, x + 0.56, 2.6,
+                   z + 0.56, TX_WOOD, WHITE);
+            b.quad([vec3(x + 0.56, 1.7, z + 0.5),
+                    vec3(x + 1.35, 1.7, z + 0.5),
+                    vec3(x + 1.35, 2.5, z + 0.5),
+                    vec3(x + 0.56, 2.5, z + 0.5)], TX_BANNER, col);
+        }
+        1 => { // kandang ayam kecil + atap
+            b.cube(x + 0.1, 0.0, z + 0.15, x + 0.9, 0.55,
+                   z + 0.85, TX_WOOD, shade(WHITE, 0.9));
+            b.cube(x + 0.02, 0.55, z + 0.08, x + 0.98, 0.72,
+                   z + 0.92, TX_THATCH, WHITE);
+            b.cube(x + 0.38, 0.08, z + 0.82, x + 0.62, 0.42,
+                   z + 0.87, TX_WOOD, shade(WHITE, 0.55));
+        }
+        2 => { // tumpukan kayu bakar berlapis
+            for r in 0..3 {
+                for c in 0..3 - r {
+                    b.cube(x + 0.12 + c as f32 * 0.3,
+                           r as f32 * 0.24, z + 0.3,
+                           x + 0.36 + c as f32 * 0.3,
+                           r as f32 * 0.24 + 0.22, z + 0.72,
+                           TX_WOOD,
+                           Color::new(0.75, 0.55, 0.38, 1.0));
+                }
+            }
+        }
+        3 => { // rak jemur hasil desa: ikan/padi/kain per identitas
+            b.cube(x + 0.08, 0.0, z + 0.46, x + 0.18, 1.35,
+                   z + 0.56, TX_BAMBOO, WHITE);
+            b.cube(x + 0.82, 0.0, z + 0.46, x + 0.92, 1.35,
+                   z + 0.56, TX_BAMBOO, WHITE);
+            b.cube(x + 0.08, 1.28, z + 0.47, x + 0.92, 1.38,
+                   z + 0.55, TX_BAMBOO, WHITE);
+            let cell = match kind {
+                VK_NELAYAN => TX_WATER,
+                VK_PETANI => TX_FIELD_GOLD,
+                _ => TX_LAUNDRY,
+            };
+            b.quad([vec3(x + 0.18, 0.72, z + 0.52),
+                    vec3(x + 0.82, 0.72, z + 0.52),
+                    vec3(x + 0.82, 1.28, z + 0.52),
+                    vec3(x + 0.18, 1.28, z + 0.52)], cell, col);
+        }
+        4 => { // petak bunga + pagar bambu pendek
+            b.cross(x + 0.3, 0.0, z + 0.5, 0.6, 0.6, TX_FLOWER, col);
+            b.cross(x + 0.72, 0.0, z + 0.5, 0.55, 0.55,
+                    TX_FLOWER, WHITE);
+            for k in 0..4 {
+                b.cube(x + 0.08 + k as f32 * 0.24, 0.0, z + 0.86,
+                       x + 0.16 + k as f32 * 0.24, 0.62, z + 0.94,
+                       TX_BAMBOO, WHITE);
+            }
+        }
+        _ => {}
+    }
+}
+fn prop_plaza(b: &mut B, tx: i32, ty: i32, edge: bool) {
+    // lapak/lampu/peti hanya membingkai tepi plaza; tengah
+    // alun-alun/pasar terbuka untuk gerak + label POI
+    if !edge { return; }
     let h = hash2(tx * 13 + 1, ty * 17 + 9);
     let (x, z) = (tx as f32, ty as f32);
     match h % 31 {
@@ -846,7 +948,7 @@ fn prop_plaza(b: &mut B, tx: i32, ty: i32) {
             b.cube(x + 0.15, 0.0, z + 0.3, x + 0.8, 0.62, z + 0.95,
                    TX_WOOD, WHITE);
             b.cube(x - 0.6, 0.32, z + 0.42, x + 0.1, 0.48, z + 0.72,
-                   TX_WOOD, Color::new(0.9, 0.72, 0.5, 1.0));
+                   TX_WOOD, Color::new(0.91, 0.71, 0.30, 1.0));
         }
         _ => {}
     }
@@ -1373,8 +1475,19 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
             let dug = edits.contains(&(tx, ty));
             match kind {
                 TK_WATER => {
-                    b.top(tx, ty, -0.28, TX_WATER,
-                          Color::new(0.62, 0.88, 1.28, 1.0));
+                    // laut selatan: pita kedalaman pixel dangkal
+                    // terang -> dalam gelap; air darat tetap sama
+                    let depth = ty - crate::pcg::sea_coast_y(w.seed, tx);
+                    let wtint = if depth <= 0 {
+                        Color::new(0.62, 0.88, 1.28, 1.0)
+                    } else if depth < 14 {
+                        Color::new(0.75, 1.05, 1.35, 1.0) // dangkal
+                    } else if depth < 55 {
+                        Color::new(0.45, 0.78, 1.30, 1.0) // tengah
+                    } else {
+                        Color::new(0.28, 0.55, 1.15, 1.0) // dalam
+                    };
+                    b.top(tx, ty, -0.28, TX_WATER, wtint);
                     // kilau air voxel jarang: permukaan terbaca air,
                     // bukan bidang biru datar seperti langit
                     if hash2(tx, ty) % 13 == 0 {
@@ -1440,39 +1553,87 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                                    TX_WALL_WHITE,
                                    Color::new(1.35, 1.3, 1.1, 1.0));
                         }
-                        // lampu jalan tepi aspal (prop visual saja)
-                        if hash2(tx, ty) % 47 == 0 {
+                        // lampu jalan berirama tetap tiap 24 m di
+                        // tepi aspal (membingkai jalan, bukan acak)
+                        let road_edge = [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                            .iter().any(|&(dx, dy)|
+                                w.tile(tx + dx, ty + dy) != TK_ROAD);
+                        if road_edge
+                            && (tx + ty).rem_euclid(24) == 0 {
                             lamp(&mut b, tx as f32 + 0.15, ty as f32 + 0.15);
                         }
                     }
                 }
                 TK_PATH => {
-                    // jalur desa: tanah aus berselang pola
-                    b.top(tx, ty, 0.015,
-                          if hash2(tx, ty) % 3 == 0 { TX_WORN }
-                          else { TX_DIRT }, WHITE);
-                    prop_path(&mut b, tx, ty);
+                    // dermaga di atas laut: dek kayu terangkat +
+                    // tiang pancang, bukan tanah melayang di air
+                    if crate::pcg::is_sea(w.seed, tx, ty) {
+                        b.cube(tx as f32, 0.18, ty as f32,
+                               tx as f32 + 1.0, 0.34, ty as f32 + 1.0,
+                               TX_WOOD, WHITE);
+                        if (tx + ty).rem_euclid(4) == 0 {
+                            b.cube(tx as f32 + 0.4, -0.3, ty as f32 + 0.4,
+                                   tx as f32 + 0.6, 0.18, ty as f32 + 0.6,
+                                   TX_WOOD, shade(WHITE, 0.7));
+                        }
+                        continue;
+                    }
+                    // jalur desa: tanah dengan jejak aus di tengah
+                    // ruas (tetangga gang dua sisi), bukan acak tile
+                    b.top(tx, ty, 0.015, TX_DIRT, WHITE);
+                    let ew = matches!(w.tile(tx - 1, ty), TK_PATH | TK_PLAZA)
+                        && matches!(w.tile(tx + 1, ty), TK_PATH | TK_PLAZA);
+                    let ns = matches!(w.tile(tx, ty - 1), TK_PATH | TK_PLAZA)
+                        && matches!(w.tile(tx, ty + 1), TK_PATH | TK_PLAZA);
+                    if ew {
+                        b.quad([vec3(tx as f32, 0.025, ty as f32 + 0.72),
+                                vec3(tx as f32 + 1.0, 0.025, ty as f32 + 0.72),
+                                vec3(tx as f32 + 1.0, 0.025, ty as f32 + 0.28),
+                                vec3(tx as f32, 0.025, ty as f32 + 0.28)],
+                               TX_WORN, WHITE);
+                    } else if ns {
+                        b.quad([vec3(tx as f32 + 0.28, 0.025, ty as f32 + 1.0),
+                                vec3(tx as f32 + 0.72, 0.025, ty as f32 + 1.0),
+                                vec3(tx as f32 + 0.72, 0.025, ty as f32),
+                                vec3(tx as f32 + 0.28, 0.025, ty as f32)],
+                               TX_WORN, WHITE);
+                    }
+                    let edge = [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                        .iter().any(|&(dx, dy)| !matches!(
+                            w.tile(tx + dx, ty + dy),
+                            TK_PATH | TK_PLAZA));
+                    prop_path(&mut b, tx, ty, edge);
+                    if edge { village_prop(&mut b, w, shops, tx, ty); }
                 }
                 TK_PLAZA => {
                     // pelataran kota/kampus: paving krem vs
                     // paving batu desa blok 4 m, aus di tengah
                     // keramaian (hash) -- pola disengaja
-                    let cell = if hash2(tx, ty) % 17 == 0 { TX_WORN }
-                        else if ((tx >> 2) + (ty >> 2)) % 2 == 0 {
-                            TX_PLAZA
-                        } else { TX_STONEPATH };
+                    // paving krem dengan garis batu tiap 12 m +
+                    // aus jarang: bukan checkerboard 4 m
+                    let cell = if hash2(tx, ty) % 23 == 0 { TX_WORN }
+                        else if tx.rem_euclid(12) == 0
+                            || ty.rem_euclid(12) == 0 { TX_STONEPATH }
+                        else { TX_PLAZA };
                     b.top(tx, ty, 0.02, cell, WHITE);
-                    prop_plaza(&mut b, tx, ty);
+                    let edge = [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                        .iter().any(|&(dx, dy)|
+                            w.tile(tx + dx, ty + dy) != TK_PLAZA);
+                    prop_plaza(&mut b, tx, ty, edge);
+                    if edge { village_prop(&mut b, w, shops, tx, ty); }
                 }
                 TK_FIELD => {
-                    let gold = hash2(tx, ty) % 3 == 0;
+                    // warna per petak 30x22 m (satu petak satu
+                    // umur padi), bukan hijau/emas acak per tile
+                    let gold = hash2(tx.div_euclid(30) * 7,
+                                     ty.div_euclid(22) * 11) % 100 < 38;
                     b.top(tx, ty, 0.04,
                           if gold { TX_FIELD_GOLD } else { TX_FIELD_GREEN },
                           WHITE);
                     // rumpun padi sprite silang: sawah hidup,
                     // 8 vertex menggantikan kubus 20
                     let h = hash2(tx, ty);
-                    if h % 3 != 0 {
+                    if h % 3 != 0 && ty.rem_euclid(2) == 0 {
                         b.cross(tx as f32 + 0.5, 0.04,
                                 ty as f32 + 0.5, 0.85, 0.62,
                                 TX_CROP,
@@ -1576,36 +1737,58 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                         b.top(tx, ty, -0.34, TX_DIRT,
                               Color::new(0.45, 0.36, 0.28, 1.0));
                     } else {
-                        // tanah aus depan pintu rumah (sisi
-                        // selatan bangunan): jejak kaki warga
-                        if w.tile(tx, ty - 1) == TK_HOUSE {
+                        // pantai pasir strip utara garis laut
+                        let coast_d = crate::pcg::sea_coast_y(w.seed, tx) - ty;
+                        if (0..=5).contains(&coast_d) {
+                            b.top(tx, ty, 0.005, TX_SAND,
+                                  Color::new(1.12, 1.05, 0.88, 1.0));
+                        } else if w.tile(tx, ty - 1) == TK_HOUSE {
                             b.top(tx, ty, 0.012, TX_WORN, WHITE);
                         } else {
                             b.top(tx, ty, 0.0, gcell, gtint);
                         }
                         edge_strips(&mut b, w, tx, ty);
-                        // scatter pixel padat bervariasi (sprite
-                        // silang 8 vertex): rumpun, semak, bunga,
-                        // batu kecil -- padang tidak hampa
-                        let h = hash2(tx, ty);
-                        let (cx, cz) = (tx as f32 + 0.5
-                            + ((h >> 8) % 5) as f32 * 0.09 - 0.18,
-                            ty as f32 + 0.5
-                            + ((h >> 12) % 5) as f32 * 0.09 - 0.18);
-                        match h % 23 {
-                            0..=4 => b.cross(cx, 0.0, cz, 0.8, 0.55,
-                                             TX_TUFT, WHITE),
-                            5 => b.cross(cx, 0.0, cz, 1.05, 0.8,
-                                         TX_BUSH, WHITE),
-                            6 => b.cross(cx, 0.0, cz, 0.55, 0.6,
-                                         TX_FLOWER, WHITE),
-                            7 => b.cube(cx - 0.22, 0.0, cz - 0.2,
-                                        cx + 0.24, 0.34, cz + 0.22,
-                                        TX_ROCK, WHITE),
-                            8 if biome == 1 => b.cross(
-                                cx, 0.0, cz, 1.3, 1.1,
-                                TX_BAMBOO_LEAF, shade(WHITE, 0.92)),
-                            _ => {}
+                        // scatter berkelompok per petak 10 m menurut
+                        // biome (bunga padang, pakis lantai hutan,
+                        // batu gunung), bahu jalan/bangunan bersih
+                        let clear_edge = [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                            .iter().any(|&(dx, dy)| matches!(
+                                w.tile(tx + dx, ty + dy),
+                                TK_ROAD | TK_PATH | TK_PLAZA | TK_WATER
+                                | TK_FIELD | TK_HOUSE | TK_LANDMARK
+                                | TK_CAMPUS));
+                        if !clear_edge {
+                            let patch = hash2(tx.div_euclid(10),
+                                              ty.div_euclid(10)) % 100;
+                            let h = hash2(tx, ty);
+                            let (cx, cz) = (tx as f32 + 0.5
+                                + ((h >> 8) % 5) as f32 * 0.09 - 0.18,
+                                ty as f32 + 0.5
+                                + ((h >> 12) % 5) as f32 * 0.09 - 0.18);
+                            match biome {
+                                1 if patch < 55 && h % 4 == 0 =>
+                                    b.cross(cx, 0.0, cz, 1.3, 1.0,
+                                            TX_BAMBOO_LEAF,
+                                            shade(WHITE, 0.92)),
+                                1 if h % 9 == 0 =>
+                                    b.cross(cx, 0.0, cz, 1.05, 0.8,
+                                            TX_BUSH, WHITE),
+                                3 | 4 if h % 11 == 0 =>
+                                    b.cube(cx - 0.22, 0.0, cz - 0.2,
+                                           cx + 0.24, 0.34, cz + 0.22,
+                                           TX_ROCK, WHITE),
+                                2 if h % 7 == 0 =>
+                                    b.cross(cx, 0.0, cz, 0.8, 0.5,
+                                            TX_TUFT,
+                                            Color::new(1.15, 1.05, 0.62, 1.0)),
+                                _ if patch < 28 && h % 5 == 0 =>
+                                    b.cross(cx, 0.0, cz, 0.55, 0.6,
+                                            TX_FLOWER, WHITE),
+                                _ if patch >= 28 && h % 6 == 0 =>
+                                    b.cross(cx, 0.0, cz, 0.8, 0.55,
+                                            TX_TUFT, WHITE),
+                                _ => {}
+                            }
                         }
                     }
                 }
@@ -1615,6 +1798,51 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
     for bd in &w.buildings {
         if bd.x.div_euclid(CHUNK) == cx && bd.y.div_euclid(CHUNK) == cy {
             building(&mut b, bd, shops.contains(bd));
+        }
+    }
+    // gerbang masuk desa di tile tiba: dua tiang + spanduk
+    // warna identitas (landmark level-design, tidak memblokir:
+    // tiang di tepi tile, tengah jalan bebas)
+    for i in 0..w.nodes.len() {
+        let (ax, ay) = arrival_tile(w, i + 1);
+        if ax.div_euclid(CHUNK) != cx || ay.div_euclid(CHUNK) != cy {
+            continue;
+        }
+        let (x, z) = (ax as f32, ay as f32);
+        let col = village_color(village_kind(w, i, shops));
+        for px in [x - 1.6, x + 2.4] {
+            b.cube(px, 0.0, z + 0.4, px + 0.22, 3.4, z + 0.62,
+                   TX_WOOD, WHITE);
+            b.cube(px - 0.12, 3.4, z + 0.3, px + 0.34, 3.62,
+                   z + 0.72, TX_THATCH, WHITE);
+        }
+        b.quad([vec3(x - 1.38, 2.45, z + 0.51),
+                vec3(x + 2.4, 2.45, z + 0.51),
+                vec3(x + 2.4, 3.3, z + 0.51),
+                vec3(x - 1.38, 3.3, z + 0.51)], TX_BANNER, col);
+    }
+    // mercusuar di samping ujung dermaga: menara putih garis
+    // merah + lampu kuning (landmark pesisir, chunk-nya saja)
+    {
+        let px = crate::pcg::pier_x(w.seed);
+        let (lx, lz) = (px + 5, crate::pcg::sea_coast_y(w.seed, px) + 26);
+        if lx.div_euclid(CHUNK) == cx && lz.div_euclid(CHUNK) == cy {
+            let (x, z) = (lx as f32, lz as f32);
+            b.cube(x - 0.9, -0.3, z - 0.9, x + 0.9, 0.3, z + 0.9,
+                   TX_STONE, WHITE);
+            for i in 0..5 {
+                let y0 = 0.3 + i as f32 * 1.5;
+                let wdt = 0.62 - i as f32 * 0.05;
+                b.cube(x - wdt, y0, z - wdt, x + wdt, y0 + 1.5,
+                       z + wdt, TX_WALL_WHITE,
+                       if i % 2 == 1 {
+                           Color::new(1.6, 0.45, 0.4, 1.0)
+                       } else { WHITE });
+            }
+            b.cube(x - 0.45, 7.8, z - 0.45, x + 0.45, 8.5, z + 0.45,
+                   TX_WALL_WHITE, Color::new(1.9, 1.6, 0.6, 1.0));
+            b.cube(x - 0.65, 8.5, z - 0.65, x + 0.65, 8.95, z + 0.65,
+                   TX_ROOF_BROWN, shade(WHITE, 0.6));
         }
     }
     MeshData { vertices: b.v, indices: b.i }
@@ -2180,6 +2408,167 @@ fn smoke_fx(b: &mut B, x: f32, y: f32, z: f32, t: f32,
     }
 }
 
+
+// ---- hewan ambient (Codixel preview art-preview/ambient.png) ----
+// Deterministik hash tile + waktu: tanpa state, tanpa save,
+// non-hostile, non-solid (tidak pernah soft-lock). Anchor per
+// zona tile; posisi wander melingkar kecil di sekitar anchor,
+// kabur menjauhi pemain/dash. Cap lewat ENV_PARTICLE_CAP.
+pub(crate) const AN_CHICKEN: u8 = 0;
+pub(crate) const AN_DUCK: u8 = 1;
+pub(crate) const AN_GOAT: u8 = 2;
+pub(crate) const AN_CAT: u8 = 3;
+pub(crate) const AN_DOG: u8 = 4;
+pub(crate) const AN_FROG: u8 = 5;
+// jenis hewan dari tile+hash murni (seam dites): None = kosong.
+// Ambang jarang supaya desa hidup tapi tidak jadi peternakan.
+pub(crate) fn animal_at(tile: u8, h: u32) -> Option<u8> {
+    match tile {
+        TK_GRASS if h % 211 == 0 => Some(AN_CHICKEN),
+        TK_FIELD if h % 257 == 0 => Some(AN_GOAT),
+        TK_GRASS if h % 389 == 0 => Some(AN_GOAT),
+        TK_WATER if h % 173 == 0 => Some(AN_DUCK),
+        TK_WATER if h % 149 == 7 => Some(AN_FROG),
+        TK_PATH | TK_PLAZA if h % 307 == 0 => Some(AN_CAT),
+        TK_PATH | TK_PLAZA if h % 401 == 3 => Some(AN_DOG),
+        _ => None,
+    }
+}
+// offset wander murni terbatas radius r dari anchor
+// warna spanduk/gerbang per identitas desa (Codixel: satu
+// aksen terbaca per desa, keluarga palet sama)
+pub(crate) fn village_color(kind: u8) -> Color {
+    match kind {
+        VK_NELAYAN => Color::new(0.25, 0.55, 1.25, 1.0),
+        VK_PETANI => Color::new(0.45, 1.05, 0.45, 1.0),
+        VK_HUTAN => Color::new(0.20, 0.75, 0.45, 1.0),
+        VK_GUNUNG => Color::new(0.75, 0.75, 0.95, 1.0),
+        VK_PASAR => Color::new(1.35, 0.45, 0.35, 1.0),
+        _ => Color::new(0.35, 0.50, 1.30, 1.0),
+    }
+}
+// hewan per identitas desa: di dalam desa lebih hidup dan
+// jenisnya mengikuti mata pencaharian; luar desa animal_at
+// lama. Ambang 1/89 tile cocok = desa terasa berhewan tapi
+// cap partikel tetap aman (dites kepadatan radius pandang).
+pub(crate) fn animal_at_kind(tile: u8, h: u32, kind: Option<u8>)
+    -> Option<u8> {
+    let Some(k) = kind else { return animal_at(tile, h) };
+    if h % 89 == 0 {
+        let pick = match (k, tile) {
+            (VK_NELAYAN, TK_WATER) => Some(AN_DUCK),
+            (VK_NELAYAN, TK_GRASS) => Some(AN_CHICKEN),
+            (VK_PETANI, TK_FIELD | TK_GRASS) => Some(AN_GOAT),
+            (VK_PETANI, TK_PATH | TK_PLAZA) => Some(AN_CHICKEN),
+            (VK_HUTAN, TK_GRASS) => Some(AN_CHICKEN),
+            (VK_HUTAN, TK_PATH | TK_PLAZA) => Some(AN_CAT),
+            (VK_GUNUNG, TK_GRASS | TK_FIELD) => Some(AN_GOAT),
+            (VK_GUNUNG, TK_PATH | TK_PLAZA) => Some(AN_DOG),
+            (VK_PASAR, TK_PATH | TK_PLAZA) => Some(AN_CAT),
+            (VK_PASAR, TK_GRASS) => Some(AN_CHICKEN),
+            (VK_KAMPUS, TK_PATH | TK_PLAZA) => Some(AN_CAT),
+            (VK_KAMPUS, TK_GRASS) => Some(AN_DOG),
+            _ => None,
+        };
+        if pick.is_some() { return pick; }
+    }
+    animal_at(tile, h)
+}
+pub(crate) fn wander_off(t: f32, h: u32, r: f32) -> (f32, f32) {
+    let ph = (h % 628) as f32 / 100.0;
+    let a = t * 0.21 + ph;
+    let rr = r * (0.55 + 0.45 * (t * 0.13 + ph * 2.0).sin());
+    (a.cos() * rr, a.sin() * rr)
+}
+fn animal(b: &mut B, kind: u8, x: f32, z: f32, t: f32, h: u32,
+          flee: (f32, f32)) {
+    let (wx, wz) = wander_off(t, h, 1.6);
+    let (x, z) = (x + wx + flee.0, z + wz + flee.1);
+    let dir = if (t * 0.21 + (h % 628) as f32 / 100.0).sin() >= 0.0
+        { 1.0 } else { -1.0 };
+    let peck = ((t * 2.4 + h as f32).sin() > 0.55) as i32 as f32;
+    let bob = (t * 6.0 + h as f32).sin().abs() * 0.03;
+    let bx = |b: &mut B, dx: f32, y0: f32, dz: f32, w: f32,
+              hh: f32, d: f32, cell: usize, tint: Color| {
+        b.cube(x + dx * dir - w / 2.0, y0, z + dz - d / 2.0,
+               x + dx * dir + w / 2.0, y0 + hh, z + dz + d / 2.0,
+               cell, tint);
+    };
+    match kind {
+        AN_CHICKEN => {
+            bx(b, 0.0, 0.16 + bob, 0.0, 0.42, 0.34, 0.34,
+               TX_WALL_WHITE, WHITE);
+            bx(b, 0.26, 0.42 - peck * 0.18, 0.0, 0.2, 0.2, 0.2,
+               TX_WALL_WHITE, WHITE);
+            bx(b, 0.4, 0.46 - peck * 0.18, 0.0, 0.14, 0.08, 0.1,
+               TX_FIELD_GOLD, Color::new(1.6, 1.1, 0.4, 1.0));
+            bx(b, 0.26, 0.62 - peck * 0.18, 0.0, 0.16, 0.1, 0.12,
+               TX_ROOF_RED, WHITE);
+            bx(b, -0.26, 0.4, 0.0, 0.18, 0.26, 0.1,
+               TX_WALL_WHITE, shade(WHITE, 0.9));
+        }
+        AN_DUCK => {
+            bx(b, 0.0, -0.05 + bob, 0.0, 0.5, 0.3, 0.36,
+               TX_WALL_WHITE, WHITE);
+            bx(b, 0.3, 0.22, 0.0, 0.22, 0.24, 0.22,
+               TX_GRASS_DARK, Color::new(0.7, 1.5, 0.8, 1.0));
+            bx(b, 0.47, 0.28, 0.0, 0.16, 0.08, 0.16,
+               TX_FIELD_GOLD, Color::new(1.6, 1.15, 0.4, 1.0));
+        }
+        AN_GOAT => {
+            let graze = ((t * 0.5 + h as f32).sin() > 0.2) as i32
+                as f32;
+            bx(b, 0.0, 0.42, 0.0, 0.85, 0.5, 0.42, TX_WOOD,
+               Color::new(1.25, 1.05, 0.85, 1.0));
+            bx(b, 0.55, 0.72 - graze * 0.42, 0.0, 0.3, 0.3, 0.26,
+               TX_WOOD, Color::new(1.35, 1.15, 0.9, 1.0));
+            bx(b, 0.48, 1.02 - graze * 0.42, 0.14, 0.08, 0.3, 0.08,
+               TX_STONE, WHITE);
+            bx(b, 0.48, 1.02 - graze * 0.42, -0.14, 0.08, 0.3,
+               0.08, TX_STONE, WHITE);
+            for (lx, lz) in [(-0.32, 0.14), (-0.32, -0.14),
+                             (0.32, 0.14), (0.32, -0.14)] {
+                bx(b, lx, 0.0, lz, 0.11, 0.42, 0.11, TX_WOOD,
+                   shade(WHITE, 0.85));
+            }
+        }
+        AN_CAT | AN_DOG => {
+            let dog = kind == AN_DOG;
+            let (bw, bh, leg) = if dog { (0.62, 0.34, 0.3) }
+                else { (0.5, 0.26, 0.2) };
+            let tint = if dog { Color::new(1.3, 1.0, 0.7, 1.0) }
+                else { Color::new(1.45, 1.1, 0.8, 1.0) };
+            bx(b, 0.0, leg + bob, 0.0, bw, bh, 0.3, TX_WOOD, tint);
+            bx(b, bw / 2.0 + 0.1, leg + bh - 0.05, 0.0, 0.26, 0.26,
+               0.26, TX_WOOD, tint);
+            bx(b, bw / 2.0 + 0.06, leg + bh + 0.2, 0.09, 0.09, 0.16,
+               0.09, TX_WOOD, shade(tint, 0.9));
+            bx(b, bw / 2.0 + 0.06, leg + bh + 0.2, -0.09, 0.09,
+               0.16, 0.09, TX_WOOD, shade(tint, 0.9));
+            // ekor naik melengkung (kucing) / kibas (anjing)
+            let wag = (t * 5.0 + h as f32).sin() * 0.1;
+            bx(b, -bw / 2.0 - 0.08, leg + bh, wag, 0.09,
+               if dog { 0.3 } else { 0.42 }, 0.09, TX_WOOD,
+               shade(tint, 0.95));
+            for (lx, lz) in [(-bw / 3.0, 0.1), (-bw / 3.0, -0.1),
+                             (bw / 3.0, 0.1), (bw / 3.0, -0.1)] {
+                bx(b, lx, 0.0, lz, 0.09, leg, 0.09, TX_WOOD,
+                   shade(tint, 0.85));
+            }
+        }
+        _ => { // katak tepi air: jongkok + lompat kecil
+            let hop = ((t * 0.9 + h as f32).sin() > 0.86) as i32
+                as f32;
+            bx(b, 0.0, hop * 0.22, 0.0, 0.34, 0.2, 0.3,
+               TX_GRASS_DARK, Color::new(0.8, 1.6, 0.8, 1.0));
+            bx(b, 0.1, 0.2 + hop * 0.22, 0.1, 0.1, 0.1, 0.1,
+               TX_WALL_WHITE, WHITE);
+            bx(b, 0.1, 0.2 + hop * 0.22, -0.1, 0.1, 0.1, 0.1,
+               TX_WALL_WHITE, WHITE);
+        }
+    }
+}
+
 fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
     let t = fr.time;
     let hour = clock_hour(g.world.clock);
@@ -2187,15 +2576,97 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
     let gust = wind_gust(t);
     let mut n = 0usize; // partikel terhitung vs cap
     let (fx, fz) = (focus.x as i32, focus.z as i32);
+    let lp0 = g.player.hero_pos[g.player.leader];
+    let (plx, plz) = (lp0.x / T, lp0.y / T);
+    let flee_r = if g.guard.dash_t > 0.0 { 4.0 } else { 2.2 };
+    let flee = |x: f32, z: f32| -> (f32, f32) {
+        let (dx, dz) = (x - plx, z - plz);
+        let d = (dx * dx + dz * dz).sqrt();
+        if d < flee_r && d > 0.01 {
+            let k = (flee_r - d) * 0.9;
+            (dx / d * k, dz / d * k)
+        } else { (0.0, 0.0) }
+    };
     // ---- pindai tile sekitar: daun jatuh, air bergerak,
     // buih tepi, air terjun, asap rumah, jemuran, sumur ----
+    let shops = g.world.shops.clone();
     with_world(|w| {
+        let kinds: Vec<u8> = (0..w.nodes.len())
+            .map(|i| village_kind(w, i, &shops)).collect();
         for ty in fz - ENV_RADIUS..=fz + ENV_RADIUS {
             for tx in fx - ENV_RADIUS..=fx + ENV_RADIUS {
                 if n >= ENV_PARTICLE_CAP { return; }
                 let d2 = (tx - fx).pow(2) + (ty - fz).pow(2);
                 if d2 > ENV_RADIUS * ENV_RADIUS { continue; }
                 let h = hash2(tx, ty);
+                // kehidupan laut: perahu bergoyang, camar
+                // melingkar, kepiting pantai (cap partikel sama)
+                if crate::pcg::is_sea(w.seed, tx, ty)
+                    && w.tile(tx, ty) == TK_WATER {
+                    let depth = ty - crate::pcg::sea_coast_y(w.seed, tx);
+                    if depth < 46 && h % 173 == 0 {
+                        let bob = (t * 1.7 + h as f32).sin() * 0.07;
+                        let (x, z) = (tx as f32 + 0.5, ty as f32 + 0.5);
+                        // perahu tambat ambient = desain v2 mini:
+                        // lambung teal, cadik bambu, layar lateen
+                        b.cube(x - 1.15, -0.30 + bob, z - 0.40,
+                               x + 1.15, 0.14 + bob, z + 0.40,
+                               TX_BOAT_HULL, shade(WHITE, 1.15));
+                        b.cube(x - 0.95, -0.18 + bob, z - 0.95,
+                               x + 0.95, -0.04 + bob, z - 0.82,
+                               TX_BAMBOO, shade(WHITE, 1.2));
+                        b.cube(x - 0.95, -0.18 + bob, z + 0.82,
+                               x + 0.95, -0.04 + bob, z + 0.95,
+                               TX_BAMBOO, shade(WHITE, 1.2));
+                        b.cube(x - 0.06, 0.10 + bob, z - 0.06,
+                               x + 0.06, 1.65 + bob, z + 0.06,
+                               TX_WOOD, shade(WHITE, 0.8));
+                        for r in 0..5 {
+                            let wdt = 0.95 - r as f32 * 0.17;
+                            b.cube(x - wdt, 0.42 + r as f32 * 0.24 + bob,
+                                   z - 0.035,
+                                   x + 0.30, 0.64 + r as f32 * 0.24 + bob,
+                                   z + 0.035, TX_SAIL, shade(WHITE, 1.15));
+                        }
+                        n += 1;
+                    }
+                    if depth >= 18 && h % 211 == 0 {
+                        // pelampung penanda jalur/spot ikan:
+                        // merah-putih bergoyang, terlihat jauh
+                        let bob = (t * 2.1 + h as f32).sin() * 0.09;
+                        let (x, z) = (tx as f32 + 0.5, ty as f32 + 0.5);
+                        b.cube(x - 0.30, -0.12 + bob, z - 0.30,
+                               x + 0.30, 0.28 + bob, z + 0.30,
+                               TX_WALL_WHITE,
+                               Color::new(1.9, 0.55, 0.45, 1.0));
+                        b.cube(x - 0.30, 0.28 + bob, z - 0.30,
+                               x + 0.30, 0.46 + bob, z + 0.30,
+                               TX_WALL_WHITE, WHITE);
+                        b.cube(x - 0.05, 0.46 + bob, z - 0.05,
+                               x + 0.05, 0.95 + bob, z + 0.05,
+                               TX_WOOD, shade(WHITE, 0.7));
+                        n += 1;
+                    }
+                    if h % 389 == 0 {
+                        let a = t * 0.35 + h as f32;
+                        let (x, z) = (tx as f32 + a.cos() * 4.0,
+                                      ty as f32 + a.sin() * 4.0);
+                        let flap = (t * 7.0 + h as f32).sin() * 0.16;
+                        b.cube(x - 0.45, 4.6 + flap, z - 0.15,
+                               x + 0.45, 4.7 + flap, z + 0.15,
+                               TX_WALL_WHITE, WHITE);
+                        n += 1;
+                    }
+                } else if (0..=4).contains(
+                        &(crate::pcg::sea_coast_y(w.seed, tx) - ty))
+                    && w.tile(tx, ty) == TK_GRASS && h % 61 == 0 {
+                    let sc = (t * 0.8 + h as f32).sin() * 0.5;
+                    let (x, z) = (tx as f32 + 0.5 + sc, ty as f32 + 0.5);
+                    b.cube(x - 0.17, 0.02, z - 0.13, x + 0.17, 0.17,
+                           z + 0.13, TX_WALL_WHITE,
+                           Color::new(1.7, 0.62, 0.4, 1.0));
+                    n += 1;
+                }
                 match w.tile(tx, ty) {
                     TK_TREE => {
                         // 1 dari 5 pohon menjatuhkan daun:
@@ -2250,6 +2721,56 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                                    Color::new(1.6, 1.9, 2.0, 0.8));
                             n += 1;
                         }
+                        // kilau matahari bergerak di permukaan
+                        if h % 5 == 1 {
+                            let ph = water_phase(t * 1.7, tx, ty);
+                            let sx = tx as f32 + ph * 0.7;
+                            b.quad([vec3(sx, -0.15, ty as f32 + 0.35),
+                                    vec3(sx + 0.3, -0.15, ty as f32 + 0.35),
+                                    vec3(sx + 0.3, -0.15, ty as f32 + 0.22),
+                                    vec3(sx, -0.15, ty as f32 + 0.22)],
+                                   TX_WALL_WHITE,
+                                   Color::new(2.0, 2.2, 2.3, 0.75));
+                            n += 1;
+                        }
+                        // ikan melompat: busur + cipratan cincin
+                        if h % 89 == 0 {
+                            let cyc = (t * 0.32
+                                       + (h % 53) as f32 / 53.0).fract();
+                            if cyc < 0.3 {
+                                let k = cyc / 0.3;
+                                cube_at(b, vec3(tx as f32 + 0.2 + k * 0.6,
+                                                -0.1 + (k * 3.14).sin() * 0.55,
+                                                ty as f32 + 0.5),
+                                        0.16, TX_WATER,
+                                        Color::new(1.3, 1.8, 2.2, 1.0));
+                                n += 1;
+                            }
+                        }
+                        // capung melayang di atas air
+                        if h % 113 == 0 {
+                            let ph = t * 1.3 + h as f32;
+                            let (dx, dz) = (tx as f32 + 0.5 + ph.sin() * 1.4,
+                                            ty as f32 + 0.5 + (ph * 0.7).cos() * 1.1);
+                            cube_at(b, vec3(dx, 0.75 + (ph * 3.0).sin() * 0.12, dz),
+                                    0.09, TX_GEM,
+                                    Color::new(0.8, 1.9, 2.2, 1.0));
+                            let flap = (t * 28.0).sin().abs() * 0.16;
+                            b.quad([vec3(dx - 0.22, 0.82 + flap, dz),
+                                    vec3(dx + 0.22, 0.82 + flap, dz),
+                                    vec3(dx + 0.22, 0.82, dz + 0.1),
+                                    vec3(dx - 0.22, 0.82, dz + 0.1)],
+                                   TX_WALL_WHITE,
+                                   Color::new(1.8, 2.0, 2.2, 0.55));
+                            n += 2;
+                        }
+                        if let Some(kind) = animal_at_kind(TK_WATER, h,
+                            node_at(w, tx, ty).map(|i| kinds[i])) {
+                            animal(b, kind, tx as f32 + 0.5,
+                                   ty as f32 + 0.5, t, h,
+                                   flee(tx as f32, ty as f32));
+                            n += 6;
+                        }
                         // riak cincin kolam sesekali
                         if h % 61 == 0 {
                             let ph = (t * 0.4 + (h % 31) as f32 / 31.0)
@@ -2297,6 +2818,21 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                         }
                     }
                     TK_HOUSE => {
+                        // cahaya jendela hangat senja/malam +
+                        // pijar tanah depan rumah
+                        if night > 0.08 && h % 3 == 0 {
+                            glow_quad(b, tx as f32 + 0.5, 0.04,
+                                      ty as f32 + 1.3, 1.15,
+                                      Color::new(1.9, 1.15, 0.4,
+                                                 0.16 + night * 0.5));
+                            b.quad([vec3(tx as f32 + 0.28, 1.05, ty as f32 + 1.03),
+                                    vec3(tx as f32 + 0.72, 1.05, ty as f32 + 1.03),
+                                    vec3(tx as f32 + 0.72, 1.6, ty as f32 + 1.03),
+                                    vec3(tx as f32 + 0.28, 1.6, ty as f32 + 1.03)],
+                                   TX_EMBER,
+                                   Color::new(2.3, 1.6, 0.7, 0.95));
+                            n += 2;
+                        }
                         // asap dapur 1 dari 6 rumah + jemuran
                         // di dinding selatan 1 dari 4
                         if h % 6 == 0 {
@@ -2324,15 +2860,87 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                         n += 1;
                     }
                     TK_PLAZA | TK_ROAD | TK_PATH => {
-                        // lampu jalan: pijar + api lentera malam
-                        // (tiang di chunk; hash sama dgn prop)
-                        if night > 0.15 && h % 47 == 0 {
-                            flame_fx(b, tx as f32 + 0.5, 2.55,
-                                     ty as f32 + 0.5, 0.55, t, h,
-                                     night, &mut n);
+                        // lampu jalan: pijar tanah besar sejak
+                        // senja + api lentera (tiang di chunk
+                        // jalan hash %47; gang/plaza prop lain,
+                        // pijar tetap di titik yang sama)
+                        if h % 47 == 0 {
+                            glow_quad(b, tx as f32 + 0.5, 0.05,
+                                      ty as f32 + 0.5,
+                                      1.5 + night * 1.3,
+                                      Color::new(1.9, 1.2, 0.45,
+                                          0.10 + night * 0.55));
+                            n += 1;
+                            if night > 0.08 {
+                                flame_fx(b, tx as f32 + 0.5, 2.55,
+                                         ty as f32 + 0.5, 0.55, t, h,
+                                         night, &mut n);
+                            }
+                        }
+                        if let Some(kind) = animal_at_kind(
+                            w.tile(tx, ty), h,
+                            node_at(w, tx, ty).map(|i| kinds[i])) {
+                            animal(b, kind, tx as f32 + 0.5,
+                                   ty as f32 + 0.5, t, h,
+                                   flee(tx as f32, ty as f32));
+                            n += 8;
                         }
                     }
                     TK_GRASS | TK_FIELD => {
+                        // rumput goyang angin: rumpun animasi
+                        // condong gust, menyibak saat pemain lewat
+                        if h % 4 == 0 {
+                            let sway = gust * 0.22
+                                + (t * 2.6 + tx as f32 * 0.7
+                                   + ty as f32).sin() * 0.07;
+                            let (mut ox, mut oz) = (sway, 0.0);
+                            let (dx, dz) = (tx as f32 + 0.5 - plx,
+                                            ty as f32 + 0.5 - plz);
+                            let d2p = dx * dx + dz * dz;
+                            if d2p < 1.7 && d2p > 0.01 {
+                                let d = d2p.sqrt();
+                                ox += dx / d * (1.3 - d) * 0.45;
+                                oz += dz / d * (1.3 - d) * 0.45;
+                            }
+                            b.cross(tx as f32 + 0.5 + ox, 0.0,
+                                    ty as f32 + 0.5 + oz,
+                                    0.85, 0.62, TX_TUFT,
+                                    Color::new(1.05, 1.25, 0.85, 1.0));
+                            n += 1;
+                        }
+                        // bunga mengangguk angin
+                        if h % 13 == 0 {
+                            let bob = (t * 3.1 + h as f32).sin() * 0.06
+                                * (0.4 + gust);
+                            b.cross(tx as f32 + 0.5 + bob, 0.0,
+                                    ty as f32 + 0.5, 0.5, 0.55,
+                                    TX_FLOWER, WHITE);
+                            n += 1;
+                        }
+                        // kupu-kupu di atas rumput/bunga siang
+                        if night < 0.3 && h % 67 == 0 {
+                            let ph = t * 0.9 + h as f32;
+                            let (bx2, bz2) = (tx as f32 + 0.5 + ph.sin() * 1.8,
+                                              ty as f32 + 0.5 + (ph * 0.8).cos() * 1.4);
+                            let flap = (t * 16.0 + h as f32).sin().abs();
+                            for side in [-1.0f32, 1.0] {
+                                b.quad([vec3(bx2, 0.85, bz2),
+                                        vec3(bx2 + side * 0.2, 0.85 + flap * 0.16, bz2 + 0.08),
+                                        vec3(bx2 + side * 0.2, 0.85 + flap * 0.16, bz2 - 0.14),
+                                        vec3(bx2, 0.85, bz2 - 0.06)],
+                                       TX_BANNER,
+                                       Color::new(1.9, 1.2, 1.7, 1.0));
+                            }
+                            n += 2;
+                        }
+                        if let Some(kind) = animal_at_kind(
+                            w.tile(tx, ty), h,
+                            node_at(w, tx, ty).map(|i| kinds[i])) {
+                            animal(b, kind, tx as f32 + 0.5,
+                                   ty as f32 + 0.5, t, h,
+                                   flee(tx as f32, ty as f32));
+                            n += 8;
+                        }
                         // serbuk sari siang / kunang senja-malam
                         if h % 29 == 0 {
                             let ph = t * 0.7 + (h % 41) as f32;
@@ -2529,6 +3137,172 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
     debug_assert!(n <= ENV_PARTICLE_CAP + 16);
 }
 
+// perahu nelayan pemain v2 (Codixel art-preview/perahu-v2.png,
+// 3 ronde iterasi): jukung cadik ganda -- lambung teal dicat
+// berplank + lis krem + garis merah, haluan melengkung naik
+// berujung emas, layar lateen krem berjahitan + pita merah +
+// tambalan, cadik bambu beruas berikatan merah, papan nama
+// buritan, lentera haluan, keranjang ikan, gulungan tali,
+// dayung. Bob + miring cadik + pitch kecepatan; busa V +
+// busa haluan. Digambar sebelum hero supaya hero duduk di atas.
+fn boat3d(b: &mut B, boat: &Boat, time: f32) {
+    let d = boat.dir.normalize_or_zero();
+    let d = if d == Vec2::ZERO { vec2(0.0, 1.0) } else { d };
+    let side = vec2(-d.y, d.x);
+    let (cx, cz) = (boat.pos.x / T, boat.pos.y / T);
+    let spd = boat.vel.length();
+    let bob = (time * 1.7).sin() * 0.05;
+    let tilt = (time * 1.3).sin() * 0.045
+        + (boat.vel.x * side.x + boat.vel.y * side.y) / 1100.0;
+    let pitch = (spd / 160.0).min(1.0) * 0.10; // haluan naik melaju
+    let at = |along: f32, sd: f32, y: f32| vec3(
+        cx + d.x * along + side.x * sd,
+        y + bob + tilt * sd + pitch * along,
+        cz + d.y * along + side.y * sd);
+    let white = Color::new(1.25, 1.22, 1.16, 1.0);
+    let wood = Color::new(1.30, 0.95, 0.62, 1.0);
+    let wood_d = Color::new(0.95, 0.66, 0.42, 1.0);
+    let red = Color::new(1.85, 0.55, 0.42, 1.0);
+    // lambung 13 segmen: sheer naik di ujung (haluan tertinggi),
+    // lebar + kedalaman menyempit ke ujung, tekstur plank teal
+    for i in -6i32..=6 {
+        let f = i as f32 / 6.0; // -1 buritan .. 1 haluan
+        let along = f * 1.85;
+        let hw = 0.60 * (1.0 - f * f * 0.78).max(0.16);
+        let sheer = 0.34 + 0.30 * f.abs().powf(2.6)
+            + if f > 0.8 { (f - 0.8) * 0.9 } else { 0.0 };
+        let keel = -0.34 + 0.30 * f * f;
+        let c = at(along, 0.0, 0.0);
+        obox(b, c, side, d, hw, 0.17, keel + bob + pitch * along,
+             sheer + bob + pitch * along, TX_BOAT_HULL, white);
+        // lis bibir krem mengikuti sheer
+        obox(b, c, side, d, hw + 0.045, 0.17,
+             sheer + bob + pitch * along,
+             sheer + 0.09 + bob + pitch * along,
+             TX_WALL_WHITE, Color::new(1.5, 1.42, 1.24, 1.0));
+    }
+    // ujung haluan emas + papan nama buritan beraksen
+    cube_at(b, at(1.98, 0.0, 0.78), 0.20, TX_GOLDTRIM,
+            Color::new(2.2, 1.8, 0.7, 1.0));
+    let nb = at(-1.86, 0.0, 0.62);
+    obox(b, nb, side, d, 0.42, 0.07, 0.44 + bob, 0.80 + bob,
+         TX_BOAT_HULL, Color::new(0.75, 1.05, 1.0, 1.0));
+    for k in -1..=1 {
+        cube_at(b, at(-1.92, k as f32 * 0.24, 0.62), 0.13,
+                TX_GOLDTRIM, Color::new(2.0, 1.7, 0.7, 1.0));
+    }
+    // geladak plank + dua bangku + lantai tengah
+    let deck = at(0.0, 0.0, 0.0);
+    obox(b, deck, side, d, 0.46, 1.45, 0.10 + bob, 0.22 + bob,
+         TX_WOOD, Color::new(1.6, 1.18, 0.78, 1.0));
+    for off in [-0.85f32, 0.95] {
+        let c = at(off, 0.0, 0.0);
+        obox(b, c, side, d, 0.50, 0.17, 0.22 + bob, 0.40 + bob,
+             TX_WALL_PLANK, wood);
+    }
+    // cadik ganda: pelampung bambu beruas runcing + palang
+    // melengkung + ikatan merah di kedua ujung palang
+    for sgn in [-1.0f32, 1.0] {
+        for i in -2i32..=2 {
+            let f = i as f32 / 2.0;
+            let c = at(f * 1.15, sgn * 1.18, 0.0);
+            let r = 0.13 * (1.0 - f.abs() * 0.45);
+            obox(b, c, side, d, r, 0.34,
+                 -0.20 + bob + tilt * sgn * 1.18,
+                 -0.20 + r * 2.0 + bob + tilt * sgn * 1.18,
+                 TX_BAMBOO, Color::new(1.55, 1.35, 0.85, 1.0));
+        }
+        for off in [-0.85f32, 0.85] {
+            let p0 = at(off, sgn * 0.42, 0.42);
+            let pm = at(off, sgn * 0.82, 0.30);
+            let p1 = at(off, sgn * 1.18, -0.02);
+            beam_cubes(b, p0, pm, 0.10, TX_WOOD, wood);
+            beam_cubes(b, pm, p1, 0.10, TX_WOOD, wood_d);
+            cube_at(b, p1, 0.17, TX_AWNING, red); // ikatan
+            cube_at(b, p0, 0.15, TX_AWNING, red);
+        }
+    }
+    // tiang miring ke buritan + yard lateen diagonal
+    let mast_base = at(0.42, 0.0, 0.22);
+    let mast_top = at(0.02, 0.0, 3.05);
+    beam_cubes(b, mast_base, mast_top, 0.13, TX_WOOD, wood_d);
+    let yard_lo = at(1.55, 0.0, 0.95);   // ujung yard haluan rendah
+    let yard_hi = at(-0.55, 0.0, 3.30);  // puncak yard buritan
+    beam_cubes(b, yard_lo, yard_hi, 0.10, TX_WOOD, wood);
+    // layar lateen: baris kain asimetris, belly ke samping,
+    // tekstur jahitan/pita/tambalan dari TX_SAIL
+    for row in 0..11 {
+        let t = row as f32 / 10.0; // 0 bawah .. 1 atas
+        let y = 0.78 + t * 2.28;
+        // tepi buritan miring, tepi haluan melengkung (leech)
+        let back = -1.28 + t * 0.85;
+        let front = 1.42 - t.powf(0.72) * 1.95
+            + (t * std::f32::consts::PI).sin() * 0.22;
+        let len = (front - back).max(0.12);
+        let belly = (t * std::f32::consts::PI).sin() * 0.16;
+        let c = at((back + front) / 2.0, belly, 0.0);
+        obox(b, c, side, d, 0.035, len / 2.0, y + bob,
+             y + 0.21 + bob, TX_SAIL, white);
+    }
+    // bendera segitiga merah di puncak yard (berkibar)
+    let wav = (time * 6.0).sin() * 0.08;
+    for i in 0..3 {
+        cube_at(b, at(-0.55 - i as f32 * 0.17, wav * i as f32,
+                      3.34 - i as f32 * 0.045),
+                0.20 - i as f32 * 0.045, TX_AWNING, red);
+    }
+    // tali forestay haluan
+    beam_cubes(b, mast_top, at(1.85, 0.0, 0.72), 0.045,
+               TX_WOOD, Color::new(0.35, 0.32, 0.38, 1.0));
+    // lentera haluan: tiang + sangkar + pijar emas + atap merah
+    beam_cubes(b, at(1.62, 0.0, 0.45), at(1.62, 0.0, 1.05),
+               0.08, TX_WOOD, wood_d);
+    cube_at(b, at(1.62, 0.0, 1.18), 0.34, TX_GOLDTRIM,
+            Color::new(2.4, 1.95, 0.75, 1.0));
+    let cap = at(1.62, 0.0, 0.0);
+    obox(b, cap, side, d, 0.26, 0.26, 1.36 + bob, 1.46 + bob,
+         TX_ROOF_RED, red);
+    // keranjang ikan + ikan perak + gulungan tali + dayung
+    let basket = at(-1.25, 0.18, 0.0);
+    obox(b, basket, side, d, 0.30, 0.30, 0.22 + bob, 0.52 + bob,
+         TX_STRAW, Color::new(1.55, 1.25, 0.8, 1.0));
+    cube_at(b, at(-1.30, 0.10, 0.58), 0.22, TX_BLADE,
+            Color::new(1.7, 1.9, 2.1, 1.0));
+    cube_at(b, at(-1.16, 0.28, 0.58), 0.18, TX_BLADE,
+            Color::new(1.5, 1.75, 2.0, 1.0));
+    for k in 0..8 {
+        let a = k as f32 / 8.0 * std::f32::consts::TAU;
+        cube_at(b, at(1.18 + a.cos() * 0.20, -0.28 + a.sin() * 0.20,
+                      0.34), 0.11, TX_BAMBOO,
+                Color::new(1.5, 1.3, 0.85, 1.0));
+    }
+    beam_cubes(b, at(0.55, -0.52, 0.42), at(1.25, -0.78, 0.05),
+               0.09, TX_WOOD, wood);
+    let blade = at(1.38, -0.82, 0.0);
+    obox(b, blade, side, d, 0.16, 0.30, -0.10 + bob, 0.10 + bob,
+         TX_WALL_PLANK, wood);
+    // busa haluan + jejak V buritan saat melaju
+    if spd > 30.0 {
+        for sgn in [-1.0f32, 1.0] {
+            cube_at(b, at(1.95, sgn * 0.34, -0.02), 0.30,
+                    TX_WALL_WHITE, Color::new(1.9, 2.0, 2.1, 0.92));
+        }
+        let n = ((spd / 26.0) as i32).clamp(2, 7);
+        for i in 1..=n {
+            for sgn in [-1.0f32, 1.0] {
+                let back = i as f32 * 0.58;
+                cube_at(b, vec3(
+                    cx - d.x * (2.0 + back)
+                        + side.x * sgn * (0.38 + back * 0.40),
+                    0.05,
+                    cz - d.y * (2.0 + back)
+                        + side.y * sgn * (0.38 + back * 0.40)),
+                    0.34 - i as f32 * 0.028, TX_WALL_WHITE,
+                    Color::new(1.9, 2.0, 2.1, 0.9));
+            }
+        }
+    }
+}
 pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
     let leader = g.player.leader;
     let focus_u = g.player.cam + vec2(fr.view_w, VIEW_H) / 2.0;
@@ -2641,12 +3415,17 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
         if (v.pos - g.player.hero_pos[leader]).length() > 70.0 * T {
             continue;
         }
-        voxel_person(&mut bt, v.pos, v.dir,
-                     npc_style_v(v.variant, v.role, v.node),
+        let mut style = npc_style_v(v.variant, v.role, v.node);
+        if v.age == 2 { // lansia: rambut abu, wajah tua
+            style.face = 2;
+            style.hair = Color::new(0.78, 0.80, 0.84, 1.0);
+        }
+        voxel_person(&mut bt, v.pos, v.dir, style,
                      PersonPose { walk: v.walk, moving: v.moving,
                                   work: v.work, time: fr.time,
                                   talk: v.talk, ..Default::default() },
-                     0.96, 1.0);
+                     match v.age { 1 => 0.66, 2 => 0.90, _ => 0.96 },
+                     1.0);
         if v.mood <= -2 { // penanda kesal/kabur terbaca
             bang_cubes(&mut bt, v.pos.x / T, v.pos.y / T, 2.0, 0.8,
                        Color::new(2.0, 0.55, 0.45, 1.0));
@@ -2683,6 +3462,12 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                                   ..Default::default() },
                      0.92, 0.55);
     }
+    // perahu pemain (tertambat di dermaga terbaca sebagai
+    // undangan naik; jauh = dilewati)
+    if (g.world.boat.pos - g.player.hero_pos[leader]).length()
+        < 75.0 * T {
+        boat3d(&mut bt, &g.world.boat, fr.time);
+    }
     // dua hero: pose sama seperti draw_hero 2D (dash > skill >
     // ancang/tebas > guard > hurt > jalan > idle), senjata voxel
     // terlihat di tangan, bob jalan/napas sebagai offset vertikal
@@ -2711,7 +3496,8 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
         let reel = if is_leader && g.progress.state == State::Play {
             (g.guard.guard_break_t / GUARD_BREAK_T).clamp(0.0, 1.0)
         } else { 0.0 };
-        let moving = g.player.anim_speed[f] > 0.22;
+        let moving = !g.world.boat.aboard
+            && g.player.anim_speed[f] > 0.22;
         // kedip kebal: alpha 0,55 (di atas discard 0,45 shader)
         // supaya tetap terlihat tembus, bukan hilang-timbul
         let alpha = if is_leader && g.progress.state == State::Play
@@ -2726,11 +3512,14 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                          time: fr.time, talk: false,
                          bow_draw: if is_leader { g.guard.bow_draw_t }
                                    else { 0.0 },
-                     }, 1.0, alpha);
+                     }, if g.world.boat.aboard { 0.82 } else { 1.0 },
+                     alpha);
+        if !g.world.boat.aboard {
         weapon3d(&mut bt, g.player.hero_pos[f], dir, weapon, atk,
                  skill, guard,
                  if is_leader { g.guard.bow_draw_t } else { 0.0 },
                  fr.time);
+        }
     }
     // slime kubus voxel Minecraft: squash per state, mata selatan,
     // tanduk brute, kilat kena/slow/ancang-ancang sebagai tint
@@ -3148,7 +3937,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                     label_at(cam_pos, cam_target,
                              vec3(pos.x / T, 2.55, pos.y / T),
                              "!", ls * 1.5,
-                             Color::new(1.0, 0.85, 0.35, 1.0), dark_bg);
+                             Color::new(0.91, 0.71, 0.30, 1.0), dark_bg);
                 }
             }
         }
@@ -3159,7 +3948,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                 label_at(cam_pos, cam_target,
                          vec3(c.x / T, shop.wall_h + shop.roof_h + 0.9,
                               c.y / T),
-                         "TOKO", ls, Color::new(1.0, 0.85, 0.45, 1.0),
+                         "TOKO", ls, Color::new(0.91, 0.71, 0.30, 1.0),
                          dark_bg);
             }
         }
@@ -3186,7 +3975,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                     label_at(cam_pos, cam_target,
                              vec3(v.pos.x / T, 2.62, v.pos.y / T),
                              "!", ls * 1.5,
-                             Color::new(1.0, 0.85, 0.35, 1.0), dark_bg);
+                             Color::new(0.91, 0.71, 0.30, 1.0), dark_bg);
                 }
             }
         }
@@ -3225,14 +4014,14 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                      vec3(g.player.hero_pos[leader].x / T, 2.45,
                           g.player.hero_pos[leader].y / T),
                      "COUNTER!", ls * 1.3 * pulse,
-                     Color::new(1.0, 0.82, 0.30, 1.0), dark_bg);
+                     Color::new(0.91, 0.71, 0.30, 1.0), dark_bg);
         }
         if g.progress.fish_state == FishState::Bite
             && g.progress.state == State::Play {
             label_at(cam_pos, cam_target,
                      vec3(g.progress.bobber.x / T, 0.85,
                           g.progress.bobber.y / T),
-                     "!", ls * 1.7, Color::new(1.0, 0.85, 0.25, 1.0),
+                     "!", ls * 1.7, Color::new(0.91, 0.71, 0.30, 1.0),
                      dark_bg);
         }
         if g.guard.parry_fx_t > 0.0 { // kilat parry (waktu nyata)
@@ -3344,7 +4133,7 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
         if g.progress.state == State::Play && fr.near_resident.is_some() {
             label_at(cam_pos, cam_target,
                      vec3(pos.x / T, 2.55, pos.y / T), "!",
-                     ls * 1.5, Color::new(1.0, 0.85, 0.35, 1.0), dark_bg);
+                     ls * 1.5, Color::new(0.91, 0.71, 0.30, 1.0), dark_bg);
         }
     }
     let mat_tile = interior.mat_tile();

@@ -51,6 +51,9 @@ pub(crate) struct SaveData {
     // alat gali: [mask kepemilikan, terpasang 0/1/2];
     // save lama default tanpa alat (tombol Gali tersembunyi)
     pub(crate) tool: [i32; 2],
+    // perahu desa: [x, y, naik 0/1, dirx*100, diry*100];
+    // save lama default 0 = tambatan dermaga, tidak naik
+    pub(crate) boat: [i32; 5],
 }
 pub(crate) fn save_serialize(d: &SaveData) -> String {
     let q = d.quest.unwrap_or(SideQuest {
@@ -62,7 +65,7 @@ pub(crate) fn save_serialize(d: &SaveData) -> String {
     let rep = d.rep.iter().map(|v| v.to_string())
         .collect::<Vec<_>>().join(",");
     let social = social_encode(&d.social);
-    format!("version=1\nchapter={}\nkills={}\nhp={}\nbahan={}\nikan={}\nkoin={}\nweapon={}\nleader={}\nmirror={}\nbtn={}\nx={}\ny={}\nseed={}\nvisited={}\nquest={},{},{},{},{},{},{},{},{},{}\nstock={}\nrestock={}\nqcd={}\nstory={}\nscale={}\noutfit={},{},{},{}\nrep={}\nclock={}\nsocial={}\nvol={},{},{},{},{}\ntool={},{}\n",
+    format!("version=1\nchapter={}\nkills={}\nhp={}\nbahan={}\nikan={}\nkoin={}\nweapon={}\nleader={}\nmirror={}\nbtn={}\nx={}\ny={}\nseed={}\nvisited={}\nquest={},{},{},{},{},{},{},{},{},{}\nstock={}\nrestock={}\nqcd={}\nstory={}\nscale={}\noutfit={},{},{},{}\nrep={}\nclock={}\nsocial={}\nvol={},{},{},{},{}\ntool={},{}\nboat={},{},{},{},{}\n",
         d.chapter, d.kills, d.hp, d.bahan, d.ikan, d.koin, d.weapon, d.leader,
         d.mirror as i32, (d.btn_scale * 100.0).round() as i32,
         d.pos.x.round() as i32, d.pos.y.round() as i32, d.seed, d.visited,
@@ -72,7 +75,8 @@ pub(crate) fn save_serialize(d: &SaveData) -> String {
         d.outfit_sel[0], d.outfit_sel[1],
         d.outfit_owned[0], d.outfit_owned[1], rep, d.clock, social,
         d.vol[0], d.vol[1], d.vol[2], d.vol[3], d.vol[4],
-        d.tool[0], d.tool[1])
+        d.tool[0], d.tool[1],
+        d.boat[0], d.boat[1], d.boat[2], d.boat[3], d.boat[4])
 }
 pub(crate) fn save_parse(text: &str) -> Option<SaveData> {
     let get = |k: &str| -> Option<i64> {
@@ -127,6 +131,7 @@ pub(crate) fn save_parse(text: &str) -> Option<SaveData> {
         social: parse_social(text),
         vol: parse_vol(text),
         tool: parse_tool(text),
+        boat: parse_boat(text),
     })
 }
 pub(crate) fn save_write(path: &std::path::Path, d: &SaveData) -> bool {
@@ -143,11 +148,33 @@ pub(crate) fn save_read(path: &std::path::Path) -> Option<SaveData> {
     }
     None
 }
-fn save_dirs() -> &'static [&'static str] {
+// Linux/desktop: XDG_DATA_HOME atau ~/.local/share, subfolder
+// muse-n-one; "." hanya cadangan terakhir (mis. HOME tidak ada).
+// Android tetap folder privat aplikasi seperti sebelumnya.
+#[cfg_attr(target_os = "android", allow(dead_code))]
+pub(crate) fn xdg_save_dir(xdg: Option<&str>, home: Option<&str>)
+    -> Option<std::path::PathBuf> {
+    if let Some(x) = xdg.filter(|s| !s.is_empty()) {
+        return Some(std::path::Path::new(x).join("muse-n-one"));
+    }
+    home.filter(|s| !s.is_empty()).map(|h|
+        std::path::Path::new(h).join(".local/share/muse-n-one"))
+}
+fn save_dirs() -> Vec<std::path::PathBuf> {
     #[cfg(target_os = "android")]
-    { &["/data/data/rust.pixel/files", "/data/user/0/rust.pixel/files"] }
+    { vec!["/data/data/rust.pixel/files".into(),
+           "/data/user/0/rust.pixel/files".into()] }
     #[cfg(not(target_os = "android"))]
-    { &["."] }
+    {
+        let mut dirs = Vec::new();
+        if let Some(d) = xdg_save_dir(
+            std::env::var("XDG_DATA_HOME").ok().as_deref(),
+            std::env::var("HOME").ok().as_deref()) {
+            dirs.push(d);
+        }
+        dirs.push(".".into());
+        dirs
+    }
 }
 // semua kandidat lokasi save, urutan prioritas; muat mencoba
 // semuanya (save bisa saja tertulis di folder cadangan), simpan
@@ -156,13 +183,13 @@ fn save_dirs() -> &'static [&'static str] {
 // (storage penuh/read-only), dan kegagalan simpan tidak boleh diam.
 pub(crate) fn save_candidates() -> Vec<std::path::PathBuf> {
     save_dirs().iter()
-        .map(|d| std::path::Path::new(d).join("muse_n_one_save.txt"))
+        .map(|d| d.join("muse_n_one_save.txt"))
         .collect()
 }
 pub(crate) fn save_path() -> Option<std::path::PathBuf> {
     save_dirs().iter().find_map(|d| {
         std::fs::create_dir_all(d).ok()
-            .map(|_| std::path::Path::new(d).join("muse_n_one_save.txt"))
+            .map(|_| d.join("muse_n_one_save.txt"))
     })
 }
 // tulis ke kandidat pertama yang berhasil; false = semua gagal
@@ -381,4 +408,18 @@ pub(crate) fn parse_tool(text: &str) -> [i32; 2] {
     let eq = if eq > 0 && tool_owned(mask as u8, eq as usize) {
         eq } else { 0 };
     [mask, eq]
+}
+
+// perahu tersimpan defensif: posisi di-clamp dunia, naik 0/1,
+// arah -100..100; rusak/hilang = nol (tambatan dermaga).
+pub(crate) fn parse_boat(text: &str) -> [i32; 5] {
+    let raw = text.lines().filter_map(|l| l.split_once('='))
+        .find(|(key, _)| *key == "boat").map(|(_, v)| v.trim());
+    let nums: Vec<i64> = raw.map_or(Vec::new(), |r| r.split(',')
+        .map(|v| v.trim().parse::<i64>().unwrap_or(0)).collect());
+    let g = |i: usize, lo: i64, hi: i64| nums.get(i).copied()
+        .unwrap_or(0).clamp(lo, hi) as i32;
+    [g(0, -16000, 16000), g(1, -16000, 16000),
+     if g(2, 0, 1) != 0 { 1 } else { 0 },
+     g(3, -100, 100), g(4, -100, 100)]
 }
