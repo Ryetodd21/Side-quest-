@@ -152,17 +152,54 @@ pub(crate) fn rep_price_note(rep: i32) -> &'static str {
     else { "harga warung normal" }
 }
 
+// alat gali (revisi HUD user): tombol Gali hanya muncul bila
+// pacul/sekop terpasang dari Tas. Beli sekali di warung, tidak
+// bisa dijual (tanpa arbitrase), harga ikut diskon reputasi
+// warung seperti makanan/bahan. equipped: 0 tanpa, 1 pacul,
+// 2 sekop; owned mask bit0 pacul, bit1 sekop (tersimpan).
+pub(crate) const HARGA_PACUL: i32 = 25;
+pub(crate) const HARGA_SEKOP: i32 = 40;
+pub(crate) const TOOLS: [&str; 3] = ["Tanpa Alat", "Pacul", "Sekop"];
+pub(crate) fn tool_owned(mask: u8, tool: usize) -> bool {
+    (1..=2).contains(&tool) && mask & (1u8 << (tool - 1)) != 0
+}
+// beli alat: Ok((koin, mask, equipped)) langsung terpasang;
+// sudah punya = Err jelas (pasang dari Tas, bukan beli lagi)
+pub(crate) fn tool_buy(koin: i32, mask: u8, tool: usize, rep: i32)
+    -> Result<(i32, u8, usize), &'static str> {
+    if !(1..=2).contains(&tool) { return Err("Alat itu tidak ada."); }
+    if tool_owned(mask, tool) {
+        return Err("Sudah punya alat itu. Pasang dari Tas.");
+    }
+    let harga = rep_price(
+        if tool == 1 { HARGA_PACUL } else { HARGA_SEKOP }, rep);
+    if koin < harga { return Err("Koinmu tidak cukup untuk alat itu."); }
+    Ok((koin - harga, mask | (1u8 << (tool - 1)), tool))
+}
+// tombol Gali tampil hanya bila alat terpasang (murni, dites)
+pub(crate) fn dig_visible(tool_equipped: usize) -> bool {
+    (1..=2).contains(&tool_equipped)
+}
+// Tas tidak bisa dibuka di tengah aksi tempur (ganti senjata
+// dibatasi ke Tas + panel pause; murni, dites)
+pub(crate) fn can_open_bag(slash: f32, dash_t: f32,
+                           blocking: bool, guard_break_t: f32) -> bool {
+    slash <= 0.0 && dash_t <= 0.0 && !blocking
+        && guard_break_t <= 0.0
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum ShopAction {
     BeliNasi, BeliIkanBakar, BeliBahan, BeliIkan, JualBahan, JualIkan,
-    OutfitMuse, OutfitHana,
+    OutfitMuse, OutfitHana, BeliPacul, BeliSekop,
 }
 impl ShopAction {
-    pub(crate) const ALL: [ShopAction; 8] = [
+    pub(crate) const ALL: [ShopAction; 10] = [
         ShopAction::BeliNasi, ShopAction::BeliIkanBakar,
         ShopAction::BeliBahan, ShopAction::BeliIkan,
         ShopAction::JualBahan, ShopAction::JualIkan,
         ShopAction::OutfitMuse, ShopAction::OutfitHana,
+        ShopAction::BeliPacul, ShopAction::BeliSekop,
     ];
     pub(crate) fn label(self) -> String {
         match self {
@@ -182,6 +219,10 @@ impl ShopAction {
                 "Pakaian Muse berikutnya".into(),
             ShopAction::OutfitHana =>
                 "Pakaian Hana berikutnya".into(),
+            ShopAction::BeliPacul =>
+                format!("Beli Pacul (alat gali) — {} koin", HARGA_PACUL),
+            ShopAction::BeliSekop =>
+                format!("Beli Sekop (alat gali) — {} koin", HARGA_SEKOP),
         }
     }
     // label baris toko + stok warung saat ini (game-ui-ux: stok
@@ -215,8 +256,9 @@ impl ShopAction {
             ShopAction::BeliIkanBakar => s.ikan_bakar,
             ShopAction::BeliBahan | ShopAction::JualBahan => s.bahan,
             ShopAction::BeliIkan | ShopAction::JualIkan => s.ikan,
-            // pakaian: label dinamis di main.rs (nama + harga/ganti)
-            ShopAction::OutfitMuse | ShopAction::OutfitHana =>
+            // pakaian/alat: label dinamis di main.rs (nama/harga)
+            ShopAction::OutfitMuse | ShopAction::OutfitHana
+            | ShopAction::BeliPacul | ShopAction::BeliSekop =>
                 return self.label(),
         };
         format!("{} - Stok {}", self.label(), stok)
@@ -283,6 +325,9 @@ pub(crate) fn shop_trade_rep(w: Wallet, stock: ShopStock,
     match a {
         ShopAction::OutfitMuse | ShopAction::OutfitHana => {
             return Err("Pakaian dipilih dari baris pakaian warung.");
+        }
+        ShopAction::BeliPacul | ShopAction::BeliSekop => {
+            return Err("Alat dipilih dari baris alat warung.");
         }
         ShopAction::BeliNasi | ShopAction::BeliIkanBakar => {
             let (harga, heal) = if a == ShopAction::BeliNasi {
@@ -575,11 +620,11 @@ pub(crate) struct Outfit {
 }
 pub(crate) const OUTFITS: [[Outfit; OUTFIT_COUNT]; 2] = [
     [ // Muse si Samurai
-        Outfit { name: "Samurai Biru", top: [0.16, 0.30, 0.72],
+        Outfit { name: "Samurai Biru", top: [0.14, 0.32, 0.78],
                  bottom: [0.13, 0.16, 0.34], accent: [0.85, 0.68, 0.25] },
-        Outfit { name: "Kimono Merah", top: [0.72, 0.16, 0.18],
+        Outfit { name: "Kimono Merah", top: [0.82, 0.20, 0.26],
                  bottom: [0.30, 0.12, 0.16], accent: [0.95, 0.85, 0.55] },
-        Outfit { name: "Petualang Hijau", top: [0.18, 0.48, 0.30],
+        Outfit { name: "Petualang Hijau", top: [0.16, 0.54, 0.34],
                  bottom: [0.42, 0.32, 0.20], accent: [0.90, 0.55, 0.25] },
         Outfit { name: "Hitam Emas", top: [0.10, 0.10, 0.14],
                  bottom: [0.16, 0.14, 0.20], accent: [1.05, 0.80, 0.30] },

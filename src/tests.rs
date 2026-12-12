@@ -77,7 +77,7 @@ fn save_roundtrip_korup_dan_versi_asing() {
         scale: 2, outfit_sel: [2, 3], outfit_owned: [0b0111, 0b1111],
         rep: vec![8, -3, 12], clock: 12345,
         social: vec![(2, 17, -1), (-3, 17, 16)],
-        vol: [80, 60, 100, 40, 1] };
+        vol: [80, 60, 100, 40, 1], tool: [3, 2] };
     assert_eq!(save_parse(&save_serialize(&d)), Some(d.clone()));
     // cerita tertunda tersimpan apa adanya (tutup aplikasi di tengah
     // cerita -> Lanjut masuk cerita lagi); save lama tanpa field
@@ -93,6 +93,14 @@ fn save_roundtrip_korup_dan_versi_asing() {
     let mut selesai = d.clone(); selesai.story = -1;
     assert_eq!(save_parse(&save_serialize(&selesai)).map(|x| x.story),
         Some(-1));
+    // alat gali: save lama tanpa tool = tanpa alat (Gali
+    // sembunyi), senjata lama tetap; korup di-clamp dan alat
+    // terpasang yang belum dimiliki diturunkan ke tanpa alat
+    assert_eq!(save_parse("version=1\nchapter=2\nweapon=2\n")
+        .map(|x| (x.tool, x.weapon)), Some(([0, 0], 2)));
+    assert_eq!(parse_tool("tool=99,99\n"), [3, 2]);
+    assert_eq!(parse_tool("tool=1,2\n"), [1, 0]);
+    assert_eq!(parse_tool("tool=rusak\n"), [0, 0]);
     assert_eq!(save_parse("bukan save sama sekali"), None);
     assert_eq!(save_parse("version=99\nchapter=1\n"), None); // versi baru ditolak
     assert_eq!(save_parse("version=1\nchapter=999\n"), None); // di luar rentang
@@ -638,18 +646,57 @@ fn buffer_skill_menutup_recovery_block_tapi_tidak_basi() {
 }
 
 #[test]
-fn layout_tombol_sama_dengan_rumus_lama_dan_kidal_cermin() {
+fn layout_tombol_remake_tidak_tumpang_tindih_dan_kidal_cermin() {
+    // remake Codixel + revisi HUD: tiga kolom jempol aksi,
+    // Serang terbesar di sudut, switch Karakter di bawah
+    // panel HP (kiri; kidal cermin ke kanan di bawah HP)
     let (btns, btn_r, joy, joy_r) = button_layout(900.0, 2.0, 10.0, 1.0, false);
-    assert_eq!(btns[2], (900.0 * 2.0 - 110.0 * 2.0, 10.0 + VIEW_H * 2.0 - 108.0 * 2.0)); // Serang
-    assert_eq!(btns[5].0, 900.0 * 2.0 - 365.0 * 2.0); // Parry kolom ketiga
-    assert_eq!(joy, vec2(132.0 * 2.0, 10.0 + VIEW_H * 2.0 - 132.0 * 2.0));
-    assert_eq!((btn_r[2], joy_r), (62.0, 160.0));
-    // Dash di atas Skill; tombol lama tidak bergeser
-    assert_eq!(btns[7], (900.0 * 2.0 - 365.0 * 2.0, 10.0 + VIEW_H * 2.0 - 336.0 * 2.0));
-    assert_eq!(btn_r[7], 46.0);
+    assert_eq!(btns[2], (900.0 * 2.0 - 92.0 * 2.0, 10.0 + VIEW_H * 2.0 - 96.0 * 2.0)); // Serang
+    assert_eq!(btns[5].0, 900.0 * 2.0 - 330.0 * 2.0); // Parry kolom ketiga
+    assert_eq!(joy, vec2(118.0 * 2.0, 10.0 + VIEW_H * 2.0 - 118.0 * 2.0));
+    assert_eq!((btn_r[2], joy_r), (60.0, 152.0));
+    assert_eq!(btns[7], (900.0 * 2.0 - 330.0 * 2.0, 10.0 + VIEW_H * 2.0 - 292.0 * 2.0)); // Dash
+    assert_eq!(btn_r[7], 42.0);
+    assert_eq!(btns[3], (58.0 * 2.0, 10.0 + 154.0 * 2.0)); // Karakter bawah HP
+    assert_eq!(btn_r[3], 42.0);
     let (mbtns, _, mjoy, _) = button_layout(900.0, 2.0, 10.0, 1.0, true);
     for i in 0..8 { assert_eq!(mbtns[i].0, 900.0 * 2.0 - btns[i].0); assert_eq!(mbtns[i].1, btns[i].1); }
     assert_eq!(mjoy.x, 900.0 * 2.0 - joy.x);
+    // semua aspek 4:3..20:9, kedua cermin: tombol di layar,
+    // tidak saling tumpang tindih, tidak menyentuh joystick;
+    // aksi di bawah tumpukan info (140), Karakter di bawah
+    // panel HP (102) pada semua ukuran tombol
+    for view_w in [640.0f32, 853.0, 960.0, 1067.0] {
+        for mirror in [false, true] {
+            let (b, r, j, jr) = button_layout(view_w, 1.0, 0.0, 1.0, mirror);
+            // switch Karakter radius tetap: di bawah HP dan
+            // bebas joystick juga pada tombol Besar
+            let (bb, br, bj, bjr) =
+                button_layout(view_w, 1.0, 0.0, 1.18, mirror);
+            assert!(bb[3].1 - br[3] >= 102.0);
+            let dj = ((bb[3].0 - bj.x).powi(2)
+                      + (bb[3].1 - bj.y).powi(2)).sqrt();
+            assert!(dj >= br[3] + bjr, "Karakter vs joystick Besar");
+            for i in 0..8 {
+                assert!(b[i].0 - r[i] >= 0.0 && b[i].0 + r[i] <= view_w,
+                        "tombol {i} keluar layar {view_w} mirror={mirror}");
+                let top_min = if i == 3 { 102.0 } else { 140.0 };
+                assert!(b[i].1 - r[i] >= top_min && b[i].1 + r[i] <= VIEW_H,
+                        "tombol {i} menyentuh HUD/bawah {view_w}");
+                let dj = ((b[i].0 - j.x).powi(2)
+                          + (b[i].1 - j.y).powi(2)).sqrt();
+                assert!(dj >= r[i] + jr, "tombol {i} menabrak joystick");
+                for k in i + 1..8 {
+                    let dd = ((b[i].0 - b[k].0).powi(2)
+                              + (b[i].1 - b[k].1).powi(2)).sqrt();
+                    assert!(dd >= r[i] + r[k],
+                            "tombol {i}/{k} tumpang tindih {view_w}");
+                }
+            }
+            assert!(j.x - jr >= 0.0 && j.x + jr <= view_w
+                    && j.y + jr <= VIEW_H, "joystick keluar layar");
+        }
+    }
 }
 
 #[test]
@@ -2018,29 +2065,58 @@ fn shader_fog_color0_dinormalisasi_dan_hud_tidak_tumpang_tindih() {
     assert!(FRAG.contains("uniform sampler2D Texture"));
     assert!(!FRAG.contains("wpos"),
             "fog per-vertex, bukan varying posisi mediump");
-    // HUD: pill baris kedua tidak menimpa panel hero (kiri,
-    // y 10..102) maupun panel bab (kanan, y 10..50) di aspek
-    // HP 4:3..20:9 (view_w logis 640..1067 pada s=1)
-    let pill_w = [132.0, 150.0, 60.0, 114.0, 69.0];
+    // HUD revisi: pojok atas [Peta, Pengaturan] berlawanan
+    // panel HP, panel Pengaturan/Tas muat layar + baris tidak
+    // tumpang tindih, di aspek HP 4:3..20:9 kedua cermin
     for view_w in [640.0f32, 853.0, 960.0, 1067.0] {
-        let (pills, pill_y, pill_h) =
-            pill_layout(view_w, 1.0, 0.0, pill_w);
-        assert!(pill_y >= 102.0, "pill di bawah panel hero");
-        assert!(pill_y + pill_h <= 480.0);
-        for (x, w) in pills {
-            assert!(x >= 0.0 && x + w <= view_w,
-                    "pill dalam layar {view_w}: {x}+{w}");
-        }
-        // panel bab kanan selebar teks ~430 tidak disentuh pill
-        let chapter = (view_w - 430.0 - 46.0, 10.0, 466.0, 40.0);
-        for (x, w) in pills {
-            let overlap = x < chapter.0 + chapter.2
-                && x + w > chapter.0
-                && pill_y < chapter.1 + chapter.3
-                && pill_y + pill_h > chapter.1;
-            assert!(!overlap, "pill vs panel bab di {view_w}");
+        for mirror in [false, true] {
+            let top = top_corner_layout(view_w, 1.0, 0.0, mirror);
+            for r in top {
+                assert!(r.0 >= 0.0 && r.0 + r.2 <= view_w
+                        && r.1 >= 0.0 && r.1 + r.3 <= 102.0,
+                        "pojok dalam layar {view_w} mirror={mirror}");
+            }
+            // pojok tidak menimpa panel HP (330 lebar sisi HP)
+            let hp = if mirror { (view_w - 340.0, 10.0, 330.0, 92.0) }
+                     else { (10.0, 10.0, 330.0, 92.0) };
+            for r in top {
+                let overlap = r.0 < hp.0 + hp.2 && r.0 + r.2 > hp.0
+                    && r.1 < hp.1 + hp.3 && r.1 + r.3 > hp.1;
+                assert!(!overlap, "pojok vs panel HP {view_w}");
+            }
+            let set = settings_layout(view_w, 1.0, 0.0);
+            assert!(set.panel.0 >= 0.0
+                    && set.panel.0 + set.panel.2 <= view_w
+                    && set.panel.1 + set.panel.3 <= VIEW_H,
+                    "panel Pengaturan muat {view_w}");
+            for i in 0..4 {
+                let r = set.rows[i];
+                assert!(r.0 >= set.panel.0
+                        && r.0 + r.2 <= set.panel.0 + set.panel.2
+                        && r.1 + r.3 <= set.panel.1 + set.panel.3);
+                if i > 0 {
+                    assert!(r.1 >= set.rows[i - 1].1
+                            + set.rows[i - 1].3);
+                }
+            }
+            let bag = bag_layout(view_w, 1.0, 0.0);
+            assert!(bag.panel.0 >= 0.0
+                    && bag.panel.0 + bag.panel.2 <= view_w
+                    && bag.panel.1 + bag.panel.3 <= VIEW_H,
+                    "panel Tas muat {view_w}");
+            for i in 0..8 {
+                let r = bag.rows[i];
+                assert!(r.0 >= bag.panel.0
+                        && r.0 + r.2 <= bag.panel.0 + bag.panel.2
+                        && r.1 + r.3 <= bag.panel.1 + bag.panel.3);
+                if i > 0 {
+                    assert!(r.1 >= bag.rows[i - 1].1
+                            + bag.rows[i - 1].3);
+                }
+            }
         }
     }
+
 }
 
 #[test]
@@ -2303,12 +2379,12 @@ fn audio_hd_stereo_harga_reputasi_identitas_dan_overlay() {
             "corak desa harus terbaca");
     let d = npc_style_v(2, 3, 3);
     assert_eq!(d.hat, 1, "penjaga masjid tetap peci");
-    // overlay performa tidak menimpa pill/HUD di aspek HP
+    // overlay performa di bawah switch karakter, aspek HP
     for view_w in [640.0f32, 853.0, 960.0, 1067.0] {
         for mirror in [false, true] {
             let (px, py, pw, ph) = perf_rect(view_w, 1.0, 0.0, mirror);
             assert!(px >= 0.0 && px + pw <= view_w && py + ph <= 480.0);
-            assert!(py > 112.0 + 36.0, "di bawah baris pill");
+            assert!(py >= 196.0, "di bawah switch karakter");
         }
     }
     // chunk terpadat: bangun mesh worst-case terukur (host)
@@ -2711,4 +2787,106 @@ fn suara_rekaman_asli_terembed_valid() {
     // indeks tak dikenal tetap senyap pendek
     assert!(real_sfx(999).is_none());
     assert!(load_bytes(999).len() < 44 + 1000);
+}
+
+#[test]
+fn tas_alat_gali_dan_batasan_ganti_senjata() {
+    // Gali hanya muncul bila pacul/sekop terpasang
+    assert!(!dig_visible(0));
+    assert!(dig_visible(1) && dig_visible(2));
+    assert!(!dig_visible(3));
+    // beli alat sekali di warung: harga dasar + reputasi,
+    // langsung terpasang, beli ulang ditolak, koin kurang aman
+    assert_eq!(tool_buy(100, 0, 1, 0), Ok((100 - HARGA_PACUL, 1, 1)));
+    assert_eq!(tool_buy(100, 1, 2, 0), Ok((100 - HARGA_SEKOP, 3, 2)));
+    assert!(tool_buy(100, 1, 1, 0).is_err(), "sudah punya pacul");
+    assert!(tool_buy(HARGA_PACUL - 1, 0, 1, 0).is_err());
+    assert_eq!(tool_buy(100, 0, 1, 8).map(|x| x.0),
+               Ok(100 - rep_price(HARGA_PACUL, 8)));
+    assert!(tool_buy(100, 0, 3, 0).is_err());
+    assert!(tool_owned(0b01, 1) && !tool_owned(0b01, 2));
+    assert!(tool_owned(0b10, 2) && !tool_owned(0b10, 1));
+    // Tas tidak bisa dibuka di tengah aksi tempur; panel pause
+    // adalah satu-satunya jalur ganti senjata/alat
+    assert!(can_open_bag(0.0, 0.0, false, 0.0));
+    assert!(!can_open_bag(0.1, 0.0, false, 0.0), "tebasan");
+    assert!(!can_open_bag(0.0, 0.1, false, 0.0), "dash");
+    assert!(!can_open_bag(0.0, 0.0, true, 0.0), "block");
+    assert!(!can_open_bag(0.0, 0.0, false, 0.5), "guard break");
+    // warung menjual kedua alat (10 baris), label harga terbaca
+    assert_eq!(ShopAction::ALL.len(), 10);
+    assert!(ShopAction::BeliPacul.label().contains("Pacul"));
+    assert!(ShopAction::BeliSekop.label().contains("Sekop"));
+}
+
+#[test]
+fn environment_codixel_angin_air_daun_malam_dan_cap() {
+    // angin murni terbatas + gust benar-benar bervariasi
+    let mut lo = 1.0f32; let mut hi = 0.0f32;
+    for i in 0..2000 {
+        let g = wind_gust(i as f32 * 0.37);
+        assert!((0.0..=1.0).contains(&g));
+        lo = lo.min(g); hi = hi.max(g);
+    }
+    assert!(hi - lo > 0.5, "gust bervariasi {lo}..{hi}");
+    // fase air deterministik + bergerak
+    assert_eq!(water_phase(3.0, 5, 7), water_phase(3.0, 5, 7));
+    assert_ne!(water_phase(3.0, 5, 7), water_phase(4.0, 5, 7));
+    assert!((0.0..1.0).contains(&water_phase(9.9, -3, 40)));
+    // daun jatuh: mulai kanopi, berakhir tanah, drift angin
+    let (x0, y0, _) = leaf_fall(0.0, 42, 0.0);
+    let (x1, y1, _) = leaf_fall(1.0, 42, 1.0);
+    assert!(y0 > 5.0 && y1 < 0.3, "turun {y0}->{y1}");
+    assert!(x1 > x0 + 2.0, "drift gust {x0}->{x1}");
+    // langit + gelap malam koheren jam
+    assert_eq!(night_alpha(12.0), 0.0);
+    assert!(night_alpha(18.5) > 0.1 && night_alpha(18.5) < 0.42);
+    assert_eq!(night_alpha(23.0), 0.42);
+    assert!(sky_of_hour(12.0).b > sky_of_hour(23.0).b);
+    assert!(sky_of_hour(18.0).r > sky_of_hour(12.0).r,
+            "senja lebih jingga");
+    // cap partikel environment + sel atlas efek ada
+    assert!(ENV_PARTICLE_CAP <= 500);
+    assert_eq!(TX_CELLS, 80);
+    assert!(cell_has_alpha(TX_FLAME) && cell_has_alpha(TX_LEAF)
+            && cell_has_alpha(TX_SMOKE) && cell_has_alpha(TX_EMBER));
+    assert!(!cell_has_alpha(TX_BANNER) && !cell_has_alpha(TX_WORN));
+}
+
+#[test]
+fn bangunan_gunung_codixel_punggungan_dan_band_tebing() {
+    // band sel muka gunung menurut ketinggian (profil Codixel)
+    assert_eq!(cliff_cell(6.0, false), TX_PEAK);
+    assert_eq!(cliff_cell(4.0, false), TX_CLIFF);
+    assert_eq!(cliff_cell(2.5, false), TX_CLIFF_VEG);
+    assert_eq!(cliff_cell(1.2, true), TX_SCREE);
+    assert_eq!(cliff_cell(1.2, false), TX_CLIFF_VEG);
+    // punggungan kontinu: tile batu bertetangga tidak melompat
+    // acak (hash per tile lama = AI slop), tapi puncak-pelana
+    // tetap bervariasi nyata di massa gunung timur
+    let w = generate(DEFAULT_SEED);
+    let (mut max_jump, mut lo, mut hi) = (0.0f32, 99.0f32, 0.0f32);
+    for ty in -500..500 {
+        for tx in -500..499 {
+            if w.tile(tx, ty) != TK_ROCK { continue; }
+            let h = rock_height(&w, tx, ty);
+            lo = lo.min(h); hi = hi.max(h);
+            if w.tile(tx + 1, ty) == TK_ROCK {
+                max_jump = max_jump
+                    .max((h - rock_height(&w, tx + 1, ty)).abs());
+            }
+            // tinggi terkuantisasi teras 0,45 m disengaja
+            assert!((h / 0.45 - (h / 0.45).round()).abs() < 0.01);
+        }
+    }
+    assert!(max_jump <= 1.36, // 3 teras = tebing danau disengaja
+        "punggungan kontinu, lompat maks {max_jump:.2} m");
+    assert!(hi > 6.0 && hi - lo > 4.0,
+        "puncak {hi:.1} pelana/kaki {lo:.1} bervariasi");
+    // desain bangunan hadir: papan + cerobong terdistribusi
+    let plank = w.buildings.iter()
+        .filter(|b| b.kind == TK_HOUSE
+            && (hash2(b.x * 7 + 3, b.y * 11 + 5) >> 8) % 4 == 3)
+        .count();
+    assert!(plank > 100, "rumah papan hadir: {plank}");
 }

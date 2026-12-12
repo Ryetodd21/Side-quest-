@@ -219,14 +219,48 @@ fn edge_strips(b: &mut B, w: &PcgWorld, tx: i32, ty: i32) {
 }
 // tinggi gunung voxel: biome + massa tetangga batu (punggung
 // gunung menjulang, singkapan tunggal rendah). Murni/dites.
+// noise lattice halus deterministik: nilai hash di grid kasar
+// diinterpolasi smoothstep -> punggungan kontinu dengan
+// puncak dan pelana, bukan tinggi acak per tile (AI slop).
+fn lattice(tx: i32, ty: i32, scale: i32) -> f32 {
+    let (gx, gy) = (tx.div_euclid(scale), ty.div_euclid(scale));
+    let (fx, fy) = ((tx.rem_euclid(scale)) as f32 / scale as f32,
+                    (ty.rem_euclid(scale)) as f32 / scale as f32);
+    let sm = |t: f32| t * t * (3.0 - 2.0 * t);
+    let v = |x: i32, y: i32| (hash2(x * 31 + scale, y * 17 - scale)
+        % 1000) as f32 / 1000.0;
+    let (a, b, c, d) = (v(gx, gy), v(gx + 1, gy),
+                        v(gx, gy + 1), v(gx + 1, gy + 1));
+    a + (b - a) * sm(fx) + (c - a) * sm(fy)
+        + (a - b - c + d) * sm(fx) * sm(fy)
+}
 pub(crate) fn rock_height(w: &PcgWorld, tx: i32, ty: i32) -> f32 {
     let biome = w.biome_at(tx, ty);
     let mass = [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1),
                 (1, 1), (-1, 1), (1, -1)].iter()
         .filter(|&&(dx, dy)| w.tile(tx + dx, ty + dy) == TK_ROCK)
         .count() as f32;
-    let base = match biome { 3 => 3.4, 4 => 2.2, _ => 1.1 };
-    base + mass * 0.55 + (hash2(tx, ty) % 3) as f32 * 0.4
+    // dua oktaf: massa punggungan 30 m + detail lereng 9 m;
+    // kuadrat menajamkan puncak, pelana tetap rendah
+    let ridge = lattice(tx, ty, 30);
+    let detail = lattice(tx, ty, 9);
+    // biome = pengali massa, bukan tangga base: batas biome
+    // tidak melompat (punggungan kontinu dites)
+    let (base, mul) = match biome {
+        3 => (1.5, 1.3), 4 => (1.2, 1.12), _ => (0.8, 0.85),
+    };
+    let h = base + (ridge * ridge * 5.2 + detail * 0.7) * mul
+        + mass * 0.18;
+    // teras voxel disengaja: langkah 0,45 m, bukan noise halus
+    (h / 0.45).round() * 0.45
+}
+// sel muka gunung menurut ketinggian: puncak terang, tebing
+// strata, band vegetasi, scree kaki (preview profil Codixel)
+pub(crate) fn cliff_cell(hgt: f32, edge: bool) -> usize {
+    if hgt > 5.4 { TX_PEAK }
+    else if hgt > 3.4 { TX_CLIFF }
+    else if hgt > 1.9 { TX_CLIFF_VEG }
+    else if edge { TX_SCREE } else { TX_CLIFF_VEG }
 }
 
 // ---- spesies pohon (aset alam bervariasi, aturan geografi):
@@ -433,10 +467,15 @@ fn building(b: &mut B, bd: &Building, is_shop: bool) {
     let (x1, z1) = (x0 + bd.w as f32, z0 + bd.h as f32);
     let v = bd.variant as usize;
     let gudang = bd.kind == TK_HOUSE && v >= 10;
+    // desain fasad Codixel: plester/bata/papan panggung adalah
+    // desain beda (preview bangunan-gunung), bukan recolor kotak
+    let design = (hash2(bd.x * 7 + 3, bd.y * 11 + 5) >> 8) % 4;
+    let plank = bd.kind == TK_HOUSE && !gudang && design == 3;
     let wall = match bd.kind {
         TK_LANDMARK => TX_WALL_MOSQUE,
         TK_CAMPUS => TX_WALL_CAMPUS,
         _ if gudang => TX_WOOD,
+        _ if plank => TX_WALL_PLANK,
         _ => [TX_WALL_CREAM, TX_WALL_WHITE, TX_WALL_BLUE,
               TX_WALL_GREEN, TX_WALL_BRICK][v % 5],
     };
@@ -464,6 +503,35 @@ fn building(b: &mut B, bd: &Building, is_shop: bool) {
         b.quad([vec3(sx, 0.38, z1 + 0.01), vec3(sx + 1.0, 0.38, z1 + 0.01),
                 vec3(sx + 1.0, wh, z1 + 0.01), vec3(sx, wh, z1 + 0.01)],
                wall, shade(WHITE, 0.94));
+    }
+    // tiang sudut kayu + balok lis atas: rangka terbaca, dinding
+    // tidak lagi bidang kotak polos (desain fasad Codixel)
+    if bd.kind == TK_HOUSE && !gudang {
+        for (px, pz) in [(x0, z1), (x1 - 0.18, z1),
+                         (x0, z0), (x1 - 0.18, z0)] {
+            b.cube(px, 0.0, pz, px + 0.18, wh, pz + 0.18,
+                   TX_WOOD, shade(WHITE, 0.92));
+        }
+        b.cube(x0 - 0.05, wh - 0.22, z1 - 0.02, x1 + 0.05, wh,
+               z1 + 0.10, TX_WOOD, shade(WHITE, 0.96));
+        // jendela sisi timur/barat: dinding samping tidak kosong
+        for (sx, flip) in [(x1 + 0.02, 1.0f32), (x0 - 0.02, -1.0)] {
+            let czm = (z0 + z1) / 2.0;
+            let p = [vec3(sx, wh * 0.42, czm - 0.45 * flip),
+                     vec3(sx, wh * 0.42, czm + 0.45 * flip),
+                     vec3(sx, wh * 0.42 + 1.05, czm + 0.45 * flip),
+                     vec3(sx, wh * 0.42 + 1.05, czm - 0.45 * flip)];
+            b.quad(p, TX_WINDOW_SHUTTER, shade(WHITE, 0.9));
+        }
+        // cerobong bata sebagian rumah + tutup batu
+        if design == 1 {
+            let (chx, chz) = (x1 - 1.1, (z0 + z1) / 2.0);
+            b.cube(chx, wh, chz - 0.3, chx + 0.6, wh + bd.roof_h + 0.55,
+                   chz + 0.3, TX_WALL_BRICK, WHITE);
+            b.cube(chx - 0.08, wh + bd.roof_h + 0.55, chz - 0.38,
+                   chx + 0.68, wh + bd.roof_h + 0.72, chz + 0.38,
+                   TX_STONE, WHITE);
+        }
     }
     // lis trim bawah atap + bayangan kontak halaman
     if bd.kind == TK_HOUSE && !gudang {
@@ -513,11 +581,16 @@ fn building(b: &mut B, bd: &Building, is_shop: bool) {
                     / (cols - 1).max(1) as f32;
                 if rf < 0.5 && (wx - dcx).abs() < 0.95 { continue; }
                 let wy = wh * rf;
+                let wcell = match bd.kind {
+                    TK_LANDMARK => TX_WINDOW_ARCH,
+                    TK_CAMPUS => TX_WINDOW,
+                    _ => TX_WINDOW_SHUTTER,
+                };
                 b.quad([vec3(wx - 0.44, wy - 0.55, z1 + 0.025),
                         vec3(wx + 0.44, wy - 0.55, z1 + 0.025),
                         vec3(wx + 0.44, wy + 0.55, z1 + 0.025),
                         vec3(wx - 0.44, wy + 0.55, z1 + 0.025)],
-                       TX_WINDOW, WHITE);
+                       wcell, WHITE);
             }
         }
     }
@@ -576,6 +649,19 @@ fn building(b: &mut B, bd: &Building, is_shop: bool) {
         b.quad([vec3(dcx - 1.6, 2.15, z1 + 1.05), vec3(dcx + 1.6, 2.15, z1 + 1.05),
                 vec3(dcx + 1.6, 2.62, z1), vec3(dcx - 1.6, 2.62, z1)],
                TX_AWNING, WHITE);
+        // papan nama warung di atas tenda + tepi gerigi
+        b.quad([vec3(dcx - 1.15, 2.66, z1 + 0.06),
+                vec3(dcx + 1.15, 2.66, z1 + 0.06),
+                vec3(dcx + 1.15, 3.24, z1 + 0.06),
+                vec3(dcx - 1.15, 3.24, z1 + 0.06)],
+               TX_SIGN, WHITE);
+        for i in 0..8 {
+            let sx = dcx - 1.6 + i as f32 * 0.4;
+            b.tri([vec3(sx, 2.15, z1 + 1.05),
+                   vec3(sx + 0.4, 2.15, z1 + 1.05),
+                   vec3(sx + 0.2, 1.94, z1 + 1.05)],
+                  TX_AWNING, WHITE);
+        }
         for (ox, oz) in [(1.15, 0.55), (1.15, 1.25), (-1.75, 0.55)] {
             b.cube(dcx + ox, 0.0, z1 + oz, dcx + ox + 0.62, 0.62,
                    z1 + oz + 0.62, TX_WOOD, WHITE);
@@ -606,6 +692,14 @@ fn building(b: &mut B, bd: &Building, is_shop: bool) {
             let mh = wh + 3.7;
             b.cube(mx, 0.0, z1 - 0.95, mx + 0.9, mh, z1 - 0.05,
                    TX_WALL_MOSQUE, WHITE);
+            // balkon menara + jendela lengkung menara
+            b.cube(mx - 0.22, mh - 1.15, z1 - 1.17, mx + 1.12,
+                   mh - 0.92, z1 + 0.17, TX_DOME, dome);
+            b.quad([vec3(mx + 0.22, mh - 2.5, z1 - 0.03),
+                    vec3(mx + 0.68, mh - 2.5, z1 - 0.03),
+                    vec3(mx + 0.68, mh - 1.35, z1 - 0.03),
+                    vec3(mx + 0.22, mh - 1.35, z1 - 0.03)],
+                   TX_WINDOW_ARCH, WHITE);
             for i in 0..3 {
                 let f = i as f32;
                 b.cube(mx - 0.18 + f * 0.18, mh + f * 0.42,
@@ -632,7 +726,7 @@ fn building(b: &mut B, bd: &Building, is_shop: bool) {
                     vec3(dcx + 1.5, wh + 0.02, z1 + 0.32),
                     vec3(dcx + 1.5, wh + bd.roof_h - 0.04, z1 + 0.32),
                     vec3(dcx - 1.5, wh + bd.roof_h - 0.04, z1 + 0.32)],
-                   TX_WALL_WHITE, WHITE);
+                   TX_SIGN, WHITE);
         }
         _ => {
             let shape = if gudang { 0 } else { v / 4 };
@@ -669,9 +763,21 @@ fn building(b: &mut B, bd: &Building, is_shop: bool) {
                     b.tri([vec3(x1 + ov, wh, z0 - ov), vec3(x1 + ov, wh, z1 + ov),
                            vec3(x1 + ov, peak, cz)], wall, shade(WHITE, 0.86));
                 }
-                // bubungan
+                // bubungan + fascia eave selatan (bayangan lis)
                 b.cube(rx0 - 0.1, peak - 0.06, cz - 0.16, rx1 + 0.1,
-                       peak + 0.12, cz + 0.16, roof_cell, shade(WHITE, 0.82));
+                       peak + 0.12, cz + 0.16, roof_cell, shade(WHITE, 1.05));
+                b.cube(x0 - ov, wh - 0.16, z1 + ov - 0.06,
+                       x1 + ov, wh + 0.02, z1 + ov + 0.04,
+                       TX_WOOD, shade(WHITE, 0.72));
+                // ventilasi gable di segitiga ujung barat
+                if shape == 0 {
+                    let gx = x0 - ov - 0.02;
+                    b.quad([vec3(gx, wh + 0.18, cz + 0.42),
+                            vec3(gx, wh + 0.18, cz - 0.42),
+                            vec3(gx, peak - 0.22, cz - 0.42),
+                            vec3(gx, peak - 0.22, cz + 0.42)],
+                           TX_GABLE, shade(WHITE, 0.92));
+                }
             }
         }
     }
@@ -757,19 +863,24 @@ pub(crate) struct PersonStyle {
     pub(crate) skin: Color, pub(crate) hair: Color,
     pub(crate) top: Color, pub(crate) bottom: Color,
     pub(crate) accent: Color, pub(crate) skirt: bool,
-    pub(crate) hat: u8, // 0 rambut, 1 peci, 2 topi cap, 3 kerudung, 4 topknot, 5 pita miko
+    pub(crate) hat: u8, // 0 rambut, 1 peci, 2 cap, 3 kerudung, 4 topknot+hachimaki, 5 pita miko, 6 jerami lebar
     pub(crate) long_hair: bool,
+    pub(crate) beard: bool, pub(crate) apron: bool,
+    pub(crate) face: u8, // 0 pria, 1 perempuan, 2 tua
+    pub(crate) basket: bool,
 }
 fn col(c: [f32; 3]) -> Color { Color::new(c[0], c[1], c[2], 1.0) }
 pub(crate) fn hero_style(hero: usize, outfit: usize) -> PersonStyle {
     let o = OUTFITS[hero.min(1)][outfit.min(OUTFIT_COUNT - 1)];
     PersonStyle {
-        skin: Color::new(0.96, 0.76, 0.60, 1.0),
-        hair: if hero == 0 { Color::new(0.16, 0.12, 0.20, 1.0) }
-              else { Color::new(0.35, 0.16, 0.12, 1.0) },
+        skin: Color::new(0.95, 0.72, 0.54, 1.0),
+        hair: if hero == 0 { Color::new(0.15, 0.12, 0.24, 1.0) }
+              else { Color::new(0.38, 0.18, 0.13, 1.0) },
         top: col(o.top), bottom: col(o.bottom), accent: col(o.accent),
         skirt: hero == 1, hat: if hero == 0 { 4 } else { 5 },
-        long_hair: hero == 1,
+        long_hair: hero == 1, beard: false, apron: false,
+        face: if hero == 1 { 1 } else { 0 },
+        basket: false,
     }
 }
 // pakaian warga varian peran/desa: petani hijau-cokelat topi cap,
@@ -784,13 +895,15 @@ pub(crate) fn npc_style(variant: usize, role: usize) -> PersonStyle {
 // dan luar ruangan selalu berpakaian sama; desa berbeda terbaca.
 pub(crate) fn npc_style_v(variant: usize, role: usize, node: usize)
     -> PersonStyle {
+    // palet peran hue-shift Codixel: gelap condong sejuk,
+    // aksen hangat; satu keluarga dengan preview karakter
     let palettes: [([f32; 3], [f32; 3], [f32; 3]); 6] = [
-        ([0.35, 0.55, 0.30], [0.45, 0.35, 0.22], [0.85, 0.65, 0.30]),
-        ([0.25, 0.45, 0.75], [0.20, 0.28, 0.50], [0.95, 0.80, 0.40]),
-        ([0.85, 0.82, 0.75], [0.30, 0.30, 0.38], [0.60, 0.25, 0.30]),
-        ([0.95, 0.94, 0.90], [0.35, 0.45, 0.40], [0.20, 0.55, 0.45]),
-        ([0.20, 0.35, 0.70], [0.25, 0.28, 0.45], [0.95, 0.85, 0.45]),
-        ([0.75, 0.45, 0.25], [0.40, 0.30, 0.22], [0.90, 0.85, 0.70]),
+        ([0.30, 0.58, 0.28], [0.48, 0.36, 0.20], [0.92, 0.66, 0.26]),
+        ([0.20, 0.48, 0.78], [0.16, 0.26, 0.52], [0.98, 0.80, 0.36]),
+        ([0.88, 0.84, 0.76], [0.28, 0.30, 0.42], [0.72, 0.24, 0.30]),
+        ([0.96, 0.95, 0.90], [0.30, 0.48, 0.40], [0.16, 0.60, 0.46]),
+        ([0.18, 0.34, 0.74], [0.22, 0.28, 0.48], [0.98, 0.84, 0.40]),
+        ([0.78, 0.44, 0.22], [0.42, 0.30, 0.20], [0.85, 0.24, 0.28]),
     ];
     let (top, bottom, accent) = palettes[role % 6];
     let shift = [1.0f32, 0.82, 1.18, 0.92, 1.08, 0.75][variant % 6];
@@ -806,16 +919,42 @@ pub(crate) fn npc_style_v(variant: usize, role: usize, node: usize)
     let tint = |c: [f32; 3]| Color::new(c[0] * shift, c[1] * shift,
                                          c[2] * shift, 1.0);
     let (top, accent) = (mix(top, 0.30), mix(accent, 0.45));
+    let skin_t = [1.0f32, 0.88, 1.06, 0.94, 1.10, 0.82][variant % 6];
     PersonStyle {
-        skin: Color::new(0.92, 0.70, 0.54, 1.0),
-        hair: Color::new(0.14, 0.11, 0.10, 1.0),
+        skin: Color::new(0.94 * skin_t, 0.70 * skin_t,
+                         0.52 * skin_t, 1.0),
+        hair: Color::new(0.15, 0.11, 0.13, 1.0),
         top: tint(top), bottom: tint(bottom), accent: tint(accent),
         skirt: variant % 3 == 1,
         hat: match role % 6 {
-            3 => 1, 0 => 2, _ if variant % 3 == 1 => 3, _ => 0,
+            3 => 1, 0 => 6, 1 => 2,
+            _ if variant % 3 == 1 => 3, _ => 0,
         },
         long_hair: variant % 3 == 1,
+        beard: false, apron: role % 6 == 5, basket: false,
+        face: if variant % 3 == 1 { 1 } else { 0 },
     }
+}
+// NPC hub bernama: identitas tetap dari preview Codixel --
+// Kakek Gen janggut abu + tongkat, Ibu Sari kerudung + keranjang,
+// Pak Bimo topi jerami lebar + baju hijau.
+pub(crate) fn hub_style(i: usize) -> PersonStyle {
+    let mut st = npc_style(i + 1, [2usize, 1, 0][i % 3]);
+    match i % 3 {
+        0 => { st.beard = true; st.hat = 0; st.face = 2;
+               st.hair = Color::new(0.78, 0.80, 0.84, 1.0);
+               st.top = Color::new(0.42, 0.62, 0.52, 1.0);
+               st.accent = Color::new(0.92, 0.70, 0.30, 1.0); }
+        1 => { st.hat = 3; st.skirt = true; st.basket = true; st.face = 1;
+               st.long_hair = false;
+               st.top = Color::new(0.52, 0.36, 0.78, 1.0);
+               st.bottom = Color::new(0.40, 0.26, 0.66, 1.0);
+               st.accent = Color::new(0.20, 0.78, 0.72, 1.0); }
+        _ => { st.hat = 6;
+               st.top = Color::new(0.46, 0.70, 0.26, 1.0);
+               st.accent = Color::new(0.85, 0.42, 0.20, 1.0); }
+    }
+    st
 }
 #[derive(Clone, Copy)]
 pub(crate) struct PersonPose {
@@ -932,13 +1071,36 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
               corner(0.38 * s, 0.30 * s, 0.38 * s + bob * s),
               corner(0.38 * s, -0.30 * s, 0.38 * s + bob * s),
               corner(-0.38 * s, -0.30 * s, 0.38 * s + bob * s)],
-             TX_WALL_WHITE, a(style.bottom));
+             TX_SKIRT, a(style.bottom));
+        // lis bawah rok aksen + lipatan depan gelap
+        obox(bt, base, side, d, 0.39 * s, 0.31 * s,
+             0.38 * s + bob * s, 0.47 * s + bob * s,
+             TX_WALL_WHITE, a(style.accent));
     }
     // badan + sabuk aksen; muka depan pola kerah pixel (TX_CLOTH
     // di-tint warna pakaian: kerah V + lipatan terbaca)
-    obox(bt, base, side, d, 0.27 * s, 0.17 * s,
-         0.80 * s + bob * s, 1.34 * s + bob * s,
-         TX_WALL_WHITE, a(style.top));
+    // torso bertaper bahu lebar -> pinggang sempit + leher
+    obox(bt, base, side, d, 0.10 * s, 0.09 * s,
+         1.30 * s + bob * s, 1.42 * s + bob * s,
+         TX_SKIN, a(style.skin));
+    {
+        let c = |ss: f32, ff: f32, y: f32| vec3(
+            base.x + side.x * ss + d.x * ff, y,
+            base.z + side.y * ss + d.y * ff);
+        box8(bt,
+             [c(-0.30*s,0.18*s,1.36*s+bob*s), c(0.30*s,0.18*s,1.36*s+bob*s),
+              c(0.30*s,-0.18*s,1.36*s+bob*s), c(-0.30*s,-0.18*s,1.36*s+bob*s)],
+             [c(-0.23*s,0.15*s,0.80*s+bob*s), c(0.23*s,0.15*s,0.80*s+bob*s),
+              c(0.23*s,-0.15*s,0.80*s+bob*s), c(-0.23*s,-0.15*s,0.80*s+bob*s)],
+             TX_WALL_WHITE, a(style.top));
+        // punggung baju authored + simpul obi belakang
+        let bk = |ss: f32, y: f32| vec3(
+            base.x + side.x * ss - d.x * 0.185 * s, y,
+            base.z + side.y * ss - d.y * 0.185 * s);
+        bt.quad([bk(0.27*s,0.80*s+bob*s), bk(-0.27*s,0.80*s+bob*s),
+                 bk(-0.27*s,1.34*s+bob*s), bk(0.27*s,1.34*s+bob*s)],
+                TX_CLOTH_BACK, a(style.top));
+    }
     {
         let f = |ss: f32, y: f32| vec3(
             base.x + side.x * ss + d.x * 0.185 * s, y,
@@ -952,6 +1114,20 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
     obox(bt, base, side, d, 0.29 * s, 0.19 * s,
          0.96 * s + bob * s, 1.08 * s + bob * s,
          TX_WALL_WHITE, a(style.accent));
+    // simpul obi depan + ekor pita kecil (siluet Codixel)
+    cube_at(bt, base + vec3(d.x * 0.22 * s, 1.02 * s + bob * s,
+                            d.y * 0.22 * s),
+            0.15 * s, TX_GOLDTRIM, a(style.accent));
+    if style.apron { // celemek pedagang: bidang depan + saku
+        let f = |ss: f32, y: f32| vec3(
+            base.x + side.x * ss + d.x * 0.20 * s, y,
+            base.z + side.y * ss + d.y * 0.20 * s);
+        bt.quad([f(-0.21 * s, 0.62 * s + bob * s),
+                 f(0.21 * s, 0.62 * s + bob * s),
+                 f(0.21 * s, 1.24 * s + bob * s),
+                 f(-0.21 * s, 1.24 * s + bob * s)],
+                TX_APRON, a(WHITE));
+    }
     // lengan: kiri ayun lawan kaki; kanan pose aksi/kerja
     let work_ang = match pose.work {
         1 => -0.9 + (pose.time * 3.2).sin() * 0.75, // mencangkul
@@ -987,6 +1163,9 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
                              side.y * sgn * 0.34 * s);
         let hand = limb(bt, sh, side, d, ang, 0.62 * s, 0.17 * s,
                         TX_WALL_WHITE, a(style.top));
+        // manset aksen di pergelangan + tangan kulit
+        cube_at(bt, hand + vec3(0.0, 0.07 * s, 0.0), 0.19 * s,
+                TX_WALL_WHITE, a(style.accent));
         cube_at(bt, hand, 0.16 * s, TX_WALL_WHITE, a(style.skin));
     }
     // alat kerja di tangan kanan (cangkul/pancing/buku/sapu)
@@ -1014,8 +1193,11 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
     let head_c = base + vec3(d.x * lean * 0.12 * s, 0.0,
                              d.y * lean * 0.12 * s);
     obox(bt, head_c, side, d, 0.23 * s, 0.21 * s,
-         1.34 * s + bob * s, 1.74 * s + bob * s,
-         TX_WALL_WHITE, a(style.skin));
+         1.46 * s + bob * s, 1.74 * s + bob * s,
+         TX_SKIN, a(style.skin));
+    obox(bt, head_c, side, d, 0.18 * s, 0.18 * s,
+         1.34 * s + bob * s, 1.48 * s + bob * s,
+         TX_SKIN, a(style.skin));
     // wajah pixel utuh di muka depan (mata/alis/blush/mulut
     // cluster TX_FACE): identitas anime terbaca di zoom HP,
     // menggantikan kubus mata polos
@@ -1027,20 +1209,59 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
                  f(0.23 * s, 1.34 * s + bob * s),
                  f(0.23 * s, 1.74 * s + bob * s),
                  f(-0.23 * s, 1.74 * s + bob * s)],
-                TX_FACE, a(WHITE));
+                [TX_FACE, TX_FACE_F, TX_FACE_OLD]
+                    [style.face.min(2) as usize], a(WHITE));
     }
     // rambut atas + belakang
+    let hair_tex = if style.face == 1 { TX_HAIR_BROWN }
+                   else { TX_HAIR_DARK };
     obox(bt, head_c, side, d, 0.25 * s, 0.23 * s,
          1.64 * s + bob * s, 1.80 * s + bob * s,
-         TX_WALL_WHITE, a(style.hair));
+         hair_tex, a(WHITE));
     let back = head_c - vec3(d.x * 0.16 * s, 0.0, d.y * 0.16 * s);
     obox(bt, back, side, d, 0.24 * s, 0.09 * s,
          if style.long_hair { 0.95 * s } else { 1.38 * s } + bob * s,
-         1.72 * s + bob * s, TX_WALL_WHITE, a(style.hair));
+         1.72 * s + bob * s, hair_tex, a(WHITE));
+    // jambang depan tipis (bingkai wajah Codixel)
+    if style.hat != 3 {
+        for sgn in [-1.0f32, 1.0] {
+            let lock = head_c + vec3(
+                side.x * sgn * 0.24 * s + d.x * 0.14 * s, 0.0,
+                side.y * sgn * 0.24 * s + d.y * 0.14 * s);
+            obox(bt, lock, side, d, 0.045 * s, 0.07 * s,
+                 (if style.long_hair { 1.05 } else { 1.30 }) * s
+                     + bob * s,
+                 1.70 * s + bob * s, TX_WALL_WHITE, a(style.hair));
+        }
+    }
+    if style.beard { // janggut abu trapesium muka depan
+        let f = |ss: f32, y: f32| vec3(
+            head_c.x + side.x * ss + d.x * 0.24 * s, y,
+            head_c.z + side.y * ss + d.y * 0.24 * s);
+        bt.quad([f(-0.16 * s, 1.02 * s + bob * s),
+                 f(0.16 * s, 1.02 * s + bob * s),
+                 f(0.21 * s, 1.46 * s + bob * s),
+                 f(-0.21 * s, 1.46 * s + bob * s)],
+                TX_BEARD, a(WHITE));
+    }
+    if style.basket { // keranjang anyaman di sisi kiri + sayur
+        let bk = base + vec3(-side.x * 0.46 * s, 0.0,
+                             -side.y * 0.46 * s);
+        obox(bt, bk, side, d, 0.17 * s, 0.15 * s,
+             0.52 * s + bob * s, 0.86 * s + bob * s,
+             TX_STRAW, a(Color::new(1.15, 0.95, 0.70, 1.0)));
+        cube_at(bt, bk + vec3(0.0, 0.92 * s + bob * s, 0.0),
+                0.20 * s, TX_BUSH, a(WHITE));
+    }
     match style.hat {
-        1 => obox(bt, head_c, side, d, 0.24 * s, 0.22 * s,
-                  1.72 * s + bob * s, 1.88 * s + bob * s,
-                  TX_WALL_WHITE, a(Color::new(0.12, 0.12, 0.16, 1.0))),
+        1 => { // peci hitam + band emas bawah
+            obox(bt, head_c, side, d, 0.24 * s, 0.22 * s,
+                 1.70 * s + bob * s, 1.88 * s + bob * s,
+                 TX_WALL_WHITE, a(Color::new(0.12, 0.12, 0.16, 1.0)));
+            obox(bt, head_c, side, d, 0.245 * s, 0.225 * s,
+                 1.70 * s + bob * s, 1.75 * s + bob * s,
+                 TX_GOLDTRIM, a(WHITE));
+        }
         2 => { // topi cap petani + lidah depan
             obox(bt, head_c, side, d, 0.26 * s, 0.24 * s,
                  1.70 * s + bob * s, 1.84 * s + bob * s,
@@ -1048,6 +1269,17 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
             let brim = head_c + vec3(d.x * 0.30 * s, 0.0, d.y * 0.30 * s);
             obox(bt, brim, side, d, 0.20 * s, 0.14 * s,
                  1.66 * s + bob * s, 1.72 * s + bob * s,
+                 TX_WALL_WHITE, a(style.accent));
+        }
+        6 => { // topi jerami lebar anyaman + pita aksen
+            obox(bt, head_c, side, d, 0.42 * s, 0.40 * s,
+                 1.68 * s + bob * s, 1.74 * s + bob * s,
+                 TX_STRAW, a(WHITE));
+            obox(bt, head_c, side, d, 0.24 * s, 0.22 * s,
+                 1.74 * s + bob * s, 1.88 * s + bob * s,
+                 TX_STRAW, a(Color::new(1.05, 1.0, 0.9, 1.0)));
+            obox(bt, head_c, side, d, 0.25 * s, 0.23 * s,
+                 1.74 * s + bob * s, 1.79 * s + bob * s,
                  TX_WALL_WHITE, a(style.accent));
         }
         3 => { // kerudung: selubung kepala + bahu warna aksen
@@ -1068,16 +1300,48 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
                         a(Color::new(0.08, 0.07, 0.10, 1.0)));
             }
         }
-        4 => cube_at(bt, head_c + vec3(0.0, 1.83 * s, 0.0),
-                     0.13 * s, TX_WALL_WHITE, a(style.hair)), // topknot samurai
-        5 => { // pita miko merah besar
+        4 => { // topknot tegak + hachimaki merah + ekor belakang
+            cube_at(bt, head_c + vec3(0.0, 1.84 * s, 0.0),
+                    0.13 * s, TX_WALL_WHITE, a(style.hair));
+            obox(bt, head_c, side, d, 0.255 * s, 0.235 * s,
+                 1.66 * s + bob * s, 1.74 * s + bob * s,
+                 TX_WALL_WHITE, a(Color::new(0.85, 0.20, 0.26, 1.0)));
+            cube_at(bt, head_c + vec3(d.x * 0.25 * s,
+                                      1.70 * s + bob * s,
+                                      d.y * 0.25 * s),
+                    0.09 * s, TX_WALL_WHITE, a(WHITE));
             for sgn in [-1.0f32, 1.0] {
-                let bow = head_c + vec3(side.x * sgn * 0.20 * s,
-                                        1.82 * s,
-                                        side.y * sgn * 0.20 * s);
-                cube_at(bt, bow, 0.17 * s, TX_WALL_WHITE,
-                        a(Color::new(0.85, 0.20, 0.28, 1.0)));
+                let tail = head_c + vec3(
+                    side.x * sgn * 0.10 * s - d.x * 0.26 * s, 0.0,
+                    side.y * sgn * 0.10 * s - d.y * 0.26 * s);
+                obox(bt, tail, side, d, 0.04 * s, 0.03 * s,
+                     1.34 * s + bob * s, 1.68 * s + bob * s,
+                     TX_WALL_WHITE,
+                     a(Color::new(0.72, 0.16, 0.22, 1.0)));
             }
+        }
+        5 => { // pita miko besar: loop + simpul + ekor menjuntai
+            for sgn in [-1.0f32, 1.0] {
+                let bow = head_c + vec3(side.x * sgn * 0.21 * s,
+                                        1.82 * s,
+                                        side.y * sgn * 0.21 * s);
+                cube_at(bt, bow, 0.19 * s, TX_WALL_WHITE,
+                        a(Color::new(0.88, 0.20, 0.30, 1.0)));
+                cube_at(bt, bow + vec3(side.x * sgn * 0.10 * s,
+                                       0.02 * s,
+                                       side.y * sgn * 0.10 * s),
+                        0.12 * s, TX_WALL_WHITE,
+                        a(Color::new(0.98, 0.38, 0.42, 1.0)));
+                let tail = head_c + vec3(
+                    side.x * sgn * 0.27 * s - d.x * 0.10 * s, 0.0,
+                    side.y * sgn * 0.27 * s - d.y * 0.10 * s);
+                obox(bt, tail, side, d, 0.05 * s, 0.04 * s,
+                     1.38 * s + bob * s, 1.78 * s + bob * s,
+                     TX_WALL_WHITE,
+                     a(Color::new(0.78, 0.16, 0.26, 1.0)));
+            }
+            cube_at(bt, head_c + vec3(0.0, 1.82 * s, 0.0), 0.13 * s,
+                    TX_GOLDTRIM, a(WHITE));
         }
         _ => {}
     }
@@ -1151,6 +1415,31 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                                TX_WOOD, WHITE);
                     } else {
                         b.top(tx, ty, 0.02, TX_ASPHALT, WHITE);
+                        // marka tengah putus-putus disengaja:
+                        // hanya ruas lurus (tetangga jalan dua
+                        // sisi), pola 2 nyala 2 mati
+                        let ew = w.tile(tx - 1, ty) == TK_ROAD
+                            && w.tile(tx + 1, ty) == TK_ROAD
+                            && w.tile(tx, ty - 1) != TK_ROAD;
+                        let ns = w.tile(tx, ty - 1) == TK_ROAD
+                            && w.tile(tx, ty + 1) == TK_ROAD
+                            && w.tile(tx - 1, ty) != TK_ROAD;
+                        if ew && tx.rem_euclid(4) < 2 {
+                            b.quad([vec3(tx as f32 + 0.08, 0.035, ty as f32 + 0.56),
+                                    vec3(tx as f32 + 0.92, 0.035, ty as f32 + 0.56),
+                                    vec3(tx as f32 + 0.92, 0.035, ty as f32 + 0.44),
+                                    vec3(tx as f32 + 0.08, 0.035, ty as f32 + 0.44)],
+                                   TX_WALL_WHITE,
+                                   Color::new(1.35, 1.3, 1.1, 1.0));
+                        }
+                        if ns && ty.rem_euclid(4) < 2 {
+                            b.quad([vec3(tx as f32 + 0.44, 0.035, ty as f32 + 0.92),
+                                    vec3(tx as f32 + 0.56, 0.035, ty as f32 + 0.92),
+                                    vec3(tx as f32 + 0.56, 0.035, ty as f32 + 0.08),
+                                    vec3(tx as f32 + 0.44, 0.035, ty as f32 + 0.08)],
+                                   TX_WALL_WHITE,
+                                   Color::new(1.35, 1.3, 1.1, 1.0));
+                        }
                         // lampu jalan tepi aspal (prop visual saja)
                         if hash2(tx, ty) % 47 == 0 {
                             lamp(&mut b, tx as f32 + 0.15, ty as f32 + 0.15);
@@ -1158,13 +1447,21 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                     }
                 }
                 TK_PATH => {
-                    b.top(tx, ty, 0.015, TX_DIRT, WHITE);
+                    // jalur desa: tanah aus berselang pola
+                    b.top(tx, ty, 0.015,
+                          if hash2(tx, ty) % 3 == 0 { TX_WORN }
+                          else { TX_DIRT }, WHITE);
                     prop_path(&mut b, tx, ty);
                 }
                 TK_PLAZA => {
-                    b.top(tx, ty, 0.02, TX_PLAZA,
-                        if ((tx >> 2) + (ty >> 2)) % 2 == 0 { WHITE }
-                        else { shade(WHITE, 0.92) });
+                    // pelataran kota/kampus: paving krem vs
+                    // paving batu desa blok 4 m, aus di tengah
+                    // keramaian (hash) -- pola disengaja
+                    let cell = if hash2(tx, ty) % 17 == 0 { TX_WORN }
+                        else if ((tx >> 2) + (ty >> 2)) % 2 == 0 {
+                            TX_PLAZA
+                        } else { TX_STONEPATH };
+                    b.top(tx, ty, 0.02, cell, WHITE);
                     prop_plaza(&mut b, tx, ty);
                 }
                 TK_FIELD => {
@@ -1196,13 +1493,32 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                     let mist = if biome == 3 {
                         Color::new(1.14, 1.18, 1.24, 1.0)
                     } else { WHITE };
+                    let edge = side(0, 1) || side(1, 0) || side(-1, 0);
+                    let face = cliff_cell(hgt, edge);
+                    let top = if hgt > 5.4 { TX_PEAK }
+                        else if hgt > 2.6 { TX_ROCK }
+                        else { TX_GRASS_DARK };
                     b.bx_faces(tx as f32, -0.2, ty as f32,
                                tx as f32 + 1.0, hgt, ty as f32 + 1.0,
-                               [TX_ROCK, TX_CLIFF, TX_CLIFF,
-                                TX_CLIFF, TX_CLIFF, TX_CLIFF],
+                               [top, face, face, face, face, face],
                                mist,
                                [true, side(0, 1), side(0, -1),
                                 side(1, 0), side(-1, 0)]);
+                    // pinus siluet di bahu vegetasi (landmark)
+                    if (2.0..3.6).contains(&hgt)
+                        && hash2(tx, ty) % 11 == 0 {
+                        let (cx, cz) = (tx as f32 + 0.5, ty as f32 + 0.5);
+                        b.cube(cx - 0.09, hgt, cz - 0.09, cx + 0.09,
+                               hgt + 0.8, cz + 0.09, TX_WOOD, WHITE);
+                        for i in 0..3 {
+                            let f = i as f32;
+                            let wdt = 0.62 - f * 0.17;
+                            b.cube(cx - wdt, hgt + 0.55 + f * 0.5,
+                                   cz - wdt, cx + wdt,
+                                   hgt + 1.05 + f * 0.5, cz + wdt,
+                                   TX_PINE_LEAF, mist);
+                        }
+                    }
                     // air terjun: muka selatan tebing berbatasan
                     // air -> kolom garis air + buih di kaki
                     if w.tile(tx, ty + 1) == TK_WATER && hgt > 1.6 {
@@ -1260,7 +1576,13 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                         b.top(tx, ty, -0.34, TX_DIRT,
                               Color::new(0.45, 0.36, 0.28, 1.0));
                     } else {
-                        b.top(tx, ty, 0.0, gcell, gtint);
+                        // tanah aus depan pintu rumah (sisi
+                        // selatan bangunan): jejak kaki warga
+                        if w.tile(tx, ty - 1) == TK_HOUSE {
+                            b.top(tx, ty, 0.012, TX_WORN, WHITE);
+                        } else {
+                            b.top(tx, ty, 0.0, gcell, gtint);
+                        }
                         edge_strips(&mut b, w, tx, ty);
                         // scatter pixel padat bervariasi (sprite
                         // silang 8 vertex): rumpun, semak, bunga,
@@ -1484,11 +1806,29 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
             let bd = rot2(d, ang);
             let lift = if atk >= 0.0 || skill >= 0.0 { 0.10 } else { -0.30 };
             let tip = hand + vec3(bd.x * 0.85, lift, bd.y * 0.85);
-            beam_cubes(bt, hand - vec3(bd.x * 0.17, 0.0, bd.y * 0.17),
-                       hand, 0.09, TX_WOOD, dark);
-            cube_at(bt, hand, 0.15, TX_ACCENT_MAROON,
-                    Color::new(1.5, 1.15, 0.45, 1.0)); // tsuba emas
-            beam_cubes(bt, hand, tip, 0.085, TX_WALL_WHITE, steel);
+            // gagang lilitan berlian merah-hitam + tsuba silang emas
+            beam_cubes(bt, hand - vec3(bd.x * 0.20, 0.0, bd.y * 0.20),
+                       hand, 0.095, TX_WOOD, dark);
+            for k in 1..4 {
+                let gp = hand - vec3(bd.x * 0.05 * k as f32, 0.0,
+                                     bd.y * 0.05 * k as f32);
+                cube_at(bt, gp, 0.075, TX_ACCENT_MAROON,
+                        Color::new(1.7, 0.45, 0.45, 1.0));
+            }
+            cube_at(bt, hand, 0.17, TX_GOLDTRIM, WHITE);
+            cube_at(bt, hand + vec3(-bd.y * 0.13, 0.0, bd.x * 0.13),
+                    0.10, TX_GOLDTRIM, WHITE);
+            cube_at(bt, hand + vec3(bd.y * 0.13, 0.0, -bd.x * 0.13),
+                    0.10, TX_GOLDTRIM, WHITE);
+            // bilah melengkung 3 segmen + tepi hamon putih
+            let mid1 = hand + vec3(bd.x * 0.34, lift * 0.4 + 0.05,
+                                   bd.y * 0.34);
+            let mid2 = hand + vec3(bd.x * 0.62, lift * 0.8 + 0.06,
+                                   bd.y * 0.62);
+            beam_cubes(bt, hand, mid1, 0.085, TX_BLADE, steel);
+            beam_cubes(bt, mid1, mid2, 0.078, TX_BLADE, steel);
+            beam_cubes(bt, mid2, tip, 0.062, TX_BLADE,
+                       Color::new(1.6, 1.68, 1.85, 1.0));
         }
         1 => { // tombak: poros panjang, tusukan memanjang ke depan
             let ext = if skill >= 0.0 { 1.1 }
@@ -1499,9 +1839,25 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
             let tip = hand + vec3(d.x * (1.12 + ext), 0.10, d.y * (1.12 + ext));
             beam_cubes(bt, back, tip, 0.085, TX_WOOD,
                        Color::new(0.95, 0.72, 0.48, 1.0));
-            cube_at(bt, tip, 0.16, TX_WALL_WHITE, steel);
-            cube_at(bt, tip + vec3(d.x * 0.14, 0.01, d.y * 0.14),
-                    0.10, TX_WALL_WHITE, steel);
+            // mata daun lebar bersegmen + garis tengah putih
+            cube_at(bt, tip, 0.19, TX_BLADE, steel);
+            cube_at(bt, tip + vec3(d.x * 0.16, 0.01, d.y * 0.16),
+                    0.13, TX_BLADE, Color::new(1.6, 1.68, 1.85, 1.0));
+            cube_at(bt, tip + vec3(d.x * 0.30, 0.01, d.y * 0.30),
+                    0.08, TX_WALL_WHITE, Color::new(1.9, 1.95, 2.05, 1.0));
+            // rumbai merah di pangkal mata + cincin emas gagang
+            let base_p = tip - vec3(d.x * 0.22, 0.0, d.y * 0.22);
+            cube_at(bt, base_p, 0.14, TX_GOLDTRIM, WHITE);
+            for k in -1..=1 {
+                beam_cubes(bt, base_p,
+                           base_p + vec3(-d.x * 0.16
+                                         - d.y * 0.09 * k as f32,
+                                         -0.24,
+                                         -d.y * 0.16
+                                         + d.x * 0.09 * k as f32),
+                           0.05, TX_ACCENT_MAROON,
+                           Color::new(1.8, 0.42, 0.42, 1.0));
+            }
         }
         2 => { // busur vertikal + tali + anak panah saat menarik
             let pull = (bow_draw / 0.55).clamp(0.0, 1.0) * 0.34;
@@ -1520,6 +1876,13 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
                 }
                 prev = Some(p);
             }
+            // ujung recurve + lilitan grip merah
+            for e in ends {
+                cube_at(bt, e + vec3(d.x * 0.10, 0.0, d.y * 0.10),
+                        0.09, TX_WOOD, Color::new(1.05, 0.72, 0.42, 1.0));
+            }
+            cube_at(bt, c + vec3(d.x * 0.24, 0.0, d.y * 0.24), 0.13,
+                    TX_ACCENT_MAROON, Color::new(1.6, 0.42, 0.42, 1.0));
             let nock = c - vec3(d.x * (0.10 + pull), 0.0, d.y * (0.10 + pull));
             beam_cubes(bt, ends[0], nock, 0.035, TX_WALL_WHITE, WHITE);
             beam_cubes(bt, nock, ends[1], 0.035, TX_WALL_WHITE, WHITE);
@@ -1527,9 +1890,13 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
                 let tip = c + vec3(d.x * 0.78, 0.0, d.y * 0.78);
                 beam_cubes(bt, nock, tip, 0.05, TX_WOOD,
                            Color::new(1.1, 0.85, 0.55, 1.0));
-                cube_at(bt, tip, 0.11, TX_WALL_WHITE, steel);
-                cube_at(bt, nock, 0.13, TX_ACCENT_MAROON,
-                        Color::new(1.6, 0.45, 0.45, 1.0)); // bulu panah
+                cube_at(bt, tip, 0.11, TX_BLADE, steel);
+                // bulu panah dua sirip merah-putih
+                cube_at(bt, nock + vec3(0.0, 0.09, 0.0), 0.11,
+                        TX_ACCENT_MAROON,
+                        Color::new(1.7, 0.45, 0.45, 1.0));
+                cube_at(bt, nock - vec3(0.0, 0.09, 0.0), 0.11,
+                        TX_WALL_WHITE, Color::new(1.9, 1.9, 1.9, 1.0));
             }
         }
         _ => { // tongkat + orb sihir berdenyut di ujung
@@ -1538,10 +1905,27 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
                        TX_WOOD, Color::new(0.75, 0.52, 0.34, 1.0));
             let pulse = 1.0 + (time * 5.0).sin() * 0.14
                 + if skill >= 0.0 { 0.55 } else if atk >= 0.0 { 0.30 } else { 0.0 };
-            cube_at(bt, top + vec3(0.0, 0.16, 0.0), 0.27 * pulse,
-                    TX_ACCENT_MAROON, Color::new(1.45, 0.75, 2.1, 1.0));
-            cube_at(bt, top + vec3(0.0, 0.16, 0.0), 0.14 * pulse,
-                    TX_WALL_WHITE, Color::new(1.8, 1.6, 2.2, 1.0));
+            // orb permata faset + cincin emas + lonceng + streamer
+            cube_at(bt, top + vec3(0.0, 0.18, 0.0), 0.30 * pulse,
+                    TX_GEM, Color::new(1.35, 1.05, 1.75, 1.0));
+            cube_at(bt, top + vec3(-0.07, 0.27, 0.07), 0.11 * pulse,
+                    TX_WALL_WHITE, Color::new(2.0, 1.9, 2.2, 1.0));
+            ring_cubes(bt, pos + dir * (0.44 * T), 1.86, 0.24, 0.055,
+                       TX_GOLDTRIM, WHITE);
+            for sgn in [-1.0f32, 1.0] {
+                cube_at(bt, top + vec3(-d.y * sgn * 0.20, -0.02,
+                                       d.x * sgn * 0.20),
+                        0.11, TX_GOLDTRIM, WHITE); // lonceng
+                beam_cubes(bt,
+                           top + vec3(-d.y * sgn * 0.10, -0.04,
+                                      d.x * sgn * 0.10),
+                           top + vec3(-d.y * sgn * 0.24
+                                      - d.x * 0.10, -0.46,
+                                      d.x * sgn * 0.24
+                                      - d.y * 0.10),
+                           0.055, TX_WALL_WHITE,
+                           Color::new(1.85, 1.85, 1.85, 1.0));
+            }
             if skill >= 0.0 { // cincin orb saat petir dipanggil
                 ring_cubes(bt, pos, 1.85, 0.55, 0.08, TX_ACCENT_TEAL,
                            Color::new(1.2, 1.7, 2.2, 1.0));
@@ -1697,6 +2081,454 @@ pub(crate) fn interior_mesh(interior: &Interior, shop: bool) -> MeshData {
 
 // gambar dunia 3D + entitas dasar; HUD/dialog digambar pemanggil
 // sesudahnya sebagai overlay 2D (tidak berubah)
+// ---- lapisan alam & desa hidup (Codixel environment) ----
+// Efek deterministik dari hash tile + waktu: tanpa state
+// partikel tersimpan, tanpa alokasi per frame, cap keras
+// ENV_PARTICLE_CAP. Skala jarak: hanya radius pandang kamera.
+// Api/air/angin/tanah/listrik/daun jatuh/asap/kunang/burung.
+pub(crate) const ENV_PARTICLE_CAP: usize = 420;
+const ENV_RADIUS: i32 = 30; // meter dari fokus
+
+// embusan angin 0..1 murni (seam dites): dua sinus tak
+// seirama, gust sesekali, tidak pernah negatif/lebih 1
+pub(crate) fn wind_gust(t: f32) -> f32 {
+    (0.45 + 0.30 * (t * 0.35).sin() + 0.25 * (t * 0.13 + 1.7).sin())
+        .clamp(0.0, 1.0)
+}
+// fase gerak air 0..1 murni dari waktu + offset tile
+pub(crate) fn water_phase(t: f32, tx: i32, ty: i32) -> f32 {
+    (t * 0.22 + (hash2(tx, ty) % 97) as f32 / 97.0).fract()
+}
+// posisi daun jatuh murni: siklus turun dari kanopi, drift
+// angin + goyang; k 0..1 = progres siklus
+pub(crate) fn leaf_fall(k: f32, seed: u32, gust: f32) -> (f32, f32, f32) {
+    let ph = (seed % 628) as f32 / 100.0;
+    let x = gust * k * 3.2 + (k * 9.0 + ph).sin() * 0.45;
+    let z = (k * 7.0 + ph * 1.3).cos() * 0.4;
+    let y = 5.2 * (1.0 - k) + 0.15;
+    (x, y, z)
+}
+// langit per jam dunia: fajar jingga, siang biru, senja
+// oranye, malam biru tua (koheren clock content.rs)
+pub(crate) fn sky_of_hour(hour: f32) -> Color {
+    let day = SKY;
+    let night = Color::new(0.05, 0.08, 0.20, 1.0);
+    let dusk = Color::new(0.96, 0.55, 0.34, 1.0);
+    let mix = |a: Color, b: Color, k: f32| Color::new(
+        a.r + (b.r - a.r) * k, a.g + (b.g - a.g) * k,
+        a.b + (b.b - a.b) * k, 1.0);
+    if (7.0..17.0).contains(&hour) { day }
+    else if (17.0..19.0).contains(&hour) {
+        mix(day, dusk, (hour - 17.0) / 2.0)
+    } else if (19.0..20.5).contains(&hour) {
+        mix(dusk, night, (hour - 19.0) / 1.5)
+    } else if (4.5..6.0).contains(&hour) {
+        mix(night, dusk, (hour - 4.5) / 1.5)
+    } else if (6.0..7.0).contains(&hour) {
+        mix(dusk, day, hour - 6.0)
+    } else { night }
+}
+// gelap overlay malam 0..0.42 murni dari jam
+pub(crate) fn night_alpha(hour: f32) -> f32 {
+    if (7.0..17.5).contains(&hour) { 0.0 }
+    else if (17.5..19.5).contains(&hour) { (hour - 17.5) * 0.21 }
+    else if (4.5..7.0).contains(&hour) { (7.0 - hour) * 0.168 }
+    else { 0.42 }
+}
+
+fn glow_quad(b: &mut B, cx: f32, y: f32, cz: f32, r: f32,
+             tint: Color) {
+    b.quad([vec3(cx - r, y, cz + r), vec3(cx + r, y, cz + r),
+            vec3(cx + r, y, cz - r), vec3(cx - r, y, cz - r)],
+           TX_EMBER, tint);
+}
+// api unggun/lentera: silang api berdenyut + bara naik +
+// pijar tanah; skala s, intensitas malam menguatkan pijar
+fn flame_fx(b: &mut B, x: f32, y: f32, z: f32, s: f32, t: f32,
+            seed: u32, night: f32, n: &mut usize) {
+    let flick = 0.9 + 0.18 * (t * 11.0 + seed as f32).sin()
+        + 0.08 * (t * 23.0).sin();
+    b.cross(x, y, z, 0.62 * s * flick, 0.85 * s * flick, TX_FLAME,
+            Color::new(2.2, 1.7, 1.1, 1.0));
+    glow_quad(b, x, y + 0.03, z, 1.15 * s,
+              Color::new(1.9, 1.05, 0.35, 0.30 + night * 0.55));
+    for k in 0..3 {
+        if *n >= ENV_PARTICLE_CAP { return; }
+        let cyc = (t * (0.35 + k as f32 * 0.11)
+                   + (seed % 50) as f32 / 50.0 + k as f32 * 0.37)
+            .fract();
+        let ex = x + (cyc * 7.0 + k as f32 * 2.1).sin() * 0.16 * s
+            + wind_gust(t) * cyc * 0.5;
+        cube_at(b, vec3(ex, y + 0.5 * s + cyc * 1.3 * s, z),
+                0.045, TX_EMBER, Color::new(2.4, 1.5, 0.6, 1.0));
+        *n += 1;
+    }
+}
+// asap cerobong/dapur: gumpal naik membesar drift angin
+fn smoke_fx(b: &mut B, x: f32, y: f32, z: f32, t: f32,
+            seed: u32, n: &mut usize) {
+    for k in 0..3 {
+        if *n >= ENV_PARTICLE_CAP { return; }
+        let cyc = (t * 0.16 + (seed % 40) as f32 / 40.0
+                   + k as f32 / 3.0).fract();
+        let sx = x + wind_gust(t) * cyc * 2.2
+            + (cyc * 5.0 + k as f32).sin() * 0.2;
+        let w = 0.45 + cyc * 1.15;
+        b.cross(sx, y + cyc * 2.6, z, w, w * 0.8, TX_SMOKE,
+                Color::new(1.0, 1.0, 1.05, 0.55 * (1.0 - cyc) + 0.12));
+        *n += 1;
+    }
+}
+
+fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
+    let t = fr.time;
+    let hour = clock_hour(g.world.clock);
+    let night = night_alpha(hour) / 0.42;
+    let gust = wind_gust(t);
+    let mut n = 0usize; // partikel terhitung vs cap
+    let (fx, fz) = (focus.x as i32, focus.z as i32);
+    // ---- pindai tile sekitar: daun jatuh, air bergerak,
+    // buih tepi, air terjun, asap rumah, jemuran, sumur ----
+    with_world(|w| {
+        for ty in fz - ENV_RADIUS..=fz + ENV_RADIUS {
+            for tx in fx - ENV_RADIUS..=fx + ENV_RADIUS {
+                if n >= ENV_PARTICLE_CAP { return; }
+                let d2 = (tx - fx).pow(2) + (ty - fz).pow(2);
+                if d2 > ENV_RADIUS * ENV_RADIUS { continue; }
+                let h = hash2(tx, ty);
+                match w.tile(tx, ty) {
+                    TK_TREE => {
+                        // 1 dari 5 pohon menjatuhkan daun:
+                        // warna spesies, drift gust
+                        if h % 5 != 0 { continue; }
+                        let sp = tree_species(w, tx, ty);
+                        let tint = match sp {
+                            SP_BAMBOO => Color::new(1.15, 1.5, 0.8, 1.0),
+                            SP_TEAK => Color::new(1.7, 1.25, 0.55, 1.0),
+                            SP_PINE => Color::new(0.6, 1.05, 0.7, 1.0),
+                            SP_MANGO => Color::new(1.0, 1.45, 0.7, 1.0),
+                            _ => Color::new(0.95, 1.4, 0.75, 1.0),
+                        };
+                        let cyc = (t * 0.11
+                                   + (h % 89) as f32 / 89.0).fract();
+                        let (lx, ly, lz) = leaf_fall(cyc, h, gust);
+                        b.cross(tx as f32 + 0.5 + lx, ly,
+                                ty as f32 + 0.5 + lz,
+                                0.34, 0.34, TX_LEAF, tint);
+                        n += 1;
+                        // bambu bergoyang: daun ekstra saat gust
+                        if sp == SP_BAMBOO && gust > 0.72 && h % 2 == 0 {
+                            let c2 = (t * 0.17 + 0.4).fract();
+                            let (lx, ly, lz) = leaf_fall(c2, h ^ 7, gust);
+                            b.cross(tx as f32 + 0.5 + lx, ly + 1.5,
+                                    ty as f32 + 0.5 + lz,
+                                    0.3, 0.3, TX_LEAF, tint);
+                            n += 1;
+                        }
+                    }
+                    TK_WATER => {
+                        // garis arus bergerak searah +x (sungai)
+                        // + riak kolam; buih di tepi darat
+                        if h % 3 == 0 {
+                            let ph = water_phase(t, tx, ty);
+                            let sx = tx as f32 + ph;
+                            b.quad([vec3(sx, -0.16, ty as f32 + 0.72),
+                                    vec3(sx + 0.55, -0.16, ty as f32 + 0.72),
+                                    vec3(sx + 0.55, -0.16, ty as f32 + 0.5),
+                                    vec3(sx, -0.16, ty as f32 + 0.5)],
+                                   TX_WATER,
+                                   Color::new(1.5, 2.0, 2.3, 0.85));
+                            n += 1;
+                        }
+                        if w.tile(tx, ty + 1) != TK_WATER
+                            && (t * 1.6 + tx as f32).sin() > 0.25 {
+                            b.quad([vec3(tx as f32, -0.14, ty as f32 + 1.0),
+                                    vec3(tx as f32 + 1.0, -0.14, ty as f32 + 1.0),
+                                    vec3(tx as f32 + 1.0, -0.14, ty as f32 + 0.82),
+                                    vec3(tx as f32, -0.14, ty as f32 + 0.82)],
+                                   TX_WALL_WHITE,
+                                   Color::new(1.6, 1.9, 2.0, 0.8));
+                            n += 1;
+                        }
+                        // riak cincin kolam sesekali
+                        if h % 61 == 0 {
+                            let ph = (t * 0.4 + (h % 31) as f32 / 31.0)
+                                .fract();
+                            ring_cubes(b, vec2((tx as f32 + 0.5) * T,
+                                               (ty as f32 + 0.5) * T),
+                                       -0.13, 0.25 + ph * 1.1, 0.045,
+                                       TX_WATER,
+                                       Color::new(1.4, 1.9, 2.2,
+                                                  1.0 - ph));
+                            n += 8;
+                        }
+                    }
+                    TK_ROCK => {
+                        // air terjun: garis jatuh + buih kaki
+                        let rh = rock_height(w, tx, ty);
+                        if rh > 1.6 && w.tile(tx, ty + 1) == TK_WATER {
+                            let ph = (t * 0.9 + tx as f32 * 0.37).fract();
+                            let y0 = rh - ph * (rh + 0.2);
+                            b.quad([vec3(tx as f32 + 0.15, y0, ty as f32 + 1.02),
+                                    vec3(tx as f32 + 0.85, y0, ty as f32 + 1.02),
+                                    vec3(tx as f32 + 0.85, y0 + 0.7, ty as f32 + 1.02),
+                                    vec3(tx as f32 + 0.15, y0 + 0.7, ty as f32 + 1.02)],
+                                   TX_FALLS,
+                                   Color::new(1.5, 1.9, 2.2, 0.9));
+                            for k in 0..2 {
+                                let fx2 = tx as f32 + 0.25 + k as f32 * 0.5
+                                    + (t * 3.0 + k as f32 * 2.0).sin() * 0.08;
+                                cube_at(b, vec3(fx2, 0.02, ty as f32 + 1.25),
+                                        0.16, TX_WALL_WHITE,
+                                        Color::new(1.7, 2.0, 2.1, 0.9));
+                            }
+                            n += 3;
+                        }
+                        // kerikil runtuh sesekali di tebing
+                        if rh > 2.2 && h % 47 == 0 {
+                            let cyc = (t * 0.5 + (h % 23) as f32 / 23.0)
+                                .fract();
+                            cube_at(b, vec3(tx as f32 + 0.5,
+                                            rh * (1.0 - cyc) + 0.1,
+                                            ty as f32 + 1.1),
+                                    0.09, TX_ROCK,
+                                    Color::new(1.0, 0.95, 0.9, 1.0));
+                            n += 1;
+                        }
+                    }
+                    TK_HOUSE => {
+                        // asap dapur 1 dari 6 rumah + jemuran
+                        // di dinding selatan 1 dari 4
+                        if h % 6 == 0 {
+                            smoke_fx(b, tx as f32 + 0.5, 4.6,
+                                     ty as f32 + 0.5, t, h, &mut n);
+                        }
+                        if h % 4 == 1 {
+                            let sway = (t * 2.2 + tx as f32).sin()
+                                * 0.08 * (0.4 + gust);
+                            b.quad([vec3(tx as f32 + 0.1, 1.55, ty as f32 + 1.04),
+                                    vec3(tx as f32 + 0.9, 1.55, ty as f32 + 1.04),
+                                    vec3(tx as f32 + 0.9 + sway, 2.15, ty as f32 + 1.04),
+                                    vec3(tx as f32 + 0.1 + sway, 2.15, ty as f32 + 1.04)],
+                                   TX_LAUNDRY, WHITE);
+                            n += 1;
+                        }
+                    }
+                    TK_WELL => {
+                        // ember sumur naik-turun pelan
+                        let bob = (t * 0.8 + tx as f32).sin() * 0.12;
+                        cube_at(b, vec3(tx as f32 + 0.5, 0.95 + bob,
+                                        ty as f32 + 0.5),
+                                0.26, TX_WOOD,
+                                Color::new(1.1, 0.9, 0.7, 1.0));
+                        n += 1;
+                    }
+                    TK_PLAZA | TK_ROAD | TK_PATH => {
+                        // lampu jalan: pijar + api lentera malam
+                        // (tiang di chunk; hash sama dgn prop)
+                        if night > 0.15 && h % 47 == 0 {
+                            flame_fx(b, tx as f32 + 0.5, 2.55,
+                                     ty as f32 + 0.5, 0.55, t, h,
+                                     night, &mut n);
+                        }
+                    }
+                    TK_GRASS | TK_FIELD => {
+                        // serbuk sari siang / kunang senja-malam
+                        if h % 29 == 0 {
+                            let ph = t * 0.7 + (h % 41) as f32;
+                            let px = tx as f32 + 0.5 + ph.sin() * 0.8
+                                + gust * 0.6;
+                            let py = 0.7 + (ph * 1.7).cos().abs() * 0.9;
+                            let (cell, tint) = if night > 0.25 {
+                                (TX_EMBER, Color::new(1.9, 2.2, 0.8,
+                                    0.4 + 0.6 * (ph * 3.0).sin().abs()))
+                            } else {
+                                (TX_LEAF, Color::new(1.6, 1.6, 1.1, 0.55))
+                            };
+                            cube_at(b, vec3(px, py, ty as f32 + 0.5),
+                                    0.06, cell, tint);
+                            n += 1;
+                        }
+                        // aliran daun angin di rumput saat gust
+                        if gust > 0.68 && h % 37 == 0 {
+                            let cyc = (t * 0.45 + (h % 17) as f32 / 17.0)
+                                .fract();
+                            b.cross(tx as f32 + cyc * 6.0,
+                                    0.35 + cyc * 0.8,
+                                    ty as f32 + 0.5 + (cyc * 6.0).sin() * 0.3,
+                                    0.3, 0.3, TX_LEAF,
+                                    Color::new(1.1, 1.5, 0.8, 0.9));
+                            n += 1;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    });
+    // ---- POI desa/kota: api unggun pasar/pelataran,
+    // spanduk berkibar, asap warung, air mancur pelataran ----
+    for poi in &g.world.pois {
+        let (px, py) = (poi.tile.0 as f32 + 0.5, poi.tile.1 as f32 + 0.5);
+        let d2 = (px - focus.x).powi(2) + (py - focus.z).powi(2);
+        if d2 > 42.0 * 42.0 || n >= ENV_PARTICLE_CAP { continue; }
+        match poi.kind {
+            POI_MARKET | POI_PLAZA => {
+                // api unggun: kayu silang + api + bara
+                b.cube(px - 0.45, 0.0, py - 0.12, px + 0.45, 0.18,
+                       py + 0.12, TX_WOOD, Color::new(0.7, 0.55, 0.4, 1.0));
+                b.cube(px - 0.12, 0.0, py - 0.45, px + 0.12, 0.18,
+                       py + 0.45, TX_WOOD, Color::new(0.6, 0.48, 0.36, 1.0));
+                flame_fx(b, px, 0.15, py, 1.0, t,
+                         hash2(poi.tile.0, poi.tile.1), night, &mut n);
+                // spanduk pasar di dua tiang, berkibar gust
+                for side in [-1.0f32, 1.0] {
+                    let bx = px + side * 2.6;
+                    b.cube(bx - 0.05, 0.0, py - 2.2, bx + 0.05, 3.1,
+                           py - 2.1, TX_WOOD, WHITE);
+                    let wave = (t * 3.4 + side).sin() * 0.16
+                        * (0.35 + gust);
+                    b.quad([vec3(bx, 2.15, py - 2.15),
+                            vec3(bx + side * 1.5, 2.15 + wave, py - 2.15),
+                            vec3(bx + side * 1.5, 2.95 + wave, py - 2.15),
+                            vec3(bx, 2.95, py - 2.15)],
+                           TX_BANNER, WHITE);
+                    n += 1;
+                }
+            }
+            POI_SHOP => {
+                // asap dapur warung + api tungku kecil
+                smoke_fx(b, px, 3.4, py, t,
+                         hash2(poi.tile.0, poi.tile.1), &mut n);
+                flame_fx(b, px + 0.9, 0.35, py + 0.9, 0.6, t,
+                         hash2(poi.tile.1, poi.tile.0), night, &mut n);
+            }
+            POI_MOSQUE => {
+                // lentera halaman masjid malam
+                if night > 0.15 {
+                    for side in [-1.0f32, 1.0] {
+                        flame_fx(b, px + side * 2.2, 1.7, py + 1.6,
+                                 0.7, t, hash2(poi.tile.0, side as i32),
+                                 night, &mut n);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    // air mancur pelataran kampus (POI plaza hub): pancuran
+    // piksel + riak, hanya bila tile plaza (tidak blokir jalan:
+    // visual di titik POI, logika gerak tidak berubah)
+    if let Some(poi) = g.world.pois.iter()
+        .find(|p| p.kind == POI_PLAZA && p.node == 0) {
+        let (px, py) = (poi.tile.0 as f32 + 3.5, poi.tile.1 as f32 + 0.5);
+        if (px - focus.x).abs() < 42.0 && (py - focus.z).abs() < 42.0
+            && n < ENV_PARTICLE_CAP {
+            b.cube(px - 0.8, 0.0, py - 0.8, px + 0.8, 0.45, py + 0.8,
+                   TX_STONE, WHITE);
+            b.quad([vec3(px - 0.65, 0.47, py + 0.65),
+                    vec3(px + 0.65, 0.47, py + 0.65),
+                    vec3(px + 0.65, 0.47, py - 0.65),
+                    vec3(px - 0.65, 0.47, py - 0.65)], TX_WATER,
+                   Color::new(1.2, 1.7, 2.1, 1.0));
+            for k in 0..6 {
+                let cyc = (t * 0.85 + k as f32 / 6.0).fract();
+                let a = k as f32 * 1.047;
+                let r = cyc * 0.55;
+                cube_at(b, vec3(px + a.cos() * r,
+                                0.5 + (cyc * 3.14).sin() * 0.85,
+                                py + a.sin() * r),
+                        0.07, TX_WATER,
+                        Color::new(1.5, 2.0, 2.4, 0.95));
+                n += 1;
+            }
+            let ph = (t * 0.5).fract();
+            ring_cubes(b, vec2(px * T, py * T), 0.5, 0.3 + ph * 0.4,
+                       0.04, TX_WATER,
+                       Color::new(1.4, 1.9, 2.2, 1.0 - ph));
+            n += 8;
+        }
+    }
+    // ---- tanah: debu lari/dash di tanah & rumput, retak
+    // tanah hantaman brute, percik listrik parry ----
+    let leader = g.player.leader;
+    let lp = g.player.hero_pos[leader];
+    let speed = g.player.vel.length();
+    if (speed > 70.0 || g.guard.dash_t > 0.0)
+        && n < ENV_PARTICLE_CAP {
+        let tile = with_world(|w| w.tile((lp.x / T) as i32,
+                                         (lp.y / T) as i32));
+        if matches!(tile, TK_PATH | TK_GRASS | TK_FIELD) {
+            for k in 0..4 {
+                let cyc = (t * 2.6 + k as f32 * 0.25).fract();
+                let back = g.player.hero_dir[leader] * -1.0;
+                cube_at(b, vec3(lp.x / T + back.x * cyc * 0.9
+                                    + (k as f32 - 1.5) * 0.14,
+                                0.12 + cyc * 0.35,
+                                lp.y / T + back.y * cyc * 0.9),
+                        0.10 + cyc * 0.12, TX_WORN,
+                        Color::new(1.15, 1.0, 0.8, 0.75 * (1.0 - cyc)));
+                n += 1;
+            }
+        }
+    }
+    // retak tanah: brute baru mendarat (Recover dekat pemain)
+    let w = &g.entities.world;
+    for (e, ai, p) in join2(&w.ai, &w.pos) {
+        if n >= ENV_PARTICLE_CAP { break; }
+        if w.brute.get_or_default(e).0
+            && ai.state == SlimeState::Recover {
+            let (ex, ez) = (p.0.x / T, p.0.y / T);
+            for k in 0..6 {
+                let a = k as f32 * 1.047 + 0.4;
+                beam_cubes(b, vec3(ex, 0.05, ez),
+                           vec3(ex + a.cos() * 1.5, 0.05,
+                                ez + a.sin() * 1.5),
+                           0.09, TX_WORN,
+                           Color::new(0.55, 0.45, 0.35, 1.0));
+                n += 1;
+            }
+            for k in 0..4 {
+                let cyc = (t * 1.8 + k as f32 * 0.25).fract();
+                cube_at(b, vec3(ex + (k as f32 - 1.5) * 0.4,
+                                0.15 + cyc * 0.5, ez + 0.3),
+                        0.12, TX_WORN,
+                        Color::new(1.1, 0.95, 0.75, 0.8 * (1.0 - cyc)));
+                n += 1;
+            }
+        }
+    }
+    // listrik: percik parry sukses (fx timer) + busur kecil
+    if g.guard.parry_fx_t > 0.0 && n < ENV_PARTICLE_CAP {
+        for k in 0..5 {
+            let a = t * 17.0 + k as f32 * 1.256;
+            let r = 0.55 + (k % 2) as f32 * 0.3;
+            cube_at(b, vec3(lp.x / T + a.cos() * r,
+                            1.15 + (a * 2.0).sin() * 0.35,
+                            lp.y / T + a.sin() * r),
+                    0.07, TX_EMBER, Color::new(1.8, 2.2, 2.6, 1.0));
+            n += 1;
+        }
+    }
+    // burung melintas sesekali: formasi V gelap di langit
+    // tanah (bayangan gerak di atas dunia, siklus 47 dtk)
+    let bcyc = (t % 47.0) / 47.0;
+    if bcyc < 0.22 && n < ENV_PARTICLE_CAP {
+        let bx = focus.x - 34.0 + bcyc / 0.22 * 68.0;
+        let bz = focus.z - 16.0 + bcyc * 18.0;
+        for k in 0..5 {
+            let off = (k as f32 - 2.0).abs();
+            let flap = (t * 9.0 + k as f32).sin() * 0.16;
+            b.tri([vec3(bx - off * 1.1 - 0.45, 9.5 + flap, bz + off * 0.9),
+                   vec3(bx - off * 1.1 + 0.45, 9.5 + flap, bz + off * 0.9),
+                   vec3(bx - off * 1.1, 9.5 + flap, bz + off * 0.9 + 0.4)],
+                  TX_WALL_WHITE, Color::new(0.16, 0.18, 0.26, 0.9));
+            n += 1;
+        }
+    }
+    debug_assert!(n <= ENV_PARTICLE_CAP + 16);
+}
+
 pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
     let leader = g.player.leader;
     let focus_u = g.player.cam + vec2(fr.view_w, VIEW_H) / 2.0;
@@ -1708,7 +2540,8 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
     let shy = shake * (fr.time * 53.0).cos();
     // kamera miring ~55 derajat: tinggi 21 m, mundur 14,5 m selatan
     let cam_pos = focus + vec3(shx, CAM_H + shy, CAM_BACK);
-    clear_background(SKY);
+    let sky = sky_of_hour(clock_hour(g.world.clock));
+    clear_background(sky);
     let cam_target = focus + vec3(0.0, 0.6, 0.0);
     set_camera(&Camera3D {
         position: cam_pos,
@@ -1722,7 +2555,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
     let mat = g.settings.render3d.material();
     if let Some(m) = &mat {
         m.set_uniform("cam_pos", [cam_pos.x, cam_pos.y, cam_pos.z]);
-        m.set_uniform("fog_color", [SKY.r, SKY.g, SKY.b]);
+        m.set_uniform("fog_color", [sky.r, sky.g, sky.b]);
         m.set_uniform("fog_range", [FOG_NEAR, FOG_FAR]);
         gl_use_material(m);
     }
@@ -1795,9 +2628,9 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
         let talk = g.progress.state == State::Talk
             && g.progress.talk_text.is_empty()
             && g.progress.talk_npc == i;
-        let (role, work) = [(2usize, 4u8), (1, 2), (0, 1)][i];
+        let work = [4u8, 2, 1][i];
         voxel_person(&mut bt, pos, vec2(0.0, 1.0),
-                     npc_style(i + 1, role),
+                     hub_style(i),
                      PersonPose { time: fr.time + i as f32 * 1.7,
                                   talk, work: if talk { 0 } else { work },
                                   ..Default::default() },
@@ -1937,20 +2770,28 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                 vec3(x - size * 0.55, 0.03, z - size * 0.4)],
                TX_GRASS_DARK, Color::new(0.16, 0.30, 0.16, 1.0));
         bt.cube(x - size / 2.0, 0.0, z - size / 2.0,
-               x + size / 2.0, hgt, z + size / 2.0, TX_GRASS, tint);
-        // mata + mulut muka selatan
-        for sgn in [-1.0f32, 1.0] {
-            bt.cube(x + sgn * size * 0.22 - 0.07, hgt * 0.52,
-                   z + size / 2.0, x + sgn * size * 0.22 + 0.07,
-                   hgt * 0.52 + 0.16, z + size / 2.0 + 0.03,
-                   TX_ROCK, Color::new(0.05, 0.08, 0.05, 1.0));
-        }
-        if brute {
+               x + size / 2.0, hgt, z + size / 2.0, TX_SLIME, tint);
+        // wajah slime authored (mata kilau/pipi/mulut satu bidang)
+        bt.quad([vec3(x - size/2.0, 0.0, z + size/2.0 + 0.01),
+                 vec3(x + size/2.0, 0.0, z + size/2.0 + 0.01),
+                 vec3(x + size/2.0, hgt, z + size/2.0 + 0.01),
+                 vec3(x - size/2.0, hgt, z + size/2.0 + 0.01)],
+                TX_SLIME_FACE, tint);
+        if brute { // tanduk bersegmen miring keluar + alis marah
             for sgn in [-1.0f32, 1.0] {
-                bt.cube(x + sgn * size * 0.34 - 0.09, hgt,
-                       z - 0.09, x + sgn * size * 0.34 + 0.09,
-                       hgt + 0.42, z + 0.09, TX_WALL_WHITE,
-                       Color::new(1.5, 1.4, 1.15, 1.0));
+                bt.cube(x + sgn * size * 0.34 - 0.10, hgt - 0.04,
+                       z - 0.10, x + sgn * size * 0.34 + 0.10,
+                       hgt + 0.24, z + 0.10, TX_WALL_WHITE,
+                       Color::new(1.55, 1.45, 1.18, 1.0));
+                bt.cube(x + sgn * (size * 0.34 + 0.10) - 0.07,
+                       hgt + 0.24, z - 0.07,
+                       x + sgn * (size * 0.34 + 0.10) + 0.07,
+                       hgt + 0.52, z + 0.07, TX_WALL_WHITE,
+                       Color::new(1.75, 1.65, 1.35, 1.0));
+                bt.cube(x + sgn * size * 0.22 - 0.11, hgt * 0.72,
+                       z + size / 2.0, x + sgn * size * 0.22 + 0.11,
+                       hgt * 0.72 + 0.07, z + size / 2.0 + 0.03,
+                       TX_ROCK, Color::new(0.16, 0.06, 0.20, 1.0));
             }
         }
         if state == SlimeState::Alert {
@@ -1983,10 +2824,27 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                        TX_WALL_WHITE, Color::new(2.0, 2.0, 2.0, 1.0));
             bang_cubes(&mut bt, x, z, hgt + 0.55, 1.35 - 0.35 * f,
                        Color::new(2.1, 1.95, 1.55, 1.0));
+            for k in 0..4 { // tick kardinal cincin cue
+                let ta = k as f32 * std::f32::consts::FRAC_PI_2
+                    + fr.time * 2.0;
+                cube_at(&mut bt,
+                        vec3(x + ta.cos() * rad * 1.18, 0.95,
+                             z + ta.sin() * rad * 1.18),
+                        0.13, TX_GOLDTRIM, WHITE);
+            }
         }
-        if slow_t > 0.0 { // bintang slow biru di atas kepala
-            cube_at(&mut bt, vec3(x, hgt + 0.42, z), 0.20,
-                    TX_ACCENT_TEAL, Color::new(0.9, 1.7, 2.2, 1.0));
+        if slow_t > 0.0 { // bintang slow salib berputar
+            let sa = fr.time * 5.0;
+            for k in 0..4 {
+                let a2 = sa + k as f32 * std::f32::consts::FRAC_PI_2;
+                cube_at(&mut bt,
+                        vec3(x + a2.cos() * 0.22, hgt + 0.42,
+                             z + a2.sin() * 0.22),
+                        0.11, TX_ACCENT_TEAL,
+                        Color::new(0.9, 1.7, 2.2, 1.0));
+            }
+            cube_at(&mut bt, vec3(x, hgt + 0.42, z), 0.14,
+                    TX_WALL_WHITE, Color::new(1.8, 2.0, 2.2, 1.0));
         }
     }
     // proyektil: kubus kecil bercahaya (panah cokelat, orb ungu,
@@ -2006,6 +2864,14 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
             beam_cubes(&mut bt, vec3(x - d.x * 0.85, 1.16, z - d.y * 0.85),
                        vec3(x, 1.16, z), 0.10, TX_ACCENT_TEAL,
                        Color::new(1.1, 0.8, 1.9, 0.85));
+            for k in 0..3 { // sparkle emas mengorbit orb
+                let oa = fr.time * 9.0 + k as f32 * 2.1;
+                cube_at(&mut bt,
+                        vec3(x + oa.cos() * 0.34,
+                             1.16 + oa.sin() * 0.22,
+                             z + oa.sin() * 0.34),
+                        0.08, TX_GOLDTRIM, WHITE);
+            }
         } else { // panah: poros + mata baja + jejak (volley emas)
             let tint = if ally {
                 Color::new(2.0, 1.6, 0.5, 1.0)
@@ -2052,6 +2918,15 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                     beam_cubes(&mut bt, from, to, 0.20, TX_ACCENT_TEAL, glow);
                     beam_cubes(&mut bt, from, to, 0.10, TX_WALL_WHITE,
                                Color::new(2.0, 2.0, 2.0, 1.0));
+                    for sgn in [-1.0f32, 1.0] { // garis kecepatan
+                        let off = vec3(-ldir.y * sgn * 0.30, 0.16 * sgn,
+                                       ldir.x * sgn * 0.30);
+                        beam_cubes(&mut bt, from + off,
+                                   to + off - vec3(ldir.x * 1.2, 0.0,
+                                                   ldir.y * 1.2),
+                                   0.05, TX_WALL_WHITE,
+                                   Color::new(1.7, 1.9, 2.1, 0.9));
+                    }
                 }
             } else {
                 // busur slash mengikuti langkah combo + ghost arc
@@ -2076,6 +2951,20 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                               sweep / 10.0, 0.09, TX_WALL_WHITE,
                               Color::new(2.0 * fade, 2.0 * fade,
                                          2.0 * fade, 1.0), 8);
+                    if ghost == 0 { // spark emas di ujung tebasan
+                        for k in 0..3 {
+                            let sa = mid + sweep / 8.0
+                                + k as f32 * 0.16;
+                            cube_at(&mut bt,
+                                    vec3(lpos.x / T
+                                         + sa.cos() * rad / T * 1.08,
+                                         1.05 + k as f32 * 0.14,
+                                         lpos.y / T
+                                         + sa.sin() * rad / T * 1.08),
+                                    0.09, TX_GOLDTRIM,
+                                    Color::new(2.1, 1.8, 0.8, 1.0));
+                        }
+                    }
                 }
             }
         }
@@ -2102,7 +2991,10 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                 (1.0, 40.0 / T, Color::new(1.1, 1.85, 2.2, 1.0))
             };
             arc_cubes(&mut bt, lpos, 1.02, rad, base_ang, half,
-                      0.13, TX_ACCENT_TEAL, col, 16);
+                      0.16, TX_SHIELD, col, 16);
+            arc_cubes(&mut bt, lpos, 1.34, rad * 0.97, base_ang,
+                      half * 0.92, 0.09, TX_GOLDTRIM,
+                      Color::new(col.r, col.g, col.b, 1.0), 14);
             arc_cubes(&mut bt, lpos, 0.45, rad * 0.94, base_ang,
                       half, 0.09, TX_ACCENT_TEAL,
                       Color::new(col.r * 0.75, col.g * 0.75,
@@ -2122,7 +3014,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                          vec3(c.x + side.x * 0.42, 0.35, c.z + side.y * 0.42),
                          vec3(c.x + side.x * 0.42, 1.55, c.z + side.y * 0.42),
                          vec3(c.x - side.x * 0.42, 1.55, c.z - side.y * 0.42)],
-                        TX_WALL_BLUE, Color::new(1.15, 1.25, 1.6, 1.0));
+                        TX_SHIELD, Color::new(1.15, 1.25, 1.6, 1.0));
                 cube_at(&mut bt, c, 0.20, TX_ACCENT_MAROON,
                         Color::new(1.7, 1.35, 0.5, 1.0));
             }
@@ -2180,9 +3072,26 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
             };
             let size = if is_bolt { 0.20 }
                 else { 0.10 + life.clamp(0.0, 0.5) * 0.14 };
-            cube_at(&mut bt, vec3(x, y, z), size, TX_WALL_WHITE,
+            cube_at(&mut bt, vec3(x, y, z), size,
+                    if is_bolt { TX_BLADE } else { TX_WALL_WHITE },
                     Color::new(tint.r * 1.8, tint.g * 1.8,
                                tint.b * 1.8, 1.0));
+            if is_bolt && (y * 2.0) as i32 % 3 == 0 {
+                // cabang petir menyamping (preview Codixel)
+                let sgn = if (y * 2.0) as i32 % 2 == 0 { 1.0 }
+                          else { -1.0 };
+                cube_at(&mut bt, vec3(x + sgn * 0.34, y - 0.22, z),
+                        0.13, TX_BLADE,
+                        Color::new(1.5, 1.8, 2.2, 1.0));
+                cube_at(&mut bt, vec3(x + sgn * 0.62, y - 0.44, z),
+                        0.10, TX_BLADE,
+                        Color::new(1.3, 1.6, 2.1, 1.0));
+            }
+            if !is_bolt && size > 0.16 { // partikel salib spark
+                cube_at(&mut bt, vec3(x, y + size * 0.8, z),
+                        size * 0.55, TX_GOLDTRIM,
+                        Color::new(2.0, 1.85, 1.2, 1.0));
+            }
         }
         if g.progress.fish_state != FishState::Idle
             && g.progress.state == State::Play {
@@ -2199,6 +3108,8 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                        TX_WATER, Color::new(1.4, 1.8, 2.1, 1.0));
         }
     }
+    // lapisan alam/desa hidup Codixel (api/air/angin/daun/dll)
+    nature_fx(&mut bt, g, fr, focus);
     // satu mesh entitas atlas tekstur (orang voxel + efek +
     // skirt): macroquad menggabungkan batch se-texture sampai
     // kapasitas Conf, depth test menentukan urutan gambar
@@ -2213,6 +3124,13 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
     g.settings.render3d.scratch_bt = bt;
     if mat.is_some() { gl_use_default_material(); }
     set_default_camera();
+    // tint malam koheren jam dunia (label/HUD sesudahnya tetap
+    // terbaca; pijar lampu/api menembus gelap)
+    let na = night_alpha(clock_hour(g.world.clock));
+    if na > 0.01 {
+        draw_rectangle(0.0, 0.0, screen_width(), screen_height(),
+                       Color::new(0.04, 0.06, 0.18, na));
+    }
     // ---- label terproyeksi (overlay 2D di atas 3D): nama NPC,
     // TOKO, Q quest/escort, callout pendamping, COUNTER, kilat
     // parry. game-ui-ux: teks tajam, latar kontras, tidak menutup
@@ -2409,6 +3327,13 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
     g.settings.render3d.scratch_bt = bt;
     if mat.is_some() { gl_use_default_material(); }
     set_default_camera();
+    // tint malam koheren jam dunia (label/HUD sesudahnya tetap
+    // terbaca; pijar lampu/api menembus gelap)
+    let na = night_alpha(clock_hour(g.world.clock));
+    if na > 0.01 {
+        draw_rectangle(0.0, 0.0, screen_width(), screen_height(),
+                       Color::new(0.04, 0.06, 0.18, na));
+    }
     let ls = (17.0 * fr.s).max(13.0);
     let dark_bg = Color::new(0.10, 0.09, 0.16, 0.78);
     if let Some(r) = resident {

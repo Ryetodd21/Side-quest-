@@ -4,15 +4,89 @@ use crate::*;
 pub(crate) fn shadow(cx: f32, gy: f32, rx: f32, s: f32, a: f32) {
     draw_ellipse(cx, gy, rx * s, rx * 0.28 * s, 0.0, Color::new(0.05, 0.1, 0.05, a));
 }
+// Panel HUD remake Codixel: band datar (bukan gradien halus),
+// bingkai pixel ganda putih-emas, stud sudut, bayangan bawah.
+// Kontras teks >= 4.5:1 di atas biru tua (game-ui-ux).
 pub(crate) fn ff_panel(x: f32, y: f32, w: f32, h: f32, s: f32) {
-    for i in 0..8 {
-        let f = i as f32 / 8.0;
-        draw_rectangle(x, y + h * f, w, h / 8.0 + 1.0,
-            Color::new(0.05 + 0.10 * f, 0.10 + 0.18 * f, 0.45 + 0.25 * (1.0 - f), 0.92));
-    }
+    draw_rectangle(x + 3.0 * s, y + 4.0 * s, w, h,
+        Color::new(0.02, 0.03, 0.10, 0.45));
+    draw_rectangle(x, y, w, h, Color::new(0.06, 0.10, 0.34, 0.94));
+    draw_rectangle(x, y, w, 5.0 * s,
+        Color::new(0.14, 0.24, 0.58, 0.94)); // band atas terang
+    draw_rectangle(x, y + h - 5.0 * s, w, 5.0 * s,
+        Color::new(0.04, 0.06, 0.22, 0.94)); // band bawah gelap
     draw_rectangle_lines(x, y, w, h, 3.0 * s, WHITE);
-    draw_rectangle_lines(x + 5.0 * s, y + 5.0 * s, w - 10.0 * s, h - 10.0 * s, 1.5 * s,
-        Color::new(0.75, 0.85, 1.0, 0.8));
+    draw_rectangle_lines(x + 5.0 * s, y + 5.0 * s,
+        w - 10.0 * s, h - 10.0 * s, 1.5 * s,
+        Color::new(0.92, 0.74, 0.36, 0.85));
+    for (cx, cy) in [(x, y), (x + w - 7.0 * s, y),
+                     (x, y + h - 7.0 * s),
+                     (x + w - 7.0 * s, y + h - 7.0 * s)] {
+        draw_rectangle(cx, cy, 7.0 * s, 7.0 * s,
+            Color::new(0.92, 0.74, 0.36, 1.0));
+    }
+}
+// ikon pixel kecil untuk tombol/HUD (rect cluster, satu bahasa
+// dengan preview Codixel): 0 katana 1 tombak 2 busur 3 tongkat
+// 4 parry 5 skill 6 dash 7 bantu 8 gali 9 karakter 10 tas 11 gigi
+pub(crate) fn pixel_icon(kind: usize, cx: f32, cy: f32, s: f32,
+                         col: Color) {
+    let r = |dx: f32, dy: f32, w: f32, h: f32, c: Color| {
+        draw_rectangle(cx + dx * s, cy + dy * s, w * s, h * s, c);
+    };
+    let gold = Color::new(0.95, 0.78, 0.38, 1.0);
+    match kind {
+        0 => { for i in 0..7 { r(-9.0 + i as f32 * 2.6,
+                                 7.0 - i as f32 * 2.6, 3.4, 3.4, col); }
+               r(-12.0, 8.0, 5.0, 5.0, gold); }
+        1 => { for i in 0..7 { r(-10.0 + i as f32 * 2.6,
+                                 9.0 - i as f32 * 2.6, 3.0, 3.0,
+                                 Color::new(0.72, 0.52, 0.32, 1.0)); }
+               r(7.0, -13.0, 6.0, 6.0, col); r(3.0, -4.0, 5.0, 5.0,
+                 Color::new(0.88, 0.28, 0.30, 1.0)); }
+        2 => { for i in 0..7 { let a = -1.2 + i as f32 * 0.4;
+                   r(-6.0 + a.cos() * 9.0, a.sin() * 12.0 - 1.5,
+                     3.4, 3.4, Color::new(0.72, 0.52, 0.32, 1.0)); }
+               r(-11.0, -1.5, 22.0, 3.0, col);
+               r(9.0, -3.5, 5.0, 7.0, WHITE); }
+        3 => { for i in 0..6 { r(-8.0 + i as f32 * 2.2,
+                                 10.0 - i as f32 * 3.0, 3.2, 3.2,
+                                 Color::new(0.72, 0.52, 0.32, 1.0)); }
+               r(3.0, -13.0, 9.0, 9.0, col); r(5.0, -11.0, 3.0, 3.0, WHITE); }
+        4 => { r(-3.0, -12.0, 6.0, 18.0, col);
+               r(-8.0, -7.0, 16.0, 5.0, col);
+               r(-2.0, 9.0, 4.0, 4.0, gold); } // tanda seru parry
+        5 => { r(-2.0, -13.0, 4.0, 26.0, col);
+               r(-13.0, -2.0, 26.0, 4.0, col);
+               r(-8.0, -8.0, 16.0, 16.0,
+                 Color::new(col.r, col.g, col.b, 0.35)); } // bintang skill
+        6 => { for i in 0..3 { r(-13.0, -8.0 + i as f32 * 7.0,
+                                 15.0 + i as f32 * 4.0, 3.4, col); }
+               r(8.0, -4.0, 6.0, 8.0, gold); } // garis dash
+        7 => { r(-11.0, -6.0, 8.0, 12.0, col);
+               r(3.0, -6.0, 8.0, 12.0, gold);
+               r(-9.0, -12.0, 5.0, 5.0, WHITE);
+               r(5.0, -12.0, 5.0, 5.0, WHITE); } // dua kawan
+        8 => { for i in 0..6 { r(-10.0 + i as f32 * 3.0,
+                                 8.0 - i as f32 * 3.0, 3.4, 3.4,
+                                 Color::new(0.72, 0.52, 0.32, 1.0)); }
+               r(4.0, -13.0, 11.0, 5.0, col); } // cangkul gali
+        9 => { r(-6.0, -12.0, 12.0, 11.0, col);
+               r(-8.0, 1.0, 16.0, 11.0, gold); } // karakter
+        10 => { r(-11.0, -4.0, 22.0, 16.0,
+                    Color::new(0.55, 0.36, 0.20, 1.0));
+                r(-11.0, -4.0, 22.0, 5.0,
+                    Color::new(0.72, 0.50, 0.30, 1.0));
+                r(-6.0, -11.0, 12.0, 4.0, gold);
+                r(-3.0, -1.0, 6.0, 6.0, gold); } // tas
+        _ => { for k in 0..8 { let a = k as f32
+                    * std::f32::consts::FRAC_PI_4;
+                    r(a.cos() * 10.0 - 3.0, a.sin() * 10.0 - 3.0,
+                      6.0, 6.0, col); }
+               r(-7.0, -7.0, 14.0, 14.0, col);
+               r(-3.0, -3.0, 6.0, 6.0,
+                 Color::new(0.06, 0.10, 0.34, 1.0)); } // roda gigi
+    }
 }
 // rumah desa ala kota FF: plester + balok kayu, atap genting, cerobong berasap,
 // jendela menyala, pintu, fondasi batu. gx,gy = sudut kiri-bawah (layar), s skala.
@@ -716,58 +790,114 @@ pub(crate) fn draw_hero(atlas: &SpriteAtlas, kind: usize, cx: f32, feet_y: f32, 
 pub(crate) fn button_layout(view_w: f32, s: f32, oy: f32, btn_scale: f32,
                             mirror: bool)
     -> ([(f32, f32); 8], [f32; 8], Vec2, f32) {
-    let btn_r = [46.0f32, 46.0, 62.0, 56.0, 46.0, 50.0, 46.0, 46.0].map(|r| r * btn_scale);
+    // Revisi HUD user: tiga kolom jempol aksi; Tas menggantikan
+    // tombol Senjata (ganti senjata hanya dari Tas/equipment),
+    // konteks (indeks 1) hanya tampil bila ada konteks/alat gali,
+    // switch Karakter pindah ke bawah panel HP (kiri; kidal:
+    // panel HP cermin ke kanan, switch ikut di bawahnya).
+    // Indeks tetap: 0 Tas 1 Konteks/Gali 2 Serang 3 Karakter
+    // 4 Bantu 5 Parry 6 Skill 7 Dash.
+    let mut btn_r = [46.0f32, 44.0, 60.0, 42.0, 42.0, 48.0, 48.0, 42.0]
+        .map(|r| r * btn_scale);
+    btn_r[3] = 42.0; // switch karakter tetap: tidak menabrak panel HP
+    let (a, b, c) = (view_w * s - 92.0 * s, view_w * s - 214.0 * s,
+                     view_w * s - 330.0 * s);
     let mut btns = [
-        (view_w * s - 105.0 * s, oy + VIEW_H * s - 248.0 * s),
-        (view_w * s - 242.0 * s, oy + VIEW_H * s - 208.0 * s),
-        (view_w * s - 110.0 * s, oy + VIEW_H * s - 108.0 * s),
-        (view_w * s - 238.0 * s, oy + VIEW_H * s - 82.0 * s),
-        // Bantu (perintah pendamping) di atas Senjata: tidak menggeser
-        // tombol lama yang sudah lolos tes HP, jauh dari pill/panel quest
-        (view_w * s - 105.0 * s, oy + VIEW_H * s - 348.0 * s),
-        // Parry sejajar Serang di kolom ketiga (jempol tinggal geser),
-        // Skill di atasnya; tombol lama tidak ada yang bergeser
-        (view_w * s - 365.0 * s, oy + VIEW_H * s - 108.0 * s),
-        (view_w * s - 365.0 * s, oy + VIEW_H * s - 222.0 * s),
-        // Dash di atas Skill, kolom yang sama: tombol lama tidak bergeser
-        (view_w * s - 365.0 * s, oy + VIEW_H * s - 336.0 * s),
+        (a, oy + VIEW_H * s - 202.0 * s), // Tas
+        (b, oy + VIEW_H * s - 184.0 * s), // Konteks/Gali
+        (a, oy + VIEW_H * s - 96.0 * s),  // Serang
+        (58.0 * s, oy + 154.0 * s),       // Karakter di bawah HP
+        (a, oy + VIEW_H * s - 292.0 * s), // Bantu
+        (c, oy + VIEW_H * s - 96.0 * s),  // Parry
+        (c, oy + VIEW_H * s - 196.0 * s), // Skill
+        (c, oy + VIEW_H * s - 292.0 * s), // Dash
     ];
-    let mut joy_home = vec2(132.0 * s, oy + VIEW_H * s - 132.0 * s);
-    if mirror { // layout kidal: joystick kanan, tombol kiri
-        for b in btns.iter_mut() { b.0 = view_w * s - b.0; }
+    let mut joy_home = vec2(118.0 * s, oy + VIEW_H * s - 118.0 * s);
+    if mirror { // layout kidal: joystick kanan, tombol kiri,
+        // panel HP + switch karakter cermin ke kanan
+        for (i, b) in btns.iter_mut().enumerate() {
+            if i != 3 { b.0 = view_w * s - b.0; }
+        }
+        btns[3].0 = view_w * s - 58.0 * s;
         joy_home.x = view_w * s - joy_home.x;
     }
-    let joy_r = 80.0 * s * btn_scale;
+    let joy_r = 76.0 * s * btn_scale;
     (btns, btn_r, joy_home, joy_r)
 }
 
-// Layout pill Kidal/Tombol/Peta/FPS/Suara: baris KEDUA di bawah
-// panel atas (panel hero kiri + panel bab kanan). Baris yang sama
-// bertabrakan di aspek HP (screenshot bug 2026-12-12: pill 3D
-// menimpa panel bab). Murni supaya dites anti-overlap.
-pub(crate) fn pill_layout(view_w: f32, s: f32, oy: f32,
-                          pill_w: [f32; 5])
-    -> ([(f32, f32); 5], f32, f32) {
-    let pill_y = oy + 112.0 * s;
-    let pill_h = 36.0 * s;
-    let total = pill_w.iter().sum::<f32>() + 32.0 * s; // 4 celah 8
-    let mut out = [(0.0f32, 0.0f32); 5];
-    let mut x = (view_w * s - total) / 2.0;
-    for i in 0..5 {
-        out[i] = (x, pill_w[i]);
-        x += pill_w[i] + 8.0 * s;
+// Tombol pojok atas: [Peta, Pengaturan(roda gigi)] di pojok
+// berlawanan panel HP (normal kanan atas, kidal kiri atas).
+// Kidal/FPS/Tombol/Suara/bab hidup di panel Pengaturan;
+// Peta tetap satu ketuk (sering dipakai, game-ui-ux).
+pub(crate) fn top_corner_layout(view_w: f32, s: f32, oy: f32,
+                                mirror: bool)
+    -> [(f32, f32, f32, f32); 2] {
+    let y = oy + 10.0 * s;
+    let h = 42.0 * s;
+    if mirror {
+        [(126.0 * s, y, 100.0 * s, h),   // Peta
+         (10.0 * s, y, 108.0 * s, h)]    // Pengaturan
+    } else {
+        [(view_w * s - 226.0 * s, y, 100.0 * s, h),
+         (view_w * s - 118.0 * s, y, 108.0 * s, h)]
     }
-    (out, pill_y, pill_h)
 }
+
+// Panel Pengaturan (modal pause lembut): info bab di kepala
+// panel + 4 baris Kidal/Tombol/FPS/Suara. Murni, dites layout.
+pub(crate) struct SettingsLayout {
+    pub(crate) panel: (f32, f32, f32, f32),
+    pub(crate) rows: [(f32, f32, f32, f32); 4],
+    pub(crate) close: (f32, f32, f32, f32),
+}
+pub(crate) fn settings_layout(view_w: f32, s: f32, oy: f32)
+    -> SettingsLayout {
+    let w = (560.0 * s).min(view_w * s - 24.0 * s);
+    let x = (view_w * s - w) / 2.0;
+    let y = oy + 56.0 * s;
+    let h = (104.0 + 4.0 * 58.0 + 16.0) * s;
+    let mut rows = [(0.0, 0.0, 0.0, 0.0); 4];
+    for i in 0..4 {
+        rows[i] = (x + 16.0 * s, y + (104.0 + i as f32 * 58.0) * s,
+                   w - 32.0 * s, 52.0 * s);
+    }
+    SettingsLayout { panel: (x, y, w, h), rows,
+        close: (x + w - 52.0 * s, y, 52.0 * s, 52.0 * s) }
+}
+
+// Panel Tas/Equipment (modal pause lembut): 4 senjata +
+// 3 alat (Tanpa/Pacul/Sekop) + 1 pakaian pemimpin = 8 baris.
+// Ganti senjata HANYA dari sini (revisi user).
+pub(crate) struct BagLayout {
+    pub(crate) panel: (f32, f32, f32, f32),
+    pub(crate) rows: [(f32, f32, f32, f32); 8],
+    pub(crate) close: (f32, f32, f32, f32),
+}
+pub(crate) fn bag_layout(view_w: f32, s: f32, oy: f32) -> BagLayout {
+    let w = (620.0 * s).min(view_w * s - 24.0 * s);
+    let x = (view_w * s - w) / 2.0;
+    let y = oy + 10.0 * s;
+    let h = (84.0 + 8.0 * 44.0 + 24.0) * s;
+    let mut rows = [(0.0, 0.0, 0.0, 0.0); 8];
+    for i in 0..8 {
+        rows[i] = (x + 16.0 * s, y + (84.0 + i as f32 * 44.0) * s,
+                   w - 32.0 * s, 40.0 * s);
+    }
+    BagLayout { panel: (x, y, w, h), rows,
+        close: (x + w - 52.0 * s, y, 52.0 * s, 52.0 * s) }
+}
+
 // rect overlay performa: sisi joystick (berlawanan tombol), di
-// bawah baris pill dan di atas lingkaran joystick -- di aspek
+// bawah switch karakter dan di atas lingkaran joystick -- di aspek
 // tersempit 4:3 pun tidak menyentuh joystick/tombol/pill.
 // Kidal mencerminkan ke sisi kanan mengikuti joystick-nya.
 pub(crate) fn perf_rect(view_w: f32, s: f32, oy: f32, mirror: bool)
     -> (f32, f32, f32, f32) {
-    let (w, h) = (205.0 * s, 84.0 * s);
+    let (w, h) = (205.0 * s, 64.0 * s);
     let x = if mirror { view_w * s - 8.0 * s - w } else { 8.0 * s };
-    (x, oy + 156.0 * s, w, h)
+    // di bawah switch karakter (pusat oy+154, r42): tidak
+    // menabrak switch/panel HP/joystick di tombol terbesar
+    (x, oy + 202.0 * s, w, h)
 }
 // frame terburuk dalam jendela waktu tetap terakhir (detik):
 // sampel lebih tua dari jendela tidak dihitung, hasil tidak
@@ -845,11 +975,24 @@ pub(crate) fn rect_hit(r: (f32, f32, f32, f32), p: Vec2) -> bool {
     p.x >= r.0 && p.x <= r.0 + r.2 && p.y >= r.1 && p.y <= r.1 + r.3
 }
 fn draw_ui_btn(r: (f32, f32, f32, f32), label: &str, s: f32, primary: bool) {
+    // tombol pixel: bayangan bawah, band atas terang, sudut
+    // terpotong (chamfer) -- satu bahasa dengan panel HUD
+    draw_rectangle(r.0 + 3.0 * s, r.1 + 4.0 * s, r.2, r.3,
+        Color::new(0.02, 0.03, 0.10, 0.45));
     draw_rectangle(r.0, r.1, r.2, r.3,
-        if primary { Color::new(0.16, 0.42, 0.24, 0.95) }
-        else { Color::new(0.05, 0.10, 0.38, 0.88) });
+        if primary { Color::new(0.14, 0.46, 0.26, 0.97) }
+        else { Color::new(0.07, 0.13, 0.42, 0.94) });
+    draw_rectangle(r.0, r.1, r.2, 5.0 * s,
+        if primary { Color::new(0.28, 0.68, 0.38, 0.97) }
+        else { Color::new(0.16, 0.28, 0.62, 0.94) });
     draw_rectangle_lines(r.0, r.1, r.2, r.3, 2.5 * s,
         Color::new(1.0, 0.92, 0.55, 0.95));
+    for (cx, cy) in [(r.0, r.1), (r.0 + r.2 - 6.0 * s, r.1),
+                     (r.0, r.1 + r.3 - 6.0 * s),
+                     (r.0 + r.2 - 6.0 * s, r.1 + r.3 - 6.0 * s)] {
+        draw_rectangle(cx, cy, 6.0 * s, 6.0 * s,
+            Color::new(0.92, 0.74, 0.36, 1.0));
+    }
     let fs = 24.0 * s;
     let tw = measure_text(label, None, fs as u16, 1.0).width;
     draw_text(label, r.0 + (r.2 - tw) / 2.0, r.1 + r.3 / 2.0 + fs * 0.36, fs, WHITE);

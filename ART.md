@@ -157,3 +157,100 @@ dan `gamedev-game-feel`.
 - Preview atlas diinspeksi visual host (tes abaikan
   `preview_atlas_pixel` -> /tmp/atlas-preview.ppm); verdict
   keterbacaan akhir tetap layar HP user.
+
+## Remake Codixel (2026-12-12)
+
+- Alur Codixel: preview sprite digenerate `core/pixel.js`
+  (hue-shift ramp, selective outline dari ramp sendiri, rim
+  light, dither hanya strip pertemuan, cleanup piksel tunggal)
+  di `art-preview/` (karakter/senjata/efek/hud.png +
+  gen_preview.js), diinspeksi visual, diiterasi (kulit lebih
+  hangat, topknot Muse terlihat di atas hachimaki, katana lebih
+  ramping, orb lebih kecil, hijab warga tidak neon), lalu
+  diterjemahkan ke voxel + atlas; renderer tetap voxel 3D.
+- Atlas 256x224, 56 sel: wajah remake (iris biru, kilau ganda,
+  blush dither), pola baju seigaiha + simpul obi, sel baru
+  slime/hamon bilah/permata orb/emblem tameng/anyaman
+  jerami/celemek/janggut/trim emas; aturan cluster 2x2,
+  <=8 warna/sel, total <=96 warna tetap dites.
+- Karakter: jambang, manset aksen, simpul obi, lis rok; Muse
+  topknot + hachimaki merah berekor; Hana pita miko besar
+  berekor; Kakek Gen janggut abu, Ibu Sari kerudung +
+  keranjang sayur, Pak Bimo topi jerami lebar; petani jerami,
+  pedagang celemek, penunggu masjid peci band emas, variasi
+  warna kulit warga; outfit 4+4 palet hue-shift.
+- Senjata: katana melengkung 3 segmen + hamon + tsuba silang
+  emas + lilitan gagang; tombak mata daun + rumbai merah;
+  busur recurve + grip merah + bulu dua sirip; tongkat orb
+  permata faset + cincin emas + lonceng + streamer putih.
+- Efek: spark emas ujung tebasan, garis kecepatan tombak,
+  sparkle orbit orb, cabang petir, tick kardinal cincin parry,
+  bintang slow salib berputar, pelat tameng emblem + lis emas,
+  partikel salib; timing tidak berubah.
+- HUD/tombol: panel band datar + bingkai pixel ganda + stud
+  sudut emas (tanpa gradien halus), bar HP/stamina bersegmen
+  10 sel + ikon hati/senjata, chip aksen warna, joystick tick
+  mata angin, tombol tiga kolom jempol dengan ikon pixel +
+  label + cincin warna per fungsi; layout dites tanpa tumpang
+  tindih di 4:3-20:9, kedua cermin.
+- Revisi HUD (2026-12-12): pill tengah atas + panel bab HUD
+  dihapus; pojok atas Peta + Pengaturan roda gigi (ikon gigi
+  pixel, panel bab/Kidal/Tombol/FPS/Suara), switch Karakter
+  di bawah panel HP (kidal cermin), tombol Tas ikon ransel
+  menggantikan Senjata (ganti senjata dari Tas/equipment),
+  Gali hanya tampil bila pacul/sekop terpasang. Preview
+  `art-preview/hud.png` diperbarui (pixel.js, diinspeksi).
+- Karakter v2 (2026-12-12, verdict user remake sebelumnya
+  "masih sangat AI"): digambar ulang per orang di grid 48x72
+  (`art-preview/gen_karakter_v2.py`, preview
+  `karakter-v2.png` + `karakter-v2-heroes.png`, diinspeksi
+  2 ronde iterasi) -- siluet beda per karakter (bukan template
+  recolor), wajah bertaper berplane, rambut berhelai, pakaian
+  berlipat, properti peran. Diterjemahkan ke game: atlas 64
+  sel, wajah pria/perempuan/tua + rambut helai + punggung
+  baju + lipatan hakama + wajah slime sebagai peta piksel
+  authored 16x16; geometri voxel bertaper (leher, bahu->
+  pinggang, rahang). Batas jujur: tanpa gambar referensi dari
+  user, kemiripan persis tidak dijanjikan; preview untuk
+  persetujuan user sebelum iterasi berikutnya.
+
+## Environment Codixel (2026-12-12)
+- Preview dulu: `art-preview/environment.png` (tile authored) +
+  `environment-scene.png` (4 frame gerak air/api/daun/asap) via
+  `gen_environment.js` (pixel.js), diiterasi: inti api kuning,
+  cluster rumput 2-3px, sela sawah dither lembut, rect scene.
+- Atlas 72 sel (256x288): tanah/aspal/plaza/sawah/pasir/batu/
+  tebing/air/dinding/bata/genting/seng/ijuk/kayu/bambu/kanopi
+  = peta piksel 16x16 authored `env_map()` di atlas.rs, bukan
+  hash speckle. Ramp hue-shift, dither strip pertemuan saja,
+  <=8 warna/sel, total palet opak <=96 (dites).
+- Sel efek baru: api, daun, asap, bara (alpha), spanduk pasar,
+  jemuran, tanah aus, paving batu desa.
+- Lapisan alam animasi `nature_fx` (deterministik hash+waktu,
+  cap 420 partikel, radius 30 m): daun jatuh warna spesies +
+  drift gust, arus sungai + buih tepi + riak kolam, air terjun
+  jatuh + buih kaki, kerikil tebing, api unggun pasar/pelataran
+  + tungku warung + lentera malam (api berdenyut, bara, pijar),
+  asap dapur rumah/warung, spanduk berkibar, jemuran bergoyang,
+  ember sumur, air mancur pelataran kampus, debu lari/dash,
+  retak tanah + debu hantaman brute, percik listrik parry,
+  serbuk sari siang/kunang malam, aliran daun gust, burung V.
+- Desa/kota: marka tengah jalan putus-putus ruas lurus, plaza
+  paving krem vs paving batu blok 4 m + aus keramaian, tanah
+  aus depan pintu + jalur desa, langit/fog/gelap malam per jam
+  dunia (fajar jingga, senja oranye, malam biru tua).
+
+## Bangunan + gunung Codixel (2026-12-12)
+Preview `art-preview/bangunan-gunung.png` (fasad + profil
+gunung, 2 ronde iterasi ditolak sendiri: gunung garis diagonal
++ puncak topi + air terjun checker; blob hutan kotak).
+Bangunan = desain beda, bukan recolor kotak: plester teras
+berpilar, papan panggung, bata perisai bercerobong, warung
+papan nama + tenda gerigi, masjid jendela lengkung + balkon
+menara, kampus papan nama, gudang X-brace. Rangka tiang sudut,
+lis fasad, jendela berdaun sisi+selsatan, ventilasi gable,
+fascia eave, bubungan terang. Atlas 80 sel.
+Gunung = punggungan lattice halus dua oktaf (puncak/pelana
+kontinu, teras 0,45 m), band muka per tinggi: puncak terang,
+tebing strata, vegetasi, scree kaki; pinus bahu. Bukan tinggi
+hash per tile.

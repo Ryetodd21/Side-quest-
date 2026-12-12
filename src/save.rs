@@ -48,6 +48,9 @@ pub(crate) struct SaveData {
     // volume bus persen: [master, musik, efek, suara, mute 0/1];
     // save lama default 100 semua + tidak mute (= level bawaan)
     pub(crate) vol: [i32; 5],
+    // alat gali: [mask kepemilikan, terpasang 0/1/2];
+    // save lama default tanpa alat (tombol Gali tersembunyi)
+    pub(crate) tool: [i32; 2],
 }
 pub(crate) fn save_serialize(d: &SaveData) -> String {
     let q = d.quest.unwrap_or(SideQuest {
@@ -59,7 +62,7 @@ pub(crate) fn save_serialize(d: &SaveData) -> String {
     let rep = d.rep.iter().map(|v| v.to_string())
         .collect::<Vec<_>>().join(",");
     let social = social_encode(&d.social);
-    format!("version=1\nchapter={}\nkills={}\nhp={}\nbahan={}\nikan={}\nkoin={}\nweapon={}\nleader={}\nmirror={}\nbtn={}\nx={}\ny={}\nseed={}\nvisited={}\nquest={},{},{},{},{},{},{},{},{},{}\nstock={}\nrestock={}\nqcd={}\nstory={}\nscale={}\noutfit={},{},{},{}\nrep={}\nclock={}\nsocial={}\nvol={},{},{},{},{}\n",
+    format!("version=1\nchapter={}\nkills={}\nhp={}\nbahan={}\nikan={}\nkoin={}\nweapon={}\nleader={}\nmirror={}\nbtn={}\nx={}\ny={}\nseed={}\nvisited={}\nquest={},{},{},{},{},{},{},{},{},{}\nstock={}\nrestock={}\nqcd={}\nstory={}\nscale={}\noutfit={},{},{},{}\nrep={}\nclock={}\nsocial={}\nvol={},{},{},{},{}\ntool={},{}\n",
         d.chapter, d.kills, d.hp, d.bahan, d.ikan, d.koin, d.weapon, d.leader,
         d.mirror as i32, (d.btn_scale * 100.0).round() as i32,
         d.pos.x.round() as i32, d.pos.y.round() as i32, d.seed, d.visited,
@@ -68,7 +71,8 @@ pub(crate) fn save_serialize(d: &SaveData) -> String {
         d.stock, d.restock_t, qcd, d.story, d.scale,
         d.outfit_sel[0], d.outfit_sel[1],
         d.outfit_owned[0], d.outfit_owned[1], rep, d.clock, social,
-        d.vol[0], d.vol[1], d.vol[2], d.vol[3], d.vol[4])
+        d.vol[0], d.vol[1], d.vol[2], d.vol[3], d.vol[4],
+        d.tool[0], d.tool[1])
 }
 pub(crate) fn save_parse(text: &str) -> Option<SaveData> {
     let get = |k: &str| -> Option<i64> {
@@ -122,6 +126,7 @@ pub(crate) fn save_parse(text: &str) -> Option<SaveData> {
             .clamp(0, 10_000_000) as i32,
         social: parse_social(text),
         vol: parse_vol(text),
+        tool: parse_tool(text),
     })
 }
 pub(crate) fn save_write(path: &std::path::Path, d: &SaveData) -> bool {
@@ -362,4 +367,18 @@ pub(crate) fn parse_vol(text: &str) -> [i32; 5] {
     }
     if nums.get(4).copied().unwrap_or(0) != 0 { out[4] = 1; }
     out
+}
+
+// alat gali tersimpan defensif: "mask,terpasang"; rusak/hilang
+// = tanpa alat, terpasang yang belum dimiliki diturunkan ke 0.
+pub(crate) fn parse_tool(text: &str) -> [i32; 2] {
+    let raw = text.lines().filter_map(|l| l.split_once('='))
+        .find(|(key, _)| *key == "tool").map(|(_, v)| v.trim());
+    let nums: Vec<i64> = raw.map_or(Vec::new(), |r| r.split(',')
+        .map(|v| v.trim().parse::<i64>().unwrap_or(0)).collect());
+    let mask = nums.first().copied().unwrap_or(0).clamp(0, 3) as i32;
+    let eq = nums.get(1).copied().unwrap_or(0).clamp(0, 2) as i32;
+    let eq = if eq > 0 && tool_owned(mask as u8, eq as usize) {
+        eq } else { 0 };
+    [mask, eq]
 }

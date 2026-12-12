@@ -1358,3 +1358,64 @@ Proyek: `~/workspace/your_files/pixel/` — APK hasil build: `~/workspace/your_f
   indeks tak dikenal senyap), 63 tes lulus. Clone segar
   compile tanpa assets; push cukup sertakan src/sfx_data.rs
   + tools/gen-sfx-data.py + SOUNDS.md, JANGAN assets/.
+
+- Remake art Codixel (2026-12-12): semua karakter (Muse/Hana/
+  pendamping/NPC hub/warga per peran/escort/penghuni/slime/
+  brute + outfit), senjata, efek skill, HUD, dan tombol
+  diremake dari preview `art-preview/` (pixel.js, diinspeksi +
+  diiterasi) diterjemahkan ke voxel/atlas 56 sel. Tombol tiga
+  kolom jempol (Serang r60 sudut bawah, baris atas di bawah
+  pill), ikon pixel + cincin warna fungsi, bar HP/stamina
+  bersegmen. Gameplay/timing/ekonomi/save tidak berubah;
+  63 tes lulus (layout tanpa tumpang tindih 4:3-20:9 kedua
+  cermin, palet/cluster atlas), sweep 200 seed, 0 warning,
+  APK 1.544.851 byte v0.5.0. PERLU CEK HP: keterbacaan
+  karakter/senjata/efek, jangkauan jempol tombol baru, mode
+  kidal, salah sentuh.
+- Karakter v2 anti-AI-slop (2026-12-12): redraw per karakter
+  48x72 + preview 2 ronde iterasi, atlas 64 sel peta authored,
+  voxel bertaper; 63 tes, sweep 200 seed, 0 warning, APK
+  v0.5.0 terbangun ulang. PERLU CEK HP + verdict preview user.
+- Revisi HUD (2026-12-12, permintaan user): pill tengah atas
+  dihapus. Pojok atas berlawanan panel HP: Peta satu ketuk +
+  Pengaturan roda gigi (panel pause lembut berisi info bab/
+  pelajaran + seed, Kidal, ukuran Tombol, FPS/performa, Suara).
+  Panel bab tidak lagi selalu tampil di HUD; seed/jam/objektif
+  di bawah tombol pojok. Switch Karakter pindah ke bawah panel
+  HP (kiri; kidal panel HP + switch cermin ke kanan, joystick
+  kanan, pojok kiri atas), radius tetap 42. Tombol Senjata
+  menjadi Tas: ganti senjata HANYA dari Tas/equipment (panel
+  pause lembut: 4 senjata, alat Tanpa/Pacul/Sekop, pakaian
+  pemimpin; Q/Tab/B membuka Tas, bukan siklus senjata; Tas
+  tidak bisa dibuka di tengah tebasan/dash/block/guard-break,
+  membuka membatalkan tarikan panah). Tombol Gali dihapus dari
+  bawaan: muncul hanya bila Pacul (25 koin) / Sekop (40 koin)
+  terpasang dari Tas; alat beli sekali di warung (harga ikut
+  reputasi, langsung terpasang, tidak bisa dijual), mekanik
+  gali tidak berubah, kepemilikan+terpasang tersimpan
+  (save lama = tanpa alat, senjata lama tetap). Warung 10 baris
+  dipadatkan muat layar 480 (dulu 8 baris meluber). Layout
+  dites 4:3-20:9 kedua cermin + panel; preview HUD Codixel
+  diperbarui + diinspeksi. PERLU CEK HP: jangkauan switch
+  Karakter/Tas/Pengaturan, kidal cermin, alur beli-pasang
+  alat -> Gali muncul, ganti senjata dari Tas saat tempur.
+- Remake environment Codixel (2026-12-12): preview tile+scene
+  4 frame diiterasi, atlas 72 sel peta authored env_map
+  (tanah/air/dinding/atap/kanopi bukan speckle), sel api/daun/
+  asap/bara/spanduk/jemuran/tanah aus/paving batu. Lapisan
+  nature_fx cap 420: daun jatuh spesies+gust, arus/buih/riak
+  air, air terjun+kerikil, api unggun/tungku/lentera+ bara+
+  pijar, asap dapur, spanduk/jemuran/ember sumur, air mancur
+  pelataran, debu lari, retak brute, percik parry, kunang/
+  serbuk sari, burung. Marka jalan, plaza dua paving, tanah
+  aus pintu, langit/malam per jam. Gameplay/save tidak berubah.
+  PERLU CEK HP: kohesi tanah, gerak air, daun/angin, api/
+  listrik/tanah, desa malam, FPS overlay.
+- Remake bangunan+gunung Codixel (2026-12-12): preview fasad/
+  profil 2 ronde, desain rumah plester/papan/bata + tiang sudut
+  + jendela berdaun/lengkung + ventilasi gable + cerobong +
+  papan nama warung/kampus + balkon menara, atlas 80 sel.
+  Gunung punggungan lattice kontinu puncak-pelana, band
+  puncak/strata/vegetasi/scree, pinus bahu. 66 tes, sweep
+  200 seed, chunk terpadat 13.514 vertex bangun 0,116 ms.
+  PERLU CEK HP: fasad terbaca, siluet gunung landmark, FPS.
