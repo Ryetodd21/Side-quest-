@@ -82,17 +82,20 @@ pub(crate) fn dash_speed(dash_t: f32) -> f32 {
 // gerak dash per sumbu dengan substep: musuh boleh ditembus saat i-frame,
 // rumah/pohon/air/pagar tetap menghentikan; substep mencegah tunneling
 // di FPS rendah. Posisi awal yang sudah terhalang boleh keluar seperti gerak biasa.
-pub(crate) fn dash_step(pos: Vec2, dir: Vec2, dash_t: f32, dt: f32) -> Vec2 {
+// allow_door hanya dash pemimpin saat masuk bangunan diizinkan;
+// dash pendamping pintu tetap dinding seperti gerak biasanya
+pub(crate) fn dash_step(pos: Vec2, dir: Vec2, dash_t: f32, dt: f32,
+                        allow_door: bool) -> Vec2 {
     let delta = dir * dash_speed(dash_t) * dt;
     let steps = (delta.length() / 8.0).ceil().max(1.0) as i32;
-    let was_blocked = blocked(pos);
+    let was_blocked = blocked_leader(pos, allow_door);
     let mut p = pos;
     for _ in 0..steps {
         let old = p;
         p.x += delta.x / steps as f32;
-        if !was_blocked && blocked(p) { p.x = old.x; }
+        if !was_blocked && blocked_leader(p, allow_door) { p.x = old.x; }
         p.y += delta.y / steps as f32;
-        if !was_blocked && blocked(p) { p.y = old.y; }
+        if !was_blocked && blocked_leader(p, allow_door) { p.y = old.y; }
     }
     p
 }
@@ -157,10 +160,21 @@ pub(crate) fn turn_toward(dir: Vec2, want: Vec2, dt: f32) -> Vec2 {
 pub(crate) const PARRY_WINDOW: f32 = 0.22;
 pub(crate) const PARRY_RECOVERY: f32 = 0.55; // total dari tekan sampai bisa parry lagi
 pub(crate) const COUNTER_WINDOW: f32 = 1.6;
-pub(crate) fn parry_catches(state: SlimeState, parry_t: f32, dist: f32, invuln: f32) -> bool {
-    // hanya terjangan yang benar-benar mendarat: tanpa syarat state, tekan
-    // Parry di dekat slime santai pun memicu counter gratis (farm exploit)
-    state == SlimeState::Lunge && parry_t > 0.0 && invuln <= 0.0 && dist < 40.0
+// parry per frame gerak musuh: hanya terjangan yang benar-benar
+// mendarat (tanpa syarat was_lunge, tekan Parry di dekat slime
+// santai pun memicu counter gratis = farm exploit). State diambil
+// SEBELUM transisi frame
+// ini dan jarak diukur sepanjang segmen gerak (old -> pos), bukan
+// titik akhir. Di HP FPS rendah satu frame terjangan melompat dari
+// jarak 45 ke 22 dan state sudah Recover sebelum cek titik akhir,
+// jadi tekanan parry yang timing-nya benar tetap kena damage penuh
+// (input-systems: tekanan yang benar tidak boleh hilang oleh frame
+// kasar; jendela 0,22 dtk + denting 0,32 dtk tidak berubah).
+pub(crate) fn parry_catches_frame(was_lunge: bool, parry_t: f32,
+                                  from: Vec2, to: Vec2, player: Vec2,
+                                  invuln: f32) -> bool {
+    was_lunge && parry_t > 0.0 && invuln <= 0.0
+        && segment_circle_t(from, to, player, 40.0).is_some()
 }
 // parry berhasil kini langsung melukai penyerang; bonus counter
 // diturunkan +2 -> +1 supaya total burst (parry+counter) tidak
@@ -259,6 +273,25 @@ pub(crate) fn bow_damage(draw_t: f32) -> i32 { if draw_t >= 0.35 { 2 } else { 1 
 pub(crate) fn bow_speed(draw_t: f32) -> f32 {
     420.0 + 420.0 * (draw_t / BOW_DRAW_FULL).clamp(0.0, 1.0)
 }
+// mesin state tarikan panah (murni, bisa dites): cancel (block/guard
+// break; dash/switch/skill/dialog/kalah membersihkan draw_t di main)
+// TIDAK PERNAH menembak. Lepas tali menembak dengan draw_t terkumpul;
+// tap ter-buffer (tekan+lepas sebelum frame sempat menarik) menembak
+// draw_t 0. can_draw sudah termasuk cooldown/block/dash/atk_gate:
+// tombol Serang yang ditahan melewati cancel tidak memulai tarikan
+// baru sampai dilepas dan ditekan lagi (atk_gate di main).
+#[derive(PartialEq, Debug)]
+pub(crate) enum BowStep { Idle, Drawing(f32), Fire(f32) }
+pub(crate) fn bow_draw_step(draw_t: f32, atk_held: bool, can_draw: bool,
+                            atk_buf: bool, cancel: bool, dt: f32) -> BowStep {
+    if cancel && draw_t > 0.0 { BowStep::Idle }
+    else if draw_t > 0.0 && atk_held {
+        BowStep::Drawing((draw_t + dt).min(BOW_DRAW_FULL))
+    } else if draw_t > 0.0 || (can_draw && atk_buf && !atk_held) {
+        BowStep::Fire(draw_t)
+    } else if can_draw && atk_held { BowStep::Drawing(0.001) }
+    else { BowStep::Idle }
+}
 // sihir: damage di bawah panah, ditukar efek slow -- gerak + FSM +
 // terjangan musuh melambat ke 55% selama 2,5 dtk, refresh tanpa stack.
 pub(crate) const MAGE_DAMAGE: i32 = 1;
@@ -269,17 +302,40 @@ pub(crate) fn slow_step(cur: f32, dt: f32) -> f32 { (cur - dt).max(0.0) }
 pub(crate) fn slow_factor(slow_t: f32) -> f32 {
     if slow_t > 0.0 { SLOW_FACTOR } else { 1.0 }
 }
+// ETA waktu-nyata dari ETA waktu-musuh saat slow: musuh bergerak
+// SLOW_FACTOR selama slow_t detik nyata (= slow_t*SLOW_FACTOR detik
+// musuh), sesudah slow habis kecepatan penuh lagi. Membagi ETA dengan
+// SLOW_FACTOR begitu saja melebihkan ETA bila slow habis sebelum
+// terjangan mendarat -> denting parry terlambat dari ritme 0,32 dtk.
+pub(crate) fn slow_eta(eta_enemy: f32, slow_t: f32) -> f32 {
+    if slow_t <= 0.0 { return eta_enemy; }
+    let slowed = slow_t * SLOW_FACTOR; // detik musuh yang tertutup slow
+    if eta_enemy <= slowed { eta_enemy / SLOW_FACTOR }
+    else { slow_t + (eta_enemy - slowed) }
+}
+// kecepatan mendekat kontak yang sebenarnya: vel musuh diskala slow
+// (posisi maju vel*sdt), tanpa ini peringatan kontak berbunyi terlalu
+// dini untuk musuh yang sedang di-slow.
+pub(crate) fn closing_speed(vel: Vec2, slow_t: f32, player_vel: Vec2,
+                            to_player_dir: Vec2) -> f32 {
+    (vel * slow_factor(slow_t) - player_vel).dot(to_player_dir)
+}
 // skill sihir: petir menyambar area radius 3 blok (tile T=32 -> 96 unit)
 // di klaster musuh terpadat dalam jangkauan; tidak ada musuh = di pemain.
 pub(crate) const LIGHTNING_RADIUS: f32 = 96.0;
 pub(crate) const LIGHTNING_DAMAGE: i32 = 3;
-pub(crate) fn lightning_target(positions: &[Vec2], from: Vec2, range: f32) -> Vec2 {
+// blocked = predikat garis sambaran yang sama dengan cek damage di
+// main (shot_blocked): musuh di balik rumah yang tidak akan kena
+// damage tidak boleh ikut dihitung memilih klaster.
+pub(crate) fn lightning_target(positions: &[Vec2], from: Vec2, range: f32,
+                               blocked: impl Fn(Vec2, Vec2) -> bool) -> Vec2 {
     let mut best: Option<(usize, f32, Vec2)> = None; // jumlah kena, jarak, titik
     for &p in positions {
         let dist = (p - from).length();
         if dist > range { continue; }
         let hits = positions.iter()
-            .filter(|&&q| (q - p).length() <= LIGHTNING_RADIUS).count();
+            .filter(|&&q| (q - p).length() <= LIGHTNING_RADIUS
+                && !blocked(p, q - vec2(0.0, 10.0))).count();
         if best.map_or(true, |(h, d, _)| hits > h || (hits == h && dist < d)) {
             best = Some((hits, dist, p));
         }
@@ -394,7 +450,7 @@ pub(crate) fn companion_stance_target(slimes: impl Iterator<Item = (Vec2, SlimeS
     slimes.enumerate()
         .map(|(i, (pos, state))| (i, (pos - from).length(), state))
         .filter(|&(_, d, state)| d <= range && companion_engaged(state))
-        .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap())
+        .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))
         .map(|(i, _, _)| i)
 }
 pub(crate) fn companion_target(slimes: impl Iterator<Item = (Vec2, SlimeState)>,
@@ -404,7 +460,7 @@ pub(crate) fn companion_target(slimes: impl Iterator<Item = (Vec2, SlimeState)>,
         .filter(|&(_, pos, d, state)| d <= range
             && (!engaged_only || companion_engaged(state))
             && !shot_blocked(from, pos - vec2(0.0, 10.0)))
-        .min_by(|a, b| a.2.partial_cmp(&b.2).unwrap())
+        .min_by(|a, b| a.2.partial_cmp(&b.2).unwrap_or(std::cmp::Ordering::Equal))
         .map(|(i, _, _, _)| i)
 }
 // auto-aim senjata jarak jauh (panah + sihir, serangan biasa maupun skill):
@@ -412,12 +468,64 @@ pub(crate) fn companion_target(slimes: impl Iterator<Item = (Vec2, SlimeState)>,
 // terlihat (tidak tertutup rumah/pohon) HANYA saat dilepas, dengan lead
 // gerakan target; sesudah itu proyektil terbang lurus, tanpa homing.
 // Tidak ada target layak -> tembak ke arah hadap seperti biasa.
-// input = query join Position+Velocity (pos, vel) urut spawn
-pub(crate) fn auto_aim_direction(slimes: impl Iterator<Item = (Vec2, Vec2)>,
+// input = query join Position+Velocity+Feedback (pos, vel, slow_t)
+// urut spawn; lead memakai kecepatan efektif musuh ter-slow
+// (vel*SLOW_FACTOR): tanpa itu orb sihir over-lead dan meleset dari
+// musuh yang baru saja ia slow sendiri, rantai refresh putus.
+// hit proyektil terawal di segmen frame (physics-tuning CCD +
+// game-feel: feedback kena di titik dampak, bukan di ujung segmen):
+// fraksi segmen saat proyektil masuk radius musuh. Mulai di dalam
+// radius = 0. None bila segmen tidak menyentuh lingkaran.
+pub(crate) const PROJ_HIT_R: f32 = 22.0;
+pub(crate) fn segment_circle_t(from: Vec2, to: Vec2, center: Vec2,
+                               r: f32) -> Option<f32> {
+    if !from.is_finite() || !to.is_finite() || !center.is_finite() {
+        return None;
+    }
+    let oc = from - center;
+    let c = oc.length_squared() - r * r;
+    if c <= 0.0 { return Some(0.0); } // mulai di dalam radius musuh
+    let d = to - from;
+    let a = d.length_squared();
+    if a <= 0.0 { return None; }
+    let b = 2.0 * oc.dot(d);
+    let disc = b * b - 4.0 * a * c;
+    if disc < 0.0 { return None; }
+    let t = (-b - disc.sqrt()) / (2.0 * a);
+    if (0.0..=1.0).contains(&t) { Some(t) } else { None }
+}
+// musuh yang pertama kena di segmen, hanya bila pusatnya tidak di
+// balik dinding (wall_t dari proj_wall_t; seri = musuh menang, dia
+// menempel di muka dinding). Radius hit 22 bisa menjorok melewati
+// muka dinding dari musuh yang menempel di sisi jauh: masuk radius
+// sebelum dinding saja tidak cukup, proyeksi pusat di segmen juga
+// harus tidak melewati dinding, kalau tidak musuh kena menembus
+// rumah. Input (indeks storage Ai, pusat) supaya pemanggil bisa
+// menyaring mayat (hp<=0 frame ini) tanpa menggeser indeks.
+pub(crate) fn proj_earliest_enemy(from: Vec2, to: Vec2,
+        centers: impl Iterator<Item = (usize, Vec2)>,
+        wall_t: Option<f32>) -> Option<(usize, f32)> {
+    let d = to - from;
+    let a = d.length_squared();
+    let mut best: Option<(usize, f32)> = None;
+    for (i, center) in centers {
+        if let Some(w) = wall_t {
+            let t_center = if a > 0.0 {
+                (center - from).dot(d) / a
+            } else { 0.0 };
+            if t_center > w { continue; } // pusat di balik dinding
+        }
+        if let Some(t) = segment_circle_t(from, to, center, PROJ_HIT_R) {
+            if best.map_or(true, |(_, bt)| t < bt) { best = Some((i, t)); }
+        }
+    }
+    best
+}
+pub(crate) fn auto_aim_direction(slimes: impl Iterator<Item = (Vec2, Vec2, f32)>,
                       from: Vec2, facing: Vec2, speed: f32,
                       range: f32, min_dot: f32) -> Vec2 {
     let mut best: Option<(f32, Vec2)> = None;
-    for (pos, vel) in slimes {
+    for (pos, vel, slow_t) in slimes {
         let center = pos - vec2(0.0, 10.0);
         let to = center - from;
         let dist = to.length();
@@ -425,7 +533,8 @@ pub(crate) fn auto_aim_direction(slimes: impl Iterator<Item = (Vec2, Vec2)>,
         if (to / dist).dot(facing) < min_dot { continue; } // di luar kerucut
         if shot_blocked(from, center) { continue; } // tertutup rumah/pohon
         if best.map_or(true, |(d, _)| dist < d) {
-            best = Some((dist, aim_direction(from, center, vel, speed)));
+            best = Some((dist, aim_direction(from, center,
+                vel * slow_factor(slow_t), speed)));
         }
     }
     match best {

@@ -27,17 +27,17 @@ use crate::*;
 pub(crate) struct Entity(pub(crate) u64);
 
 // ---- komponen (data saja, tanpa logika) ----
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub(crate) struct Position(pub(crate) Vec2);
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub(crate) struct Velocity(pub(crate) Vec2);
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub(crate) struct Life(pub(crate) f32); // sisa umur, hitung mundur
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub(crate) struct Age(pub(crate) f32); // umur cincin, hitung naik
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub(crate) struct Tint(pub(crate) Color);
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub(crate) struct Health { pub(crate) hp: i32, pub(crate) max_hp: i32 }
 // FSM musuh + timernya: dibaca/ditulis bersama oleh sistem AI
 #[derive(Clone, Copy)]
@@ -46,17 +46,22 @@ pub(crate) struct Ai {
     pub(crate) flank: f32, pub(crate) atk_cd: f32, pub(crate) lunge_target: Vec2,
     pub(crate) hop: f32,
 }
-#[derive(Clone, Copy)]
+impl Default for Ai {
+    fn default() -> Ai { Ai { state: SlimeState::Wander, state_t: 0.0,
+        home: Vec2::ZERO, flank: 0.0, atk_cd: 0.0,
+        lunge_target: Vec2::ZERO, hop: 0.0 } }
+}
+#[derive(Clone, Copy, Default)]
 pub(crate) struct Brute(pub(crate) bool); // varian bertanduk
 // timer umpan balik slime: kilat kena, penanda cue parry, peringatan kontak
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub(crate) struct Feedback {
     pub(crate) flash: f32, pub(crate) cue_done: bool,
     pub(crate) cue_mark_t: f32, pub(crate) warn_cd: f32,
     pub(crate) slow_t: f32, // sisa slow sihir (refresh, tanpa stack)
 }
 // power: 0 biasa, 1 tembakan skill, 2 counter hasil parry (jejak + hit-stop)
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub(crate) struct Shot {
     pub(crate) dmg: i32, pub(crate) magic: bool,
     pub(crate) ally: bool, pub(crate) power: u8,
@@ -79,12 +84,23 @@ impl<T> Storage<T> {
     pub(crate) fn ids(&self) -> &[Entity] { &self.ids }
     // entitas pada indeks iterasi (urutan spawn): indeks target dari
     // fungsi murni combat.rs berarti sama seperti era Vec
-    pub(crate) fn entity_at(&self, i: usize) -> Entity { self.ids[i] }
+    pub(crate) fn entity_at(&self, i: usize) -> Entity {
+        // indeks basi -> sentinel yang tidak pernah di-spawn; semua
+        // akses komponennya jatuh ke default/no-op, bukan panic
+        self.ids.get(i).copied().unwrap_or(Entity(u64::MAX))
+    }
     pub(crate) fn get(&self, e: Entity) -> Option<&T> {
         self.ids.iter().position(|&id| id == e).map(|i| &self.data[i])
     }
     pub(crate) fn get_mut(&mut self, e: Entity) -> Option<&mut T> {
         self.ids.iter().position(|&id| id == e).map(move |i| &mut self.data[i])
+    }
+    // akses aman id basi/komponen hilang: default, tidak pernah panic
+    pub(crate) fn get_or_default(&self, e: Entity) -> T
+    where T: Copy + Default { self.get(e).copied().unwrap_or_default() }
+    // mutasi aman: komponen hilang = no-op (tidak menghidupkan entitas)
+    pub(crate) fn with_mut(&mut self, e: Entity, f: impl FnOnce(&mut T)) {
+        if let Some(v) = self.get_mut(e) { f(v); }
     }
     // pasang komponen ke entitas; komponen lama (kalau ada) diganti
     pub(crate) fn insert(&mut self, e: Entity, v: T) -> Option<T> {
@@ -99,21 +115,12 @@ impl<T> Storage<T> {
         self.ids.remove(i);
         Some(self.data.remove(i))
     }
-    pub(crate) fn clear(&mut self) { self.ids.clear(); self.data.clear(); }
     // query: iterasi (Entity, komponen) urut spawn
     pub(crate) fn iter(&self) -> impl Iterator<Item = (Entity, &T)> {
         self.ids.iter().copied().zip(self.data.iter())
     }
     pub(crate) fn iter_mut(&mut self) -> impl Iterator<Item = (Entity, &mut T)> {
         self.ids.iter().copied().zip(self.data.iter_mut())
-    }
-    // despawn massal berpredikat, urutan yang selamat dipertahankan
-    pub(crate) fn retain(&mut self, mut f: impl FnMut(Entity, &T) -> bool) {
-        let mut i = 0;
-        while i < self.data.len() {
-            if f(self.ids[i], &self.data[i]) { i += 1; }
-            else { self.ids.remove(i); self.data.remove(i); }
-        }
     }
 }
 
@@ -241,7 +248,7 @@ impl World {
             || self.shot.contains(e)
     }
     // posisi entitas (semua entitas dinamis punya Position)
-    pub(crate) fn pos_of(&self, e: Entity) -> Vec2 { self.pos.get(e).unwrap().0 }
+    pub(crate) fn pos_of(&self, e: Entity) -> Vec2 { self.pos.get_or_default(e).0 }
     // bersihkan semua musuh / proyektil (kalah = arena dibersihkan);
     // partikel/cincin yang sedang tampil dibiarkan habis sendiri
     pub(crate) fn clear_slimes(&mut self) {

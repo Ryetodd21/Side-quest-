@@ -554,3 +554,363 @@ Proyek: `~/workspace/your_files/pixel/` — APK hasil build: `~/workspace/your_f
   arm64. Belum di-push ke GitHub. PERLU CEK HP: rasa tahan-lepas
   panah, kelambatan tusukan tombak, keterbacaan slow, rasa AoE petir.
   Cron tetap mati.
+- 2026-12-12: FIX CRASH layar hitam (laporan HP 10:11 WITA, uptime
+  37 dtk, SIGABRT di surfaceOnTouch). Akar terkonfirmasi: data sprite
+  Ibu Sari baris 37-41 (4 frame) rusak ("311K", "41522P" dll) ->
+  decode atlas menulis keluar buffer -> panic di SpriteAtlas::new()
+  sebelum frame pertama -> layar hitam, thread render mati, sentuhan
+  berikutnya panic di send_message miniquad (unwrap receiver mati)
+  dan abort karena unwind ke callback extern "C". Fix: (1) baris
+  Sari direkonstruksi dari baris valid tetangga, semua 48 frame kini
+  valid; (2) decoder atlas anti-panic (clamp run/angka, tidak pernah
+  menulis keluar sel) + fungsi murni decode_atlas/decode_frame;
+  (3) patch vendor/miniquad android.rs: send_message mengabaikan
+  sender kosong/receiver mati, fase sentuh asing diabaikan (checksum
+  vendor dikosongkan; CATATAN: vendor/ tidak ikut push GitHub, patch
+  ini lokal -- build dari repo segar tidak memilikinya); (4) panic
+  hook menulis muse_n_one_panic.txt di folder save, ditampilkan
+  sekali di layar judul (strip merah) untuk screenshot laporan;
+  (5) partial_cmp unwrap -> unwrap_or(Equal) di 3 situs. Tes baru:
+  atlas decode semua frame terisi + data hostile, save lama/korup/
+  ekstrem, log panic tulis-ambil, target pendamping tahan NaN.
+  33 tes lulus, 0 warning Rust, APK 717.339 byte. Belum di-push.
+  PERLU CEK HP: buka game harus langsung layar judul (bukan hitam),
+  Ibu Sari tampil normal di desa, sentuh-sentuh tidak crash.
+- 2026-12-12: tiga sisa fix crash dikerjakan. (1) Patch miniquad
+  dipindah dari vendor/ (lokal) ke patches/miniquad/ (salinan crate
+  0.4.11, 1,2 MB) + [patch.crates-io] di Cargo.toml, jadi ikut repo
+  dan build clone segar tetap punya perlindungan abort sentuhan;
+  terverifikasi string "Unsupported touch phase" hilang dari .so APK.
+  Cargo.lock diturunkan lagi ke v3 (cargo-quad-apk lama). (2) Hardening
+  unwrap: accessor aman ECS (get_or_default/with_mut, entity_at indeks
+  basi -> sentinel, pos_of default) menggantikan semua unwrap runtime
+  di main/ecs/world/save/audio (sisa unwrap hanya di tes); id basi /
+  komponen hilang = default/no-op, tidak pernah panic dan tidak
+  menghidupkan entitas. Tes baru id basi. (3) Sprite Ibu Sari
+  diverifikasi visual (sheet preview): rekonstruksi rok/celemek bersih,
+  satu cacat sabuk ganda baris 37 di idle/kedip/bicara diperbaiki jadi
+  pita hitam mengikuti template Bimo. 34 tes lulus, 0 warning Rust
+  (host + target Android). APK 713.243 byte. Belum di-push.
+  PERLU CEK HP: buka langsung layar judul, Sari normal di desa,
+  sentuh agresif tidak crash.
+- 2026-12-12: ponytail-review + fix langsung atas mekanik senjata,
+  fix crash, hardening unwrap. Temuan diperbaiki: (1) tarikan panah
+  bocor lewat dialog warga/bab, kalah/respawn, skill, dan mulai lagi
+  sendiri sesudah dash-cancel bila Serang masih ditahan -> mesin
+  state murni bow_draw_step (combat.rs) + cancel_bow_draw di semua
+  transisi (dash/skill/switch karakter+senjata/dialog/kalah/pill)
+  dengan atk_gate, tarikan baru wajib tekanan segar; skill_buf/
+  atk_buf ikut dibersihkan saat kalah. (2) ETA denting parry salah
+  bila slow habis sebelum terjangan mendarat (eta/0,55 melebihkan)
+  -> slow_eta konversi waktu-musuh ke waktu-nyata. (3) auto-aim
+  panah/sihir + lead pendamping over-lead musuh ter-slow (orb
+  meleset dari musuh yang baru di-slow) -> lead memakai kecepatan
+  efektif vel*slow_factor. (4) petir menghitung musuh di balik
+  rumah yang tidak akan kena damage saat memilih klaster ->
+  lightning_target menerima predikat shot_blocked yang sama dengan
+  cek damage. (5) peringatan kontak memakai vel mentah musuh
+  ter-slow -> closing_speed diskala slow. (6) tes atlas kini
+  memvalidasi lebar/tinggi PERSIS semua 48 frame (data rusak
+  berikutnya ketahuan tes, bukan jadi sprite bergeser diam-diam);
+  entri palet digit '1'/'2' yang mati+ambigu RLE dihapus.
+  (7) file bloat patches/miniquad (Cargo.lock/.orig, ime_output,
+  shell.nix) dihapus. Tes regresi baru tarikan_panah_cancel_dan_
+  eta_slow + kasus slow/petir-terhalang di tes lama. 35 tes lulus,
+  0 warning Rust (host + Android), APK 713.243 byte, patch miniquad
+  terverifikasi di .so. Angka/timing gameplay tidak berubah.
+  Belum di-push. PERLU CEK HP: tarik panah lalu dash/dialog/kalah
+  tidak menembak bocor, orb sihir mengenai musuh ter-slow beruntun,
+  denting parry musuh ter-slow tetap ritme sama.
+- 2026-12-12: dua item terlewat ponytail-review dikerjakan dengan
+  skill gamedev. (1) Proyektil hit terawal di segmen frame
+  (gamedev-physics-tuning CCD ray-cast + game-feel titik dampak):
+  proj_wall_t (world.rs, segmen-AABB slab vs tile rumah/pohon) +
+  segment_circle_t/proj_earliest_enemy (combat.rs, radius 22) --
+  musuh di depan dinding dalam segmen panjang FPS-rendah kini kena,
+  musuh di balik dinding tetap terhalang, musuh terawal di segmen
+  menang (bukan urutan spawn), umur proyektil jadi batas segmen
+  (hit sebelum umur habis kena, sesudahnya tidak), titik akhir
+  visual/jejak berhenti di titik dampak. Air/pagar tetap tidak
+  menghalangi, LOS auto-aim tidak berubah, tanpa homing; berlaku
+  panah/orb pemain + tembakan pendamping (sistem proyektil yang sama).
+  (2) Strip log crash persisten (gamedev-game-ui-ux): panic_log_read
+  tidak lagi menghapus file, strip merah dua baris di layar judul
+  tampil tiap boot sampai user mengetuk strip itu sendiri
+  (panic_log_clear; Esc di desktop), label hapus eksplisit + teks
+  kontras tinggi dipotong pas lebar layar, hint "Ketuk untuk mulai"
+  naik di atas strip, ketuk di luar strip tetap memulai game.
+  Tes: proyektil_hit_terawal_musuh_sebelum_dinding baru +
+  log_panic_persisten_sampai_dihapus_user (pengganti tes ambil-sekali).
+  36 tes lulus, 0 warning Rust (host + Android), APK 713.243 byte,
+  patch miniquad terverifikasi tetap di .so. Angka/timing gameplay
+  tidak berubah. Belum di-push. PERLU CEK HP: tembak musuh menempel
+  di depan rumah/pohon kena; strip crash (kalau ada) tampil lagi
+  sesudah tutup-buka dan hilang hanya sesudah strip diketuk, ketuk
+  di luar strip tetap masuk game.
+- 2026-12-12: ponytail-review + fix langsung atas hit terawal
+  proyektil + strip log crash persisten. Temuan diperbaiki:
+  (1) proyektil lahir di dalam tile rumah/pohon (dada hero pos-14
+  masuk tile saat menempel sisi selatan) mati seketika ke segala
+  arah -> proj_origin menurunkan titik lahir keluar tile solid +
+  proj_wall_t mengabaikan tile asal dan sentuhan muka saat bergerak
+  menjauh; tepi bawah/kanan tile milik tile sebelah (floor).
+  (2) musuh menempel di sisi jauh muka dinding kena menembus rumah
+  karena radius hit 22 menjorok melewati muka -> proyeksi pusat
+  musuh di segmen harus tidak melewati wall_t. (3) mayat frame ini
+  (hp<=0 belum despawn) menyerap proyektil dan menamengi musuh
+  hidup -> disaring dari target, indeks storage tetap dipetakan.
+  (4) shot_blocked sampel 16 unit melewatkan serempetan sudut pohon
+  (auto-aim mengunci target yang proyektilnya mati di sudut) ->
+  memakai cast proj_wall_t yang sama dengan resolusi hit.
+  (5) log panic byte rusak/raksasa tidak terbaca utuh -> baca
+  terbatas 4KB + lossy. (6) hapus strip crash hanya membaca
+  ketukan pertama -> tap_pos ketukan terbawah frame itu
+  (multi-touch). Tes regresi diperluas di
+  proyektil_hit_terawal_musuh_sebelum_dinding +
+  log_panic_persisten_sampai_dihapus_user. 36 tes lulus, 0 warning
+  Rust, APK 717.339 byte, patch miniquad terverifikasi di .so.
+  Angka/timing gameplay tidak berubah. Belum di-push. PERLU CEK HP:
+  tembak sambil menempel rumah (ke segala arah) tidak mati di
+  tempat; musuh di balik rumah tidak kena; strip crash bisa
+  dihapus walau jari lain mengetuk bersamaan.
+- 2026-12-12: prototipe dunia PCG 500x500 tile (1 tile = 10 m,
+  5x5 km, skala pilihan user) meniru pola referensi Kampus 4 UNG
+  (map-reference/): seed deterministik SplitMix64 + child-seed per
+  sistem (src/pcg.rs), grid byte tile+biome, jalan utama random-walk
+  bias grid miring 15 derajat (spine T-B lewat hub, U-S barat, T-B
+  utara), 14 node desa bias barat/barat laut + gang miring + masjid
+  klaster besar, rumah footprint 1-3 tile densitas jatuh dari node,
+  sungai berkelok + anak sungai + irigasi lurus sawah selatan,
+  biome field noise elevasi/kelembapan (timur bukit/hutan/puncak,
+  selatan ladang) mengganti pita 70 tile, pohon hash membaca
+  densitas field. Hub kampus buatan tangan di tengah (gedung utama
+  koordinat desa lama, NPC Kakek Gen/Ibu Sari/Pak Bimo + spawn +
+  kolam pancing tenggara tetap), perbatasan batu, kamera clamp.
+  Save menyimpan seed; save lama tanpa seed: progres tetap, respawn
+  hub. Validasi flood-fill spawn->semua node + repair ukir jalan;
+  tes determinisme (hash grid) + sweep 200 seed nol gagal + pin
+  SplitMix64. Seed bawaan 20261212: jalan utama 4.748 tile, jalan
+  desa/gang 6.487, rumah 1.731, node 14, masjid 7, pohon 15.509,
+  air 3.885, sawah 37.842; generasi ~16-25 ms release host.
+  Pratinjau peta dirender + diinspeksi (gunung timur/irigasi/gang
+  dituning). 38 tes lulus, 0 warning Rust, APK 733.723 byte, patch
+  miniquad terverifikasi di .so. Belum di-push. PERLU CEK HP: spawn
+  hub kampus, ikuti spine ke desa, sungai/irigasi, zona tempur
+  hutan timur, rasa menyeberang dunia skala 10 m, performa.
+- 2026-12-12: empat item terlewat prototipe PCG dikerjakan dengan
+  skill gamedev. (1) UI seed layar judul (game-ui-ux +
+  procedural-gen): panel Seed terbaca, stepper -/+, tombol Acak
+  (8 digit dari waktu), ketik angka/backspace di desktop, tombol
+  Lanjut/Mulai + Dunia Baru eksplisit (ketuk sembarang tidak lagi
+  memulai), konfirmasi modal sebelum progres diganti; seed juga
+  tampil di HUD + header peta. Seed pemain 1..999999999, 0 tetap
+  cadangan save lama. (2) Teks cerita ditulis ulang (dialogue +
+  rpg pacing tetap 11 bab): Desa Hikari -> Kampus Hikari, gurun ->
+  ladang/irigasi selatan, salju -> sungai/jembatan + puncak
+  berkabut timur, desa-desa barat/barat laut; dialog NPC konsisten;
+  tes memindai teks lama. (3) Minimap + fast travel (level-design
+  landmark + game-ui-ux): pill Peta ketiga (M di desktop), overlay
+  pause lembut, raster 250x250 downsample grid di-cache tekstur per
+  seed (jalan/sungai/bangunan/kampus), marker hub emas + node desa
+  hijau bernama bila terunjungi / "?" abu bila belum, titik pemain
+  berdenyut; discovery masuk radius node (banner + bitmask visited
+  tersimpan di save), ketuk marker -> konfirmasi -> perjalanan
+  cepat hub<->desa terunjungi, pendamping ikut, ditolak saat
+  bertarung/dialog/di dalam bangunan. (4) Rumah bisa dimasuki
+  (level-design anti soft-lock): tile pintu selatan bangunan bisa
+  diinjak (masuk otomatis) atau tombol konteks Masuk; interior satu
+  ruangan diskala footprint (6x5..14x10) lantai kayu/perabot
+  dinding deterministik/keset pintu, pendamping ikut, tanpa spawn
+  musuh di dalam, keluar dari keset ke tile pintu luar persis;
+  berlaku rumah desa + masjid + gedung kampus mekanisme sama; save
+  saat di dalam menyimpan posisi pintu luar (muat ulang respawn di
+  depan pintu). Tes baru: seed UI, teks tanpa biome lama,
+  discovery/fast-travel rules + arrival, interior flood-fill
+  keset->tengah semua footprint, raster minimap. 43 tes lulus,
+  0 warning Rust, APK 754.203 byte, patch miniquad terverifikasi
+  di .so. Belum di-push. PERLU CEK HP: alur seed judul (acak/
+  stepper/konfirmasi), keterbacaan minimap, fast travel ke desa
+  terunjungi, masuk/keluar rumah + gedung kampus, spot-check teks.
+- 2026-12-12: tiga item di luar spek pass lalu dikerjakan dengan
+  skill gamedev. (1) Penghuni interior + toko (dialogue-systems
+  data + rpg ekonomi): penghuni deterministik seed+koordinat
+  bangunan (rumah desa ~60% berpenghuni petani/nelayan/guru,
+  gedung kampus mahasiswa, masjid penjaga; seed bawaan
+  1.055/1.731 rumah), dialog 3 baris tema belajar kehidupan
+  lewat sistem Talk yang sama; satu warung per klaster besar
+  (node r>=23, rumah terdekat pusat node; seed bawaan 6 warung)
+  berpapan TOKO di dunia + marker kotak emas "Toko" di minimap
+  desa terunjungi, meja dagangan + pedagang di interior.
+  Ekonomi koin baru (save lama default 0, tampil di HUD): jual
+  bahan 2 / ikan 3 koin; beli nasi bungkus +3 HP 9 koin, ikan
+  bakar +4 HP 12, bahan 5, ikan 7 (beli > jual item sama,
+  makanan > nilai jual bahannya: tanpa arbitrase, dites);
+  makanan langsung dimakan, HP penuh/koin kurang/stok kosong/
+  cap stok 99/koin 9999 ditolak pesan jelas; overlay toko
+  pause lembut, baris besar, konfirmasi sebelum transaksi.
+  (2) Fast travel titik bebas (level-design + game-ui-ux): ketuk
+  titik minimap -> snap tile bisa-didarati terdekat maks 6 tile
+  (jalan/gang/pelataran didahulukan), hanya daerah dijelajahi
+  = lingkaran hub 95 tile + node desa terunjungi (r+24),
+  jangkar tetap bukan posisi pemain (anti lompat berantai ke
+  puncak berkabut); air/bangunan/pohon ditolak, musuh terlibat
+  di asal/tujuan ditolak, konfirmasi + pendamping ikut, aturan
+  node lama utuh. (3) Keypad seed layar sentuh (game-ui-ux):
+  ketuk panel seed di judul membuka modal keypad angka target
+  besar (1-9/C/0/hapus + Batal/Pakai Seed ini), buffer maks 9
+  digit, nol depan dibuang, kosong/nol = batal; stepper/Acak/
+  ketik desktop tetap, alur konfirmasi dunia baru lama berlaku.
+  Bonus fix: pill Peta kini ikut digambar (loop pill 0..3),
+  prioritas keset Keluar atas Bicara/Toko di ruangan kecil
+  (anti terkunci), daftar toko di-cache per seed. Tes baru:
+  ekonomi toko, penghuni/toko deterministik, titik bebas,
+  keypad. 47 tes lulus, 0 warning Rust, APK 770.587 byte,
+  patch miniquad terverifikasi di .so. Belum di-push. PERLU
+  CEK HP: bicara penghuni rumah, beli/jual di warung (papan
+  TOKO + marker minimap), fast travel titik bebas valid +
+  ditolak (jauh/air), keypad seed dari panel judul.
+- 2026-12-12: empat item di luar spek pass lalu dikerjakan dengan
+  skill gamedev. (1) Quest sampingan penghuni + escort (rpg state
+  machine tersimpan + dialogue-systems pilihan): satu quest aktif,
+  deterministik per rumah, bias peran (antar 3 bahan/2 ikan hadiah
+  12 koin, usir 3 slime 20+2 bahan, kunjungan 14, antar penghuni
+  26+2 bahan; hadiah antar di bawah harga beli ulang = tanpa
+  arbitrase), pilihan Terima/Nanti, Ambil Hadiah, Lanjut/Batalkan
+  di dialog, objektif di HUD + marker Q minimap. Escort mengikuti
+  pemain (steering rintangan pendamping, mundur saat dikeroyok,
+  tidak bisa mati, timeout 300 dtk/kalah = pulang, quest tetap,
+  mulai lagi dari rumah pemberi; fast travel ditolak saat escort).
+  (2) Stok warung terbatas: awal deterministik per warung (nasi
+  3-5, ikan bakar 2-4, bahan 6-10, ikan 4-8), tampil di baris
+  toko, beli mengurangi, jual menambah sampai cap 24, restock
+  +1/item tiap 3 menit waktu main sampai stok awal, tersimpan.
+  (3) Fast travel seluruh peta berbayar: daerah dijelajahi gratis,
+  di luar itu 15 + 1 koin/20 tile (puncak ~250 tile = 28 koin),
+  konfirmasi menampilkan biaya + koin dimiliki, koin kurang/
+  air/bangunan/pohon/batu/tempur/dialog/interior ditolak jelas;
+  desa belum ditemukan pun bisa dituju berbayar. (4) Peran
+  penghuni dari geografi: dekat sungai nelayan, sawah/ladang
+  petani, dekat kampus mahasiswa/guru, masjid penjaga, warung
+  pedagang; dialog menyebut tempatnya; nama/ada-tidak tetap hash
+  lama, peran seed lama bisa berubah mengikuti tempat. Tes baru:
+  quest transisi/hadiah/escort, peran geografi; tes toko/peta
+  diperluas stok+ongkos. 49 tes lulus, 0 warning Rust, APK
+  786.971 byte, patch miniquad terverifikasi di .so. Belum
+  di-push. PERLU CEK HP: ambil+selesaikan quest penghuni, escort
+  mengikuti, beli sampai stok habis + restock, fast travel jauh
+  berbayar + koin kurang, dialog peran per jenis desa.
+- 2026-12-12: ponytail-review + fix langsung atas perubahan sejak
+  gerbang proyektil/strip (PCG dunia, seed UI, minimap/fast travel,
+  interior/penghuni/toko, quest/escort). Must fix: (1) restock
+  menghapus stok di atas awal (jualan pemain ke rak hilang),
+  (2) hadiah quest memotong bahan >99 jadi 99, (3) loop koin tak
+  terbatas quest kunjungan + fast travel gratis -> cooldown quest
+  240 dtk per rumah pemberi (tersimpan qcd), (4) tarikan panah
+  bocor lewat overlay toko/peta (M) saat tali dilepas di overlay,
+  (5) dash/block/parry menyeberang pintu interior + auto-masuk
+  saat guard break, (6) escort muncul di dalam rumah tetangga,
+  (7) tile keluar 52 bangunan/10 seed terkantong tak terjangkau
+  spawn -> pilihan tile keluar menolak tile mati + ukiran gang
+  Dijkstra (robohkan rumah tetangga jalan terakhir), reachable_ok
+  kini termasuk tile keluar, sweep 200 seed membuktikannya.
+  Should fix: timer tempur membeku di overlay peta/toko (guard
+  break/skill tidak bisa ditunggu pulih), cache penghuni interior
+  (tanpa pindai geografi 37x37 dua kali per frame), ongkos travel
+  ke tile sendiri 0, normalisasi stage slay di parse save.
+  49 tes lulus, 0 warning Rust, APK 791.067 byte, patch miniquad
+  terverifikasi di .so. Belum di-push. PERLU CEK HP: quest
+  kunjungan tidak bisa diulang dari rumah sama (cooldown), jual
+  bahan ke warung lalu tunggu restock stok tidak menyusut, tahan
+  panah lalu buka toko/peta dan lepas tali tidak menembak, dash
+  ke pintu rumah, escort keluar rumah desa padat.
+- 2026-12-12: 7 Must-fix audit ponytail diperbaiki (skill gamedev
+  save-systems/procedural-gen/game-feel/input-systems/game-ui-ux
+  + ponytail). (1) Cerita bab tertunda tersimpan (field story di
+  save, -1 = selesai; save lama default langsung main): tutup
+  aplikasi di tengah cerita -> Lanjut masuk cerita di baris itu.
+  (2) Kegagalan save tidak lagi diam: save_now mencoba semua
+  folder kandidat, banner "Gagal menyimpan" bila semua gagal,
+  has_save hanya true sesudah tulis berhasil. (3) Pintu bangunan
+  divalidasi bisa dimasuki (tile selatan pintu bisa diinjak +
+  terjangkau spawn; rumah tetangga penutup dirobohkan utuh, gang
+  diukir; penempatan menolak pintu menghadap landmark/kampus dan
+  footprint menutup pintu landmark/kampus; footprint tidak
+  menyentuh cincin perbatasan). (4) Parry frame kasar: state
+  sebelum transisi + segmen gerak musuh (lompat 45->22 dalam satu
+  frame tetap tertangkis; jendela 0,22 dtk + denting 0,32 dtk
+  tidak berubah). (5) Ukiran gang membersihkan seluruh
+  footprint rumah roboh (rute gang, sisa rumput) -- tidak ada
+  lagi tile rumah tak terlihat; invariant tile<->bangunan di
+  sweep. (6) Bitset flood-fill spawn disimpan di dunia (~31 KB):
+  tujuan fast travel node/titik bebas, target quest/escort
+  (arrival_tile), dan spawn slime wajib terhubung jalan kaki ke
+  spawn. (7) .cargo/ masuk .gitignore + BUILD.md baru (toolchain
+  Rust/JDK8/SDK34/NDK r26b/cargo-quad-apk, regenerasi vendor,
+  Cargo.lock v3); README user tidak disentuh. Dunia seed bawaan
+  berubah sedikit (rumah 1583, gang ukiran pintu; gen release
+  59 ms). 49 tes lulus (sweep 200 seed kini juga membuktikan
+  pintu semua bangunan + invariant footprint; debug sweep lambat
+  ~4,5 mnt), 0 warning Rust, APK 795.163 byte, patch miniquad
+  terverifikasi di .so. Belum di-push: push berikutnya wajib
+  menyertakan .gitignore + BUILD.md dan mengecualikan .cargo/.
+  PERLU CEK HP: tutup aplikasi di tengah cerita lalu Lanjut,
+  masuk pintu rumah desa padat/masjid/warung, rasa parry saat
+  FPS rendah, fast travel ke pusat desa.
+- 2026-12-12: 11 Should-fix audit ponytail (8-18) diperbaiki
+  (skill gamedev rpg/procedural-gen/input-systems/game-ui-ux/
+  audio-design/save-systems + ponytail). (8) Cooldown quest jadi
+  daftar per rumah pemberi (maks 32, tersimpan; format qcd lama
+  satu entri termigrasi): dua rumah bergantian tidak lagi
+  mengakali istirahat quest kunjungan. (9) Masak otomatis hanya
+  dari surplus di atas kebutuhan antar quest aktif (bahan/ikan).
+  (10) Tutup peta mengunci atk_gate + melepas joystick seperti
+  toko; joystick tidak ditangkap selama overlay peta/toko.
+  (11) Handler overlay/judul/keypad/pilihan quest maks satu
+  ketukan per frame: ketukan kedua tidak mendarat di tombol Ya
+  konfirmasi yang baru muncul. (12) Repair node PCG seed+target
+  bervariasi per iterasi, iterasi akhir ukir gang Dijkstra dari
+  pusat node; pcg_init fallback seed turunan bila reachable_ok
+  false (tidak diabaikan diam-diam). (13) Landmark klaster besar
+  mencoba offset sekitar pusat node, menolak air/jalan utama,
+  tidak hilang di batu; sweep membuktikan jumlah landmark =
+  node besar + masjid kampus. (14) Tile pintu solid untuk
+  slime/pendamping/escort, bebas hanya pemimpin saat masuk
+  diizinkan (guard break/jeda keluar pemimpin pun tertahan);
+  dash pendamping + knockback pemimpin pintu tertutup.
+  (15) walk_road batas langkah menurut jarak + bias grid dilepas
+  ke arah target asli saat dekat: tidak mengorbit/menstempel
+  spiral; sweep assert tile jalan+gang < 40.000. (16) Audio:
+  cabang SND_AMBIENT eksplisit, indeks tak dikenal senyap pendek,
+  mix overlay pakai zip (tidak panic indeks). (17) Tes baru:
+  semua karakter frame sprite ada di palet, semua indeks suara
+  WAV valid + puncak, cooldown dua rumah, masak vs antar.
+  (18) Dump OSM mentah 2,0 MB dihapus (analisis/query/metadata
+  tetap). Dunia seed bawaan berubah sedikit (rumah 1603, jalan
+  utama 4722 + gang 7024 tile). 49 tes lulus (sweep 200 seed
+  nol gagal termasuk assert landmark/batas jalan; debug sweep
+  ~4,2 mnt), 0 warning Rust, APK 807.451 byte, patch miniquad
+  terverifikasi di .so. Belum di-push. PERLU CEK HP: cooldown
+  quest dua rumah bergantian, masak otomatis saat quest antar
+  bahan/ikan, tutup peta sambil tahan Serang/joystick, ketuk
+  ganda konfirmasi toko/peta, slime tidak menembus pintu rumah.
+
+- Nice-to-have audit Ponytail 19-20 (2026-12-12): (19) ukur dulu
+  di host (Rust -O, replika seam murni): scan near_door 1.740
+  bangunan ~5 us/frame, collect bangunan terlihat ~1,4 us,
+  format HUD x5 ~0,3 us -- semua jauh di bawah 0,1 ms, sesuai
+  audit. Win murah saja: near_door hanya dipindai saat Play luar
+  ruangan (judul/cerita/dialog nol scan), buffer bangunan
+  terlihat dipakai ulang antar-frame (nol alokasi/frame), teks
+  HUD + lebar ukur di-cache per nilai tampil (HudCache; banner
+  per teks). (20) helper complete_quest (3 jalur: serah/kunjungan/
+  escort; banner per jalur tetap) + hit_enemy (5 situs: skill
+  pedang/tombak/petir, melee, proyektil; kb/slow/stagger jadi
+  parameter), hapus Storage::retain/clear tanpa pemanggil,
+  parameter mati panic_strip draw_title, 5 entri palet tak
+  terpakai (g/c/N/u/t), ART.md basi diperbaiki (sprite
+  pixel-data, NPC 40x56, biome PCG Kampus Hikari). Net
+  src+ART -24 baris. Perilaku/angka/teks tidak berubah. 49 tes
+  lulus (release; sweep 200 seed nol gagal), 0 warning Rust,
+  APK 807.451 byte, patch miniquad terverifikasi di .so. Belum
+  di-push. PERLU CEK HP: hadiah quest tiga jalur, feedback hit
+  tempur, HUD tidak berubah, judul/dialog mulus.

@@ -13,3 +13,9 @@ build_targets = ["aarch64-linux-android"]
 [package.metadata.android.activity_attributes]
 "android:exported" = "true"
 "android:screenOrientation" = "userLandscape"
+
+# Patch lokal miniquad (crash HP 2026-12-12): send_message di callback
+# JNI tidak boleh panic/abort saat receiver thread render sudah mati.
+# Salinan crate utuh di patches/ supaya ikut repo; vendor/ tetap lokal.
+[patch.crates-io]
+miniquad = { path = "patches/miniquad" }

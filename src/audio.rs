@@ -111,6 +111,14 @@ pub(crate) fn ambient_loop() -> Vec<i16> {
     }
     out
 }
+// campur overlay ke dasar dengan zip: overlay yang lebih panjang
+// dari dasarnya terpotong aman, bukan panic indeks saat startup
+// (bentuk kegagalan yang sama dengan layar hitam sprite kemarin)
+fn mix_into(base: &mut [i16], overlay: &[i16]) {
+    for (a, v) in base.iter_mut().zip(overlay) {
+        *a = (*a as i32 + *v as i32).clamp(-32767, 32767) as i16;
+    }
+}
 pub(crate) fn sfx_bytes(i: usize) -> Vec<u8> {
     let samples = match i {
         SND_SWING => noise_sfx(0.14, 0.5, 0.35, true),
@@ -126,9 +134,7 @@ pub(crate) fn sfx_bytes(i: usize) -> Vec<u8> {
         // dentang parry: nada logam tinggi + desis noise, khas dan terbaca
         SND_PARRY => {
             let mut a = tone(0.22, 2093.0, 1568.0, 0.55, true);
-            for (i, v) in noise_sfx(0.10, 0.35, 0.6, false).iter().enumerate() {
-                a[i] = (a[i] as i32 + *v as i32).clamp(-32767, 32767) as i16;
-            }
+            mix_into(&mut a, &noise_sfx(0.10, 0.35, 0.6, false));
             a
         }
         SND_SKILL => melody(&[(523.25, 0.07), (783.99, 0.07), (1046.5, 0.18)], 0.55),
@@ -140,43 +146,33 @@ pub(crate) fn sfx_bytes(i: usize) -> Vec<u8> {
         // berhasil, supaya telinga tidak pernah tertukar.
         SND_BLOCK => {
             let mut a = tone(0.16, 196.0, 98.0, 0.65, true);
-            for (j, v) in noise_sfx(0.10, 0.30, 0.12, false).iter().enumerate() {
-                a[j] = (a[j] as i32 + *v as i32).clamp(-32767, 32767) as i16;
-            }
+            mix_into(&mut a, &noise_sfx(0.10, 0.30, 0.12, false));
             a
         }
         // guard break: retakan noise + nada kotak jatuh -- jelas beda dari
         // thud block (rendah pendek) dan denting penanda (tinggi jernih)
         SND_GUARD_BREAK => {
             let mut a = tone(0.32, 340.0, 85.0, 0.6, true);
-            for (j, v) in noise_sfx(0.18, 0.45, 0.45, false).iter().enumerate() {
-                a[j] = (a[j] as i32 + *v as i32).clamp(-32767, 32767) as i16;
-            }
+            mix_into(&mut a, &noise_sfx(0.18, 0.45, 0.45, false));
             a
         }
         // dash: whoosh noise band sempit naik-turun + sapuan nada lembut;
         // jelas beda dari denting cue (logam jernih) dan thud block (rendah)
         SND_DASH => {
             let mut a = noise_sfx(0.22, 0.62, 0.42, true);
-            for (j, v) in tone(0.20, 520.0, 980.0, 0.16, false).iter().enumerate() {
-                a[j] = (a[j] as i32 + *v as i32).clamp(-32767, 32767) as i16;
-            }
+            mix_into(&mut a, &tone(0.20, 520.0, 980.0, 0.16, false));
             a
         }
         // petir: retakan noise terang sesaat + gemuruh nada rendah panjang;
         // beda dari denting cue (logam jernih berkelanjutan) dan thud block
         SND_THUNDER => {
             let mut a = tone(0.55, 110.0, 45.0, 0.75, true);
-            for (j, v) in noise_sfx(0.30, 0.55, 0.85, true).iter().enumerate() {
-                a[j] = (a[j] as i32 + *v as i32).clamp(-32767, 32767) as i16;
-            }
+            mix_into(&mut a, &noise_sfx(0.30, 0.55, 0.85, true));
             a
         }
         SND_CONTACT => {
             let mut a = tone(0.16, 466.0, 349.0, 0.38, false);
-            for (j, v) in noise_sfx(0.12, 0.16, 0.08, false).iter().enumerate() {
-                a[j] = (a[j] as i32 + *v as i32).clamp(-32767, 32767) as i16;
-            }
+            mix_into(&mut a, &noise_sfx(0.12, 0.16, 0.08, false));
             a
         }
         // denting penanda parry: nada logam jernih + harmonik + transient
@@ -184,17 +180,17 @@ pub(crate) fn sfx_bytes(i: usize) -> Vec<u8> {
         // kecil +-3% per bunyi (varian pra-sintesis); brute lebih rendah
         // tapi ritmenya sama persis.
         _ if cue_freq(i).is_some() => {
-            let f = cue_freq(i).unwrap();
+            let f = cue_freq(i).unwrap_or(1568.0);
             let mut a = tone(0.18, f, f, 0.5, false);
-            for (j, v) in tone(0.18, f * 1.68, f * 1.68, 0.22, false).iter().enumerate() {
-                a[j] = (a[j] as i32 + *v as i32).clamp(-32767, 32767) as i16;
-            }
-            for (j, v) in noise_sfx(0.03, 0.25, 0.7, false).iter().enumerate() {
-                a[j] = (a[j] as i32 + *v as i32).clamp(-32767, 32767) as i16;
-            }
+            mix_into(&mut a, &tone(0.18, f * 1.68, f * 1.68, 0.22, false));
+            mix_into(&mut a, &noise_sfx(0.03, 0.25, 0.7, false));
             a
         }
-        _ => ambient_loop(),
+        SND_AMBIENT => ambient_loop(),
+        // indeks tak dikenal: senyap pendek, BUKAN ambient 8 detik --
+        // suara baru yang lupa cabang match-nya harus ketahuan
+        // sebagai tidak bunyi, bukan pad ambient yang membingungkan
+        _ => vec![0; 64],
     };
     wav_bytes(&samples)
 }

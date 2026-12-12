@@ -1,9 +1,13 @@
-// Dunia: biome, tile solid, garis tembak, lubang galian, memancing.
+// Dunia: tile/biome dari grid PCG 500x500 (pcg.rs, 1 tile = 10 m,
+// pola referensi Kampus 4 UNG), garis tembak, galian, memancing.
 use crate::*;
 
-
-// biome berganti ke timur tiap 70 tile: 0 rumput, 1 hutan, 2 gurun, 3 salju, 4 gunung kuil
-pub(crate) fn biome(tx: i32) -> usize { tx.div_euclid(70).rem_euclid(5) as usize }
+// biome dari field noise PCG: 0 rumput, 1 hutan, 2 ladang kering,
+// 3 puncak berkabut, 4 gunung kuil (palet lama dipertahankan)
+pub(crate) fn biome(tx: i32, ty: i32) -> usize {
+    if crate::pcg::interior_active() { return 0; }
+    with_world(|w| w.biome_at(tx, ty))
+}
 pub(crate) fn biome_colors(b: usize) -> (Color, Color, Color) {
     match b {
         0 => (Color::new(0.32, 0.72, 0.29, 1.0), Color::new(0.26, 0.63, 0.24, 1.0),
@@ -20,52 +24,118 @@ pub(crate) fn biome_colors(b: usize) -> (Color, Color, Color) {
 }
 pub(crate) fn hash(tx: i32) -> u32 { (tx as i64).wrapping_mul(2654435761) as u32 ^ (tx as u32).wrapping_mul(40503) }
 pub(crate) fn hash2(a: i32, b: i32) -> u32 { hash(a.wrapping_mul(31) ^ b.wrapping_mul(101)) }
-pub(crate) fn in_village(tx: i32, ty: i32) -> bool { (-6..=24).contains(&tx) && (-8..=10).contains(&ty) }
-pub(crate) fn is_path(tx: i32, ty: i32) -> bool {
-    in_village(tx, ty) && (ty == 0 && (-4..=22).contains(&tx) || tx == 5 && (-2..=8).contains(&ty)
-        || tx == 12 && (-2..=4).contains(&ty))
-}
-pub(crate) const HOUSES: [(i32, i32); 3] = [(1, -3), (8, -3), (14, -3)]; // tile kiri-atas, ukuran 3x2
+// hub kampus buatan tangan di tengah grid PCG (bekas Desa Hikari)
+pub(crate) fn in_hub(tx: i32, ty: i32) -> bool { (-12..=30).contains(&tx) && (-13..=15).contains(&ty) }
+pub(crate) const SPAWN_TILE: (i32, i32) = (5, 2); // pelataran kampus
+pub(crate) const HOUSES: [(i32, i32); 3] = [(1, -3), (8, -3), (14, -3)]; // gedung utama kampus 3x2
 pub(crate) const NPCS: [(i32, i32); 3] = [(4, -1), (11, -1), (17, -1)];
-pub(crate) fn is_water(tx: i32, ty: i32) -> bool {
-    let (dx, dy) = (tx - 20, ty - 5);
-    dx * dx + dy * dy * 2 <= 9 && in_village(tx, ty)
+pub(crate) fn is_path(tx: i32, ty: i32) -> bool {
+    matches!(tile_at(tx, ty), TK_PATH | TK_ROAD | TK_PLAZA)
 }
-pub(crate) fn is_tree(tx: i32, ty: i32) -> bool {
-    if in_village(tx, ty) { return [(6, -5), (17, -5), (-2, 3), (22, -2)].contains(&(tx, ty)); }
-    if is_path(tx, ty) || is_water(tx, ty) { return false; }
-    hash2(tx, ty) % 100 < match biome(tx) { 1 => 16, 4 => 9, _ => 6 }
+pub(crate) fn is_water(tx: i32, ty: i32) -> bool { tile_at(tx, ty) == TK_WATER }
+pub(crate) fn is_tree(tx: i32, ty: i32) -> bool { tile_at(tx, ty) == TK_TREE }
+pub(crate) fn solid(tx: i32, ty: i32) -> bool { solid_for(tx, ty, false) }
+// tile pintu hanya bebas untuk pemimpin yang mau masuk interior:
+// untuk slime/pendamping/escort pintu tetap dinding, kalau tidak
+// rumah 1x1 jadi koridor utara-selatan yang bisa ditembus makhluk
+// lain dan rumah tidak bisa diandalkan sebagai perlindungan.
+pub(crate) fn solid_leader(tx: i32, ty: i32) -> bool {
+    solid_for(tx, ty, true)
 }
-pub(crate) fn solid(tx: i32, ty: i32) -> bool {
-    if is_water(tx, ty) || is_tree(tx, ty) || NPCS.contains(&(tx, ty)) { return true; }
-    // pagar desa (sama persis dengan syarat gambarnya)
-    if (ty == -1 || ty == 3) && (-2..=19).contains(&tx) && !is_path(tx, ty)
-        && hash2(tx, ty) % 3 != 0 { return true; }
-    if (tx, ty) == (12, 2) { return true; } // sumur
-    HOUSES.iter().any(|&(hx, hy)| (hx..hx + 3).contains(&tx) && (hy..hy + 2).contains(&ty))
+fn solid_for(tx: i32, ty: i32, leader: bool) -> bool {
+    if leader && is_door_tile(tx, ty)
+        && !crate::pcg::interior_active() { return false; }
+    NPCS.contains(&(tx, ty)) || matches!(tile_at(tx, ty),
+        TK_WATER | TK_TREE | TK_HOUSE | TK_LANDMARK | TK_CAMPUS
+        | TK_ROCK | TK_FENCE | TK_WELL)
 }
-// yang menghalangi proyektil/serangan: rumah dan pohon saja. Air, pagar,
-// sumur, dan warga tidak menghentikan panah/orb yang melayang di atasnya
-// (dulu proyektil mati kena tile air kolam: menembak menyeberang mustahil).
+// yang menghalangi proyektil/serangan: bangunan, pohon, batu bukit.
+// Air, pagar, sumur, warga tidak menghentikan panah/orb melayang.
 pub(crate) fn proj_solid(tx: i32, ty: i32) -> bool {
-    is_tree(tx, ty)
-        || HOUSES.iter().any(|&(hx, hy)| (hx..hx + 3).contains(&tx) && (hy..hy + 2).contains(&ty))
+    matches!(tile_at(tx, ty),
+        TK_TREE | TK_HOUSE | TK_LANDMARK | TK_CAMPUS | TK_ROCK)
 }
-// garis tembak/serang tertutup rumah/pohon? (sampel tiap 16 unit)
+pub(crate) fn proj_origin(hero: Vec2) -> Vec2 {
+    for dy in [14.0, 7.0, 0.0, -7.0] {
+        let p = hero - vec2(0.0, dy);
+        if !proj_solid((p.x / T).floor() as i32, (p.y / T).floor() as i32) {
+            return p;
+        }
+    }
+    hero - vec2(0.0, 14.0)
+}
+// garis tembak/serang tertutup rumah/pohon? Memakai cast yang sama
+// dengan resolusi hit proyektil (proj_wall_t): sampel titik tiap 16
+// unit bisa melewatkan segmen yang hanya menyerempet sudut pohon,
+// auto-aim mengunci target yang proyektilnya pasti mati di sudut itu.
+// Titik target persis di muka dinding (t=1) masih terlihat.
 pub(crate) fn shot_blocked(from: Vec2, to: Vec2) -> bool {
-    let steps = ((to - from).length() / 16.0).ceil() as i32;
-    (1..steps).any(|i| {
-        let p = from + (to - from) * (i as f32 / steps as f32);
-        proj_solid((p.x / T).floor() as i32, (p.y / T).floor() as i32)
-    })
+    from != to && proj_wall_t(from, to).map_or(false, |t| t < 1.0)
 }
-// tabrakan kotak kaki karakter (20x12) dengan tile padat
-pub(crate) fn blocked(pos: Vec2) -> bool {
+// CCD ray-cast (gamedev-physics-tuning: benda cepat memakai cast,
+// bukan cek titik akhir): fraksi segmen 0..1 saat proyektil pertama
+// menyentuh tile rumah/pohon, untuk urutan hit terawal melawan musuh
+// di segmen frame yang sama (FPS rendah: segmen panjang bisa melewati
+// musuh DAN dinding di belakangnya; yang lebih dekat yang menang).
+// Segmen-AABB slab per tile solid di kotak pembatas segmen; dt
+// di-clamp 0,05 jadi segmen maks ~42 unit, tile yang dicek segelintir.
+pub(crate) fn proj_wall_t(from: Vec2, to: Vec2) -> Option<f32> {
+    if !from.is_finite() || !to.is_finite() { return None; }
+    let d = to - from;
+    let (tx0, tx1) = ((from.x.min(to.x) / T).floor() as i32,
+                      (from.x.max(to.x) / T).floor() as i32);
+    let (ty0, ty1) = ((from.y.min(to.y) / T).floor() as i32,
+                      (from.y.max(to.y) / T).floor() as i32);
+    let mut best: Option<f32> = None;
+    for ty in ty0..=ty1 {
+        for tx in tx0..=tx1 {
+            if !proj_solid(tx, ty) { continue; }
+            // lahir di dalam tile ini (dada hero menempel rumah):
+            // tile asal tidak membunuh proyektil yang menembak keluar;
+            // tile solid berikutnya yang dimasuki tetap menghalangi.
+            let (lx, ly) = (tx as f32 * T, ty as f32 * T);
+            if from.x >= lx && from.x < lx + T
+                && from.y >= ly && from.y < ly + T { continue; }
+            let (mut tmin, mut tmax) = (0.0f32, 1.0f32);
+            let mut hit = true;
+            for (o, dd, lo) in [(from.x, d.x, lx), (from.y, d.y, ly)] {
+                if dd.abs() < f32::EPSILON {
+                    // tepi bawah/kanan milik tile sebelah (floor):
+                    // meluncur persis di tepi itu bukan menembus tile ini
+                    if o < lo || o >= lo + T { hit = false; }
+                } else {
+                    let (mut a, mut b) = ((lo - o) / dd, (lo + T - o) / dd);
+                    if a > b { std::mem::swap(&mut a, &mut b); }
+                    tmin = tmin.max(a);
+                    tmax = tmax.min(b);
+                }
+            }
+            // tmax<=0: dinding hanya tersentuh di titik awal dan
+            // proyektil bergerak menjauh, bukan masuk dinding
+            if hit && tmin <= tmax && tmax > 0.0 {
+                best = Some(best.map_or(tmin, |b| b.min(tmin)));
+            }
+        }
+    }
+    best
+}
+// tabrakan kotak kaki karakter (20x12) dengan tile padat;
+// blocked = makhluk lain (pintu solid), blocked_leader = pemimpin
+// (pintu bebas diinjak untuk masuk, hanya saat allow_door: masuk
+// terkunci selama guard break/jeda keluar, pemimpin pun tidak
+// boleh menembus rumah 1x1 saat itu)
+pub(crate) fn blocked(pos: Vec2) -> bool { blocked_for(pos, false) }
+pub(crate) fn blocked_leader(pos: Vec2, allow_door: bool) -> bool {
+    blocked_for(pos, allow_door)
+}
+fn blocked_for(pos: Vec2, leader_door: bool) -> bool {
     let (x0, x1) = (pos.x - 10.0, pos.x + 9.0);
     let (y0, y1) = (pos.y - 12.0, pos.y - 1.0);
     for ty in (y0 / T).floor() as i32..=(y1 / T).floor() as i32 {
         for tx in (x0 / T).floor() as i32..=(x1 / T).floor() as i32 {
-            if solid(tx, ty) { return true; }
+            let hit = if leader_door { solid_leader(tx, ty) }
+                else { solid(tx, ty) };
+            if hit { return true; }
         }
     }
     false
@@ -91,7 +161,7 @@ pub(crate) fn dig_insert(edits: &mut HashSet<(i32, i32)>, tile: (i32, i32), play
         if let Some(&far) = edits.iter().max_by(|a, b| {
             let da = (a.0 as f32 * T - player.x).powi(2) + (a.1 as f32 * T - player.y).powi(2);
             let db = (b.0 as f32 * T - player.x).powi(2) + (b.1 as f32 * T - player.y).powi(2);
-            da.partial_cmp(&db).unwrap()
+            da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
         }) {
             edits.remove(&far);
         }

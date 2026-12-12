@@ -1,0 +1,12 @@
+{
+  "purpose": "Referensi pola untuk PCG Muse N One (bukan salinan peta, bukan citra satelit)",
+  "center_name": "Lab Teknik Sipil UNG Kampus 4, Jl. Dr. Zainal Umar Sidiki, Moutong, Tilongkabila, Bone Bolango",
+  "center_lat": 0.55593,
+  "center_lon": 123.132441,
+  "center_source": "Hasil pencarian web meta.ai place_id 1135710454692458 (Exact Location 0.55593, 123.132441); alamat Kampus 4 Desa Moutong, Tilongkabila, Bone Bolango 96119 dari halaman mahasiswa.ung.ac.id. OSM/Nominatim tidak punya POI Kampus 4.",
+  "bbox_5x5km": {"south": 0.53347, "west": 123.10998, "north": 0.57839, "east": 123.15490},
+  "fetch_date": "2026-12-12",
+  "source": "OpenStreetMap via Overpass API (ODbL), query di overpass-query.txt",
+  "raw_file": "kampus4-5x5km-osm.json",
+  "elements": 2523
+}

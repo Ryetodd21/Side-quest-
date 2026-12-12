@@ -2,8 +2,9 @@
 
 Acuan: RPG pixel klasik Final Fantasy I–VI, open world 2D TAMPAK ATAS (top-down,
 jalan atas/bawah/kiri/kanan — bukan platformer), dibuat sebagai pixel modern
-terarah baik dengan sentuhan semi-3D gaya HD-2D sebisa macroquad 2D. Semua digambar dengan
-kode (rect/line/ellipse), tanpa aset gambar eksternal, tanpa dependency baru.
+terarah baik dengan sentuhan semi-3D gaya HD-2D sebisa macroquad 2D. Karakter/NPC
+adalah sprite pixel-data palette-mapped di `src/sprites.rs` (tanpa aset gambar
+eksternal); dunia, senjata, dan efek digambar prosedural dengan kode.
 Panduan: skill `gamedev-create-game-assets` (+ art-direction, raster-pipeline)
 dan `gamedev-game-feel`.
 
@@ -13,8 +14,8 @@ dan `gamedev-game-feel`.
   Muse si samurai (topknot, hachimaki, kimono biru, katana) dan Hana si miko
   (rambut panjang, pita merah, atasan putih, hakama merah, tongkat). Bisa
   berganti dimainkan; yang tidak aktif mengikuti di belakang (party ala FF).
-- Rumah desa 96 unit lebar (3 tile), dinding 64, atap sampai ±112.
-- NPC ±30 unit. Slime ±30×22. Semua entitas punya bayangan elips lembut di tanah.
+- Rumah PCG footprint 1–3 tile (1 tile = 10 m), hub Kampus Hikari di tengah.
+- NPC sprite 40×56, hero 48×64. Slime ±30×22. Semua entitas punya bayangan elips lembut di tanah.
 - Urutan gambar entitas berdasarkan y kaki (y-sort) supaya terasa berdimensi.
 
 ## Sistem visual
@@ -42,10 +43,10 @@ dan `gamedev-game-feel`.
   (sanggul/kerudung/topi jerami).
 
 ## Biome
-- Padang rumput: hijau jenuh, bunga, rumput bergoyang. Hutan: hijau gelap,
-  jamur, pohon rimbun. Gurun: pasir bergelombang, kaktus, semak kering.
-  Salju: putih-biru berkilau, pinus bersalju. Tile permukaan selalu berdetail
-  (fringe, bintik, batu), tidak ada kotak polos.
+- Dunia PCG 500×500 tile meniru pola sekitar Kampus 4 UNG: padang rumput,
+  hutan, ladang/sawah selatan + irigasi, sungai, bukit/puncak berkabut dan
+  Gunung Kuil di timur. Tile permukaan selalu berdetail (fringe, bintik,
+  batu), tidak ada kotak polos.
 
 ## Yang sengaja tidak dilakukan tahap ini
 - Bukan 3D sungguhan (macroquad 2D); semi-3D hanya lewat parallax, y-sort,

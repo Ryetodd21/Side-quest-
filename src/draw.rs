@@ -83,6 +83,63 @@ pub(crate) fn draw_house(gx: f32, gy: f32, s: f32, variant: usize, time: f32) {
     draw_circle(gx + 53.0 * s, gy - 25.0 * s, 2.2 * s, Color::new(0.85, 0.68, 0.3, 1.0));
     draw_rectangle(gx + 36.0 * s, gy - 8.0 * s, 24.0 * s, 4.0 * s, Color::new(0.65, 0.3, 0.25, 1.0));
 }
+// bangunan PCG: rumah desa 1-3 tile, masjid klaster (kubah+menara),
+// gedung kampus (atap datar + lis biru). gx,gy = kiri-bawah layar.
+// Gedung utama kampus 3x2 memakai draw_house lama yang detail.
+pub(crate) fn draw_building(gx: f32, gy: f32, w: i32, h: i32, s: f32,
+                            variant: usize, kind: u8, time: f32) {
+    if kind == TK_CAMPUS && w == 3 && h == 2 {
+        draw_house(gx, gy, s, variant, time);
+        return;
+    }
+    let bw = w as f32 * T;
+    let wall_h = 30.0 + h as f32 * 13.0;
+    shadow(gx + bw / 2.0 * s, gy + 3.0 * s, bw * 0.62, s, 0.25);
+    let (wall, roof) = match kind {
+        TK_LANDMARK => (Color::new(0.96, 0.94, 0.88, 1.0), Color::new(0.16, 0.55, 0.42, 1.0)),
+        TK_CAMPUS => (Color::new(0.92, 0.90, 0.84, 1.0), Color::new(0.25, 0.40, 0.68, 1.0)),
+        _ => (Color::new(0.94, 0.88, 0.74, 1.0),
+              [Color::new(0.72, 0.28, 0.20, 1.0), Color::new(0.30, 0.42, 0.62, 1.0),
+               Color::new(0.20, 0.55, 0.50, 1.0)][variant % 3]),
+    };
+    draw_rectangle(gx, gy - wall_h * s, bw * s, wall_h * s, wall);
+    draw_rectangle(gx, gy - 7.0 * s, bw * s, 7.0 * s, Color::new(0.55, 0.55, 0.58, 1.0));
+    // jendela menyala berderet
+    let cols = (w * 2).max(1);
+    for c in 0..cols {
+        let wx = gx + (6.0 + c as f32 * (bw - 12.0) / cols.max(1) as f32) * s;
+        if (wx - (gx + bw / 2.0 * s)).abs() < 9.0 * s { continue; } // pintu tengah
+        draw_rectangle(wx, gy - (wall_h - 12.0) * s, 9.0 * s, 12.0 * s,
+            Color::new(1.0, 0.82, 0.38, 1.0));
+        draw_rectangle_lines(wx, gy - (wall_h - 12.0) * s, 9.0 * s, 12.0 * s,
+            2.0 * s, Color::new(0.38, 0.24, 0.13, 1.0));
+    }
+    // pintu tengah
+    draw_rectangle(gx + (bw / 2.0 - 7.0) * s, gy - 26.0 * s, 14.0 * s, 26.0 * s,
+        Color::new(0.45, 0.28, 0.14, 1.0));
+    match kind {
+        TK_LANDMARK => { // kubah + menara masjid klaster
+            draw_ellipse(gx + bw / 2.0 * s, gy - wall_h * s, bw * 0.34 * s, 20.0 * s, 0.0, roof);
+            draw_rectangle(gx + (bw / 2.0 - 2.0) * s, gy - (wall_h + 30.0) * s, 4.0 * s, 14.0 * s, roof);
+            draw_circle(gx + bw / 2.0 * s, gy - (wall_h + 34.0) * s, 4.0 * s,
+                Color::new(0.95, 0.80, 0.30, 1.0));
+            let mx = gx + (bw - 8.0) * s;
+            draw_rectangle(mx, gy - (wall_h + 42.0) * s, 8.0 * s, (wall_h + 42.0) * s, wall);
+            draw_triangle(vec2(mx - 3.0 * s, gy - (wall_h + 42.0) * s),
+                vec2(mx + 11.0 * s, gy - (wall_h + 42.0) * s),
+                vec2(mx + 4.0 * s, gy - (wall_h + 58.0) * s), roof);
+        }
+        TK_CAMPUS => { // atap datar + lis biru kampus
+            draw_rectangle(gx - 3.0 * s, gy - (wall_h + 9.0) * s, (bw + 6.0) * s, 9.0 * s, roof);
+            draw_rectangle(gx, gy - (wall_h - 4.0) * s, bw * s, 4.0 * s, roof);
+        }
+        _ => { // atap genting rumah desa
+            draw_triangle(vec2(gx - 5.0 * s, gy - wall_h * s),
+                vec2(gx + (bw + 5.0) * s, gy - wall_h * s),
+                vec2(gx + bw / 2.0 * s, gy - (wall_h + 24.0 + w as f32 * 4.0) * s), roof);
+        }
+    }
+}
 // warga desa beranimasi idle: napas, goyang badan, kedip, lirik
 // (menghadap pemain bila dekat, melirik keliling bila jauh), kain/rambut
 // secondary motion, idle khas per warga, angguk+gestur+mulut saat bicara.
@@ -816,8 +873,55 @@ pub(crate) fn button_layout(view_w: f32, s: f32, oy: f32, btn_scale: f32,
     (btns, btn_r, joy_home, joy_r)
 }
 
+// Layout UI layar judul (game-ui-ux: target sentuh besar >=52 unit
+// skala, label eksplisit bukan warna saja, konfirmasi modal untuk
+// aksi merusak progres). Rect (x,y,w,h) piksel layar; dipakai
+// bersama gambar (draw_title) dan input (main) satu sumber kebenaran.
+pub(crate) struct TitleLayout {
+    pub(crate) primary: (f32, f32, f32, f32),
+    pub(crate) new_game: (f32, f32, f32, f32),
+    pub(crate) minus: (f32, f32, f32, f32),
+    pub(crate) plus: (f32, f32, f32, f32),
+    pub(crate) random: (f32, f32, f32, f32),
+    pub(crate) yes: (f32, f32, f32, f32),
+    pub(crate) no: (f32, f32, f32, f32),
+    pub(crate) seed_panel: (f32, f32, f32, f32), // ketuk = keypad angka
+}
+pub(crate) fn title_layout(w: f32, h: f32, s: f32) -> TitleLayout {
+    let pw = (640.0 * s).min(w - 32.0 * s);
+    let px = (w - pw) / 2.0;
+    let py = h * 0.52;
+    let bw = (pw - 36.0 * s) / 2.0;
+    TitleLayout {
+        minus: (px + 16.0 * s, py + 14.0 * s, 56.0 * s, 52.0 * s),
+        plus: (px + pw - 72.0 * s, py + 14.0 * s, 56.0 * s, 52.0 * s),
+        random: (px + pw * 0.62, py + 14.0 * s, 150.0 * s, 52.0 * s),
+        primary: (px + 16.0 * s, py + 82.0 * s, bw, 58.0 * s),
+        new_game: (px + 20.0 * s + bw, py + 82.0 * s, bw, 58.0 * s),
+        yes: (w / 2.0 - 250.0 * s, h * 0.52, 240.0 * s, 58.0 * s),
+        no: (w / 2.0 + 10.0 * s, h * 0.52, 240.0 * s, 58.0 * s),
+        // area label seed di antara stepper dan tombol Acak
+        seed_panel: (px + 76.0 * s, py + 8.0 * s,
+                     (pw * 0.62 - 84.0 * s).max(80.0 * s), 64.0 * s),
+    }
+}
+pub(crate) fn rect_hit(r: (f32, f32, f32, f32), p: Vec2) -> bool {
+    p.x >= r.0 && p.x <= r.0 + r.2 && p.y >= r.1 && p.y <= r.1 + r.3
+}
+fn draw_ui_btn(r: (f32, f32, f32, f32), label: &str, s: f32, primary: bool) {
+    draw_rectangle(r.0, r.1, r.2, r.3,
+        if primary { Color::new(0.16, 0.42, 0.24, 0.95) }
+        else { Color::new(0.05, 0.10, 0.38, 0.88) });
+    draw_rectangle_lines(r.0, r.1, r.2, r.3, 2.5 * s,
+        Color::new(1.0, 0.92, 0.55, 0.95));
+    let fs = 24.0 * s;
+    let tw = measure_text(label, None, fs as u16, 1.0).width;
+    draw_text(label, r.0 + (r.2 - tw) / 2.0, r.1 + r.3 / 2.0 + fs * 0.36, fs, WHITE);
+}
+
 // Layar judul (gambar saja; transisi state tetap di main).
-pub(crate) fn draw_title(atlas: &SpriteAtlas, s: f32, time: f32, has_save: bool) {
+pub(crate) fn draw_title(atlas: &SpriteAtlas, s: f32, time: f32, has_save: bool,
+                         seed: u64, confirm: bool) {
     for i in 0..10 {
         let f = i as f32 / 10.0;
         draw_rectangle(0.0, screen_height() * f, screen_width(), screen_height() / 10.0 + 1.0,
@@ -851,16 +955,114 @@ pub(crate) fn draw_title(atlas: &SpriteAtlas, s: f32, time: f32, has_save: bool)
         vec2(0.0, 0.0), 0.0);
     let title = "Muse N One";
     let tw = measure_text(title, None, (76.0 * s) as u16, 1.0).width;
-    draw_text(title, (screen_width() - tw) / 2.0 + 3.0 * s, screen_height() * 0.30 + 3.0 * s,
+    draw_text(title, (screen_width() - tw) / 2.0 + 3.0 * s, screen_height() * 0.28 + 3.0 * s,
         76.0 * s, Color::new(0.1, 0.15, 0.4, 0.9));
-    draw_text(title, (screen_width() - tw) / 2.0, screen_height() * 0.30, 76.0 * s, WHITE);
+    draw_text(title, (screen_width() - tw) / 2.0, screen_height() * 0.28, 76.0 * s, WHITE);
     let sub = "Perjalanan Belajar Kehidupan";
     let sw2 = measure_text(sub, None, (30.0 * s) as u16, 1.0).width;
-    draw_text(sub, (screen_width() - sw2) / 2.0, screen_height() * 0.30 + 50.0 * s, 30.0 * s,
+    draw_text(sub, (screen_width() - sw2) / 2.0, screen_height() * 0.28 + 50.0 * s, 30.0 * s,
         Color::new(1.0, 0.92, 0.55, 1.0));
-    if (time * 2.0) as i32 % 2 == 0 {
-        let hint = if has_save { "Ketuk untuk lanjut" } else { "Ketuk untuk mulai" };
-        let hw = measure_text(hint, None, (26.0 * s) as u16, 1.0).width;
-        draw_text(hint, (screen_width() - hw) / 2.0, screen_height() * 0.97, 26.0 * s, WHITE);
+    // panel seed + tombol mulai (seed terbaca untuk dibagikan)
+    let lay = title_layout(screen_width(), screen_height(), s);
+    let pw = (640.0 * s).min(screen_width() - 32.0 * s);
+    let px = (screen_width() - pw) / 2.0;
+    let py = screen_height() * 0.52;
+    draw_rectangle(px, py, pw, 156.0 * s, Color::new(0.04, 0.07, 0.26, 0.78));
+    draw_rectangle_lines(px, py, pw, 156.0 * s, 2.5 * s, Color::new(1.0, 1.0, 1.0, 0.65));
+    draw_ui_btn(lay.minus, "-", s, false);
+    draw_ui_btn(lay.plus, "+", s, false);
+    // label seed di antara stepper dan tombol acak tidak tumpang tindih:
+    // seed di kiri-tengah, acak digeser labelnya ke dalam tombol
+    let seed_label = format!("Seed {}", seed);
+    let slw = measure_text(&seed_label, None, (26.0 * s) as u16, 1.0).width;
+    draw_text(&seed_label, px + pw * 0.33 - slw / 2.0, py + 34.0 * s, 26.0 * s,
+        Color::new(1.0, 0.96, 0.75, 1.0));
+    let hint = "ketuk panel seed untuk keypad angka";
+    let hw = measure_text(hint, None, (17.0 * s) as u16, 1.0).width;
+    draw_text(hint, px + pw * 0.33 - hw / 2.0, py + 58.0 * s, 17.0 * s,
+        Color::new(0.82, 0.90, 1.0, 1.0));
+    draw_ui_btn(lay.random, "Acak", s, false);
+    draw_ui_btn(lay.primary, if has_save { "Lanjut" } else { "Mulai" }, s, true);
+    draw_ui_btn(lay.new_game, "Dunia Baru", s, false);
+    if confirm {
+        draw_rectangle(0.0, 0.0, screen_width(), screen_height(),
+            Color::new(0.02, 0.03, 0.12, 0.72));
+        let cw = 560.0 * s;
+        let cx = (screen_width() - cw) / 2.0;
+        let cy = screen_height() * 0.34;
+        draw_rectangle(cx, cy, cw, 210.0 * s, Color::new(0.05, 0.08, 0.30, 0.97));
+        draw_rectangle_lines(cx, cy, cw, 210.0 * s, 3.0 * s,
+            Color::new(1.0, 0.92, 0.55, 1.0));
+        let lines = ["Mulai dunia baru?",
+            &format!("Seed {} — progres lama akan diganti.", seed)];
+        for (i, l) in lines.iter().enumerate() {
+            let lw = measure_text(l, None, (25.0 * s) as u16, 1.0).width;
+            draw_text(l, (screen_width() - lw) / 2.0,
+                cy + (52.0 + i as f32 * 36.0) * s, 25.0 * s, WHITE);
+        }
+        draw_ui_btn(lay.yes, "Ya, mulai baru", s, true);
+        draw_ui_btn(lay.no, "Batal", s, false);
     }
+}
+
+// Keypad angka seed (game-ui-ux: target sentuh besar >=64 unit
+// skala, label eksplisit, modal menahan input di bawahnya).
+// Rect dipakai bersama gambar + input main, satu sumber kebenaran.
+// Urutan tombol: 1-9, C, 0, hapus; lalu Batal / Pakai Seed ini.
+pub(crate) struct KeypadLayout {
+    pub(crate) keys: [(f32, f32, f32, f32); 12],
+    pub(crate) cancel: (f32, f32, f32, f32),
+    pub(crate) confirm: (f32, f32, f32, f32),
+    pub(crate) panel: (f32, f32, f32, f32),
+}
+pub(crate) fn keypad_layout(w: f32, h: f32, s: f32) -> KeypadLayout {
+    let kw = 108.0 * s;
+    let kh = 64.0 * s;
+    let gap = 10.0 * s;
+    let pw = kw * 3.0 + gap * 4.0;
+    let ph = 92.0 * s + (kh + gap) * 4.0 + 74.0 * s;
+    let px = (w - pw) / 2.0;
+    let py = ((h - ph) / 2.0).max(8.0 * s);
+    let mut keys = [(0.0, 0.0, 0.0, 0.0); 12];
+    for i in 0..12 {
+        let (col, row) = ((i % 3) as f32, (i / 3) as f32);
+        keys[i] = (px + gap + col * (kw + gap),
+                   py + 92.0 * s + row * (kh + gap), kw, kh);
+    }
+    let by = py + 92.0 * s + (kh + gap) * 4.0 + 6.0 * s;
+    let bw = (pw - gap * 3.0) / 2.0;
+    KeypadLayout {
+        keys,
+        cancel: (px + gap, by, bw, 58.0 * s),
+        confirm: (px + gap * 2.0 + bw, by, bw, 58.0 * s),
+        panel: (px, py, pw, ph),
+    }
+}
+pub(crate) const KEYPAD_LABELS: [&str; 12] = [
+    "1", "2", "3", "4", "5", "6", "7", "8", "9", "C", "0", "\u{232b}",
+];
+pub(crate) fn draw_keypad(buf: &str, current_seed: u64, s: f32) {
+    let lay = keypad_layout(screen_width(), screen_height(), s);
+    draw_rectangle(0.0, 0.0, screen_width(), screen_height(),
+        Color::new(0.02, 0.03, 0.12, 0.72));
+    let (px, py, pw, ph) = lay.panel;
+    draw_rectangle(px, py, pw, ph, Color::new(0.05, 0.08, 0.30, 0.98));
+    draw_rectangle_lines(px, py, pw, ph, 3.0 * s,
+        Color::new(1.0, 0.92, 0.55, 1.0));
+    let title = "Ketik Seed Dunia";
+    let tw = measure_text(title, None, (26.0 * s) as u16, 1.0).width;
+    draw_text(title, px + (pw - tw) / 2.0, py + 36.0 * s, 26.0 * s, WHITE);
+    let shown = if buf.is_empty() {
+        format!("Seed sekarang: {}", current_seed)
+    } else {
+        format!("Seed baru: {}", buf)
+    };
+    let sw = measure_text(&shown, None, (30.0 * s) as u16, 1.0).width;
+    draw_text(&shown, px + (pw - sw) / 2.0, py + 76.0 * s, 30.0 * s,
+        Color::new(1.0, 0.96, 0.75, 1.0));
+    for (i, r) in lay.keys.iter().enumerate() {
+        draw_ui_btn(*r, KEYPAD_LABELS[i], s, false);
+    }
+    draw_ui_btn(lay.cancel, "Batal", s, false);
+    draw_ui_btn(lay.confirm, "Pakai Seed ini", s, true);
 }
