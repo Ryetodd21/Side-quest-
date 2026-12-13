@@ -3165,8 +3165,8 @@ fn environment_codixel_angin_air_daun_malam_dan_cap() {
     assert_ne!(water_phase(3.0, 5, 7), water_phase(4.0, 5, 7));
     assert!((0.0..1.0).contains(&water_phase(9.9, -3, 40)));
     // daun jatuh: mulai kanopi, berakhir tanah, drift angin
-    let (x0, y0, _) = leaf_fall(0.0, 42, 0.0);
-    let (x1, y1, _) = leaf_fall(1.0, 42, 1.0);
+    let (x0, y0, _) = leaf_fall(0.0, 42, 0.0, 5.35);
+    let (x1, y1, _) = leaf_fall(1.0, 42, 1.0, 5.35);
     assert!(y0 > 5.0 && y1 < 0.3, "turun {y0}->{y1}");
     assert!(x1 > x0 + 2.0, "drift gust {x0}->{x1}");
     // langit + gelap malam koheren jam
@@ -4120,6 +4120,11 @@ fn cuaca_petir_angin_kanopi_debu_dan_cap() {
                     "kanopi sp{sp} h{h} y{y} luar {lo}..{hi}");
             assert!(y + 1.1 <= hi + 0.35,
                     "puncak overlay sp{sp} h{h} y{y}");
+            // daun jatuh mulai di kanopi spesies, mendarat tanah
+            let (_, ly0, _) = leaf_fall(0.0, h, 0.0, y);
+            let (_, ly1, _) = leaf_fall(1.0, h, 0.0, y);
+            assert!((lo..=hi).contains(&ly0) && ly1 < 0.3,
+                    "daun sp{sp} h{h} {ly0}->{ly1}");
         }
     }
     assert_eq!(canopy_y(99, 3), canopy_y(SP_GENERIC, 3));

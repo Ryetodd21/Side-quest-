@@ -2617,11 +2617,11 @@ pub(crate) fn river_crest(t: f32, tx: i32) -> f32 {
 }
 // posisi daun jatuh murni: siklus turun dari kanopi, drift
 // angin + goyang; k 0..1 = progres siklus
-pub(crate) fn leaf_fall(k: f32, seed: u32, gust: f32) -> (f32, f32, f32) {
+pub(crate) fn leaf_fall(k: f32, seed: u32, gust: f32, top: f32) -> (f32, f32, f32) {
     let ph = (seed % 628) as f32 / 100.0;
     let x = gust * k * 3.2 + (k * 9.0 + ph).sin() * 0.45;
     let z = (k * 7.0 + ph * 1.3).cos() * 0.4;
-    let y = 5.2 * (1.0 - k) + 0.15;
+    let y = 0.15 + (top - 0.15) * (1.0 - k);
     (x, y, z)
 }
 // langit per jam dunia: fajar jingga, siang biru, senja
@@ -3153,7 +3153,8 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                         };
                         let cyc = (t * 0.11
                                    + (h % 89) as f32 / 89.0).fract();
-                        let (lx, ly, lz) = leaf_fall(cyc, h, wind);
+                        let (lx, ly, lz) = leaf_fall(cyc, h, wind,
+                            canopy_y(sp, h));
                         b.cross(tx as f32 + 0.5 + lx, ly,
                                 ty as f32 + 0.5 + lz,
                                 0.34, 0.34, TX_LEAF, tint);
@@ -3161,8 +3162,9 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                         // bambu bergoyang: daun ekstra saat gust
                         if sp == SP_BAMBOO && wind > 0.55 && h % 2 == 0 {
                             let c2 = (t * 0.17 + 0.4).fract();
-                            let (lx, ly, lz) = leaf_fall(c2, h ^ 7, wind);
-                            b.cross(tx as f32 + 0.5 + lx, ly + 1.5,
+                            let (lx, ly, lz) = leaf_fall(c2, h ^ 7, wind,
+                                canopy_y(sp, h) + 1.5);
+                            b.cross(tx as f32 + 0.5 + lx, ly,
                                     ty as f32 + 0.5 + lz,
                                     0.3, 0.3, TX_LEAF, tint);
                             n += 1;
