@@ -4827,7 +4827,7 @@ fn panah_combo_api_rage_spek_user() {
     let cast = |w, e| buff_cast_ready(w, e, 0.3, 0.0, false, 0.0,
                                        0.0, 0.0, false);
     assert!(cast(2, 2) && !cast(1, 2) && !cast(0, 2) && !cast(3, 2));
-    assert!(cast(1, 1) && cast(2, 2) && !cast(0, 0) == false);
+    assert!(cast(1, 1) && cast(2, 2) && !cast(0, 1) && !cast(3, 2));
     // chip panah menyebut unlock berikut / maks
     assert!(weapon_combo_chip_label(2, 1).contains("Lv5"));
     assert!(weapon_combo_chip_label(2, 30).contains("maks"));

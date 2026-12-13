@@ -4469,7 +4469,26 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                      }, if g.world.boat.aboard { 0.82 } else { 1.0 },
                      alpha);
         if !g.world.boat.aboard {
-        weapon3d(&mut bt, g.player.hero_pos[f], dir, weapon, atk,
+        // busur+kepas terpasang menghadap arah auto-aim yang
+        // sama dengan garis bidik/panah lepas saat menarik
+        let wdir = if is_leader && weapon == 2
+            && g.guard.bow_draw_t > 0.0 {
+            let step0 = combo_step_for(g.guard.combo_step,
+                                       g.guard.combo_t,
+                                       g.progress.level);
+            auto_aim_direction(
+                join3(&g.entities.world.ai, &g.entities.world.pos,
+                      &g.entities.world.vel)
+                    .filter(|(e, _, _, _)| g.entities.world
+                        .health.get_or_default(*e).hp > 0)
+                    .map(|(e, _, p, v)| (p.0, v.0,
+                        g.entities.world.feedback
+                            .get_or_default(e).slow_t)),
+                g.player.hero_pos[f] - vec2(0.0, 14.0), dir,
+                bow_speed(g.guard.bow_draw_t)
+                    * bow_step_data(step0).speed_mult, 620.0, -0.5)
+        } else { dir };
+        weapon3d(&mut bt, g.player.hero_pos[f], wdir, weapon, atk,
                  skill, guard,
                  if is_leader { g.guard.bow_draw_t } else { 0.0 },
                  fr.time, g.player.jump_z[f],

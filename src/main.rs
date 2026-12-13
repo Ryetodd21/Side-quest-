@@ -257,6 +257,7 @@ struct Guard {
     skill_t: f32, // timer pose skill (visual saja, seumur slash skill)
     bow_draw_t: f32, // lama menarik tali panah; 0 = tidak sedang menarik
     bow_fire_t: f32, // sisa aktif Api panah (6 dtk)
+    bow_gap_t: f32, // sisa jeda anti-spam (timer sendiri; dash/ganti senjata tidak memotong)
     dash_t: f32,
     dash_cd: f32,
     dash_buf: f32,
@@ -677,7 +678,7 @@ impl Game {
             Some(d) => (d.mirror, d.btn_scale, d.perf_on),
             None => (mirror, btn_scale, false),
         };
-        Game { world: TileWorld { edits, seed, visited, interior: None, shops, stocks, restock_t, escort: None, resident: None, door_grace: 0.0, villagers, pois, clock, rep, boat }, player: Player { hero_pos, hero_dir, hero_walk, leader, vel, trail, follower_speed, follower_vel, cam, joy_id, joy_origin, joy_pos, lean, squash, squash_v, anim_speed, sway, sway_v, face_x, hurt_t, hurt, jump_z: [0.0; 2], jump_v: [0.0; 2], jump_buf: 0.0 }, progress: Progress { state, weapon, hp, invuln, kills, level: 1, xp: 0, inti: 0, weapon_up: [0; 4], boss_cd: 0.0, ponggo_cd: 0.0, golem_kills: 0, ponggo_kills: 0, save_t: 0.0, fear_t: 0.0, saved, title_confirm: false, popups: Vec::new(), bahan, ikan, koin, fish_state, fish_t, bobber, talk_npc, talk_line, talk_text: Vec::new(), talk_name: String::new(), quest, quest_cds, loot_claimed: Vec::new(), talk_action: TalkAction::None, outfit_sel, outfit_owned, tool_owned: tool_owned_m, tool_equipped, title_seed: seed, keypad: None, splash_t: 0.0, splash_sting: 0 }, entities: Entities { world: World::new(), spawn_timer }, combat: Combat { cooldown, slash, slash_dur, atk_buf, banner, banner_timer, trauma, hit_stop, atk_gate, cue_cd, contact_cue_cd }, companion: Companion { comp_cd, cmd_cd, comp_atk, volley, volley_t, callout, callout_t, callout_cd, low_hp_warned, dash_t: comp_dash_t, dash_cd: comp_dash_cd, dash_dir: comp_dash_dir, dash_ghost_t: comp_dash_ghost_t }, guard: Guard { parry_t, parry_cd, counter_t, parry_fx_t, counter_swing, block_armed, blocking, block_hit, prev_parry_held, block_held_t, block_recover, stamina, stamina_idle, guard_break_t, combo_step, swing_step, combo_t, skill_cd, sword_buff_t, sword_skill_cd, rage_t, rage_cd, spear_dash: false, spear_dash_dmg: 0, spear_dash_hit: Vec::new(), spear_dash_npc: Vec::new(), skill_buf, skill2_buf, skill_t, bow_draw_t, bow_fire_t: 0.0, dash_t, dash_cd, dash_buf, dash_dir, dash_ghost_t, dash_ghosts }, settings: Settings { mirror, btn_scale, sounds, sprites, tex, wrap_cache, hud_cache: None, chip_cache: None, panic_note, map_open: false, map_just_opened: false, map_confirm: None, map_confirm_tile: None, map_msg: String::new(), shop_open: false, shop_confirm: None, shop_msg: String::new(), social_open: None, social_msg: String::new(), social_lines: Vec::new(), minimap_tex: None, render3d: Render3d::new(),
+        Game { world: TileWorld { edits, seed, visited, interior: None, shops, stocks, restock_t, escort: None, resident: None, door_grace: 0.0, villagers, pois, clock, rep, boat }, player: Player { hero_pos, hero_dir, hero_walk, leader, vel, trail, follower_speed, follower_vel, cam, joy_id, joy_origin, joy_pos, lean, squash, squash_v, anim_speed, sway, sway_v, face_x, hurt_t, hurt, jump_z: [0.0; 2], jump_v: [0.0; 2], jump_buf: 0.0 }, progress: Progress { state, weapon, hp, invuln, kills, level: 1, xp: 0, inti: 0, weapon_up: [0; 4], boss_cd: 0.0, ponggo_cd: 0.0, golem_kills: 0, ponggo_kills: 0, save_t: 0.0, fear_t: 0.0, saved, title_confirm: false, popups: Vec::new(), bahan, ikan, koin, fish_state, fish_t, bobber, talk_npc, talk_line, talk_text: Vec::new(), talk_name: String::new(), quest, quest_cds, loot_claimed: Vec::new(), talk_action: TalkAction::None, outfit_sel, outfit_owned, tool_owned: tool_owned_m, tool_equipped, title_seed: seed, keypad: None, splash_t: 0.0, splash_sting: 0 }, entities: Entities { world: World::new(), spawn_timer }, combat: Combat { cooldown, slash, slash_dur, atk_buf, banner, banner_timer, trauma, hit_stop, atk_gate, cue_cd, contact_cue_cd }, companion: Companion { comp_cd, cmd_cd, comp_atk, volley, volley_t, callout, callout_t, callout_cd, low_hp_warned, dash_t: comp_dash_t, dash_cd: comp_dash_cd, dash_dir: comp_dash_dir, dash_ghost_t: comp_dash_ghost_t }, guard: Guard { parry_t, parry_cd, counter_t, parry_fx_t, counter_swing, block_armed, blocking, block_hit, prev_parry_held, block_held_t, block_recover, stamina, stamina_idle, guard_break_t, combo_step, swing_step, combo_t, skill_cd, sword_buff_t, sword_skill_cd, rage_t, rage_cd, spear_dash: false, spear_dash_dmg: 0, spear_dash_hit: Vec::new(), spear_dash_npc: Vec::new(), skill_buf, skill2_buf, skill_t, bow_draw_t, bow_fire_t: 0.0, bow_gap_t: 0.0, dash_t, dash_cd, dash_buf, dash_dir, dash_ghost_t, dash_ghosts }, settings: Settings { mirror, btn_scale, sounds, sprites, tex, wrap_cache, hud_cache: None, chip_cache: None, panic_note, map_open: false, map_just_opened: false, map_confirm: None, map_confirm_tile: None, map_msg: String::new(), shop_open: false, shop_confirm: None, shop_msg: String::new(), social_open: None, social_msg: String::new(), social_lines: Vec::new(), minimap_tex: None, render3d: Render3d::new(),
             perf_on, perf_ms: 16.7, perf_t: 0.0,
             perf_samples: VecDeque::new(),
             vol, muted, sound_open: false, settings_open: false,
@@ -3139,6 +3140,7 @@ impl Game {
         self.guard.rage_t = sword_timer_step(self.guard.rage_t, dt);
         self.guard.rage_cd = sword_timer_step(self.guard.rage_cd, dt);
         self.guard.bow_fire_t = sword_timer_step(self.guard.bow_fire_t, dt);
+        self.guard.bow_gap_t = sword_timer_step(self.guard.bow_gap_t, dt);
         self.guard.skill_buf = skill_buffer_step(self.guard.skill_buf, dt, false);
         self.guard.skill2_buf = skill_buffer_step(self.guard.skill2_buf, dt, false);
         self.guard.dash_cd = (self.guard.dash_cd - dt).max(0.0);
@@ -4893,8 +4895,8 @@ impl Game {
                 self.guard.rage_t = RAGE_TIME;
                 if self.progress.weapon == 2 {
                     // jeda berjalan ikut memendek: HUD jujur
-                    self.combat.cooldown =
-                        self.combat.cooldown.min(BOW_RAGE_GAP);
+                    self.guard.bow_gap_t =
+                        self.guard.bow_gap_t.min(BOW_RAGE_GAP);
                 }
                 self.guard.rage_cd = RAGE_CD;
                 self.guard.skill_t = 0.20; // pose angkat tombak
@@ -5092,7 +5094,7 @@ impl Game {
             // Tahan-berulang tidak berlaku untuk panah (siklus tarik-lepas).
             let atk_held = !aboard && (fr.held[2] || is_key_down(KeyCode::F) || is_key_down(KeyCode::J));
             if self.progress.weapon == 2 {
-                let can_draw = !aboard && self.combat.cooldown <= 0.0 && !self.guard.blocking
+                let can_draw = !aboard && self.guard.bow_gap_t <= 0.0 && !self.guard.blocking
                     && self.guard.block_recover <= 0.0 && self.guard.dash_t <= 0.0
                     && self.guard.guard_break_t <= 0.0 && !self.combat.atk_gate;
                 // mesin state murni di combat.rs (bow_draw_step):
@@ -5121,7 +5123,7 @@ impl Game {
                     // (Rage 0,6) sebelum tarikan berikut
                     self.guard.bow_draw_t = 0.0;
                     self.combat.atk_buf = 0.0;
-                    self.combat.cooldown = bow_gap(self.guard.rage_t);
+                    self.guard.bow_gap_t = bow_gap(self.guard.rage_t);
                     self.guard.swing_step = combo_step_for(
                         self.guard.combo_step, self.guard.combo_t,
                         self.progress.level);
@@ -5382,6 +5384,7 @@ impl Game {
             // x slime (Ai+Position+...), spawn partikel jejak di tengah
             // iterasi aman karena komponen proyektil disalin ke lokal
             for idx in 0..self.entities.world.shot.len() {
+                if died { break; } // death_cleanup membersihkan shot
                 let pe = self.entities.world.shot.entity_at(idx);
                 let shot = self.entities.world.shot.get_or_default(pe);
                 let prev = self.entities.world.pos_of(pe);
@@ -5487,7 +5490,7 @@ impl Game {
                                 .then(|| (vi, v.pos - vec2(0.0, 10.0)))
                         }), wall_t) {
                         if ht <= life_frac {
-                            targets.push((ht, 1_000_000 + vi as u64,
+                            targets.push((ht, (1u64 << 63) | vi as u64,
                                           None, Some(vi)));
                         }
                     }
@@ -7584,10 +7587,10 @@ impl Game {
                 // dtk, cincin terang selama buff aktif 10 dtk;
                 // Terjang tombak cd 6 dtk di tombol 6.
                 let skill_state = if i == 2 && self.progress.weapon == 2
-                        && self.combat.cooldown > 0.0 {
+                        && self.guard.bow_gap_t > 0.0 {
                         // jeda anti-spam panah di tombol Serang:
                         // cakram + detik sama seperti skill
-                        Some((self.combat.cooldown, 0.0,
+                        Some((self.guard.bow_gap_t, 0.0,
                               bow_gap(self.guard.rage_t)))
                     } else if i == 6 && self.progress.weapon == 0 {
                         Some((self.guard.sword_skill_cd[0],
