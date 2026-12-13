@@ -191,3 +191,59 @@ pub(crate) fn monster_for_biome(biome: usize, roll: u32) -> u8 {
 pub(crate) fn elite_roll(roll: u32, lvl: i32) -> bool {
     lvl >= 3 && roll % 14 == 0
 }
+
+// ---- loot titik minat (gamedev-rpg: cache kecil sekali ambil,
+// rarity 60/25/10/5, tanpa inti supaya upgrade tetap grinding,
+// tanpa ikan; nilai jual maks 44 koin + 5 bahan x2 = 54 koin,
+// sekali per save per titik = tidak ada arbitrase/farm ulang) ----
+pub(crate) fn poi_has_loot(kind: u8) -> bool {
+    matches!(kind, IP_BUNGA | IP_KUIL | IP_KEMAH)
+}
+// offset peti dari tengah titik minat (meter), satu sumber untuk
+// render chunk dan jangkauan konteks: hindari prop utama titik itu
+pub(crate) fn poi_chest_offset(kind: u8) -> (f32, f32) {
+    match kind {
+        IP_KEMAH => (2.1, 0.9),  // timur api unggun, jauh dari tenda
+        IP_KUIL => (1.6, 1.3),   // tenggara lentera, di plaza puncak
+        _ => (0.0, 0.0),         // tengah clearing bunga
+    }
+}
+// isi cache deterministik dari seed+posisi+jenis: (koin, bahan).
+// None untuk titik tanpa cache (batu/rumpun/kolam).
+pub(crate) fn poi_loot(seed: u64, x: i32, y: i32, kind: u8)
+    -> Option<(i32, i32)> {
+    if !poi_has_loot(kind) { return None; }
+    let mut h = seed ^ ((x as i64 as u64) << 32) ^ (y as u32 as u64)
+        ^ (kind as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    h = (h ^ (h >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    h = (h ^ (h >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    h ^= h >> 31;
+    let (roll, var) = ((h % 100) as i32, ((h >> 8) % 64) as i32);
+    let (mut koin, mut bahan) = if roll < 60 {
+        (5 + var % 6, 1)          // biasa: 5-10 koin
+    } else if roll < 85 {
+        (11 + var % 8, 2)         // bagus: 11-18
+    } else if roll < 95 {
+        (19 + var % 10, 3)        // langka: 19-28
+    } else {
+        (29 + var % 12, 4)        // epik: 29-40
+    };
+    if kind == IP_KUIL { koin += 4; }        // sesaji kuil
+    if kind == IP_KEMAH { bahan += 1; }      // bekal kemah
+    Some((koin.min(44), bahan.min(5)))
+}
+
+// keputusan klaim cache (murni, dites batasnya): None = jangan
+// konsumsi peti (sudah diambil, atau koin tidak muat utuh di
+// kantong: peti sekali ambil tidak boleh terpotong cap).
+// Some((koin, bahan)) = beri utuh persis isi poi_loot.
+pub(crate) fn poi_claim(koin_now: i32, claimed: bool,
+                        loot: Option<(i32, i32)>)
+    -> Option<(i32, i32)> {
+    if claimed { return None; }
+    let (koin, bahan) = loot?;
+    if koin_now.checked_add(koin).map_or(true, |s| s > KOIN_MAKS) {
+        return None;
+    }
+    Some((koin, bahan))
+}
