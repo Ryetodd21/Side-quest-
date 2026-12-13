@@ -4856,3 +4856,14 @@ fn panah_burn_dan_penetrasi_garis() {
         [(0usize, vec2(160.0, 0.0))].into_iter(), Some(0.4));
     assert_eq!(edge.len(), 1);
 }
+#[test]
+fn panah_penetrasi_sembilan_target_segaris() {
+    // Api tembus semua: 9 target segaris semua kena terurut
+    // (cap anti-dobel Shot 32, bukan 8)
+    let centers: Vec<(usize, Vec2)> = (0..9)
+        .map(|i| (i, vec2(60.0 + i as f32 * 40.0, 0.0))).collect();
+    let hits = proj_all_enemies(vec2(0.0, 0.0), vec2(500.0, 0.0),
+                                centers.into_iter(), None);
+    assert_eq!(hits.len(), 9);
+    assert_eq!(hits[8].0, 8);
+}

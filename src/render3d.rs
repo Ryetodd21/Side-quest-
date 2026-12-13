@@ -5732,9 +5732,15 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
             } else { -1.0 })
         } else { (-1.0, -1.0) };
         weapon3d(&mut bt, g.player.hero_pos[f], dir, weapon,
-                 atk, skill, false, 0.0, fr.time,
-                 g.player.jump_z[f],
-                 if f == leader { g.guard.swing_step } else { 0 },
+                 atk, skill, false,
+                 if f == leader { g.guard.bow_draw_t } else { 0.0 },
+                 fr.time, g.player.jump_z[f],
+                 if f == leader && weapon == 2
+                     && g.guard.bow_draw_t > 0.0 {
+                     combo_step_for(g.guard.combo_step,
+                                    g.guard.combo_t,
+                                    g.progress.level)
+                 } else if f == leader { g.guard.swing_step } else { 0 },
                  f == leader && g.guard.bow_fire_t > 0.0);
         if f == leader && g.guard.rage_t > 0.0 {
             // aura Rage interior: cincin api sama luar ruangan
@@ -5787,6 +5793,37 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
                        0.16, TX_ACCENT_TEAL,
                        Color::new(2.1, 0.85, 0.45, 1.0));
         }
+    }
+    // proyektil interior (panah/orb): kubus bercahaya sama
+    // luar ruangan, supaya tembakan di dalam rumah terlihat
+    {
+        let w = &g.entities.world;
+        let shots: Vec<(Vec2, Vec2, bool, u8)> =
+            join3(&w.shot, &w.pos, &w.vel)
+                .map(|(_, sh, p, v)| (p.0, v.0, sh.magic, sh.power))
+                .collect();
+        for (pos, vel, magic, power) in shots {
+            bt.y_off = ground_y(pos);
+            let (x, z) = (pos.x / T, pos.y / T);
+            let d = vel.normalize_or_zero();
+            if magic {
+                cube_at(&mut bt, vec3(x, 1.16, z), 0.34,
+                        TX_ACCENT_MAROON,
+                        Color::new(1.5, 0.8, 2.0, 1.0));
+            } else {
+                let tint = if power == 4 {
+                    Color::new(2.1, 1.0, 0.40, 1.0)
+                } else { Color::new(1.3, 1.05, 0.8, 1.0) };
+                beam_cubes(&mut bt,
+                    vec3(x - d.x * 0.8, 1.16, z - d.y * 0.8),
+                    vec3(x, 1.16, z), 0.075, TX_WOOD, tint);
+                cube_at(&mut bt,
+                    vec3(x + d.x * 0.10, 1.16, z + d.y * 0.10),
+                    0.13, TX_WALL_WHITE,
+                    Color::new(1.7, 1.8, 1.95, 1.0));
+            }
+        }
+        bt.y_off = 0.0;
     }
     if !bt.v.is_empty() {
         let mesh = Mesh { vertices: std::mem::take(&mut bt.v),

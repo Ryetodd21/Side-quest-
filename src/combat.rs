@@ -416,30 +416,32 @@ pub(crate) fn combo_chip_label(level: i32) -> String {
 pub(crate) fn weapon_combo_chip_label(weapon: usize, level: i32)
     -> String {
     let steps = combo_steps(level);
-    if weapon == 2 {
-        let short = |name: &'static str| {
-            name.rsplit(' ').next().unwrap_or(name)
-        };
-        return if steps >= COMBO_STEPS_MAX {
-            format!("Combo {} maks {}", steps,
-                    short(BOW_COMBO[(steps - 1) as usize].name))
-        } else {
-            let next = BOW_COMBO[steps as usize];
-            format!("Combo {} - Lv{} {}", steps, next.unlock,
-                    short(next.name))
-        };
-    }
-    let table = if weapon == 1 { &SPEAR_COMBO } else { &COMBO };
-    let short = |name: &'static str| {
-        name.rsplit(' ').next().unwrap_or(name)
+    let (name, unlock): (&str, i32) = match weapon {
+        1 => { let st = SPEAR_COMBO[steps.min(COMBO_STEPS_MAX - 1)
+                 as usize]; (st.name, st.unlock) }
+        2 => { let st = BOW_COMBO[steps.min(COMBO_STEPS_MAX - 1)
+                 as usize]; (st.name, st.unlock) }
+        _ => { let st = COMBO[steps.min(COMBO_STEPS_MAX - 1)
+                 as usize]; (st.name, st.unlock) }
     };
-    if steps >= COMBO_STEPS_MAX {
-        format!("Combo {} maks {}", steps,
-                short(table[(steps - 1) as usize].name))
+    // langkah berikut = indeks steps (belum maks), maks = terakhir
+    let (name, unlock) = if steps >= COMBO_STEPS_MAX {
+        (name, unlock)
     } else {
-        let next = table[steps as usize];
-        format!("Combo {} - Lv{} {}", steps, next.unlock,
-                short(next.name))
+        match weapon {
+            1 => (SPEAR_COMBO[steps as usize].name,
+                  SPEAR_COMBO[steps as usize].unlock),
+            2 => (BOW_COMBO[steps as usize].name,
+                  BOW_COMBO[steps as usize].unlock),
+            _ => (COMBO[steps as usize].name,
+                  COMBO[steps as usize].unlock),
+        }
+    };
+    let short = name.rsplit(' ').next().unwrap_or(name);
+    if steps >= COMBO_STEPS_MAX {
+        format!("Combo {} maks {}", steps, short)
+    } else {
+        format!("Combo {} - Lv{} {}", steps, unlock, short)
     }
 }
 // ---- dua skill pedang (spek user): Tameng + Anti-Sihir.

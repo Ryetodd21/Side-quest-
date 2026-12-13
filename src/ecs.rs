@@ -78,7 +78,7 @@ pub(crate) struct Shot {
     pub(crate) ally: bool, pub(crate) power: u8,
     pub(crate) pierce: i32, // musuh tambahan ditembus; -1 = semua
     pub(crate) burn: bool, // kena = burn DoT (panah api)
-    pub(crate) hit: [u64; 8], // id target sudah kena (anti dobel)
+    pub(crate) hit: [u64; 32], // id target sudah kena (anti dobel; 32 menutup kerumunan segaris realistis)
     pub(crate) hit_n: u8,
 }
 
@@ -225,7 +225,7 @@ impl World {
         self.vel.insert(e, Velocity(vel));
         self.life.insert(e, Life(life));
         self.shot.insert(e, Shot { dmg, magic, ally, power,
-            pierce: 0, burn: false, hit: [0; 8], hit_n: 0 });
+            pierce: 0, burn: false, hit: [0; 32], hit_n: 0 });
         e
     }
     // proyektil panah combo/api: penetrasi + burn + power jejak

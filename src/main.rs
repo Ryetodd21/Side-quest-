@@ -2849,6 +2849,7 @@ impl Game {
                     && !self.settings.bag_open
                     && self.settings.social_open.is_none())) {
             self.settings.help_open = !self.settings.help_open;
+            if self.settings.help_open { self.cancel_bow_draw(); }
             self.player.joy_id = None;
         }
         let dt = hit_stop_step(&mut self.combat.hit_stop, raw_dt);
@@ -4185,7 +4186,12 @@ impl Game {
                 self.guard.dash_ghost_t = 0.0;
                 self.combat.slash = 0.0;
                 self.guard.skill_t = 0.0;
-                self.combat.cooldown = self.combat.cooldown.min(DASH_TIME);
+                // dash membatalkan recovery pedang/tombak, tapi jeda
+                // anti-spam panah (1,0/0,6 dtk) tidak boleh dipotong
+                if self.progress.weapon != 2 {
+                    self.combat.cooldown =
+                        self.combat.cooldown.min(DASH_TIME);
+                }
                 self.combat.atk_buf = 0.0;
                 reset_skill_buffers(&mut self.guard.skill_buf,
                                     &mut self.guard.skill2_buf);
@@ -4989,21 +4995,6 @@ impl Game {
                         self.play_sfx(SND_DASH, 0.9);
                         self.play_sfx(SND_SPEAR, 0.85);
                     }
-                    2 => { // Panah: AUTO-AIM saat dilepas saja. Arah dikunci
-                        // ke musuh terdekat (+lead), sesudah itu panah terbang
-                        // lurus sempurna -- TIDAK mengikuti/homing.
-                        let speed = 840.0;
-                        let aim = auto_aim_direction(
-                            join3(&self.entities.world.ai, &self.entities.world.pos, &self.entities.world.vel)
-                                .filter(|(e, _, _, _)| self.entities.world
-                                    .health.get_or_default(*e).hp > 0)
-                                .map(|(e, _, p, v)| (p.0, v.0,
-                                    self.entities.world.feedback.get_or_default(e).slow_t)), c, dir, speed, 720.0, -1.0);
-                        if aim != vec2(0.0, 0.0) { self.player.hero_dir[self.player.leader] = aim; }
-                        self.entities.world.spawn_proj(proj_origin(self.player.hero_pos[self.player.leader]), aim * speed, 4 + bonus,
-                            false, 1.1, false, 1);
-                        self.play_sfx(SND_VOLLEY, 0.85);
-                    }
                     _ => { // Sihir: PETIR menyambar klaster musuh terpadat,
                         // AoE radius 3 blok (96 unit): damage + slow +
                         // membatalkan ancang-ancang (stagger petir, seperti
@@ -5475,8 +5466,12 @@ impl Game {
                             targets.push((ht, e.0, Some(sidx), None));
                         }
                     }
+                    // interior: warga global bukan target (koordinat
+                    // lokal bisa berimpit posisi warga luar)
                     for (vi, ht) in proj_all_enemies(prev, ppos,
-                        (0..self.world.villagers.len()).filter_map(|vi| {
+                        (0..if self.world.interior.is_some() { 0 }
+                            else { self.world.villagers.len() })
+                        .filter_map(|vi| {
                             let v = &self.world.villagers[vi];
                             (!shot.ally || v.state >= 5)
                                 .then(|| (vi, v.pos - vec2(0.0, 10.0)))
@@ -5496,7 +5491,7 @@ impl Game {
                         if hits_done >= max_hits { break; }
                         if shot.hit[..shot.hit_n as usize]
                             .contains(&tid) { continue; }
-                        // catat anti dobel (cap 8: penetrasi
+                        // catat anti dobel (cap 32: penetrasi
                         // lebih dari itu berhenti, bukan dobel)
                         if (shot.hit_n as usize) < shot.hit.len() {
                             let pe2 = pe;
@@ -5916,6 +5911,15 @@ impl Game {
                             a.state_t = 0.0;
                         }
                     }
+                }
+                if health.hp <= 0 {
+                    // mati oleh burn: tulis balik + lewati AI
+                    // frame ini (mayat tidak bergerak/menyerang);
+                    // sapuan kematian frame berikut memberi XP/drop
+                    let w = &mut self.entities.world;
+                    w.health.with_mut(e, |v| *v = health);
+                    w.feedback.with_mut(e, |v| *v = fb);
+                    continue;
                 }
                 let sdt = fr.dt * slow_factor(fb.slow_t); // waktu musuh saat slow
                 a.atk_cd = (a.atk_cd - sdt).max(0.0);
@@ -7541,7 +7545,13 @@ impl Game {
                 // Pedang Tameng/Anti-Sihir + Rage tombak cd 25
                 // dtk, cincin terang selama buff aktif 10 dtk;
                 // Terjang tombak cd 6 dtk di tombol 6.
-                let skill_state = if i == 6 && self.progress.weapon == 0 {
+                let skill_state = if i == 2 && self.progress.weapon == 2
+                        && self.combat.cooldown > 0.0 {
+                        // jeda anti-spam panah di tombol Serang:
+                        // cakram + detik sama seperti skill
+                        Some((self.combat.cooldown, 0.0,
+                              bow_gap(self.guard.rage_t)))
+                    } else if i == 6 && self.progress.weapon == 0 {
                         Some((self.guard.sword_skill_cd[0],
                               self.guard.sword_buff_t[0], SWORD_SKILL_CD))
                     } else if i == 9 && self.progress.weapon == 0 {
