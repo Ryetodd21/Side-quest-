@@ -715,12 +715,15 @@ pub(crate) const BOW_COMBO: [BowStepData; 9] = [
 pub(crate) fn bow_step_data(step: u8) -> BowStepData {
     BOW_COMBO[(step.min(COMBO_STEPS_MAX - 1)) as usize]
 }
-// sudut tiap panah kipas: simetris mengelilingi arah bidik;
-// panah utama = yang paling tengah (indeks arrows/2)
+// sudut tiap panah kipas: panah utama (indeks arrows/2)
+// SELALU tepat di arah bidik (sudut 0) supaya langkah genap
+// tidak meleset total dari target tunggal jarak jauh;
+// panah lain menyebar di kedua sisinya
 pub(crate) fn bow_arrow_angle(step: u8, i: u8) -> f32 {
     let st = bow_step_data(step);
     if st.arrows <= 1 { 0.0 }
-    else { (i as f32 / (st.arrows - 1) as f32 - 0.5) * st.spread }
+    else { (i as f32 - bow_main_arrow(step) as f32)
+        * st.spread / (st.arrows - 1) as f32 }
 }
 pub(crate) fn bow_main_arrow(step: u8) -> u8 {
     bow_step_data(step).arrows / 2

@@ -1135,6 +1135,7 @@ impl Game {
     }
 
     fn exit_building(&mut self) {
+        self.cancel_bow_draw(); // tarikan interior tidak menyeberang pintu
         self.combat.slash = 0.0; self.guard.skill_t = 0.0; self.guard.counter_swing = false;
         self.guard.dash_t = 0.0; self.guard.dash_buf = 0.0;
         self.clear_spear_dash();
@@ -4886,6 +4887,11 @@ impl Game {
                     aboard) {
                 self.guard.skill2_buf = 0.0;
                 self.guard.rage_t = RAGE_TIME;
+                if self.progress.weapon == 2 {
+                    // jeda berjalan ikut memendek: HUD jujur
+                    self.combat.cooldown =
+                        self.combat.cooldown.min(BOW_RAGE_GAP);
+                }
                 self.guard.rage_cd = RAGE_CD;
                 self.guard.skill_t = 0.20; // pose angkat tombak
                 self.play_sfx(SND_SKILL, 0.9);
@@ -5501,6 +5507,11 @@ impl Game {
                                     sh.hit_n += 1;
                                 });
                         } else if shot.pierce < 0 {
+                            // cap anti-dobel tercapai: panah
+                            // berhenti di target ini, tidak
+                            // terbang menembus tanpa efek
+                            plife = 0.0;
+                            end_pos = prev + ab * ht;
                             break;
                         }
                         hits_done += 1;
@@ -5516,6 +5527,9 @@ impl Game {
                             if shot.burn && !shot.ally {
                                 self.entities.world.feedback
                                     .with_mut(e, |fb| {
+                                        if fb.burn_t <= 0.0 {
+                                            fb.burn_acc = 0.0;
+                                        }
                                         fb.burn_t = burn_refresh(fb.burn_t);
                                     });
                             }
@@ -5539,6 +5553,8 @@ impl Game {
                         if let Some(ht) = last_ht {
                             end_pos = prev + ab * ht;
                         }
+                    } else if plife <= 0.0 && end_pos != ppos {
+                        // berhenti di cap penetrasi (di atas)
                     } else if let Some(wt) = wall_t
                         .filter(|&wt| wt <= life_frac) {
                         plife = 0.0; // mati di muka dinding
@@ -6376,6 +6392,7 @@ impl Game {
                     _ => {}
                 }
             } else if ctx_pressed && self.progress.state == State::Play && !died {
+                self.cancel_bow_draw(); // aksi konteks membatalkan tarikan
                 // self.progress.state bisa baru berubah ke Story di frame ini (kill pemicu
                 // dialog) atau pemain baru mati/respawn: tombol konteks
                 // tidak boleh menimpa dialog dengan Talk/memancing/menggali

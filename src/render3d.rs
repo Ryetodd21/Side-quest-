@@ -5337,9 +5337,9 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
             if g.guard.rage_t > 0.0 {
                 // aura Rage: cincin api tanah + lidah api
                 // mengelilingi badan (preview tombak.png);
-                // redup saat senjata lain (manfaat hanya tombak)
-                let dim = if g.progress.weapon == 1 { 1.0 }
-                    else { 0.35 };
+                // redup saat senjata lain (manfaat tombak/panah)
+                let dim = if g.progress.weapon == 1
+                    || g.progress.weapon == 2 { 1.0 } else { 0.35 };
                 ring_cubes(&mut bt, lpos, 0.22, 0.95, 0.12,
                            TX_ACCENT_MAROON,
                            Color::new(2.1 * dim, 0.75 * dim, 0.35 * dim, 0.95));
@@ -5717,6 +5717,9 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
                      hero_style(f, g.progress.outfit_sel[f]),
                      PersonPose { walk: g.player.hero_walk[f], moving,
                                   time: fr.time,
+                                  bow_draw: if f == leader {
+                                      g.guard.bow_draw_t
+                                  } else { 0.0 },
                                   jump: g.player.jump_z[f],
                                   ..Default::default() },
                      1.0, 1.0);

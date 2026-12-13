@@ -4787,11 +4787,17 @@ fn panah_combo_api_rage_spek_user() {
     assert_eq!(bow_step_data(8).arrows, 5);
     for step in 0..9u8 {
         let st = bow_step_data(step);
-        let mut sum = 0.0;
-        for i in 0..st.arrows { sum += bow_arrow_angle(step, i); }
-        assert!(sum.abs() < 0.001, "kipas langkah {step} simetris");
-        assert!(bow_arrow_angle(step, bow_main_arrow(step)).abs()
-                <= st.spread / st.arrows as f32 + 0.001);
+        // panah utama tepat di arah bidik semua langkah
+        // (genap tidak meleset total target tunggal jauh)
+        assert_eq!(bow_arrow_angle(step, bow_main_arrow(step)), 0.0,
+                   "utama langkah {step} di sumbu bidik");
+        for i in 0..st.arrows {
+            assert!(bow_arrow_angle(step, i).abs() <= st.spread + 0.001);
+            if i > 0 {
+                assert!(bow_arrow_angle(step, i)
+                        > bow_arrow_angle(step, i - 1));
+            }
+        }
     }
     // damage: utama bonus langkah+level, samping dasar saja;
     // Api menggandakan utama (2x), samping tetap dasar
