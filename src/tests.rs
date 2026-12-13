@@ -549,12 +549,12 @@ fn combo_tombak_tier_terjang_dan_rage() {
     for (lo, hi, steps) in [(4, 5, 4u8), (9, 10, 5), (14, 15, 6),
                              (19, 20, 7), (24, 25, 8), (29, 30, 9)] {
         assert_eq!(SPEAR_COMBO[(steps - 1) as usize].unlock, hi);
-        assert_eq!(spear_step_for(steps - 1, SPEAR_COMBO_WINDOW, lo),
+        assert_eq!(combo_step_for(steps - 1, SPEAR_COMBO_WINDOW, lo),
                    steps - 2, "Lv{lo} belum unlock");
-        assert_eq!(spear_step_for(steps - 1, SPEAR_COMBO_WINDOW, hi),
+        assert_eq!(combo_step_for(steps - 1, SPEAR_COMBO_WINDOW, hi),
                    steps - 1, "Lv{hi} unlock");
     }
-    assert_eq!(spear_step_for(2, 0.0, 30), 0, "jeda lama reset");
+    assert_eq!(combo_step_for(2, 0.0, 30), 0, "jeda lama reset");
     // basis 3/3/4 lebih sakit dari pedang 2/2/3, finisher 6 > 5;
     // semua cooldown di dalam jendela combo tombak
     assert_eq!([spear_step_data(0).dmg, spear_step_data(1).dmg,
@@ -630,6 +630,23 @@ fn combo_tombak_tier_terjang_dan_rage() {
     assert!(spear_dash_hits(old, new, dir, vec2(-40.0, 0.0)),
             "kapsul awal dash");
     assert!(!spear_dash_hits(old, new, dir, vec2(-45.0, 0.0)));
+    // batas persis kapsul: di limit kena, epsilon luar miss
+    assert!(spear_dash_hits(old, new, dir, vec2(60.0, 42.0)));
+    assert!(!spear_dash_hits(old, new, dir, vec2(60.0, 42.01)));
+    assert!(spear_dash_hits(old, new, dir, vec2(-42.0, 0.0)));
+    assert!(!spear_dash_hits(old, new, dir, vec2(-42.01, 0.0)));
+    assert!(spear_dash_hits(old, new, dir, vec2(234.0, 0.0)),
+            "ujung kapsul tip persis (120+84+30)");
+    assert!(!spear_dash_hits(old, new, dir, vec2(234.01, 0.0)));
+    // gerbang Terjang: dash_cd belum siap = tidak bisa rantai
+    assert!(spear_terjang_ready(1, 0.3, 0.0, 0.0, false, 0.0, 0.0,
+                                0.0, false));
+    assert!(!spear_terjang_ready(1, 0.3, 0.0, 0.5, false, 0.0, 0.0,
+                                 0.0, false), "rantai dash ditolak");
+    assert!(!spear_terjang_ready(0, 0.3, 0.0, 0.0, false, 0.0, 0.0,
+                                 0.0, false));
+    assert!(!spear_terjang_ready(1, 0.3, 0.0, 0.0, false, 0.0, 0.0,
+                                 0.0, true), "perahu menolak");
     // i-frame Terjang = dash biasa: 0,18 pertama kebal,
     // 0,04 terakhir rentan (batas persis)
     assert!(dash_invulnerable(DASH_TIME));
@@ -644,7 +661,7 @@ fn combo_tombak_tier_terjang_dan_rage() {
     assert_eq!(rage_damage_bonus(0.0), 0);
     assert!((rage_cooldown(0.52, 5.0) - 0.442).abs() < 1e-6);
     assert_eq!(rage_cooldown(0.52, 0.0), 0.52);
-    assert!(RAGE_MOVE_FACTOR > 1.0);
+    assert_eq!(RAGE_MOVE_FACTOR, 1.12);
     // gerbang cast Rage: hanya tombak, sama aturan buff pedang
     assert!(buff_cast_ready(1, 1, 0.3, 0.0, false, 0.0, 0.0, 0.0,
                             false));

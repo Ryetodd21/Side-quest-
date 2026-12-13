@@ -4986,6 +4986,25 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                         beam_cubes(&mut bt, from, to, thick * 0.5,
                                    TX_WALL_WHITE,
                                    Color::new(2.0, 2.0, 2.0, 1.0));
+                        if g.guard.spear_dash {
+                            // garis tepi kapsul badan Terjang
+                            // (radius hitbox, sepanjang jalur
+                            // yang sudah dilalui + ke depan)
+                            let bh = SPEAR_DASH_RADIUS / T;
+                            for sgn in [-1.0f32, 1.0] {
+                                let off = vec3(-ldir.y * sgn * bh,
+                                               0.02,
+                                               ldir.x * sgn * bh);
+                                beam_cubes(&mut bt,
+                                    vec3(lpos.x / T - ldir.x * 3.6,
+                                         0.30,
+                                         lpos.y / T - ldir.y * 3.6)
+                                        + off,
+                                    to + off, 0.05, TX_WALL_WHITE,
+                                    Color::new(glow.r, glow.g,
+                                               glow.b, 0.55));
+                            }
+                        }
                         // garis tepi selebar hitbox langkah ini
                         let half = if g.guard.spear_dash {
                             SPEAR_DASH_TIP_RADIUS
@@ -5041,9 +5060,11 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                         }
                         7 if !g.guard.spear_dash => {
                             // Arus Danau: busur gelombang tanah
+                            // setengah sudut = atan(lebar/reach)
+                            // supaya ujung busur = tepi hitbox
                             arc_cubes(&mut bt, lpos, 0.18,
                                       st.reach / T - 0.08, base_ang,
-                                      0.85, 0.12, TX_ACCENT_TEAL,
+                                      0.26, 0.12, TX_ACCENT_TEAL,
                                       glow, 20);
                         }
                         8 if !g.guard.spear_dash => {
@@ -5231,13 +5252,16 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
             }
             if g.guard.rage_t > 0.0 {
                 // aura Rage: cincin api tanah + lidah api
-                // mengelilingi badan (preview tombak.png)
+                // mengelilingi badan (preview tombak.png);
+                // redup saat senjata lain (manfaat hanya tombak)
+                let dim = if g.progress.weapon == 1 { 1.0 }
+                    else { 0.35 };
                 ring_cubes(&mut bt, lpos, 0.22, 0.95, 0.12,
                            TX_ACCENT_MAROON,
-                           Color::new(2.1, 0.75, 0.35, 0.95));
+                           Color::new(2.1 * dim, 0.75 * dim, 0.35 * dim, 0.95));
                 ring_cubes(&mut bt, lpos, 0.85, 0.80, 0.08,
                            TX_ACCENT_MAROON,
-                           Color::new(2.1, 1.15, 0.45, 0.9));
+                           Color::new(2.1 * dim, 1.15 * dim, 0.45 * dim, 0.9));
                 for i in 0..10 {
                     let a = fr.time * 3.2
                         + i as f32 * std::f32::consts::TAU / 10.0;
@@ -5249,9 +5273,11 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                                  lpos.y / T + a.sin() * 0.82),
                             0.17, TX_ACCENT_MAROON,
                             if i % 2 == 0 {
-                                Color::new(2.1, 0.65, 0.3, 1.0)
+                                Color::new(2.1 * dim, 0.65 * dim,
+                                           0.3 * dim, 1.0)
                             } else {
-                                Color::new(2.1, 1.45, 0.5, 1.0)
+                                Color::new(2.1 * dim, 1.45 * dim,
+                                           0.5 * dim, 1.0)
                             });
                 }
             }

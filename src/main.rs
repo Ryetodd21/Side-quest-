@@ -807,6 +807,7 @@ impl Game {
     // ganti karakter/interior/tumbang/dash selesai
     fn clear_spear_dash(&mut self) {
         self.guard.spear_dash = false;
+        self.guard.spear_dash_dmg = 0;
         self.guard.spear_dash_hit.clear();
         self.guard.spear_dash_npc.clear();
     }
@@ -1135,6 +1136,8 @@ impl Game {
 
     fn exit_building(&mut self) {
         self.combat.slash = 0.0; self.guard.skill_t = 0.0; self.guard.counter_swing = false;
+        self.guard.dash_t = 0.0; self.guard.dash_buf = 0.0;
+        self.clear_spear_dash();
         self.settings.shop_open = false;
         self.settings.shop_confirm = None;
         let Some(interior) = self.world.interior.take() else { return };
@@ -1199,6 +1202,10 @@ impl Game {
     // ikut, proyektil/volley dibersihkan, i-frame singkat tiba
     fn teleport_to(&mut self, tile: (i32, i32), banner: String) {
         self.combat.slash = 0.0; self.guard.skill_t = 0.0; self.guard.counter_swing = false;
+        self.guard.dash_t = 0.0; self.guard.dash_buf = 0.0;
+        self.clear_spear_dash();
+        reset_skill_buffers(&mut self.guard.skill_buf,
+                            &mut self.guard.skill2_buf);
         self.world.boat.aboard = false; // jaring pengaman
         self.world.boat.vel = Vec2::ZERO;
         let pos = vec2(tile.0 as f32 * T + 16.0, (tile.1 + 1) as f32 * T - 2.0);
@@ -2646,6 +2653,7 @@ impl Game {
                         0..=3 => { // senjata (semua dimiliki)
                             if self.progress.weapon != i {
                                 self.progress.weapon = i;
+                                self.clear_spear_dash();
                                 self.guard.combo_step = 0;
                                 self.guard.combo_t = 0.0;
                                 reset_skill_buffers(&mut self.guard.skill_buf,
@@ -4862,7 +4870,14 @@ impl Game {
             if !aboard && self.progress.weapon != 0
                 && self.guard.skill_buf > 0.0
                 && self.guard.skill_cd[self.progress.weapon] <= 0.0 && !self.guard.blocking && self.guard.block_recover <= 0.0
-                && self.guard.dash_t <= 0.0 && self.guard.guard_break_t <= 0.0 {
+                && self.guard.dash_t <= 0.0 && self.guard.guard_break_t <= 0.0
+                && (self.progress.weapon != 1
+                    || spear_terjang_ready(self.progress.weapon,
+                        self.guard.skill_buf,
+                        self.guard.skill_cd[1], self.guard.dash_cd,
+                        self.guard.blocking, self.guard.block_recover,
+                        self.guard.dash_t, self.guard.guard_break_t,
+                        aboard)) {
                 self.guard.skill_buf = 0.0;
                 self.guard.counter_swing = false;
                 self.cancel_bow_draw(); // skill = komitmen serangan, tarikan batal
@@ -5077,7 +5092,7 @@ impl Game {
                     0 => combo_step_for(self.guard.combo_step,
                                         self.guard.combo_t,
                                         self.progress.level),
-                    1 => spear_step_for(self.guard.combo_step,
+                    1 => combo_step_for(self.guard.combo_step,
                                         self.guard.combo_t,
                                         self.progress.level),
                     _ => 0,
@@ -5185,17 +5200,23 @@ impl Game {
                                 spear_step_data(self.guard.swing_step).dmg
                                     + bonus
                             };
+                        // origin tombak = kaki (hero_pos), sama
+                        // dengan garis visual + kapsul Terjang;
+                        // pedang tetap dari dada seperti busurnya
+                        let origin = if self.progress.weapon == 1 {
+                            self.player.hero_pos[self.player.leader]
+                        } else { c };
                         let mut hit_any = false;
                         for idx in 0..self.entities.world.ai.len() {
                             let e = self.entities.world.ai.entity_at(idx);
                             let to = self.entities.world.pos_of(e) - c;
                             if (if self.progress.weapon == 1 {
-                                    spear_hits(self.guard.swing_step, c, dir, self.entities.world.pos_of(e))
+                                    spear_hits(self.guard.swing_step, origin, dir, self.entities.world.pos_of(e))
                                 } else {
                                     // hitbox = busur sweep tabel
                                     combo_hits(self.guard.swing_step, dir, to)
                                 })
-                                && !shot_blocked(c, self.entities.world.pos_of(e) - vec2(0.0, 10.0)) {
+                                && !shot_blocked(origin, self.entities.world.pos_of(e) - vec2(0.0, 10.0)) {
                                 // knockback: finisher combo mendorong
                                 // paling jauh; brute tetap tahan
                                 let finisher = self.progress.weapon <= 1
@@ -5213,10 +5234,10 @@ impl Game {
                             let vp = self.world.villagers[vi].pos;
                             let to = vp - c;
                             if (if self.progress.weapon == 1 {
-                                spear_hits(self.guard.swing_step, c, dir, vp)
+                                spear_hits(self.guard.swing_step, origin, dir, vp)
                             } else {
                                 combo_hits(self.guard.swing_step, dir, to)
-                            }) && !shot_blocked(c, vp - vec2(0.0, 10.0)) {
+                            }) && !shot_blocked(origin, vp - vec2(0.0, 10.0)) {
                                 self.hurt_npc(vi, dmg, dir, true);
                                 hit_any = true;
                             }
@@ -6309,6 +6330,7 @@ impl Game {
                         self.cancel_bow_draw();
                         self.guard.dash_t = 0.0;
                         self.guard.dash_buf = 0.0;
+                        self.clear_spear_dash();
                         // buffer serang/skill sebelum naik tidak
                         // boleh menyala di perahu (tanpa tempur)
                         reset_skill_buffers(&mut self.guard.skill_buf,
@@ -6714,6 +6736,11 @@ impl Game {
         } else if self.progress.weapon == 1 {
             "Terjang dash 5 dmg cd 6 | Rage +1 dmg/-15% cd/+12% gerak 10 dtk cd 25"
                 .to_string()
+        } else if self.progress.weapon == 2 {
+            "Panah: tahan-tarik tap 1, penuh 2; skill auto-aim cd 5"
+                .to_string()
+        } else if self.progress.weapon == 3 {
+            "Sihir: orb 1 + slow; skill petir AoE cd 8".to_string()
         } else {
             "Tameng fisik -50% | Anti-Sihir -60% | 10 dtk, cd 25 dtk"
                 .to_string()
@@ -7040,7 +7067,8 @@ impl Game {
                     mw(&line1, 16.0), cw - 24.0 * fr.s);
                 draw_text(&line1, cx0 + 12.0 * fr.s, cy0 + 20.0 * fr.s,
                           f1, Color::new(1.0, 0.92, 0.55, 1.0));
-                pixel_icon(if self.progress.weapon == 1 { 16 }
+                pixel_icon(if self.progress.weapon == 1
+                           || self.guard.rage_t > 0.0 { 16 }
                            else { 13 },
                            cx0 + 16.0 * fr.s, cy0 + 35.0 * fr.s,
                            fr.s * 0.45,

@@ -549,10 +549,6 @@ pub(crate) const SPEAR_COMBO: [ComboStep; 9] = [
 pub(crate) fn spear_step_data(step: u8) -> ComboStep {
     SPEAR_COMBO[(step.min(COMBO_STEPS_MAX - 1)) as usize]
 }
-pub(crate) fn spear_step_for(next: u8, combo_t: f32, level: i32)
-    -> u8 {
-    if combo_t > 0.0 { next.min(combo_steps(level) - 1) } else { 0 }
-}
 // kena tusukan langkah ini: garis sempit ke depan (sepanjang
 // 0..reach, tegak lurus < lebar tabel); Putaran Lontar =
 // lingkaran penuh; menempel di pusat selalu kena
@@ -588,6 +584,17 @@ pub(crate) const RAGE_CD: f32 = 25.0;
 pub(crate) const RAGE_DAMAGE_BONUS: i32 = 1;
 pub(crate) const RAGE_CD_FACTOR: f32 = 0.85;
 pub(crate) const RAGE_MOVE_FACTOR: f32 = 1.12;
+// gerbang Terjang (murni, dites): seperti skill lain PLUS
+// cooldown dash biasa harus siap, jadi dash biasa tidak bisa
+// dirantai Terjang (double i-frame) dan sebaliknya
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn spear_terjang_ready(weapon: usize, buf: f32, cd: f32,
+        dash_cd: f32, blocking: bool, recover: f32, dash_t: f32,
+        guard_break_t: f32, aboard: bool) -> bool {
+    weapon == 1 && buf > 0.0 && cd <= 0.0 && dash_cd <= 0.0
+        && !blocking && recover <= 0.0 && dash_t <= 0.0
+        && guard_break_t <= 0.0 && !aboard
+}
 pub(crate) fn rage_damage_bonus(rage_t: f32) -> i32 {
     if rage_t > 0.0 { RAGE_DAMAGE_BONUS } else { 0 }
 }
