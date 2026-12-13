@@ -995,8 +995,6 @@ impl Game {
             .zip(d.social.iter()) {
             v.greet_day = g; v.help_day = h;
         }
-        self.settings.weather_i = weather_target(
-            self.world.seed, self.world.clock, BI_DESA as usize);
         self.settings.strike_seen = i64::MIN;
         self.settings.thunder_t = 0.0;
         self.settings.mirror = d.mirror;
@@ -1024,6 +1022,14 @@ impl Game {
                 self.player.hero_pos[1 - d.leader] = bp;
                 self.player.cam = bp - vec2(VIEW_W, VIEW_H) / 2.0;
             }
+        }
+        // cuaca di-snap dari biome posisi tersimpan (bukan desa):
+        // save mangrove badai tidak mulai sebagai hujan desa
+        {
+            let lp = self.player.hero_pos[d.leader];
+            self.settings.weather_i = weather_target(
+                self.world.seed, self.world.clock,
+                biome((lp.x / T) as i32, (lp.y / T) as i32));
         }
         self.combat.banner = format!(
             "Lanjut! Lv{} - Seed {} - autosave aktif", d.level, d.seed);

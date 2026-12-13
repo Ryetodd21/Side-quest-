@@ -3964,6 +3964,7 @@ fn cuaca_jadwal_deterministik_batas_dan_biome() {
     assert!(biome_rain_weight(BI_SAVANA as usize)
             < biome_rain_weight(BI_GUNUNG as usize));
     assert_eq!(biome_rain_weight(999), 1.0);
+    assert_eq!(biome_rain_weight(269), 1.0); // 256+mangrove
     assert_eq!(slot_level(0.08,
         biome_rain_weight(BI_MANGROVE as usize)), WX_STORM);
     assert_eq!(slot_level(0.08,
@@ -3982,9 +3983,9 @@ fn cuaca_jadwal_deterministik_batas_dan_biome() {
                     .abs() < 0.01, "sebelum tepi slot");
             assert_eq!(weather_target(
                 seed, t0 + WX_TRANS_SECS, 0), cur);
-            assert_eq!(weather_target(
-                seed, t0 + WX_TRANS_SECS - 0.001, 0),
-                weather_target(seed, t0 + WX_TRANS_SECS - 0.001, 0));
+            assert!((weather_target(
+                seed, t0 + WX_TRANS_SECS - 0.001, 0) - cur).abs()
+                < 0.001, "sebelum akhir transisi");
             let mid = weather_target(
                 seed, t0 + WX_TRANS_SECS / 2.0, 0);
             assert!(mid >= prev.min(cur) - 0.001

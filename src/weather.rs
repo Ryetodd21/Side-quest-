@@ -49,7 +49,7 @@ pub(crate) fn weather_of(intensity: f32) -> Weather {
 // air/bambu/jati), <1 kering (savana/puncak/gunung).
 // Biome tak dikenal (indeks basi) = netral 1,0, bukan panic.
 pub(crate) fn biome_rain_weight(biome: usize) -> f32 {
-    match biome as u8 {
+    match u8::try_from(biome).unwrap_or(255) {
         BI_MANGROVE => 1.6,
         BI_PESISIR | BI_LAUT => 1.45,
         BI_SUNGAI | BI_DANAU | BI_BAMBU => 1.35,

@@ -2921,6 +2921,7 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
     let wind = weather_wind(wi, gust);
     let rain_amt = rain_amount(wi);
     let mut n = 0usize; // partikel terhitung vs cap
+    let mut n_splash = 0usize; // sub-cap cipratan hujan
     let (fx, fz) = (focus.x as i32, focus.z as i32);
     let lp0 = g.player.hero_pos[g.player.leader];
     let (plx, plz) = (lp0.x / T, lp0.y / T);
@@ -2996,7 +2997,8 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                 // hash+jam; gerbang hash lebih rapat saat badai,
                 // cap partikel yang sama (4 quad, bukan ring
                 // kubus 29 yang mahal)
-                if rain_amt > 0.0 && n < ENV_PARTICLE_CAP
+                if rain_amt > 0.0 && n_splash < 140
+                    && n < ENV_PARTICLE_CAP
                     && matches!(w.tile(tx, ty), TK_GRASS | TK_FIELD
                         | TK_PATH | TK_ROAD | TK_PLAZA | TK_WATER)
                     && h % (if rain_amt > 0.6 { 3 } else { 6 }) == 1 {
@@ -3022,7 +3024,7 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                                 vec3(x1, y, z0), vec3(x0, y, z0)],
                                TX_WATER, tint);
                     }
-                    n += 1;
+                    n += 1; n_splash += 1;
                 }
                 // kehidupan laut: perahu bergoyang, camar
                 // melingkar, kepiting pantai (cap partikel sama)
@@ -3907,7 +3909,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
     // kamera 3D: geometri dunia menutupinya di horizon).
     // Deterministik hash sel layar, alpha ikut faktor malam.
     // bintang/bulan tertutup awan hujan (alpha ikut cuaca)
-    let nf_sky = nf * (1.0 - rain_amount(wi));
+    let nf_sky = nf * (1.0 - wi.clamp(0.0, 1.0) * 0.9);
     if nf_sky > 0.03 {
         let (sw, sh) = (screen_width(), screen_height());
         for i in 0..110u32 {
