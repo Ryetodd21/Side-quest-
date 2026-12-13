@@ -786,7 +786,7 @@ pub(crate) fn proj_all_enemies(from: Vec2, to: Vec2,
 pub(crate) enum BowStep { Idle, Drawing(f32), Fire(f32) }
 pub(crate) fn bow_draw_step(draw_t: f32, atk_held: bool, can_draw: bool,
                             atk_buf: bool, cancel: bool, dt: f32) -> BowStep {
-    if cancel && draw_t > 0.0 { BowStep::Idle }
+    if cancel { BowStep::Idle } // cancel tidak pernah menembak, termasuk tap ter-buffer
     else if draw_t > 0.0 && atk_held {
         BowStep::Drawing((draw_t + dt).min(BOW_DRAW_FULL))
     } else if draw_t > 0.0 || (can_draw && atk_buf && !atk_held) {

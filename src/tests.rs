@@ -1729,6 +1729,8 @@ fn tarikan_panah_cancel_dan_eta_slow() {
         BowStep::Idle);
     assert_eq!(bow_draw_step(0.0, false, true, false, true, 0.016),
         BowStep::Idle);
+    assert_eq!(bow_draw_step(0.0, false, true, true, true, 0.016),
+        BowStep::Idle, "cancel + tap ter-buffer tetap tidak menembak");
     // tahan menarik: draw_t naik, dibatasi penuh
     assert_eq!(bow_draw_step(0.0, true, true, false, false, 0.016),
         BowStep::Drawing(0.001));
@@ -4787,7 +4789,7 @@ fn panah_combo_api_rage_spek_user() {
                          (25, 8), (29, 8), (30, 9)] {
         assert_eq!(combo_steps(lvl), steps, "Lv{lvl}");
     }
-    // kipas: jumlah naik di tier multi, sudut simetris, utama tengah
+    // kipas: jumlah naik di tier multi, utama di sumbu bidik, total lebar = spread (genap asimetris disengaja)
     assert_eq!(bow_step_data(3).arrows, 2);
     assert_eq!(bow_step_data(8).arrows, 5);
     for step in 0..9u8 {
