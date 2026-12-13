@@ -3,7 +3,190 @@
 Game pixel 2D RPG (JRPG) berbahasa Rust + macroquad, untuk Android (landscape).
 Tema: grinding monster pixel open-world. Judul: **Muse N One** (Muse, bukan Miss).
 
-## Keadaan sekarang (2026-12-13, perintah user)
+## Keadaan sekarang (2026-12-13, fokus mage spek user)
+Mage 5 elemen + combo orb + skill elemen + Heal (tanpa Rage;
+pedang/tombak/panah selesai sebelumnya). Belum build APK/cek
+HP tahap ini:
+- **5 elemen** (tombol Elemen/T siklus Api->Air->Petir->
+  Tanah->Cahaya, cooldown ganti 10 dtk, elemen + cooldown
+  ganti/heal/skill per elemen tersimpan di save (di-clamp
+  saat muat, save lama = Api + siap semua); ganti elemen/
+  heal/skill menahan orb 0,20 dtk): orb dasar damage 1 +
+  efek elemen. Api bara 1/3,6 dtk selama 4,8 dtk (terpisah
+  dari burn panah 1/0,8 selama 3,2; tahan = lantai satu
+  tick 3,6 dtk, tier maks netral 8,4 = 2 tick); Air slow ke
+  35% kecepatan 3,5 dtk + dorong jauh (NPC ter-root tidak
+  digeser, orb maupun Ombak); Petir slow 55% 1,2 dtk +
+  stagger + rantai 1 dmg ke musuh terdekat <=110 unit;
+  Tanah root 1 dtk + slow 45% 2 dtk + stamina guard +20
+  sekali/volley; slow tiap kekuatan (0,35/0,45/0,55) timer
+  kedaluwarsa sendiri-sendiri, yang terkuat berhenti tepat
+  waktunya lalu berikutnya mengambil alih; Cahaya
+  heal 1 HP per kena orb utama (cd internal 4 dtk) + fear
+  bersih. Warna/bentuk orb, tongkat, aura per elemen.
+- **Combo orb 9 langkah**: basis 3 (penutup +1), Lv5 Kembar
+  Elemen 2 orb, Lv10 Segitiga Mantra 3, Lv15 Hujan Mantra 3
+  + tembus 1, Lv20 Bintang Mantra tunggal +2 tembus semua +
+  burst AoE 64, Lv25 Gelombang Mantra 4 + tembus 1, Lv30
+  Mahkota Mantra 5 +1 tembus semua + burst 80. Orb samping
+  damage 1 saja; samping mengklaim volley_fx (utama tetap
+  kena, samping kedua/burst/rantai tidak dobel), jendela
+  combo 2,35 dtk, cooldown langkah 1,40-1,85, bonus utama
+  3/4 bonus level/upgrade. DPS target tunggal kasus terbaik
+  (utama+samping+lemah+bara) Lv1 1,333 < panah full-draw
+  1,505; Lv30 bonus maks 4,848 < 6,093 (dites). Burst/rantai
+  orb utama kena monster DAN NPC/bandit di visualnya,
+  termasuk rantai dari NPC ke monster.
+- **Skill elemen** (tombol Skill/R/U, AoE radius = hitbox
+  visual, dinding menghalangi): Meteor Api cd10 + burn,
+  Ombak Air cd9 dorong+slow, Petir cd8, Gempa Tanah cd11
+  root, Nova Cahaya cd12 heal+damage; Api/Petir menyambar
+  klaster terpadat, lain berpusat di pemain. Varian baru
+  tiap 5 level (tier Lv1/5/10/15/20/25/30): nama berubah
+  tiap tier, radius 96/104/112/120/128/136/144, damage
+  3/3/4/4/5/5/6 (+bonus), efek x1+0,125/tier (maks x1,75),
+  heal nova 2/2/3/3/4/4/5. Meteor mendarat tepat di anchor
+  target + pudar di tanah. Suara elemen tanpa lapisan
+  generik SND_SKILL (Air splash + Cahaya cast disengaja,
+  Api/Tanah/Petir thunder pitch -6%/+6%).
+- **Heal** (tombol Heal khusus mage di kolom kiri bawah
+  Karakter / tombol H): 30% HP maks (min 4), cooldown 45 dtk,
+  fear bersih; HP penuh ditolak tanpa membakar cooldown.
+  Pendamping tidak punya HP sendiri, tidak ikut ter-heal.
+- **Kelemahan monster**: tiap jenis lemah satu elemen (bonus
+  fraksional +0,25/kena lewat akumulator, +1 tiap 4 kena)
+  dan tahan satu elemen lain (damage -1 lantai 1,
+  durasi efek separuh), popup Lemah/Tahan. Ponggo lemah
+  Cahaya tahan Api; Golem lemah Air tahan Tanah.
+- Chip HUD combo+elemen+skill/Elemen/Heal cooldown (perahu/
+  mancing/udara = —, label Heal 30% (min 4)), cakram
+  cooldown 3 tombol, banner ganti elemen, Tas/F1/hint mage.
+  Banner antre prioritas level-up > quest/boss > biasa
+  (tidak saling menimpa hilang). Preview kipas orb sembunyi
+  di balik dialog/overlay/judul. Ganti senjata/karakter,
+  perahu, dialog, overlay, interior, fast travel, mati:
+  combo/buffer reset, elemen + cooldown tetap; partikel/
+  cincin FX dibersihkan di transisi interior/fast travel/
+  respawn/run baru, status NPC (burn/bara/slow/root)
+  dibersihkan saat masuk interior. Preview Codixel:
+  art-preview/mage.png
+- Review mage ronde 7 difix (12 item di atas): 106 tes
+  lulus (2 ignored), 0 warning, cargo test --release.
+  Belum build APK/cek HP.
+- Review mage ronde 9 difix (7 item): NPC kesal state 3 ikut
+  reset LOD jauh >95 tile; counter parry reset ganti senjata/
+  karakter; feedback NPC AoE satu banner ringkasan + satu
+  suara per cast (skill elemen + burst/rantai orb termasuk
+  total reputasi turun, banner langsung orb utama digabung);
+  cakram tombol sentuh Skill/Elemen/Heal gelap + "—" saat
+  cast ditolak perahu/mancing/udara (Heal juga HP penuh);
+  teks upgrade Sihir jujur (orb utama 3/4 bonus bisa +0,
+  skill +1); stamina Tanah popup gain aktual + suara guard,
+  Nova cast +12% vs Heal cast dasar (136 suara); bantuan
+  keyboard eksplisit R/U skill, T ganti elemen, H Heal +
+  hint desktop mage ada M peta. 108 tes lulus (2 ignored),
+  0 warning, cargo test --release. Belum build APK/cek HP.
+  (gen_mage.js; PNG lokal).
+- Review mage ronde 10 difix (6 item): counter parry reset
+  masuk+keluar bangunan; NPC kena kipas orb satu frame
+  (utama+samping+burst/rantai) satu banner ringkasan +
+  total reputasi, NPC sama dihitung sekali; banner level-up
+  mage jujur (orb utama gain aktual 3/4 bonus total bisa +0,
+  skill penuh, bonus tetap disebut tetap); popup stamina
+  Tanah floor gain aktual (<1 diam); cahaya_heal_cd ikut
+  save token ke-8 mage_cd (save lama 7 token = siap, clamp
+  0..4); chip Rage mage dilabeli "(senjata lain)". 109 tes
+  lulus (2 ignored), 0 warning, cargo test --release.
+  Belum build APK/cek HP.
+Combo panah tumbuh tiap 5 level + Api + Rage:
+- **Panah anti-spam**: jeda pemulihan 1,0 dtk sesudah lepas
+  tali sebelum tarikan berikut (waktu tarik di luar jeda;
+  tap 1 dmg, tarikan >=0,35 dtk 2 dmg, penuh 0,55 dtk).
+  Combo 9 langkah: basis 3 panah tunggal (penutup +1), Lv5
+  Kembar Bayu 2 panah, Lv10 Segitiga Cahaya 3, Lv15 Hujan
+  Daun 3 + tembus 1, Lv20 Bintang Jatuh tunggal +2 tembus
+  semua, Lv25 Gelombang Danau 4 + tembus 1, Lv30 Mahkota
+  Fajar 5 +1 tembus semua. Panah samping damage dasar saja
+  (kerumunan), utama + bonus langkah/level/upgrade. Kipas
+  terpasang + garis bidik = sudut hitbox persis.
+- **Api** (tombol Skill/R/U): buff 6 dtk, cooldown 18 dtk
+  sejak cast; panah utama damage 2x totalnya, semua panah
+  burn 1 dmg/0,8 dtk selama 3,2 dtk (refresh, tanpa stack)
+  dan menembus lurus musuh di belakangnya (dinding tetap
+  menghalangi, tiap target sekali per panah).
+- **Rage panah** (tombol kedua/T): jeda 0,6 dtk selama
+  10 dtk, cooldown 25 dtk sejak cast. Timer Api/Rage jalan
+  saat ganti senjata, hilang saat tumbang, tidak di save.
+  Chip HUD combo/Api/Rage, ikon panah api, aura Rage.
+  Preview Codixel: art-preview/panah.png.
+Combo tombak tumbuh tiap 5 level + Terjang + Rage:
+- **Combo tombak 3 -> 9 tusukan**: basis Lv1 3/3/4 (lebih
+  sakit per tusukan dari pedang 2/2/3); Lv5 Angin Timur (4),
+  Lv10 Silang Bambu (4), Lv15 Putaran Lontar (5, AoE
+  lingkaran), Lv20 Jatuh Langit (5), Lv25 Arus Danau (5),
+  Lv30 Naga Petir (6). Reach garis 150->190 (Putaran AoE 132), lebar garis 26-44,
+  cooldown 0,44-0,72 (DPS combo saja pedang di atas;
+  rotasi Rage+Terjang tombak ofensif mengejar), jendela combo
+  0,85 dtk. Tiap langkah pose/efek/warna sendiri (balik
+  diagonal, angin ganda, silang X, putaran, jatuhan vertikal,
+  arus rendah, naga bertanduk). Pacing dites: monster normal
+  setara tier mati 2-4 hit semua tier.
+- **Terjang** (tombol Skill/R/U): dash berdamage cooldown
+  6 dtk, damage 5 + bonus. Memakai dash biasa persis
+  (0,22 dtk, i-frame 0,18 pertama, 0,04 terakhir rentan,
+  tabrakan dunia + cooldown dash ikut jalan); damage kapsul
+  jalur badan + ujung tombak, tiap target sekali per dash,
+  dinding menghalangi.
+- **Rage** (tombol kedua/T): buff 10 dtk cooldown 25 dtk
+  sejak cast, +1 damage serangan tombak, cooldown serangan
+  x0,85, gerak +12% (tombak terpasang saja). Timer tetap
+  jalan saat ganti senjata/karakter, hilang saat tumbang,
+  tidak disimpan di save. Aura api + chip HUD combo/
+  Terjang/Rage + ikon pixel baru.
+- Preview Codixel lokal art-preview/tombak.png (di-generate gen_tombak.js; PNG tidak ikut repo).
+
+## Sebelumnya (2026-12-13, fokus pedang spek user)
+Combo pedang tumbuh tiap 5 level + 2 skill buff:
+- **Combo 3 -> 9 tebasan**: basis Lv1 2/2/3 dipertahankan;
+  Lv5 Tebasan Bayu (3), Lv10 Silang Cahaya (3), Lv15 Putaran
+  Daun (4), Lv20 Jatuh Bintang (4), Lv25 Gelombang Danau (4),
+  Lv30 Mahkota Fajar (5). Tiap langkah: pose/sudut ayun,
+  bentuk busur (balik/lebar/silang X/putaran penuh/jatuhan
+  vertikal/gelombang rendah/mahkota), warna tier, reach
+  62->108, cooldown 0,25-0,48, step-in + volume suara naik.
+  Langkah terakhir tier aktif = finisher (knockback, hit-stop
+  0,085, trauma, cincin kilat). Slash dipertegas: 4 ghost arc
+  + inti putih + partikel warna tier + spark ujung. Pacing
+  dites: monster normal setara tier mati 2-4 hit semua tier.
+  HUD chip + Tas menampilkan tier + unlock berikut; banner
+  level-up khusus saat menyeberang tier.
+- **Skill pedang (menggantikan putaran lama)**: Tameng
+  damage fisik -50%, Anti-Sihir damage sihir -60%, masing-
+  masing aktif 10 dtk cooldown 25 dtk sejak cast, independen.
+  Sihir = ludah racun ranged + cambuk Ponggo + jeritan Ponggo
+  (slow takut 2,2->0,88 dtk); fisik = kontak/terjangan +
+  pukulan NPC/bandit. Lantai chip 1 (buff tidak membuat
+  kebal), block chip tidak menumpuk buff, parry/dash/i-frame
+  membatalkan sebelum buff. Buff pemain saja (pendamping
+  tanpa HP sendiri); cast hanya pedang terpasang, timer tetap
+  jalan saat ganti senjata/karakter, hilang saat tumbang,
+  tidak disimpan di save (level tersimpan = tier pulih).
+- **UI**: tombol Tameng menggantikan Skill saat pedang,
+  tombol Anti-Sihir baru di sel grid kosong (tidak menggeser
+  tombol lama, kidal cermin, dites 4 aspek x 3 ukuran tanpa
+  tumpang tindih); cooldown cakram+busur radial+detik, cincin
+  buff+detik, ikon pixel baru, aura cincin di badan. Keyboard
+  R/U Tameng, T Anti-Sihir (F1 + hint desktop diperbarui).
+- Preview Codixel art-preview/pedang.png (gen_pedang.js).
+- Review ronde 1 difix: hitbox combo dari sweep tabel
+  (Putaran Daun AoE penuh, Jatuh Bintang sempit), buffer
+  Anti-Sihir reset saat ganti senjata/karakter/dash/perahu/
+  interior, chip HUD layout murni anti-tabrak banner/quest/
+  switch/perf + tampil saat buff aktif senjata lain + cache
+  teks, teks Tas/F1/hint dipendekkan + font fit, pose cast
+  tidak menimpa slash, label timer minimal 1.
+
+## Sebelumnya (2026-12-13, perintah user)
 "Audit masih AI slop Upgrade ke audio ala game RPG dengan
 skill game dev" — dilaksanakan, **belum di-build**:
 - **Audit audio**: satu loop pad Am-F-C-G 8 dtk untuk semua
@@ -1747,3 +1930,62 @@ Proyek: `~/workspace/your_files/pixel/` — APK hasil build: `~/workspace/your_f
   SAFE_MARGIN 28 unit (tombol/joystick/panel HP/pojok/chip),
   dites aspek 4:3..20:9 kedua cermin. 85 tes lulus, APK +
   Linux dibangun ulang; Linux tetap windowed + F11.
+- Cuaca hujan/badai + debu gali + goyang kanopi
+  (2026-12-13, item environment dilewati sebelumnya):
+  jadwal deterministik murni seed+jam dunia (slot 180 dtk,
+  transisi smoothstep 30 dtk + penghalusan tau 8 dtk),
+  bobot biome (mangrove 1,6/pesisir-laut 1,45/tepi
+  air-bambu 1,35/jati-sawah 1,2 vs savana 0,4/puncak 0,5/
+  gunung 0,6; dasar badai 6% + hujan 18% x bobot, berawan
+  26%). Pita intensitas cerah <0,18, berawan <0,55, hujan
+  <0,88, badai >=0,88 di chip jam HUD. Garis hujan layar
+  miring angin (cap 240), cipratan tanah + riak air per
+  tile, tanah basah gelap, langit kelabu + fog pendek,
+  bintang/bulan tertutup, petir dobel-kedip + guntur
+  SND_THUNDER jeda 0,4-1,6 dtk (hanya badai), ombak/bob
+  perahu + pelampung menguat, kanopi/rumput/bambu goyang
+  ikut angin cuaca (kanopi +-0,24 m overlay, chunk utuh),
+  kupu-kupu berteduh, burung/jangkrik teredam hujan.
+  Interior berteduh: tanpa hujan, suara hujan 0,35x.
+  Lapisan hujan sintesis orisinal loop 6 dtk indeks 130
+  (131 suara, bus musik/ducking/mute sama). Debu gali
+  14 partikel radial tanah. Preview Codixel
+  art-preview/cuaca.png (gen_cuaca.js). Dilewati: warga
+  berteduh pulang saat badai (FSM jadwal berisiko
+  soft-lock quest; hewan/kupu-kupu saja yang berteduh).
+  88 tes release lulus (85 lama + 3 cuaca, sapuan 200
+  seed di tes cuaca), 0 warning bin. APK/Linux belum
+  dibangun (menunggu review).
+- Sprite judul grid dense + loot titik minat (2026-12-13,
+  item dilewati sebelumnya): frame idle depan Muse/Hana
+  digambar ulang 48x64 -> 96x128 (cluster EPX, rim hangat
+  kiri-atas, bayangan ungu-biru bawah, outline selektif
+  1px dense; wajah/palet persis gameplay) untuk judul +
+  splash, preview Codixel art-preview/sprite-judul.png
+  (gen_sprite_judul.py). Peti cache sekali ambil di kemah/
+  kuil/clearing bunga: isi deterministik seed+posisi+jenis,
+  rarity 60/25/10/5, 5-44 koin + 1-5 bahan (nilai jual
+  maks 54 koin, tanpa inti/ikan = upgrade tetap grinding,
+  tanpa arbitrase), flag per tile di save (field loot,
+  autosave langsung saat dibuka), konteks "Buka Peti"
+  prioritas di atas Pancing/Gali di bawah Sapa/Masuk/
+  perahu, peti voxel tertutup band emas menyala -> terbuka
+  gelap (fingerprint chunk ikut flag). 90 tes release
+  lulus (sweep 200 seed), 0 warning bin.
+- Interior lantai dua bangunan besar (2026-12-13, item
+  dilewati sebelumnya): kampus/masjid >=16x10 m berlantai
+  dua (rumah 7-10 m tetap satu lantai), tangga barat-laut
+  2x3 tile undakan voxel tepi emas + label Tangga Naik/Turun,
+  konteks Naik/Turun (G di Linux), lantai atas multi-area
+  perpustakaan barat/kantor timur/ruang selatan dengan
+  partisi + celah pintu, perabot rak/meja/lemari menempel
+  dinding, tint lantai hangat beda lantai bawah, penghuni
+  lantai dua deterministik dialog saja (quest/toko tetap
+  bawah). Transisi bersih sama pintu (proyektil/FX/tarikan/
+  dash/combo tidak menyeberang), save/autosave di lantai
+  dua tetap posisi luar pintu, mati/fast-travel/peta aman.
+  Flood-fill tes: keset->tangga dan tangga->semua lantai
+  atas tercapai, switch dua kali pulih persis, batas ambang
+  15/16 m dan 9/10 m dites. Preview Codixel
+  art-preview/interior-lantai-dua.png
+  (gen_interior_lantai_dua.js).
