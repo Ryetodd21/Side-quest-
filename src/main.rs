@@ -288,7 +288,7 @@ struct Settings {
     hud_cache: Option<HudCache>,
     // cache teks chip pedang: kunci (level, senjata, detik
     // buff/cd ter-ceil, skala) -> (baris1, baris2, lebar perlu)
-    chip_cache: Option<([i32; 14],
+    chip_cache: Option<([i32; 15],
                         String, String, f32)>,
     panic_note: Option<String>, // log crash terakhir, tampil di judul sampai dihapus user
     map_open: bool, // overlay minimap (pause lembut saat Play)
@@ -2662,6 +2662,7 @@ impl Game {
                         0..=3 => { // senjata (semua dimiliki)
                             if self.progress.weapon != i {
                                 self.progress.weapon = i;
+                                self.cancel_bow_draw();
                                 self.clear_spear_dash();
                                 self.guard.combo_step = 0;
                                 self.guard.combo_t = 0.0;
@@ -2714,6 +2715,7 @@ impl Game {
             }
             if close {
                 self.settings.bag_open = false;
+                self.cancel_bow_draw();
                 self.combat.atk_gate = true;
                 self.player.joy_id = None;
             }
@@ -3126,7 +3128,12 @@ impl Game {
         self.guard.guard_break_t = (self.guard.guard_break_t - dt).max(0.0);
         for t in self.player.hurt_t.iter_mut() { *t = (*t - dt).max(0.0); }
         self.guard.stamina_idle += dt;
-        self.guard.combo_t = (self.guard.combo_t - dt).max(0.0);
+        // jendela combo panah berhenti selama menarik tali:
+        // langkah yang preview-nya dijanjikan tidak dicuri
+        if !(self.progress.weapon == 2
+             && self.guard.bow_draw_t > 0.0) {
+            self.guard.combo_t = (self.guard.combo_t - dt).max(0.0);
+        }
         self.guard.counter_t = (self.guard.counter_t - dt).max(0.0);
         self.guard.parry_fx_t = (self.guard.parry_fx_t - raw_dt).max(0.0); // flash pakai waktu nyata
         self.combat.cue_cd = (self.combat.cue_cd - dt).max(0.0);
@@ -4075,6 +4082,12 @@ impl Game {
                                 self.guard.dash_t,
                                 blocking, self.guard.guard_break_t, self.guard.skill_t) {
                     self.cancel_bow_draw();
+                    // frame Tas dibuka tempur masih jalan:
+                    // Serang/skill frame yang sama tidak bocor
+                    self.combat.atk_gate = true;
+                    self.combat.atk_buf = 0.0;
+                    reset_skill_buffers(&mut self.guard.skill_buf,
+                                        &mut self.guard.skill2_buf);
                     self.settings.bag_open = true;
                     self.settings.bag_msg.clear();
                     self.player.joy_id = None;
@@ -7238,6 +7251,7 @@ impl Game {
                 timer_label(self.guard.dash_cd),
                 timer_label(self.guard.bow_fire_t),
                 timer_label(self.guard.skill_cd[2]),
+                timer_label(self.guard.bow_gap_t),
                 self.world.boat.aboard as i32,
                 (fr.s * 1000.0) as i32];
             if self.settings.chip_cache.as_ref()
@@ -7299,7 +7313,12 @@ impl Game {
                     } else if self.world.boat.aboard {
                         "Rage —".to_string()
                     } else { "Rage siap".to_string() };
-                    format!("{} | {}", api, rage)
+                    let mut line = format!("{} | {}", api, rage);
+                    if self.guard.bow_gap_t > 0.0 {
+                        line += &format!(" | Jeda {}d",
+                            timer_label(self.guard.bow_gap_t));
+                    }
+                    line
                 } else if self.progress.weapon == 0 {
                     let mut line = format!("{} | {}", st(0), st(1));
                     if self.guard.bow_fire_t > 0.0 {
@@ -7591,7 +7610,7 @@ impl Game {
                         // jeda anti-spam panah di tombol Serang:
                         // cakram + detik sama seperti skill
                         Some((self.guard.bow_gap_t, 0.0,
-                              bow_gap(self.guard.rage_t)))
+                              BOW_GAP))
                     } else if i == 6 && self.progress.weapon == 0 {
                         Some((self.guard.sword_skill_cd[0],
                               self.guard.sword_buff_t[0], SWORD_SKILL_CD))
