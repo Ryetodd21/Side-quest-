@@ -350,7 +350,7 @@ fn block_semua_kombinasi_stamina_arah_dan_combo() {
     let (mut next, mut t) = (0u8, 0.0f32);
     let mut steps = Vec::new();
     for _ in 0..4 {
-        let step = combo_step_for(next, t);
+        let step = combo_step_for(next, t, 1);
         steps.push(step);
         next = (step + 1) % 3;
         t = COMBO_WINDOW;
@@ -358,7 +358,7 @@ fn block_semua_kombinasi_stamina_arah_dan_combo() {
         assert!(t > 0.0, "cooldown combo harus di dalam jendela");
     }
     assert_eq!(steps, vec![0, 1, 2, 0]);
-    assert_eq!(combo_step_for(2, 0.0), 0); // jeda lama: reset
+    assert_eq!(combo_step_for(2, 0.0, 1), 0); // jeda lama: reset
     // finisher paling berat + jangkauan terluas, tapi jeda pemulihan
     // terlama; total combo tidak memangkas pacing 2-4 hit
     assert!(combo_damage(2) > combo_damage(0));
@@ -369,6 +369,303 @@ fn block_semua_kombinasi_stamina_arah_dan_combo() {
     let total: i32 = (0..3).map(combo_damage).sum();
     assert_eq!(total, 7);
     assert!(cycle > 0.85 && cycle < 1.05, "siklus combo {cycle}");
+}
+#[test]
+fn combo_pedang_tier_per_lima_level_dan_buff() {
+    // batas unlock persis: 4/5, 9/10, 14/15, 19/20, 24/25, 29/30
+    for (lo, hi, steps) in [(4, 5, 4u8), (9, 10, 5), (14, 15, 6),
+                             (19, 20, 7), (24, 25, 8), (29, 30, 9)] {
+        assert_eq!(combo_steps(lo), steps - 1, "Lv{lo} belum unlock");
+        assert_eq!(combo_steps(hi), steps, "Lv{hi} unlock");
+        assert_eq!(COMBO[(steps - 1) as usize].unlock, hi);
+        // langkah baru hanya terjangkau di level pembukanya
+        assert_eq!(combo_step_for(steps - 1, COMBO_WINDOW, lo),
+                   steps - 2);
+        assert_eq!(combo_step_for(steps - 1, COMBO_WINDOW, hi),
+                   steps - 1);
+        assert!(combo_is_finisher(steps - 1, hi));
+        assert!(!combo_is_finisher(steps - 2, hi));
+    }
+    assert_eq!(combo_steps(1), 3);
+    assert_eq!([combo_damage(0), combo_damage(1), combo_damage(2)],
+               [2, 2, 3], "basis 2/2/3 dipertahankan");
+    // rantai penuh tiap tier: cooldown semua di dalam jendela,
+    // nama/bentuk/warna langkah baru beda-beda
+    for lvl in [1, 5, 10, 15, 20, 25, 30] {
+        for step in 0..combo_steps(lvl) {
+            assert!(combo_cooldown(step) < COMBO_WINDOW);
+        }
+    }
+    let mut shapes: Vec<u8> = COMBO.iter().map(|c| c.shape).collect();
+    shapes.sort_unstable(); shapes.dedup();
+    assert_eq!(shapes.len(), 8, "bentuk slash beda per langkah");
+    // pacing: monster normal setara tier mati 2-4 hit pedang
+    // (HP normal zona = monster_hp slime di level zona pemain,
+    // damage langkah + bonus level, tanpa upgrade)
+    for lvl in [1, 5, 10, 15, 20, 25, 30] {
+        let hp = monster_hp(MON_SLIME, lvl.min(15), false);
+        let (mut left, mut hits) = (hp, 0i32);
+        while left > 0 {
+            left -= combo_damage((hits as u8) % combo_steps(lvl))
+                + level_damage_bonus(lvl);
+            hits += 1;
+        }
+        assert!((2..=4).contains(&hits),
+                "Lv{lvl} HP{hp} mati {hits} hit");
+    }
+    assert!(combo_chip_label(4).contains("Lv5"));
+    assert!(combo_chip_label(30).contains("maks"));
+    // buff: durasi/cooldown persis spek user
+    assert_eq!(SWORD_BUFF_TIME, 10.0);
+    assert_eq!(SWORD_SKILL_CD, 25.0);
+    assert_eq!(sword_timer_step(10.0, 10.0), 0.0);
+    assert_eq!(sword_timer_step(25.0, 24.9) > 0.0, true);
+    assert_eq!(sword_timer_step(0.1, 5.0), 0.0, "tidak negatif");
+    // math Tameng -50% fisik / Anti-Sihir -60% sihir, chip 1
+    use DmgKind::*;
+    assert_eq!(buffed_damage(0, Fisik, 10.0, 10.0, false), 0);
+    assert_eq!(buffed_damage(1, Fisik, 10.0, 0.0, false), 1, "chip");
+    assert_eq!(buffed_damage(2, Fisik, 10.0, 0.0, false), 1);
+    assert_eq!(buffed_damage(3, Fisik, 10.0, 0.0, false), 2);
+    assert_eq!(buffed_damage(4, Fisik, 10.0, 0.0, false), 2);
+    assert_eq!(buffed_damage(5, Sihir, 0.0, 10.0, false), 2);
+    assert_eq!(buffed_damage(3, Sihir, 0.0, 10.0, false), 1);
+    assert_eq!(buffed_damage(1, Sihir, 0.0, 10.0, false), 1, "chip");
+    // jenis salah tidak dipotong; buff habis tidak memotong
+    assert_eq!(buffed_damage(4, Sihir, 10.0, 0.0, false), 4);
+    assert_eq!(buffed_damage(4, Fisik, 0.0, 10.0, false), 4);
+    assert_eq!(buffed_damage(4, Fisik, 0.0, 0.0, false), 4);
+    // block chip tidak menumpuk dengan buff (tetap 1, bukan 0)
+    assert_eq!(buffed_damage(6, Fisik, 10.0, 10.0, true), 1);
+    assert_eq!(buffed_damage(6, Sihir, 10.0, 10.0, true), 1);
+    assert_eq!(buffed_damage(0, Sihir, 10.0, 10.0, true), 0);
+    // jeritan Ponggo: Anti-Sihir -60%, menumpuk dengan block
+    assert!((fear_duration(false, 0.0) - 2.2).abs() < 1e-6);
+    assert!((fear_duration(false, 10.0) - 0.88).abs() < 1e-6);
+    assert!((fear_duration(true, 10.0) - 0.32).abs() < 1e-6);
+    // skill senjata lain tidak berubah
+    assert_eq!(skill_cooldown(1), 6.0);
+    assert_eq!(skill_cooldown(2), 5.0);
+    assert_eq!(skill_cooldown(3), 8.0);
+}
+#[test]
+fn pedang_hitbox_sweep_layout_chip_dan_buffer() {
+    // hitbox dari sweep: Putaran Daun (langkah 5) AoE penuh,
+    // Jatuh Bintang (6) sempit, basis setara ambang lama
+    let dir = vec2(1.0, 0.0);
+    assert!(combo_hit_dot(5) < -0.99);
+    assert!(combo_hits(5, dir, vec2(-80.0, 0.0)), "belakang kena AoE");
+    assert!(combo_hits(5, dir, vec2(0.0, 85.0)), "samping kena AoE");
+    assert!(!combo_hits(5, dir, vec2(-95.0, 0.0)), "di luar reach");
+    assert!(combo_hit_dot(6) > 0.6);
+    assert!(combo_hits(6, dir, vec2(90.0, 10.0)), "depan sempit kena");
+    assert!(!combo_hits(6, dir, vec2(50.0, 70.0)), "diagonal miss");
+    assert!(!combo_hits(6, dir, vec2(-80.0, 0.0)), "belakang miss");
+    assert!((combo_hit_dot(0) - 0.27).abs() < 0.02);
+    assert!(combo_hits(0, dir, vec2(50.0, 20.0)));
+    assert!(!combo_hits(0, dir, vec2(-50.0, 0.0)));
+    assert!(combo_hits(6, dir, vec2(10.0, 0.0)), "menempel selalu");
+    // pacing AoE: damage/cooldown Putaran tidak melebihi
+    // finisher tier-nya; rantai penuh DPS terbatas
+    assert!(combo_damage(5) as f32 / combo_cooldown(5)
+            <= combo_damage(8) as f32 / combo_cooldown(8) * 1.05);
+    // buffer: tekan T lalu ganti senjata/karakter/dash =
+    // reset, tidak menyala belakangan; gerbang cast murni
+    let (mut a, mut b) = (0.0f32, 0.0f32);
+    b = skill_buffer_step(b, 0.0, true);
+    assert!(sword_cast_ready(0, b, 0.0, false, 0.0, 0.0, 0.0, false));
+    reset_skill_buffers(&mut a, &mut b);
+    assert_eq!((a, b), (0.0, 0.0));
+    assert!(!sword_cast_ready(0, b, 0.0, false, 0.0, 0.0, 0.0, false));
+    // senjata lain / cooldown / block / dash / perahu menolak
+    assert!(!sword_cast_ready(1, 0.3, 0.0, false, 0.0, 0.0, 0.0, false));
+    assert!(!sword_cast_ready(0, 0.3, 5.0, false, 0.0, 0.0, 0.0, false));
+    assert!(!sword_cast_ready(0, 0.3, 0.0, true, 0.0, 0.0, 0.0, false));
+    assert!(!sword_cast_ready(0, 0.3, 0.0, false, 0.0, 0.1, 0.0, false));
+    assert!(!sword_cast_ready(0, 0.3, 0.0, false, 0.0, 0.0, 0.0, true));
+    // recover + guard-break menolak cast (gerbang stagger)
+    assert!(!sword_cast_ready(0, 0.3, 0.0, false, 0.1, 0.0, 0.0, false));
+    assert!(!sword_cast_ready(0, 0.3, 0.0, false, 0.0, 0.0, 0.1, false));
+    // boundary hitbox/rounding persis di limit
+    assert!(!combo_hits(0, dir, vec2(combo_reach(0), 0.0)), "dist==reach miss");
+    assert!(combo_hits(0, dir, vec2(combo_reach(0) - 0.01, 0.0)));
+    assert_eq!(buffed_damage(5, DmgKind::Fisik, 1.0, 0.0, false), 3);
+    assert_eq!(buffed_damage(2, DmgKind::Sihir, 0.0, 1.0, false), 1);
+    // sudut persis sweep/2 miss, epsilon di dalam kena;
+    // menempel belakang 29,99 kena, 30,0 miss (langkah 0)
+    let half = combo_step_data(0).sweep / 2.0;
+    let at = |ang: f32, d: f32| vec2(ang.cos() * d, ang.sin() * d);
+    assert!(!combo_hits(0, dir, at(half, 50.0)), "sudut persis miss");
+    assert!(combo_hits(0, dir, at(half - 0.01, 50.0)));
+    assert!(combo_hits(0, dir, vec2(-29.99, 0.0)));
+    assert!(!combo_hits(0, dir, vec2(-30.0, 0.0)));
+    // label timer minimal 1 selama sisa > 0
+    assert_eq!(timer_label(0.01), 1);
+    assert_eq!(timer_label(9.2), 10);
+    assert_eq!(timer_label(0.0), 0);
+    // layout chip vs banner/quest/switch/perf, semua aspek+kidal
+    let overlap = |a: (f32, f32, f32, f32), b: (f32, f32, f32, f32)| {
+        a.0 < b.0 + b.2 && b.0 < a.0 + a.2
+            && a.1 < b.1 + b.3 && b.1 < a.1 + a.3
+    };
+    for view_w in [640.0f32, 853.0, 960.0, 1067.0] {
+        for mirror in [false, true] {
+            let (chip, dy) = sword_chip_layout(view_w, 1.0, 0.0,
+                                               mirror, 9999.0);
+            assert!(chip.0 >= 0.0 && chip.0 + chip.2 <= view_w);
+            // banner terlebar di tengah, digeser dy
+            let bw = (view_w - 64.0).min(560.0);
+            let banner = ((view_w - bw) / 2.0 - 16.0, 148.0 + dy,
+                          bw + 32.0, 42.0);
+            assert!(!overlap(chip, banner), "chip/banner {view_w} {mirror}");
+            // quest sisi berlawanan, lebar terburuk 350
+            let qw = 412.0f32.min(view_w - 32.0);
+            let qx = if mirror { SAFE_MARGIN }
+                     else { view_w - qw - SAFE_MARGIN };
+            assert!(!overlap(chip, (qx, 110.0, qw, 34.0)),
+                    "chip/quest {view_w} {mirror}");
+            // switch Karakter bbox + panel perf
+            let (btns, btn_r, _, _) =
+                button_layout(view_w, 1.0, 0.0, 1.18, mirror);
+            let sw = (btns[3].0 - btn_r[3], btns[3].1 - btn_r[3],
+                      btn_r[3] * 2.0, btn_r[3] * 2.0);
+            assert!(!overlap(chip, sw), "chip/switch {view_w} {mirror}");
+            assert!(!overlap(chip, perf_rect(view_w, 1.0, 0.0, mirror)),
+                    "chip/perf {view_w} {mirror}");
+        }
+    }
+    // fit teks: tidak membesar, menyusut secukupnya, ada lantai
+    assert_eq!(text_fit_scale(100.0, 200.0), 1.0);
+    assert!((text_fit_scale(400.0, 200.0) - 0.55).abs() < 1e-6);
+    assert!((text_fit_scale(250.0, 200.0) - 0.8).abs() < 1e-6);
+    // label chip ringkas semua level
+    for lvl in 1..=30 {
+        assert!(combo_chip_label(lvl).len() <= 22, "Lv{lvl}");
+    }
+}
+#[test]
+fn combo_tombak_tier_terjang_dan_rage() {
+    // batas unlock persis tiap 5 level, sama kerangka pedang
+    for (lo, hi, steps) in [(4, 5, 4u8), (9, 10, 5), (14, 15, 6),
+                             (19, 20, 7), (24, 25, 8), (29, 30, 9)] {
+        assert_eq!(SPEAR_COMBO[(steps - 1) as usize].unlock, hi);
+        assert_eq!(spear_step_for(steps - 1, SPEAR_COMBO_WINDOW, lo),
+                   steps - 2, "Lv{lo} belum unlock");
+        assert_eq!(spear_step_for(steps - 1, SPEAR_COMBO_WINDOW, hi),
+                   steps - 1, "Lv{hi} unlock");
+    }
+    assert_eq!(spear_step_for(2, 0.0, 30), 0, "jeda lama reset");
+    // basis 3/3/4 lebih sakit dari pedang 2/2/3, finisher 6 > 5;
+    // semua cooldown di dalam jendela combo tombak
+    assert_eq!([spear_step_data(0).dmg, spear_step_data(1).dmg,
+                spear_step_data(2).dmg], [3, 3, 4]);
+    assert_eq!(spear_step_data(8).dmg, 6);
+    for step in 0..9 {
+        assert!(spear_step_data(step).cd < SPEAR_COMBO_WINDOW,
+                "langkah {step} cd di luar jendela");
+        assert!(spear_step_data(step).dmg > combo_damage(step),
+                "langkah {step} harus lebih sakit dari pedang");
+    }
+    // bentuk animasi beda tiap langkah
+    let mut shapes: Vec<u8> =
+        SPEAR_COMBO.iter().map(|c| c.shape).collect();
+    shapes.sort_unstable(); shapes.dedup();
+    assert_eq!(shapes.len(), 9);
+    // DPS berkelanjutan pedang tetap di atas (tombak menang
+    // per-hit + jangkauan): basis dan rantai penuh Lv30
+    let dps = |table: &[ComboStep; 9], steps: u8| {
+        let dmg: i32 = table[..steps as usize].iter()
+            .map(|c| c.dmg).sum();
+        let cd: f32 = table[..steps as usize].iter()
+            .map(|c| c.cd).sum();
+        dmg as f32 / cd
+    };
+    assert!(dps(&SPEAR_COMBO, 3) < dps(&COMBO, 3));
+    assert!(dps(&SPEAR_COMBO, 9) < dps(&COMBO, 9));
+    assert!(dps(&SPEAR_COMBO, 3) > 5.0, "tombak tidak lelet");
+    // pacing: monster normal setara tier mati 2-4 hit tombak
+    for lvl in [1, 5, 10, 15, 20, 25, 30] {
+        let hp = monster_hp(MON_SLIME, lvl.min(15), false);
+        let (mut left, mut hits) = (hp, 0i32);
+        while left > 0 {
+            left -= spear_step_data((hits as u8) % combo_steps(lvl)).dmg
+                + level_damage_bonus(lvl);
+            hits += 1;
+        }
+        assert!((2..=4).contains(&hits),
+                "Lv{lvl} HP{hp} mati {hits} hit tombak");
+    }
+    // hitbox per langkah: lebar tabel, putaran AoE, batas persis
+    let (from, dir) = (vec2(0.0, 0.0), vec2(1.0, 0.0));
+    assert!(spear_hits(0, from, dir, vec2(150.0, 0.0)),
+            "ujung reach persis kena");
+    assert!(!spear_hits(0, from, dir, vec2(150.01, 0.0)));
+    assert!(spear_hits(0, from, dir, vec2(100.0, 25.99)));
+    assert!(!spear_hits(0, from, dir, vec2(100.0, 26.0)),
+            "lebar persis miss");
+    assert!(spear_hits(4, from, dir, vec2(100.0, 37.0)),
+            "Silang Bambu lebih lebar");
+    assert!(!spear_hits(0, from, dir, vec2(100.0, 37.0)));
+    assert!(spear_hits(5, from, dir, vec2(-120.0, 0.0)),
+            "Putaran Lontar kena belakang");
+    assert!(!spear_hits(5, from, dir, vec2(-132.0, 0.0)),
+            "radius putaran persis miss");
+    assert!(spear_hits(8, from, dir, vec2(190.0, 0.0)));
+    assert!(spear_hits(0, from, dir, vec2(-29.99, 0.0)),
+            "menempel selalu kena");
+    assert!(!spear_hits(0, from, dir, vec2(-30.0, 0.0)));
+    // Terjang: cd 6 persis spek, kapsul jalur + ujung tombak
+    assert_eq!(SPEAR_DASH_CD, 6.0);
+    assert_eq!(skill_cooldown(1), SPEAR_DASH_CD);
+    assert_eq!(SPEAR_DASH_DAMAGE, 5);
+    let (old, new) = (vec2(0.0, 0.0), vec2(120.0, 0.0));
+    assert!(spear_dash_hits(old, new, dir, vec2(60.0, 41.0)),
+            "kapsul badan");
+    assert!(!spear_dash_hits(old, new, dir, vec2(60.0, 43.0)),
+            "di luar kapsul badan+ujung");
+    assert!(spear_dash_hits(old, new, dir, vec2(190.0, 0.0)),
+            "ujung tombak di depan posisi akhir");
+    assert!(!spear_dash_hits(old, new, dir, vec2(235.0, 0.0)),
+            "di luar ujung tombak");
+    assert!(spear_dash_hits(old, new, dir, vec2(-40.0, 0.0)),
+            "kapsul awal dash");
+    assert!(!spear_dash_hits(old, new, dir, vec2(-45.0, 0.0)));
+    // i-frame Terjang = dash biasa: 0,18 pertama kebal,
+    // 0,04 terakhir rentan (batas persis)
+    assert!(dash_invulnerable(DASH_TIME));
+    assert!(dash_invulnerable(DASH_TIME - DASH_IFRAMES + 0.001));
+    assert!(!dash_invulnerable(DASH_TIME - DASH_IFRAMES));
+    assert!(!dash_invulnerable(0.01));
+    // Rage: 10 dtk / cd 25 persis spek, +1 dmg, cd x0,85
+    assert_eq!(RAGE_TIME, 10.0);
+    assert_eq!(RAGE_CD, 25.0);
+    assert_eq!(rage_damage_bonus(10.0), 1);
+    assert_eq!(rage_damage_bonus(0.01), 1);
+    assert_eq!(rage_damage_bonus(0.0), 0);
+    assert!((rage_cooldown(0.52, 5.0) - 0.442).abs() < 1e-6);
+    assert_eq!(rage_cooldown(0.52, 0.0), 0.52);
+    assert!(RAGE_MOVE_FACTOR > 1.0);
+    // gerbang cast Rage: hanya tombak, sama aturan buff pedang
+    assert!(buff_cast_ready(1, 1, 0.3, 0.0, false, 0.0, 0.0, 0.0,
+                            false));
+    assert!(!buff_cast_ready(0, 1, 0.3, 0.0, false, 0.0, 0.0, 0.0,
+                             false), "pedang tidak bisa Rage");
+    assert!(!buff_cast_ready(1, 1, 0.3, 5.0, false, 0.0, 0.0, 0.0,
+                             false), "cooldown menolak");
+    assert!(!buff_cast_ready(1, 1, 0.3, 0.0, true, 0.0, 0.0, 0.0,
+                             false), "block menolak");
+    assert!(!buff_cast_ready(1, 1, 0.3, 0.0, false, 0.0, 0.1, 0.0,
+                             false), "dash menolak");
+    assert!(!buff_cast_ready(1, 1, 0.3, 0.0, false, 0.0, 0.0, 0.0,
+                             true), "perahu menolak");
+    // label chip tombak ringkas semua level + nama unlock benar
+    for lvl in 1..=30 {
+        assert!(weapon_combo_chip_label(1, lvl).len() <= 22,
+                "Lv{lvl}");
+    }
+    assert!(weapon_combo_chip_label(1, 4).contains("Lv5"));
+    assert!(weapon_combo_chip_label(1, 30).contains("Petir"));
+    assert!(weapon_combo_chip_label(0, 30).contains("Fajar"));
 }
 #[test]
 fn cue_parry_berbunyi_tetap_sebelum_mendarat() {
@@ -444,8 +741,10 @@ fn panah_skill_auto_aim_lalu_lurus_tanpa_homing() {
         assert!((step.normalize() - dir).length() < 0.001);
         prev = pos;
     }
-    // cooldown skill masuk akal: momen kekuatan sesekali, bukan spam
-    for w in 0..4 {
+    // cooldown skill masuk akal: momen kekuatan sesekali, bukan
+    // spam; pedang buff 25 dtk (spek user), lain 5-8 dtk
+    assert_eq!(skill_cooldown(0), SWORD_SKILL_CD);
+    for w in 1..4 {
         assert!(skill_cooldown(w) >= 5.0 && skill_cooldown(w) <= 8.0);
     }
 }
@@ -778,7 +1077,7 @@ fn layout_tombol_remake_tidak_tumpang_tindih_dan_kidal_cermin() {
     assert_eq!(btns[3], (66.0 * 2.0, 10.0 + 148.0 * 2.0)); // Karakter bawah HP
     assert_eq!(btn_r[3], 38.0);
     let (mbtns, _, mjoy, _) = button_layout(900.0, 2.0, 10.0, 1.0, true);
-    for i in 0..8 { assert_eq!(mbtns[i].0, 900.0 * 2.0 - btns[i].0); assert_eq!(mbtns[i].1, btns[i].1); }
+    for i in 0..10 { if i != 3 { assert_eq!(mbtns[i].0, 900.0 * 2.0 - btns[i].0); } assert_eq!(mbtns[i].1, btns[i].1); }
     assert_eq!(mjoy.x, 900.0 * 2.0 - joy.x);
     // semua aspek 4:3..20:9, kedua cermin: tombol di layar,
     // tidak saling tumpang tindih, tidak menyentuh joystick;
@@ -800,7 +1099,7 @@ fn layout_tombol_remake_tidak_tumpang_tindih_dan_kidal_cermin() {
             for scale in [0.85f32, 1.0, 1.18] {
                 let (b, r, j, jr) =
                     button_layout(view_w, 1.0, 0.0, scale, mirror);
-                for i in 0..8 {
+                for i in 0..10 {
                     assert!(b[i].0 - r[i] >= SAFE_MARGIN - 1.0
                             && b[i].0 + r[i] <= view_w - SAFE_MARGIN + 1.0,
                             "tombol {i} keluar layar {view_w} s={scale}");
@@ -812,7 +1111,7 @@ fn layout_tombol_remake_tidak_tumpang_tindih_dan_kidal_cermin() {
                               + (b[i].1 - j.y).powi(2)).sqrt();
                     assert!(dj >= r[i] + jr,
                             "tombol {i} menabrak joystick s={scale}");
-                    for k in i + 1..8 {
+                    for k in i + 1..10 {
                         let dd = ((b[i].0 - b[k].0).powi(2)
                                   + (b[i].1 - b[k].1).powi(2)).sqrt();
                         assert!(dd >= r[i] + r[k],
@@ -1104,9 +1403,11 @@ fn kurva_hurt() {
 }
 #[test]
 fn hierarki_senjata_tombak_panah_sihir_petir() {
-    // hierarki spek user: Pedang = Tombak > Panah > Sihir (+slow)
-    assert_eq!(combo_damage(2), SPEAR_DAMAGE, "finisher pedang setara tombak");
-    assert!(SPEAR_DAMAGE > bow_damage(BOW_DRAW_FULL));
+    // hierarki spek user: tombak lebih sakit per tusukan dari
+    // pedang, lalu Panah > Sihir (+slow)
+    assert!(spear_step_data(0).dmg > combo_damage(0));
+    assert!(spear_step_data(2).dmg > combo_damage(2));
+    assert!(spear_step_data(0).dmg > bow_damage(BOW_DRAW_FULL));
     assert!(bow_damage(BOW_DRAW_FULL) > MAGE_DAMAGE);
     // pacing rpg: slime HP 3-8 mati 2-4 hit combo pedang
     for hp in 3..=8 {
@@ -1116,13 +1417,15 @@ fn hierarki_senjata_tombak_panah_sihir_petir() {
     }
     // tombak: garis tusuk jauh sempit, bukan busur ayunan
     let (from, dir) = (vec2(0.0, 0.0), vec2(1.0, 0.0));
-    assert!(spear_thrust_hits(from, dir, vec2(140.0, 0.0)), "kena di ujung reach");
-    assert!(spear_thrust_hits(from, dir, vec2(100.0, 20.0)), "kena dekat garis");
-    assert!(!spear_thrust_hits(from, dir, vec2(100.0, 60.0)), "di samping garis: miss");
-    assert!(!spear_thrust_hits(from, dir, vec2(170.0, 0.0)), "di luar reach: miss");
-    assert!(!spear_thrust_hits(from, dir, vec2(-80.0, 0.0)), "di belakang: miss");
-    assert!(SPEAR_REACH > combo_reach(2) * 1.8, "tombak jauh di atas pedang");
-    assert!(SPEAR_COOLDOWN > combo_cooldown(2), "tombak lebih lambat dari finisher");
+    assert!(spear_hits(0, from, dir, vec2(140.0, 0.0)), "kena di ujung reach");
+    assert!(spear_hits(0, from, dir, vec2(100.0, 20.0)), "kena dekat garis");
+    assert!(!spear_hits(0, from, dir, vec2(100.0, 60.0)), "di samping garis: miss");
+    assert!(!spear_hits(0, from, dir, vec2(170.0, 0.0)), "di luar reach: miss");
+    assert!(!spear_hits(0, from, dir, vec2(-80.0, 0.0)), "di belakang: miss");
+    assert!(spear_step_data(0).reach > combo_reach(2) * 1.8,
+            "tombak jauh di atas pedang");
+    assert!(spear_step_data(0).cd > combo_cooldown(2),
+            "tombak lebih lambat dari finisher pedang");
     // panah: tap lemah, tarikan penuh damage + kecepatan naik
     assert_eq!(bow_damage(0.0), 1);
     assert_eq!(bow_damage(0.34), 1);
@@ -2257,8 +2560,8 @@ fn chunk_mesh_voxel_fase3() {
     }
     assert_eq!(chunks.len(), 4, "chunk pohon+air ketemu");
     for &(cx, cy) in &chunks {
-        let a = build_chunk(&w, &edits, &shops, cx, cy);
-        let b = build_chunk(&w, &edits, &shops, cx, cy);
+        let a = build_chunk(&w, &edits, &shops, &[], cx, cy);
+        let b = build_chunk(&w, &edits, &shops, &[], cx, cy);
         assert_eq!(a.vertices.len(), b.vertices.len(), "deterministik");
         assert_eq!(a.indices, b.indices, "indeks deterministik");
         assert!(!a.vertices.is_empty() && a.indices.len() % 3 == 0);
@@ -2286,14 +2589,14 @@ fn chunk_mesh_voxel_fase3() {
             "tanah chunk penuh");
     }
     // chunk hub berisi gedung kampus: geometri jauh di atas tanah
-    let hub = build_chunk(&w, &edits, &shops, 0, -1);
+    let hub = build_chunk(&w, &edits, &shops, &[], 0, -1);
     assert!(hub.vertices.iter().any(|v| v.position.y > 5.0),
         "gedung kampus dua lantai jadi voxel");
     // lubang galian mengubah mesh chunk-nya saja
     let mut dug = HashSet::new();
     dug.insert((5, 5));
-    let plain = build_chunk(&w, &edits, &shops, 0, 0);
-    let holed = build_chunk(&w, &dug, &shops, 0, 0);
+    let plain = build_chunk(&w, &edits, &shops, &[], 0, 0);
+    let holed = build_chunk(&w, &dug, &shops, &[], 0, 0);
     assert!(holed.vertices.iter()
         .any(|v| v.position.y < ground_y_tile(5, 5) - 0.2),
         "lubang galian turun dari tanahnya");
@@ -2303,15 +2606,15 @@ fn chunk_mesh_voxel_fase3() {
             plain.vertices.len(), holed.vertices.len());
     // ukur waktu bangun chunk terpadat (host, release)
     let t0 = std::time::Instant::now();
-    for _ in 0..200 { std::hint::black_box(build_chunk(&w, &edits, &shops, 0, 0)); }
+    for _ in 0..200 { std::hint::black_box(build_chunk(&w, &edits, &shops, &[], 0, 0)); }
     eprintln!("bangun chunk hub: {:.3} ms/chunk (host release)",
               t0.elapsed().as_secs_f32() * 1000.0 / 200.0);
     // warung menambah tenda/peti dibanding tanpa warung
     let shop = w.buildings.iter().find(|b| b.kind == TK_HOUSE)
         .expect("ada rumah").clone();
     let (scx, scy) = (shop.x.div_euclid(CHUNK), shop.y.div_euclid(CHUNK));
-    let no_shop = build_chunk(&w, &edits, &shops, scx, scy);
-    let with_shop = build_chunk(&w, &edits, &[shop], scx, scy);
+    let no_shop = build_chunk(&w, &edits, &shops, &[], scx, scy);
+    let with_shop = build_chunk(&w, &edits, &[shop], &[], scx, scy);
     assert!(with_shop.vertices.len() > no_shop.vertices.len(),
         "tenda warung jadi geometri");
 }
@@ -2488,7 +2791,7 @@ fn cakupan_chunk_fog_dan_kapasitas_batch() {
     let t0 = std::time::Instant::now();
     for (cx, cy) in [(0, 0), (-2, -2), (3, 3), (1, 0), (-6, -4),
                      (8, 0), (0, 8), (-10, 2)] {
-        let m = build_chunk(&w, &edits, &shops, cx, cy);
+        let m = build_chunk(&w, &edits, &shops, &[], cx, cy);
         worst_v = worst_v.max(m.vertices.len());
         worst_i = worst_i.max(m.indices.len());
         assert!(m.vertices.len() < BATCH_VERT_CAP,
@@ -2735,7 +3038,7 @@ fn audio_hd_stereo_harga_reputasi_identitas_dan_overlay() {
     let t0 = std::time::Instant::now();
     let mut verts = 0usize;
     for cy in -1..=1 { for cx in -1..=1 {
-        verts += build_chunk(&w, &edits, &shops, cx, cy).vertices.len();
+        verts += build_chunk(&w, &edits, &shops, &[], cx, cy).vertices.len();
     } }
     eprintln!("profil host: 9 chunk hub {verts} vertex dibangun {:?}                ({:.3} ms/chunk)", t0.elapsed(),
               t0.elapsed().as_secs_f64() * 1000.0 / 9.0);
@@ -2829,7 +3132,7 @@ fn nice_to_have_volume_startup_audio_dan_overlay() {
     seen.sort_unstable();
     seen.dedup();
     assert_eq!(seen.len(), deferred.len(), "tanpa duplikat");
-    assert_eq!(deferred.len(), 84); // 56 lama + 8 hewan + stem + 16 pitch + 3 echo
+    assert_eq!(deferred.len(), 85); // 56 lama + 8 hewan + stem + 16 pitch + 3 echo + hujan
     for i in [SND_MUS_TITLE, SND_LEVELUP, SND_JINGLE_WIN,
               SND_PONGGO_SHRIEK, SND_AMB_DAY, SND_BLIP, SND_SWING,
               SND_PARRY, SND_STEP_GRASS] {
@@ -3025,16 +3328,16 @@ fn profil_frame_host() {
                     _ => {}
                 }
             } }
-            let v = build_chunk(&w, &edits, &shops, cx, cy).vertices.len();
+            let v = build_chunk(&w, &edits, &shops, &[], cx, cy).vertices.len();
             if v > dense.2 { dense = (cx, cy, v); }
             if trees > forest.2 { forest = (cx, cy, trees); }
             if rocks > mountain.2 { mountain = (cx, cy, rocks); }
         }
     }
     let bench = |name: &str, cx: i32, cy: i32| {
-        let m = build_chunk(&w, &edits, &shops, cx, cy);
+        let m = build_chunk(&w, &edits, &shops, &[], cx, cy);
         let t = std::time::Instant::now();
-        for _ in 0..300 { std::hint::black_box(build_chunk(&w, &edits, &shops, cx, cy)); }
+        for _ in 0..300 { std::hint::black_box(build_chunk(&w, &edits, &shops, &[], cx, cy)); }
         eprintln!("{name} chunk ({cx},{cy}): {} vertex, {} segitiga, \
                    bangun {:.3} ms/chunk",
                   m.vertices.len(), m.indices.len() / 3,
@@ -3051,7 +3354,7 @@ fn profil_frame_host() {
     for _ in 0..100 {
         total = 0;
         for dy in -1..=1 { for dx in -1..=1 {
-            total += build_chunk(&w, &edits, &shops,
+            total += build_chunk(&w, &edits, &shops, &[],
                                  dense.0 + dx, dense.1 + dy).vertices.len();
         } }
         std::hint::black_box(total);
@@ -3139,11 +3442,12 @@ fn tas_alat_gali_dan_batasan_ganti_senjata() {
     assert!(tool_owned(0b10, 2) && !tool_owned(0b10, 1));
     // Tas tidak bisa dibuka di tengah aksi tempur; panel pause
     // adalah satu-satunya jalur ganti senjata/alat
-    assert!(can_open_bag(0.0, 0.0, false, 0.0));
-    assert!(!can_open_bag(0.1, 0.0, false, 0.0), "tebasan");
-    assert!(!can_open_bag(0.0, 0.1, false, 0.0), "dash");
-    assert!(!can_open_bag(0.0, 0.0, true, 0.0), "block");
-    assert!(!can_open_bag(0.0, 0.0, false, 0.5), "guard break");
+    assert!(can_open_bag(0.0, 0.0, false, 0.0, 0.0));
+    assert!(!can_open_bag(0.1, 0.0, false, 0.0, 0.0), "tebasan");
+    assert!(!can_open_bag(0.0, 0.1, false, 0.0, 0.0), "dash");
+    assert!(!can_open_bag(0.0, 0.0, true, 0.0, 0.0), "block");
+    assert!(!can_open_bag(0.0, 0.0, false, 0.5, 0.0), "guard break");
+    assert!(!can_open_bag(0.0, 0.0, false, 0.0, 0.01), "pose skill");
     // warung menjual kedua alat + upgrade (11 baris), label terbaca
     assert_eq!(ShopAction::ALL.len(), 11);
     assert!(ShopAction::BeliPacul.label().contains("Pacul"));
@@ -3165,8 +3469,8 @@ fn environment_codixel_angin_air_daun_malam_dan_cap() {
     assert_ne!(water_phase(3.0, 5, 7), water_phase(4.0, 5, 7));
     assert!((0.0..1.0).contains(&water_phase(9.9, -3, 40)));
     // daun jatuh: mulai kanopi, berakhir tanah, drift angin
-    let (x0, y0, _) = leaf_fall(0.0, 42, 0.0);
-    let (x1, y1, _) = leaf_fall(1.0, 42, 1.0);
+    let (x0, y0, _) = leaf_fall(0.0, 42, 0.0, 5.35);
+    let (x1, y1, _) = leaf_fall(1.0, 42, 1.0, 5.35);
     assert!(y0 > 5.0 && y1 < 0.3, "turun {y0}->{y1}");
     assert!(x1 > x0 + 2.0, "drift gust {x0}->{x1}");
     // langit + gelap malam koheren jam
@@ -3468,7 +3772,7 @@ fn desa_hidup_identitas_warga_hewan_prop() {
     assert!(total <= 70, "hewan desa tidak peternakan: {total}");
     // chunk desa terbangun dengan prop/gerbang di bawah cap batch
     let (cx, cy) = (nx.div_euclid(CHUNK), ny.div_euclid(CHUNK));
-    let m = build_chunk(&w, &Default::default(), &shops, cx, cy);
+    let m = build_chunk(&w, &Default::default(), &shops, &[], cx, cy);
     assert!(m.vertices.len() < BATCH_VERT_CAP);
     assert!(m.indices.len() < BATCH_INDEX_CAP);
 }
@@ -3711,6 +4015,7 @@ fn save_progres_roundtrip_korup_dan_versi_baru() {
             reward_koin: 20, reward_bahan: 2 }),
         quest_cds: vec![((10, 20), 123.0), ((-5, 7), 9.0)],
         social: vec![(3, 3), (-1, 2), (0, -1)],
+        loot: vec![(120, -45), (-300, 210)],
     };
     let back = save_parse(&save_serialize(&d)).unwrap();
     assert_eq!(back, d);
@@ -3926,4 +4231,516 @@ fn splash_timing_skip_dan_huruf_logo() {
     assert!(splash_letter(1.3, 0) > splash_letter(1.3, 9));
     assert_eq!(splash_letter(SPLASH_DUR, 9), 1.0);
     assert!((0.0..=1.0).contains(&splash_letter(1.2, 4)));
+}
+
+#[test]
+fn cuaca_jadwal_deterministik_batas_dan_biome() {
+    // deterministik: seed+jam+biome sama = target sama persis
+    for &(seed, clock, bi) in &[(7u64, 100.0f32, 1usize),
+        (0, 0.0, 13), (u64::MAX, 719.9, 8), (42, 12345.6, 15)] {
+        assert_eq!(weather_target(seed, clock, bi),
+                   weather_target(seed, clock, bi));
+        assert!((0.0..=1.0).contains(
+            &weather_target(seed, clock, bi)));
+    }
+    // jam rusak dari save: cerah, bukan NaN
+    assert_eq!(weather_target(1, f32::NAN, 0), WX_CLEAR);
+    assert_eq!(weather_target(1, f32::INFINITY, 0), WX_CLEAR);
+    // batas ambang roll (ponytail-review: tepat di bawah/atas
+    // tiap limit vs aturan roll < ambang = pita lebih berat)
+    let w = 1.0f32;
+    // ambang persis aritmetika kode (0,06+0,18 != 0,24 float)
+    let (ts, tr) = (0.06 * w, 0.06 * w + 0.18 * w);
+    let tc = tr + 0.26;
+    assert_eq!(slot_level(ts - 0.0001, w), WX_STORM);
+    assert_eq!(slot_level(ts, w), WX_RAIN); // tepat = hujan
+    assert_eq!(slot_level(tr - 0.0001, w), WX_RAIN);
+    assert_eq!(slot_level(tr, w), WX_CLOUDY);
+    assert_eq!(slot_level(tc - 0.0001, w), WX_CLOUDY);
+    assert_eq!(slot_level(tc, w), WX_CLEAR);
+    assert_eq!(slot_level(0.0, w), WX_STORM);
+    assert_eq!(slot_level(1.0, w), WX_CLEAR);
+    assert_eq!(slot_level(f32::NAN, w), WX_CLEAR);
+    // bobot biome menggeser ambang: roll sama, mangrove badai
+    // vs savana cerah; biome tak dikenal netral
+    assert!(biome_rain_weight(BI_MANGROVE as usize)
+            > biome_rain_weight(BI_PESISIR as usize));
+    assert!(biome_rain_weight(BI_JATI as usize) > 1.0);
+    assert!(biome_rain_weight(BI_SAVANA as usize)
+            < biome_rain_weight(BI_GUNUNG as usize));
+    assert_eq!(biome_rain_weight(999), 1.0);
+    assert_eq!(biome_rain_weight(269), 1.0); // 256+mangrove
+    assert_eq!(slot_level(0.08,
+        biome_rain_weight(BI_MANGROVE as usize)), WX_STORM);
+    assert_eq!(slot_level(0.08,
+        biome_rain_weight(BI_SAVANA as usize)), WX_RAIN);
+    // transisi slot: di tepi slot nilai = level slot lalu,
+    // sesudah 30 dtk = level slot ini, di tengah di antaranya;
+    // epsilon sebelum/sesudah tepi tidak melompat
+    for seed in [1u64, 5, 99] {
+        for slot in 1..12i64 {
+            let t0 = slot as f32 * WX_SLOT_SECS;
+            let prev = weather_slot_level(seed, slot - 1, 0);
+            let cur = weather_slot_level(seed, slot, 0);
+            assert!((weather_target(seed, t0, 0) - prev).abs()
+                    < 0.001);
+            assert!((weather_target(seed, t0 - 0.01, 0) - prev)
+                    .abs() < 0.01, "sebelum tepi slot");
+            assert_eq!(weather_target(
+                seed, t0 + WX_TRANS_SECS, 0), cur);
+            assert!((weather_target(
+                seed, t0 + WX_TRANS_SECS - 0.001, 0) - cur).abs()
+                < 0.001, "sebelum akhir transisi");
+            let mid = weather_target(
+                seed, t0 + WX_TRANS_SECS / 2.0, 0);
+            assert!(mid >= prev.min(cur) - 0.001
+                    && mid <= prev.max(cur) + 0.001);
+            // monoton selama transisi (tidak osilasi)
+            let steps: Vec<f32> = (0..=10).map(|i|
+                weather_target(seed,
+                    t0 + i as f32 * WX_TRANS_SECS / 10.0, 0))
+                .collect();
+            if cur >= prev {
+                assert!(steps.windows(2)
+                        .all(|s| s[1] >= s[0] - 0.0001));
+            } else {
+                assert!(steps.windows(2)
+                        .all(|s| s[1] <= s[0] + 0.0001));
+            }
+        }
+    }
+    // pita label tepat di batas bawah/atas tiap band
+    assert_eq!(weather_of(WX_BAND_CLOUDY - 0.0001), Weather::Cerah);
+    assert_eq!(weather_of(WX_BAND_CLOUDY), Weather::Berawan);
+    assert_eq!(weather_of(WX_BAND_RAIN - 0.0001), Weather::Berawan);
+    assert_eq!(weather_of(WX_BAND_RAIN), Weather::Hujan);
+    assert_eq!(weather_of(WX_BAND_STORM - 0.0001), Weather::Hujan);
+    assert_eq!(weather_of(WX_BAND_STORM), Weather::Badai);
+    assert_eq!(weather_of(f32::NAN), Weather::Cerah);
+    assert_eq!(Weather::Badai.label(), "badai");
+    // hujan slot biasa (0,75) tidak pernah jadi badai walau
+    // transisi dari badai turun melewatinya sesaat saja:
+    // target di luar jendela transisi selalu level slot
+    for seed in 0..50u64 {
+        for slot in 0..40i64 {
+            let lvl = weather_slot_level(seed, slot, 13);
+            let t = weather_target(seed,
+                slot as f32 * WX_SLOT_SECS + 90.0, 13);
+            assert_eq!(t, lvl);
+            if lvl == WX_RAIN {
+                assert_eq!(weather_of(t), Weather::Hujan);
+            }
+        }
+    }
+    // penghalusan: dt 0/negatif/NaN diam, dt besar mendekati
+    // target tanpa melewati, nilai selalu 0..1
+    assert_eq!(weather_smooth(0.2, 1.0, 0.0), 0.2);
+    assert_eq!(weather_smooth(0.2, 1.0, -1.0), 0.2);
+    assert_eq!(weather_smooth(0.2, 1.0, f32::NAN), 0.2);
+    let mut v = 0.0f32;
+    for _ in 0..3600 { v = weather_smooth(v, 1.0, 1.0 / 60.0); }
+    assert!(v > 0.99 && v <= 1.0, "halus ke badai {v}");
+    assert_eq!(weather_smooth(f32::NAN, 0.5, 0.1), 0.5);
+}
+
+#[test]
+fn cuaca_petir_angin_kanopi_debu_dan_cap() {
+    // petir hanya badai: di bawah pita badai selalu 0 walau
+    // jendela yang sama menyambar saat badai
+    let mut strikes = 0;
+    for seed in 0..30u64 {
+        for k in 0..200 {
+            let clock = k as f32 * 0.37;
+            assert_eq!(lightning_flash(seed, clock,
+                       WX_BAND_STORM - 0.0001), 0.0);
+            assert_eq!(lightning_flash(seed, clock, WX_RAIN), 0.0);
+            let f = lightning_flash(seed, clock, 1.0);
+            assert!((0.0..=1.0).contains(&f));
+            if f > 0.5 { strikes += 1; }
+        }
+    }
+    assert!(strikes > 20, "petir benar-benar menyambar {strikes}");
+    // jeda guntur dalam rentang, deterministik
+    for id in -5..50i64 {
+        let d = thunder_delay(9, id);
+        assert!((0.4..=1.6).contains(&d));
+        assert_eq!(d, thunder_delay(9, id));
+    }
+    // cuaca/kilat/guntur hanya maju saat jam maju:
+    // Play+dt>0 ya; pause dt=0, dialog/judul, NaN tidak
+    assert!(weather_advances(true, 0.016));
+    assert!(!weather_advances(true, 0.0));
+    assert!(!weather_advances(false, 0.016));
+    assert!(!weather_advances(true, f32::NAN));
+    assert!(!weather_advances(true, -0.1));
+    // vertex FX permukaan air di atas water_y untuk semua
+    // lift permukaan render (cipratan -0,10, crest min
+    // -0,13+0,35*0,06, shore -0,11, chevron/buih/arus/
+    // cincin -0,13, danau/buih -0,14, kilau -0,12);
+    // laut water_y=0 dan air darat bertingkat sama-sama
+    for wy in [0.0f32, 0.32, 2.32, -1.28] {
+        for lift in [-0.10f32, -0.13 + 0.35 * 0.06, -0.07,
+                     -0.11, -0.13, -0.14, -0.12] {
+            assert!(water_fx_y(wy, lift) > wy,
+                    "FX air wy{wy} lift{lift} tenggelam");
+        }
+    }
+    assert_eq!(lightning_id(-0.1), -1);
+    assert_eq!(lightning_id(0.0), 0);
+    assert_eq!(lightning_id(LIGHTNING_WINDOW), 1);
+    // angin: badai selalu kuat, cerah ikut gust, terbatas
+    assert!(weather_wind(1.0, 0.0) > 0.4);
+    assert!(weather_wind(1.0, 1.0) > weather_wind(0.0, 1.0));
+    assert_eq!(weather_wind(0.0, 0.0), 0.0);
+    assert!((0.0..=1.0).contains(&weather_wind(f32::NAN, 2.0)));
+    // garis hujan: 0 di bawah pita hujan, cap di badai,
+    // monoton naik terhadap intensitas
+    assert_eq!(rain_streak_count(WX_BAND_RAIN - 0.0001), 0);
+    assert_eq!(rain_streak_count(1.0), RAIN_STREAK_CAP);
+    assert!(RAIN_STREAK_CAP <= 300);
+    let counts: Vec<usize> = (0..=20).map(|i|
+        rain_streak_count(i as f32 / 20.0)).collect();
+    assert!(counts.windows(2).all(|c| c[1] >= c[0]));
+    assert_eq!(rain_amount(WX_BAND_RAIN), 0.0);
+    assert_eq!(rain_amount(1.0), 1.0);
+    // volume hujan: interior teredam persis 0,35x, cerah senyap
+    assert_eq!(rain_gain(0.3, false), 0.0);
+    assert!((rain_gain(1.0, true)
+             - rain_gain(1.0, false) * 0.35).abs() < 0.0001);
+    assert!(rain_gain(1.0, false) <= 0.52);
+    assert_eq!(sfx_bus(SND_AMB_RAIN), BUS_MUSIC);
+    assert_eq!(sound_rate(SND_AMB_RAIN), AMBIENT_RATE);
+    // goyang kanopi terbatas +-0,24 dan membesar ikut angin
+    let (mut lo_calm, mut hi_calm) = (9.0f32, -9.0f32);
+    let (mut lo_storm, mut hi_storm) = (9.0f32, -9.0f32);
+    for i in 0..2000 {
+        let t = i as f32 * 0.05;
+        let c = canopy_sway(t, 12345, 0.1);
+        let s = canopy_sway(t, 12345, 1.0);
+        assert!((-0.24..=0.24).contains(&c));
+        assert!((-0.24..=0.24).contains(&s));
+        lo_calm = lo_calm.min(c); hi_calm = hi_calm.max(c);
+        lo_storm = lo_storm.min(s); hi_storm = hi_storm.max(s);
+    }
+    assert!(hi_storm - lo_storm > (hi_calm - lo_calm) * 2.0,
+            "kanopi badai jauh lebih goyang");
+    assert_eq!(canopy_sway(f32::NAN, 1, 1.0), 0.0);
+    // alas overlay kanopi di dalam rentang daun tiap
+    // spesies (rentang tree() per variasi tinggi v), dan
+    // puncak overlay 1,1 m tidak jauh melewati kanopi
+    for h in 0..5u32 {
+        let v = (h % 5) as f32 * 0.22;
+        for (sp, lo, hi) in [
+            (SP_BAMBOO, 4.9 + v, 8.4 + v),
+            (SP_TEAK, 5.6 + v * 1.6, 9.1 + v * 1.6),
+            (SP_PINE, 2.6 + v, 7.5 + v),
+            (SP_MANGO, 2.0, 4.7),
+            (SP_BANYAN, 3.2, 6.0),
+            (SP_RAIN, 3.6, 5.2),
+            (SP_COCONUT, 5.85 + v, 6.65 + v),
+            (SP_GENERIC, 2.7 + v * 1.2, 6.1 + v * 1.2)] {
+            let y = canopy_y(sp, h);
+            assert!((lo..=hi).contains(&y),
+                    "kanopi sp{sp} h{h} y{y} luar {lo}..{hi}");
+            assert!(y + 1.1 <= hi + 0.35,
+                    "puncak overlay sp{sp} h{h} y{y}");
+            // daun jatuh mulai di kanopi spesies, mendarat tanah
+            let (_, ly0, _) = leaf_fall(0.0, h, 0.0, y);
+            let (_, ly1, _) = leaf_fall(1.0, h, 0.0, y);
+            assert!((lo..=hi).contains(&ly0) && ly1 < 0.3,
+                    "daun sp{sp} h{h} {ly0}->{ly1}");
+        }
+    }
+    assert_eq!(canopy_y(99, 3), canopy_y(SP_GENERIC, 3));
+    // cipratan: alpha di atas discard shader 0,45 sepanjang
+    // siklus, termasuk hujan baru mulai (rain_amt ~0, ph=0)
+    // dan badai di akhir siklus (ph->1); akhir siklus
+    // menyusut, bukan memudar tembus discard
+    assert!(splash_alpha(0.0, 0.0001) > 0.45);
+    // alpha riak danau/crest dalam di atas byte discard
+    assert!((0.55f32 * 255.0) as u32 >= 115);
+    assert!(((0.42f32 + 0.35 * 0.35) * 255.0) as u32 >= 115);
+    // gerbang cipratan bersarang di batas 0,6: set hujan
+    // subset set badai (tidak reshuffle saat menyeberang)
+    for h in 0..5000u32 {
+        if splash_gate(h, 0.6, 0) {
+            assert!(splash_gate(h, 0.6001, 0), "subset h{h}");
+        }
+    }
+    // tier baru ((h>>1)%36==2, mis. h=4) tidak pop di 0,6:
+    // skala 0 tepat di ambang, mungil di 0,6001, penuh 0,75;
+    // tier lama (h=0) selalu penuh, NaN tier baru = 0
+    assert_eq!(splash_tier_scale(4, 0.6), 0.0);
+    let just = splash_tier_scale(4, 0.6001);
+    assert!(just > 0.0 && just < 0.01, "tier baru {just}");
+    assert!(splash_tier_scale(4, 0.75) > 0.999);
+    assert_eq!(splash_tier_scale(4, 1.0), 1.0);
+    assert_eq!(splash_tier_scale(0, 0.6), 1.0);
+    assert_eq!(splash_tier_scale(4, f32::NAN), 0.0);
+    // onset hujan: radius 0 tepat di rain_amt 0, mungil
+    // sesaat sesudahnya, penuh di 0,15, NaN = 0 (tidak pop)
+    assert_eq!(splash_onset_scale(0.0), 0.0);
+    let onset = splash_onset_scale(0.0001);
+    assert!(onset > 0.0 && onset < 0.01, "onset {onset}");
+    assert_eq!(splash_onset_scale(0.15), 1.0);
+    assert_eq!(splash_onset_scale(1.0), 1.0);
+    assert_eq!(splash_onset_scale(f32::NAN), 0.0);
+    // sub-cap cipratan/kanopi sendiri: total pindai terbatas
+    assert!(ENV_PARTICLE_CAP + SPLASH_CAP
+            + CANOPY_OVERLAY_CAP <= 760);
+    assert!(splash_alpha(0.9999, 1.0) > 0.45);
+    for i in 0..=20 {
+        for j in 1..=10 {
+            let a = splash_alpha(i as f32 / 20.0,
+                                 j as f32 / 10.0);
+            assert!(a > 0.45 && a <= 1.0, "alpha cipratan {a}");
+        }
+    }
+    assert_eq!(splash_ring_scale(0.5), 1.0);
+    assert!(splash_ring_scale(1.0)
+            < splash_ring_scale(0.75) * 0.5);
+    // gerbang cipratan: kering/jauh tidak lolos; yang lolos
+    // di cakram pindai radius 30 (semua tile dianggap layak)
+    // di bawah sub-cap dan tersebar utara+selatan, jadi cap
+    // tidak habis di baris utara
+    assert!(!splash_gate(0, 0.0, 0));
+    assert!(!splash_gate(0, 1.0, SPLASH_RADIUS2 + 1));
+    for (cx, cy) in [(0i32, 0i32), (100, 50), (-200, 300),
+                     (37, -91)] {
+        for (amt, lo) in [(1.0f32, 50usize), (0.3, 25)] {
+            let (mut cnt, mut south) = (0usize, 0usize);
+            for ty in cy - 30..=cy + 30 {
+                for tx in cx - 30..=cx + 30 {
+                    let d2 = (tx - cx).pow(2) + (ty - cy).pow(2);
+                    if d2 <= 900
+                        && splash_gate(hash2(tx, ty), amt, d2) {
+                        cnt += 1;
+                        if ty > cy { south += 1; }
+                    }
+                }
+            }
+            assert!((lo..SPLASH_CAP).contains(&cnt),
+                    "cipratan ({cx},{cy}) amt{amt} cnt{cnt}");
+            assert!(south > 10,
+                    "cipratan selatan ({cx},{cy}) {south}");
+        }
+    }
+    // debu gali: jumlah tetap, kecepatan/umur terbatas,
+    // warna tanah; perpindahan bersih lewat particle_system
+    // ECS asli (gravitasi vel.y ikut) radial dalam 1 tile,
+    // ada partikel utara DAN selatan (bukan semua hanyut
+    // utara oleh vy negatif besar seperti dulu)
+    assert_eq!(DIG_DUST_COUNT, 14);
+    let (mut north, mut south) = (false, false);
+    for i in 0..DIG_DUST_COUNT {
+        let (vel, life, color) = dig_dust(i);
+        assert!(vel.length() < 190.0, "debu {i} {vel:?}");
+        assert!((0.37..=0.60).contains(&life));
+        assert!(color.r > color.b, "tanah cokelat {i}");
+        assert_eq!(dig_dust(i).0, vel); // deterministik
+        let mut w = World::new();
+        let e = w.spawn_particle(vec2(100.0, 100.0),
+                                 vel, life, color);
+        let mut last = vec2(100.0, 100.0);
+        for _ in 0..240 {
+            particle_system(&mut w, 1.0 / 240.0);
+            if !w.pos.contains(e) { break; }
+            last = w.pos_of(e);
+        }
+        let disp = last - vec2(100.0, 100.0);
+        assert!(disp.length() < 32.0,
+                "debu {i} pindah {disp:?} lewat 1 tile");
+        if disp.y < -2.0 { north = true; }
+        if disp.y > 2.0 { south = true; }
+    }
+    assert!(north && south, "debu radial utara+selatan");
+}
+
+#[test]
+fn cuaca_sapuan_200_seed_distribusi_biome() {
+    // sapuan 200 seed x 40 slot: biome basah jauh lebih
+    // sering hujan+badai daripada savana; badai minoritas
+    // di semua biome; tidak ada level di luar 4 keadaan
+    let (mut wet, mut dry, mut storm_wet, mut total) =
+        (0usize, 0usize, 0usize, 0usize);
+    for seed in 0..200u64 {
+        for slot in 0..40i64 {
+            total += 1;
+            let m = weather_slot_level(seed, slot,
+                                       BI_MANGROVE as usize);
+            let s = weather_slot_level(seed, slot,
+                                       BI_SAVANA as usize);
+            for lvl in [m, s] {
+                assert!([WX_CLEAR, WX_CLOUDY, WX_RAIN, WX_STORM]
+                        .contains(&lvl));
+            }
+            if m >= WX_RAIN { wet += 1; }
+            if s >= WX_RAIN { dry += 1; }
+            if m == WX_STORM { storm_wet += 1; }
+            // target tengah slot selalu level slot (200 seed)
+            assert_eq!(weather_target(seed,
+                slot as f32 * WX_SLOT_SECS + 100.0,
+                BI_MANGROVE as usize), m);
+        }
+    }
+    let (wet_p, dry_p) = (wet as f32 / total as f32,
+                          dry as f32 / total as f32);
+    assert!(wet_p > 0.28 && wet_p < 0.48,
+            "mangrove hujan+badai {wet_p:.2}");
+    assert!(dry_p > 0.04 && dry_p < 0.16,
+            "savana hujan+badai {dry_p:.2}");
+    assert!(wet_p > dry_p * 2.5);
+    assert!((storm_wet as f32 / total as f32) < 0.16,
+            "badai tetap minoritas");
+}
+
+#[test]
+fn loot_poi_sekali_ambil_cap_ekonomi_dan_deterministik() {
+    // hanya kemah/kuil/clearing punya cache; batu/rumpun/kolam tidak
+    for kind in [IP_BATU, IP_RUMPUN, IP_KOLAM] {
+        assert_eq!(poi_loot(12345, 10, -20, kind), None);
+        assert!(!poi_has_loot(kind));
+    }
+    let mut tiers = [0usize; 4];
+    for seed in [1u64, 777, 20261213, u64::MAX] {
+        for i in 0..400i32 {
+            for kind in [IP_BUNGA, IP_KUIL, IP_KEMAH] {
+                let (x, y) = (i - 200, 200 - i);
+                let a = poi_loot(seed, x, y, kind).unwrap();
+                // deterministik: seed+posisi+jenis sama = isi sama
+                assert_eq!(a, poi_loot(seed, x, y, kind).unwrap());
+                // cap ekonomi: nilai jual maks 54 koin, tanpa inti
+                assert!((5..=44).contains(&a.0), "koin {}", a.0);
+                assert!((1..=5).contains(&a.1), "bahan {}", a.1);
+                assert!(a.0 + a.1 * HARGA_JUAL_BAHAN <= 54);
+                tiers[match a.0 { 5..=14 => 0, 15..=22 => 1,
+                                   23..=32 => 2, _ => 3 }] += 1;
+            }
+        }
+    }
+    // semua tier rarity benar-benar muncul (bukan tier mati)
+    assert!(tiers.iter().all(|&n| n > 0), "{tiers:?}");
+    // offset peti persis: kuil harus muat plaza puncak 5x5
+    // (setengah lebar 2,5; peti setengah 0,6 x 0,43)
+    assert_eq!(poi_chest_offset(IP_BUNGA), (0.0, 0.0));
+    assert_eq!(poi_chest_offset(IP_KUIL), (1.6, 1.3));
+    assert_eq!(poi_chest_offset(IP_KEMAH), (2.1, 0.9));
+    let (ox, oz) = poi_chest_offset(IP_KUIL);
+    assert!(ox + 0.6 <= 2.5 && oz + 0.43 <= 2.5);
+    // distribusi rarity clearing persis tier koinnya:
+    // 60/25/10/5 dalam toleransi 4% dari 4800 sampel
+    let mut share = [0usize; 4];
+    for seed in [1u64, 777, 20261213, u64::MAX] {
+        for i in 0..1200i32 {
+            let (koin, _) = poi_loot(seed, i - 600, 600 - i,
+                                      IP_BUNGA).unwrap();
+            share[match koin { 5..=10 => 0, 11..=18 => 1,
+                               19..=28 => 2, _ => 3 }] += 1;
+        }
+    }
+    for (n, want) in share.iter().zip([0.60, 0.25, 0.10, 0.05]) {
+        let got = *n as f32 / 4800.0;
+        assert!((got - want).abs() < 0.04,
+                "rarity {got:.3} vs {want}");
+    }
+    // save: loot rusak di-clamp/dibuang per entri, cap 512
+    let d = save_parse(
+        "version=1\nseed=5\nlevel=3\nloot=10,20;rusak;9999,-9999;1\n")
+        .unwrap();
+    assert_eq!(d.loot, vec![(10, 20), (500, -500)]);
+    // duplikat sampah tidak memakan cap: 600 duplikat + 1 asli
+    // -> asli tetap tersimpan (batas 512 unik, bukan 512 entri)
+    let junk = vec!["1,1"; 600].join(";");
+    let d = save_parse(&format!(
+        "version=1\nseed=5\nlevel=3\nloot={junk};7,8\n")).unwrap();
+    assert_eq!(d.loot, vec![(1, 1), (7, 8)]);
+    // keputusan klaim batas cap: pas muat diberi utuh, lewat
+    // 1 koin ditolak tanpa konsumsi, sudah diambil no-op
+    assert_eq!(poi_claim(9955, false, Some((44, 5))), Some((44, 5)));
+    assert_eq!(poi_claim(9956, false, Some((44, 5))), None);
+    assert_eq!(poi_claim(KOIN_MAKS, false, Some((5, 1))), None);
+    assert_eq!(poi_claim(0, true, Some((44, 5))), None);
+    assert_eq!(poi_claim(0, false, None), None);
+    assert_eq!(poi_claim(0, false, Some((5, 1))), Some((5, 1)));
+    assert_eq!(poi_claim(i32::MAX, false, Some((5, 1))), None);
+    // batas cap save: 512 unik tersimpan, ke-513 dibuang;
+    // jumlah cache POI dunia nyata tidak melewati cap itu
+    let many = (0..513).map(|i| format!("{},{}", i - 256, 7))
+        .collect::<Vec<_>>().join(";");
+    let d = save_parse(&format!(
+        "version=1\nseed=5\nlevel=3\nloot={many}\n")).unwrap();
+    assert_eq!(d.loot.len(), 512);
+    for seed in [1u64, 777, DEFAULT_SEED, 20261213] {
+        let w = generate(seed);
+        let n = w.interest.iter()
+            .filter(|&&(_, _, k)| poi_has_loot(k)).count();
+        assert!(n <= 512, "cache POI seed {seed}: {n}");
+    }
+    // fingerprint chunk berubah saat peti di chunk itu dibuka,
+    // chunk lain tidak; mesh terbuka beda dari tertutup
+    pcg_init(DEFAULT_SEED);
+    let (ix, iy) = with_world(|w| w.interest.iter().copied()
+        .find(|&(_, _, k)| poi_has_loot(k))
+        .map(|(x, y, _)| (x, y))).expect("ada cache POI");
+    let (cx, cy) = (ix.div_euclid(CHUNK), iy.div_euclid(CHUNK));
+    let edits = HashSet::new();
+    assert_ne!(chunk_fp(&edits, &[], cx, cy),
+               chunk_fp(&edits, &[(ix, iy)], cx, cy));
+    assert_eq!(chunk_fp(&edits, &[], cx + 5, cy),
+               chunk_fp(&edits, &[(ix, iy)], cx + 5, cy));
+    // duplikat tidak membatalkan fingerprint
+    assert_ne!(chunk_fp(&edits, &[], cx, cy),
+               chunk_fp(&edits, &[(ix, iy), (ix, iy)], cx, cy));
+    let (closed, open) = with_world(|w| {
+        let shops = shop_buildings(w);
+        (build_chunk(w, &edits, &shops, &[], cx, cy),
+         build_chunk(w, &edits, &shops, &[(ix, iy)], cx, cy))
+    });
+    assert!(closed.vertices.iter().zip(&open.vertices)
+        .any(|(a, b)| a.position != b.position
+             || a.color != b.color),
+        "peti terbuka harus beda geometri/warna");
+}
+
+#[test]
+fn sprite_judul_grid_dense_96x128_wajah_utuh() {
+    let (aw, ah, bytes) = decode_title_atlas();
+    assert_eq!((aw, ah), (TITLE_W * 2, TITLE_H));
+    assert_eq!(bytes.len(), aw * ah * 4);
+    for slot in 0..2 {
+        let mut filled = 0usize;
+        let mut colors = std::collections::HashSet::new();
+        for y in 0..TITLE_H {
+            for x in 0..TITLE_W {
+                let i = (y * aw + slot * TITLE_W + x) * 4;
+                if bytes[i + 3] > 0 {
+                    filled += 1;
+                    colors.insert([bytes[i], bytes[i + 1], bytes[i + 2]]);
+                }
+            }
+        }
+        // badan terisi padat + palet terbatas Codixel (bukan noise)
+        assert!(filled > 6000, "slot {slot} isi {filled}");
+        assert!(colors.len() <= 40, "slot {slot} warna {}", colors.len());
+        // kolom tepi kosong: outline tidak bocor antar-slot
+        for y in 0..TITLE_H {
+            assert_eq!(bytes[(y * aw + slot * TITLE_W) * 4 + 3], 0);
+            assert_eq!(bytes[(y * aw + slot * TITLE_W
+                               + TITLE_W - 1) * 4 + 3], 0);
+        }
+    }
+    // identitas slot: Muse mata biru + hakama navy, Hana mata
+    // violet; tertukar slot/frame belakang langsung gagal
+    let has = |slot: usize, rgb: [u8; 3]| (0..TITLE_H).any(|y|
+        (0..TITLE_W).any(|x| {
+            let i = (y * aw + slot * TITLE_W + x) * 4;
+            bytes[i..i + 3] == rgb
+        }));
+    assert!(has(0, [33, 87, 209]) && has(0, [36, 59, 138]));
+    assert!(!has(0, [158, 61, 122]));
+    assert!(has(1, [158, 61, 122]) && !has(1, [33, 87, 209]));
+    // piksel diagonal EPX Muse (44,7): sumber transparan di
+    // sana, nearest 2x memberi outline; EPX mengisi cluster
+    let i = (7 * aw + 44) * 4;
+    assert_eq!(bytes[i..i + 4], [37, 32, 43, 255]);
 }

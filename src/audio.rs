@@ -117,7 +117,11 @@ pub(crate) const PITCH_BASES: [usize; 8] = [
 pub(crate) const SND_ECHO: usize = 127; // hit/blip/langkah kayu
 pub(crate) const ECHO_BASES: [usize; 3] =
     [SND_HIT, SND_BLIP, SND_STEP_WOOD];
-pub(crate) const SND_COUNT: usize = 130;
+// lapisan hujan sintesis orisinal (noise terfilter + tetes,
+// bukan rekaman): indeks sesudah echo supaya indeks lama
+// tidak bergeser; loop diatur main.rs seperti ambient
+pub(crate) const SND_AMB_RAIN: usize = 130;
+pub(crate) const SND_COUNT: usize = 131;
 pub(crate) const AMB_LAYERS: usize = 9; // SND_AMB_DAY..=SND_AMB_FALLS
 pub(crate) const SAMPLE_RATE: u32 = 44100;
 pub(crate) const AMBIENT_RATE: u32 = 22050;
@@ -144,7 +148,7 @@ pub(crate) fn bus_gain(slider: f32) -> f32 {
 pub(crate) fn sfx_bus(i: usize) -> usize {
     if (SND_VOICE..SND_AMB_DAY).contains(&i) { BUS_VOICE }
     else if i == SND_LEVELUP || i == SND_JINGLE_WIN
-        || i == SND_BATTLE_STEM
+        || i == SND_BATTLE_STEM || i == SND_AMB_RAIN
         || (SND_ANIMAL..SND_ANIMAL + ANIMAL_VOICES).contains(&i)
         || (SND_MUS_TITLE..=SND_MUS_BOSS).contains(&i)
         || (SND_AMB_DAY..=SND_AMB_FALLS).contains(&i) {
@@ -952,7 +956,8 @@ fn monster_voice(fam: usize) -> (Buf, f32, f32) {
 fn amb_layer(i: usize) -> Vec<i16> {
     // lapisan alam baru loop 4 dtk (memori startup dijaga);
     // lapisan lama 6 dtk seperti sebelumnya
-    let dur = if i >= SND_AMB_BAMBOO { 4.8 } else { 6.8 };
+    let dur = if i == SND_AMB_RAIN { 6.0 }
+              else if i >= SND_AMB_BAMBOO { 4.8 } else { 6.8 };
     let mut b = buf(dur);
     let mut rng = Rng(0xa11ce ^ i as u32 * 7919);
     match i {
@@ -1051,6 +1056,24 @@ fn amb_layer(i: usize) -> Vec<i16> {
                 &[(1.0, 1.0), (2.0, 0.18)], 2.6);
             osc(&mut b, 3.75, 0.55, 370.0, 349.0, 0.09, -0.5,
                 &[(1.0, 1.0), (2.0, 0.18)], 2.4);
+        }
+        SND_AMB_RAIN => { // hujan sintesis: desis lebar +
+            // derai tetes acak stereo; badai = volume naik di
+            // main.rs, bukan aset kedua. Puncak master 0,50
+            // sama lapisan lain (dites <= -1 dB semua suara).
+            noise(&mut b, 0.0, dur, 0.42, -0.25, 0.06, 0.09,
+                  0.55, 2, 271);
+            noise(&mut b, 0.0, dur, 0.38, 0.3, 0.09, 0.055,
+                  0.50, 2, 277);
+            noise(&mut b, 0.0, dur, 0.16, 0.0, 0.012, 0.018,
+                  0.08, 2, 281); // gemuruh rendah jauh
+            for k in 0..90 {
+                // tetes: klik noise pendek pan acak
+                noise(&mut b, rng.range(0.0, dur - 0.2), 0.05,
+                      rng.range(0.05, 0.16),
+                      rng.range(-0.9, 0.9), 0.55, 0.2, 0.85,
+                      0, 300 + k);
+            }
         }
         _ => {} // bukan lapisan: senyap (tidak dipanggil)
     }
@@ -1358,7 +1381,8 @@ pub(crate) fn sfx_bytes(i: usize) -> Vec<u8> {
             let (b, peak, rev) = sfx_samples(PITCH_BASES[k / 2]);
             let f = if k % 2 == 0 { 0.94 } else { 1.06 };
             master(pitch_shift(&b, f), peak, rev)
-        } else if (SND_ECHO..SND_COUNT).contains(&i) {
+        } else if (SND_ECHO..SND_ECHO + ECHO_BASES.len())
+            .contains(&i) {
             let (b, peak, _) = sfx_samples(ECHO_BASES[i - SND_ECHO]);
             master(echo_tail(&b), peak, 0.70)
         } else if (SND_MUS_TITLE..=SND_MUS_BOSS).contains(&i) {
@@ -1367,7 +1391,8 @@ pub(crate) fn sfx_bytes(i: usize) -> Vec<u8> {
             jingle(false)
         } else if i == SND_JINGLE_WIN {
             jingle(true)
-        } else if (SND_AMB_DAY..=SND_AMB_FALLS).contains(&i) {
+        } else if (SND_AMB_DAY..=SND_AMB_FALLS).contains(&i)
+            || i == SND_AMB_RAIN {
             amb_layer(i)
         } else {
             let (b, peak, rev) = sfx_samples(i);
