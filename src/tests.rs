@@ -571,8 +571,8 @@ fn combo_tombak_tier_terjang_dan_rage() {
         SPEAR_COMBO.iter().map(|c| c.shape).collect();
     shapes.sort_unstable(); shapes.dedup();
     assert_eq!(shapes.len(), 9);
-    // DPS berkelanjutan pedang tetap di atas (tombak menang
-    // per-hit + jangkauan): basis dan rantai penuh Lv30
+    // DPS combo saja pedang di atas (rotasi Rage+Terjang
+    // tombak ofensif mengejar; skill pedang defensif)
     let dps = |table: &[ComboStep; 9], steps: u8| {
         let dmg: i32 = table[..steps as usize].iter()
             .map(|c| c.dmg).sum();

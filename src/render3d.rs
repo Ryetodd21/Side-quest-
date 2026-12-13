@@ -4977,7 +4977,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                     if st.shape == 5 && !g.guard.spear_dash {
                         // Putaran Lontar: cincin = radius hitbox
                         ring_cubes(&mut bt, lpos, 1.0,
-                                   st.reach / T * 0.94, 0.16,
+                                   st.reach / T, 0.16,
                                    TX_ACCENT_TEAL, glow);
                         ring_cubes(&mut bt, lpos, 0.45,
                                    st.reach / T * 0.80, 0.10,
@@ -5008,7 +5008,12 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                                          0.30,
                                          lpos.y / T - ldir.y * back)
                                         + off,
-                                    to + off, 0.05, TX_WALL_WHITE,
+                                    // ujung depan kapsul badan =
+                                    // posisi + radius (bukan ujung tip)
+                                    vec3(lpos.x / T + ldir.x * bh,
+                                         0.30,
+                                         lpos.y / T + ldir.y * bh)
+                                        + off, 0.05, TX_WALL_WHITE,
                                     Color::new(glow.r, glow.g,
                                                glow.b, 0.55));
                             }

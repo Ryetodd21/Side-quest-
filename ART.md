@@ -517,7 +517,7 @@ gen_world_revisi.js (pixel.js), diinspeksi 2 ronde.
   pinggang cyan (Tameng) / kepala ungu (Anti-Sihir).
 
 ## Tombak: combo tier + Terjang/Rage (2026-12-13, Codixel)
-- Preview art-preview/tombak.png (gen_tombak.js): 9 langkah
+- Preview lokal art-preview/tombak.png (di-generate gen_tombak.js; PNG tidak ikut repo): 9 langkah
   combo tusuk + Terjang + Rage. Garis tusuk warna tier +
   inti putih + garis tepi selebar hitbox, poros kayu dan
   mata daun tetap terbaca di atas efek.

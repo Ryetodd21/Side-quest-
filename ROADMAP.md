@@ -29,7 +29,7 @@ selesai sebelumnya; panah/sihir belum):
   jalan saat ganti senjata/karakter, hilang saat tumbang,
   tidak disimpan di save. Aura api + chip HUD combo/
   Terjang/Rage + ikon pixel baru.
-- Preview Codixel art-preview/tombak.png (gen_tombak.js).
+- Preview Codixel lokal art-preview/tombak.png (di-generate gen_tombak.js; PNG tidak ikut repo).
 
 ## Sebelumnya (2026-12-13, fokus pedang spek user)
 Combo pedang tumbuh tiap 5 level + 2 skill buff:

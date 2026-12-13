@@ -1842,7 +1842,7 @@ impl Game {
             self.snap_weather();
     }
     fn hurt_npc(&mut self, idx: usize, dmg: i32, dir: Vec2, by_player: bool) {
-        if idx >= self.world.villagers.len() { return; }
+        if idx >= self.world.villagers.len() || self.world.interior.is_some() { return; } // warga global tak kena dari koordinat lokal interior
         let (bandit, node, age, name) = {
             let v = &self.world.villagers[idx];
             (v.bandit, v.node, v.age,
@@ -3090,6 +3090,9 @@ impl Game {
             // sesudah overlay ditutup
             reset_skill_buffers(&mut self.guard.skill_buf,
                                 &mut self.guard.skill2_buf);
+            self.combat.atk_buf = 0.0;
+            self.guard.dash_buf = 0.0;
+            self.player.jump_buf = 0.0;
         }
         let dt = if overlay { 0.0 } else { dt };
         // self.combat.cooldown/pose/buffer berkurang di semua self.progress.state (pakai dt: tetap
@@ -4365,7 +4368,7 @@ impl Game {
                 let dash_old = self.player.hero_pos[self.player.leader];
                 self.player.hero_pos[self.player.leader] = dash_step(
                     dash_old, self.guard.dash_dir,
-                    self.guard.dash_t, fr.dt,
+                    self.guard.dash_t, fr.dt.min(self.guard.dash_t),
                     self.world.door_grace <= 0.0);
                 if self.guard.spear_dash {
                     // Terjang: kapsul jalur frame ini (badan +
@@ -4598,7 +4601,8 @@ impl Game {
                     self.player.follower_vel = self.companion.dash_dir
                         * dash_speed(self.companion.dash_t);
                     self.player.hero_pos[follower] = dash_step(old_f,
-                        self.companion.dash_dir, self.companion.dash_t, fr.dt,
+                        self.companion.dash_dir, self.companion.dash_t,
+                        fr.dt.min(self.companion.dash_t),
                         false);
                     self.companion.dash_ghost_t -= fr.dt;
                     if self.companion.dash_ghost_t <= 0.0 {
@@ -4926,6 +4930,8 @@ impl Game {
                             SPEAR_DASH_DAMAGE + bonus;
                         self.guard.spear_dash_hit.clear();
                         self.guard.spear_dash_npc.clear();
+                        self.guard.parry_t = 0.0; // sama dash biasa
+                        self.progress.fish_state = FishState::Idle;
                         self.player.hero_dir[self.player.leader] = ddir;
                         self.player.vel = ddir * dash_speed(DASH_TIME);
                         self.combat.slash_dur = DASH_TIME;
@@ -5284,6 +5290,7 @@ impl Game {
                         if self.guard.counter_swing { 2 } else { 0 }); }
                 }
             }
+            let mut died = false; // kematian frame ini: konteks basi tak menembus respawn
             // sistem proyektil: query join Shot+Position+Velocity+Life
             // x slime (Ai+Position+...), spawn partikel jejak di tengah
             // iterasi aman karena komponen proyektil disalin ke lokal
@@ -5334,6 +5341,7 @@ impl Game {
                                 -away));
                         self.progress.hp -= dmg;
                         if self.progress.hp <= 0 {
+                            died = true;
                             // ludah membunuh: respawn sama seperti kontak
                             self.progress.hp =
                                 max_hp(self.progress.level);
@@ -5661,7 +5669,6 @@ impl Game {
                     }
                 }
             }
-            let mut died = false;
             // AI monster (gamedev-game-ai FSM): Wander -> Alert (telegraph "!") ->
             // Chase (flank + separation) -> Windup (ancang-ancang) -> Lunge
             // (terjangan ke posisi pemain saat windup mulai, bisa dihindari)
@@ -6153,7 +6160,8 @@ impl Game {
             // stagger guard break tidak bisa kabur lewat dialog warga /
             // tarik kail / gali: tombol konteks ikut terkunci
             let ctx_pressed = (fr.pressed[1] || is_key_pressed(KeyCode::G))
-                && self.guard.guard_break_t <= 0.0;
+                && self.guard.guard_break_t <= 0.0
+                && self.guard.dash_t <= 0.0; // tak ada konteks di tengah dash/Terjang
             if self.progress.fish_state != FishState::Idle
                 && (self.player.hero_pos[self.player.leader] - self.progress.bobber).length() > 170.0 {
                 self.progress.fish_state = FishState::Idle; // menjauh: kail ditarik pulang
@@ -7326,6 +7334,11 @@ impl Game {
                     } else if i == 9 && self.progress.weapon == 1 {
                         Some((self.guard.rage_cd, self.guard.rage_t,
                               RAGE_CD))
+                    } else if i == 6 && self.progress.weapon == 1 {
+                        // Terjang juga menunggu cooldown dash biasa:
+                        // cakram tombol sama jujurnya dengan chip
+                        Some((self.guard.skill_cd[1].max(self.guard.dash_cd),
+                              0.0, SPEAR_DASH_CD))
                     } else if i == 6 {
                         Some((self.guard.skill_cd[self.progress.weapon],
                               0.0, skill_cooldown(self.progress.weapon)))
