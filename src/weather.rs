@@ -160,6 +160,15 @@ pub(crate) fn splash_gate(h: u32, rain_amt: f32, d2: i32)
 // hujan ringan < 0,45) membuat sebagian/bahkan seluruh
 // siklus tak terlihat. Memudar diganti menyusut di akhir
 // siklus (splash_ring_scale), bukan alpha tembus discard.
+// skala tier cipratan baru di atas rain_amt 0,6
+// ((h>>1)%36==2): tumbuh dari 0 di 0,6 ke penuh di 0,75
+// supaya menyeberang ambang tidak pop ukuran penuh;
+// tier lama selalu 1 (tidak ikut menyusut).
+pub(crate) fn splash_tier_scale(h: u32, rain_amt: f32) -> f32 {
+    if (h >> 1) % 36 != 2 { return 1.0; }
+    if !rain_amt.is_finite() { return 0.0; }
+    ((rain_amt - 0.6) / 0.15).clamp(0.0, 1.0)
+}
 pub(crate) fn splash_alpha(ph: f32, rain_amt: f32) -> f32 {
     let ph = if ph.is_finite() { ph.clamp(0.0, 1.0) }
              else { 0.0 };
@@ -176,6 +185,10 @@ pub(crate) fn splash_ring_scale(ph: f32) -> f32 {
     if ph < 0.75 { 1.0 }
     else { 1.0 - (ph - 0.75) / 0.25 * 0.65 }
 }
+// cap overlay kanopi sendiri (bukan cap partikel bersama):
+// radius pindai 30 m, 1 dari 3 pohon; 180 menutup hutan
+// terpadat (densitas pohon maks ~19% tile) tanpa tak-batas.
+pub(crate) const CANOPY_OVERLAY_CAP: usize = 180;
 // goyang kanopi (meter, sumbu x): amplitudo ikut angin,
 // fase per pohon dari hash; terbatas +-0,24 m supaya kanopi
 // voxel statis + daun overlay tidak lepas dari batangnya.

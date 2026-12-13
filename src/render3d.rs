@@ -2939,8 +2939,13 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
     let wi = g.settings.weather_i;
     let wind = weather_wind(wi, gust);
     let rain_amt = rain_amount(wi);
-    let mut n = 0usize; // partikel terhitung vs cap
-    let mut n_splash = 0usize; // sub-cap cipratan hujan
+    let mut n = 0usize; // partikel bersama vs ENV_PARTICLE_CAP
+    // sub-cap sendiri, TIDAK makan n: cipratan SPLASH_CAP +
+    // overlay kanopi CANOPY_OVERLAY_CAP; total pindai ini
+    // terbatas 420 + 140 + 180 (+64 hewan di atas, +overshoot
+    // per tile yang sudah ada di n)
+    let mut n_splash = 0usize;
+    let mut n_canopy = 0usize;
     let (fx, fz) = (focus.x as i32, focus.z as i32);
     let lp0 = g.player.hero_pos[g.player.leader];
     let (plx, plz) = (lp0.x / T, lp0.y / T);
@@ -3002,7 +3007,16 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
     with_world(|w| {
         for ty in fz - ENV_RADIUS..=fz + ENV_RADIUS {
             for tx in fx - ENV_RADIUS..=fx + ENV_RADIUS {
-                if n >= ENV_PARTICLE_CAP { return; }
+                // berhenti hanya bila cap bersama DAN kedua
+                // sub-cap penuh (kering = cipratan selesai):
+                // cap bersama penuh di utara tidak lagi
+                // mematikan cipratan/kanopi di selatan
+                if n >= ENV_PARTICLE_CAP
+                    && (rain_amt <= 0.0
+                        || n_splash >= SPLASH_CAP)
+                    && n_canopy >= CANOPY_OVERLAY_CAP {
+                    return;
+                }
                 let d2 = (tx - fx).pow(2) + (ty - fz).pow(2);
                 if d2 > ENV_RADIUS * ENV_RADIUS { continue; }
                 let h = hash2(tx, ty);
@@ -3015,11 +3029,10 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                 // cincin persegi pipih membesar lalu menyusut
                 // di akhir siklus, fase hash+jam; gerbang
                 // hash+radius splash_gate (dites: lolos di
-                // bawah sub-cap, cap tidak habis di utara),
-                // cap partikel yang sama (4 quad, bukan ring
-                // kubus 29 yang mahal)
+                // bawah sub-cap, cap tidak habis di utara);
+                // sub-cap sendiri, tidak makan cap bersama
+                // (4 quad, bukan ring kubus 29 yang mahal)
                 if n_splash < SPLASH_CAP
-                    && n < ENV_PARTICLE_CAP
                     && matches!(w.tile(tx, ty), TK_GRASS | TK_FIELD
                         | TK_PATH | TK_ROAD | TK_PLAZA | TK_WATER)
                     && splash_gate(h, rain_amt, d2) {
@@ -3028,7 +3041,9 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                     let water = w.tile(tx, ty) == TK_WATER;
                     let r = (0.07 + ph * if water { 0.34 }
                              else { 0.22 }) * (0.7 + rain_amt * 0.5)
-                        * splash_ring_scale(ph);
+                        * splash_ring_scale(ph)
+                        // tier baru >0,6 tumbuh, tidak pop
+                        * splash_tier_scale(h, rain_amt);
                     let (cx, cz) = (tx as f32 + 0.5
                         + ((h >> 8) % 40) as f32 / 100.0 - 0.2,
                         ty as f32 + 0.5
@@ -3047,11 +3062,12 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                                 vec3(x1, y, z0), vec3(x0, y, z0)],
                                TX_WATER, tint);
                     }
-                    n += 1; n_splash += 1;
+                    n_splash += 1;
                 }
                 // kehidupan laut: perahu bergoyang, camar
                 // melingkar, kepiting pantai (cap partikel sama)
-                if crate::pcg::is_sea(w.seed, tx, ty)
+                if n < ENV_PARTICLE_CAP
+                    && crate::pcg::is_sea(w.seed, tx, ty)
                     && w.tile(tx, ty) == TK_WATER {
                     b.y_off = 0.0; // laut permukaan 0
                     let depth = ty - crate::pcg::sea_coast_y(w.seed, tx);
@@ -3110,7 +3126,8 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                                TX_WALL_WHITE, WHITE);
                         n += 1;
                     }
-                } else if (0..=4).contains(
+                } else if n < ENV_PARTICLE_CAP
+                    && (0..=4).contains(
                         &(crate::pcg::sea_coast_y(w.seed, tx) - ty))
                     && w.tile(tx, ty) == TK_GRASS && h % 61 == 0 {
                     let sc = (t * 0.8 + h as f32).sin() * 0.5;
@@ -3120,13 +3137,21 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                            Color::new(1.7, 0.62, 0.4, 1.0));
                     n += 1;
                 }
+                // selain pohon (kanopi sub-cap sendiri),
+                // cabang tile di bawah makan cap bersama:
+                // lewati bila n penuh, pindai tetap lanjut
+                if n >= ENV_PARTICLE_CAP
+                    && w.tile(tx, ty) != TK_TREE {
+                    continue;
+                }
                 match w.tile(tx, ty) {
                     TK_TREE => {
                         // goyang kanopi: daun overlay di puncak
                         // kanopi voxel statis bergeser ikut
                         // angin/cuaca (canopy_sway terbatas
                         // +-0,24 m, chunk tidak dibangun ulang)
-                        if h % 3 == 0 && n < ENV_PARTICLE_CAP {
+                        if h % 3 == 0
+                            && n_canopy < CANOPY_OVERLAY_CAP {
                             let sp0 = tree_species(w, shops, tx, ty);
                             let tint0 = match sp0 {
                                 SP_BAMBOO => Color::new(1.1, 1.45, 0.8, 0.9),
@@ -3138,11 +3163,14 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                                     canopy_y(sp0, h),
                                     ty as f32 + 0.5,
                                     1.5, 1.1, TX_LEAF, tint0);
-                            n += 1;
+                            n_canopy += 1;
                         }
                         // 1 dari 5 pohon menjatuhkan daun:
                         // warna spesies, drift angin cuaca
-                        if h % 5 != 0 { continue; }
+                        // (cap bersama, beda dari kanopi)
+                        if h % 5 != 0 || n >= ENV_PARTICLE_CAP {
+                            continue;
+                        }
                         let sp = tree_species(w, shops, tx, ty);
                         let tint = match sp {
                             SP_BAMBOO => Color::new(1.15, 1.5, 0.8, 1.0),
@@ -3421,7 +3449,7 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                         }
                         if south_edge && h % 4 == 1 {
                             let sway = (t * 2.2 + tx as f32).sin()
-                                * 0.08 * (0.4 + gust);
+                                * 0.08 * (0.4 + wind);
                             b.quad([vec3(tx as f32 + 0.1, 1.55, ty as f32 + 1.04),
                                     vec3(tx as f32 + 0.9, 1.55, ty as f32 + 1.04),
                                     vec3(tx as f32 + 0.9 + sway, 2.15, ty as f32 + 1.04),
@@ -3482,7 +3510,7 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                         // bunga mengangguk angin
                         if h % 13 == 0 {
                             let bob = (t * 3.1 + h as f32).sin() * 0.06
-                                * (0.4 + gust);
+                                * (0.4 + wind);
                             b.cross(tx as f32 + 0.5 + bob, 0.0,
                                     ty as f32 + 0.5, 0.5, 0.55,
                                     TX_FLOWER, WHITE);
@@ -3509,7 +3537,7 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                         if h % 29 == 0 {
                             let ph = t * 0.7 + (h % 41) as f32;
                             let px = tx as f32 + 0.5 + ph.sin() * 0.8
-                                + gust * 0.6;
+                                + wind * 0.6;
                             let py = 0.7 + (ph * 1.7).cos().abs() * 0.9;
                             let (cell, tint) = if night > 0.25 {
                                 (TX_EMBER, Color::new(1.9, 2.2, 0.8,
@@ -3517,18 +3545,27 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                             } else {
                                 (TX_LEAF, Color::new(1.6, 1.6, 1.1, 0.55))
                             };
+                            // serbuk sari menyusut saat hujan
+                            // (kunang malam tetap); rain_amt
+                            // terhaluskan, bukan pop
+                            let sz = if night > 0.25 { 0.06 }
+                                else { 0.06 * (1.0 - rain_amt * 0.75) };
                             cube_at(b, vec3(px, py, ty as f32 + 0.5),
-                                    0.06, cell, tint);
+                                    sz, cell, tint);
                             n += 1;
                         }
-                        // aliran daun angin di rumput saat gust
-                        if gust > 0.68 && h % 37 == 0 {
+                        // aliran daun saat angin cuaca kuat;
+                        // ukuran tumbuh dari ambang gerbang
+                        // (fase cyc tidak berubah = tak teleport)
+                        if wind > 0.68 && h % 37 == 0 {
                             let cyc = (t * 0.45 + (h % 17) as f32 / 17.0)
                                 .fract();
+                            let ls = 0.3 * ((wind - 0.68) / 0.22)
+                                .clamp(0.0, 1.0);
                             b.cross(tx as f32 + cyc * 6.0,
                                     0.35 + cyc * 0.8,
                                     ty as f32 + 0.5 + (cyc * 6.0).sin() * 0.3,
-                                    0.3, 0.3, TX_LEAF,
+                                    ls, ls, TX_LEAF,
                                     Color::new(1.1, 1.5, 0.8, 0.9));
                             n += 1;
                         }
@@ -3573,13 +3610,13 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                        py + 0.45, TX_WOOD, Color::new(0.6, 0.48, 0.36, 1.0));
                 flame_fx(b, px, 0.15, py, 1.0, t,
                          hash2(poi.tile.0, poi.tile.1), night, &mut n);
-                // spanduk pasar di dua tiang, berkibar gust
+                // spanduk pasar di dua tiang, berkibar angin
                 for side in [-1.0f32, 1.0] {
                     let bx = px + side * 2.6;
                     b.cube(bx - 0.05, 0.0, py - 2.2, bx + 0.05, 3.1,
                            py - 2.1, TX_WOOD, WHITE);
                     let wave = (t * 3.4 + side).sin() * 0.16
-                        * (0.35 + gust);
+                        * (0.35 + wind);
                     b.quad([vec3(bx, 2.15, py - 2.15),
                             vec3(bx + side * 1.5, 2.15 + wave, py - 2.15),
                             vec3(bx + side * 1.5, 2.95 + wave, py - 2.15),
@@ -3724,7 +3761,9 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
         }
     }
     b.y_off = 0.0;
-    debug_assert!(n <= ENV_PARTICLE_CAP + 16);
+    debug_assert!(n <= ENV_PARTICLE_CAP + 16
+        && n_splash <= SPLASH_CAP
+        && n_canopy <= CANOPY_OVERLAY_CAP);
 }
 
 // perahu nelayan pemain v2 (Codixel art-preview/perahu-v2.png,
@@ -3743,11 +3782,13 @@ fn boat3d(b: &mut B, boat: &Boat, time: f32, wi: f32) {
     let spd = boat.vel.length();
     // bob sinkron ombak laut: fase sama sea_crest (gelombang
     // 6 m menuju pantai), perahu naik saat crest lewat
-    // badai: bob + miring cadik menguat ikut porsi hujan
+    // badai: hanya amplitudo bob/miring yang menguat ikut
+    // porsi hujan; frekuensi dasar tetap (1,13 = sinkron
+    // sea_crest 0,18 siklus/dtk, miring 1,3)
     let storm_k = rain_amount(wi);
-    let bob = (time * 1.38 - cz * 1.047).sin()
+    let bob = (time * 1.13 - cz * 1.047).sin()
         * 0.06 * (1.0 + storm_k * 2.4);
-    let tilt = (time * 1.6).sin()
+    let tilt = (time * 1.3).sin()
         * 0.045 * (1.0 + storm_k * 2.0)
         + (boat.vel.x * side.x + boat.vel.y * side.y) / 1100.0;
     let pitch = (spd / 160.0).min(1.0) * 0.10; // haluan naik melaju
@@ -3841,7 +3882,7 @@ fn boat3d(b: &mut B, boat: &Boat, time: f32, wi: f32) {
              y + 0.21 + bob, TX_SAIL, white);
     }
     // bendera segitiga merah di puncak yard (berkibar)
-    let wav = (time * 8.5).sin()
+    let wav = (time * 6.0).sin() // frekuensi dasar; badai amplitudo saja
         * 0.08 * (1.0 + storm_k);
     for i in 0..3 {
         cube_at(b, at(-0.55 - i as f32 * 0.17, wav * i as f32,

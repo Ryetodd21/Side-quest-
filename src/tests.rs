@@ -4140,6 +4140,19 @@ fn cuaca_petir_angin_kanopi_debu_dan_cap() {
             assert!(splash_gate(h, 0.6001, 0), "subset h{h}");
         }
     }
+    // tier baru ((h>>1)%36==2, mis. h=4) tidak pop di 0,6:
+    // skala 0 tepat di ambang, mungil di 0,6001, penuh 0,75;
+    // tier lama (h=0) selalu penuh, NaN tier baru = 0
+    assert_eq!(splash_tier_scale(4, 0.6), 0.0);
+    let just = splash_tier_scale(4, 0.6001);
+    assert!(just > 0.0 && just < 0.01, "tier baru {just}");
+    assert!(splash_tier_scale(4, 0.75) > 0.999);
+    assert_eq!(splash_tier_scale(4, 1.0), 1.0);
+    assert_eq!(splash_tier_scale(0, 0.6), 1.0);
+    assert_eq!(splash_tier_scale(4, f32::NAN), 0.0);
+    // sub-cap cipratan/kanopi sendiri: total pindai terbatas
+    assert!(ENV_PARTICLE_CAP + SPLASH_CAP
+            + CANOPY_OVERLAY_CAP <= 760);
     assert!(splash_alpha(0.9999, 1.0) > 0.45);
     for i in 0..=20 {
         for j in 1..=10 {
