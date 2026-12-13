@@ -810,6 +810,21 @@ impl Game {
         true
     }
 
+    // snap cuaca ke biome posisi pemimpin saat ini + reset
+    // petir/guntur tertunda: lompatan posisi (mulai/lanjut,
+    // fast travel, respawn mati) tidak boleh membawa cuaca
+    // biome asal yang baru mengejar lewat penghalusan 8 dtk,
+    // dan guntur dari sambaran di tempat lama tidak bunyi
+    // di tempat baru. Panggil SESUDAH hero_pos dipindah.
+    fn snap_weather(&mut self) {
+        let lp = self.player.hero_pos[self.player.leader];
+        self.settings.weather_i = weather_target(
+            self.world.seed, self.world.clock,
+            biome((lp.x / T) as i32, (lp.y / T) as i32));
+        self.settings.strike_seen = i64::MIN;
+        self.settings.thunder_t = 0.0;
+    }
+
     // mulai grinding dari seed pilihan judul: progres segar Lv1
     // langsung main (tanpa cerita); autosave menimpa save lama
     // hanya sesudah konfirmasi di judul bila save ada
@@ -833,10 +848,6 @@ impl Game {
         self.world.shops = with_world(|w| shop_buildings(w));
         self.world.pois = with_world(|w| pois(w, &self.world.shops));
         self.world.clock = CLOCK_START;
-        self.settings.weather_i = weather_target(
-            seed, CLOCK_START, BI_KAMPUS as usize);
-        self.settings.strike_seen = i64::MIN;
-        self.settings.thunder_t = 0.0;
         self.world.rep = vec![0; with_world(|w| w.nodes.len()) + 1];
         self.world.villagers = make_villagers(
             seed, &self.world.shops.clone(), &self.world.pois.clone(),
@@ -864,6 +875,7 @@ impl Game {
         self.player.follower_vel = vec2(0.0, 0.0);
         self.player.trail.clear();
         self.player.cam = self.player.hero_pos[0] - vec2(VIEW_W, VIEW_H) / 2.0;
+        self.snap_weather(); // spawn kampus, jam awal
         self.progress.weapon = 0;
         self.progress.level = 1;
         self.progress.xp = 0;
@@ -995,8 +1007,6 @@ impl Game {
             .zip(d.social.iter()) {
             v.greet_day = g; v.help_day = h;
         }
-        self.settings.strike_seen = i64::MIN;
-        self.settings.thunder_t = 0.0;
         self.settings.mirror = d.mirror;
         self.settings.btn_scale = d.btn_scale;
         self.settings.vol = d.vol;
@@ -1025,12 +1035,7 @@ impl Game {
         }
         // cuaca di-snap dari biome posisi tersimpan (bukan desa):
         // save mangrove badai tidak mulai sebagai hujan desa
-        {
-            let lp = self.player.hero_pos[d.leader];
-            self.settings.weather_i = weather_target(
-                self.world.seed, self.world.clock,
-                biome((lp.x / T) as i32, (lp.y / T) as i32));
-        }
+        self.snap_weather();
         self.combat.banner = format!(
             "Lanjut! Lv{} - Seed {} - autosave aktif", d.level, d.seed);
         self.combat.banner_timer = 3.2;
@@ -1161,6 +1166,7 @@ impl Game {
         self.player.follower_vel = vec2(0.0, 0.0);
         self.player.trail.clear();
         self.player.cam = pos - vec2(VIEW_W, VIEW_H) / 2.0;
+        self.snap_weather(); // cuaca biome tujuan, bukan asal
         self.entities.world.clear_projs();
         self.companion.volley = 0;
         self.progress.fish_state = FishState::Idle;
@@ -1773,6 +1779,10 @@ impl Game {
             self.companion.dash_t = 0.0;
             self.guard.dash_ghosts.clear();
             self.progress.fish_state = FishState::Idle;
+            // kedua situs respawn memindah hero_pos ke spawn
+            // sebelum cleanup ini: cuaca kampus, bukan biome
+            // tempat mati (interior sudah dibersihkan di atas)
+            self.snap_weather();
     }
     fn hurt_npc(&mut self, idx: usize, dmg: i32, dir: Vec2, by_player: bool) {
         if idx >= self.world.villagers.len() { return; }
@@ -3072,8 +3082,12 @@ impl Game {
             let id = lightning_id(self.world.clock);
             if id != self.settings.strike_seen {
                 self.settings.strike_seen = id;
+                // guntur tertunda tidak ditimpa jeda lebih
+                // panjang: yang paling awal bunyi duluan
+                let delay = thunder_delay(self.world.seed, id);
                 self.settings.thunder_t =
-                    thunder_delay(self.world.seed, id);
+                    if self.settings.thunder_t <= 0.0 { delay }
+                    else { self.settings.thunder_t.min(delay) };
             }
         }
         if self.settings.thunder_t > 0.0 {

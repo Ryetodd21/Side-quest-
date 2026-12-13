@@ -140,6 +140,43 @@ pub(crate) fn rain_streak_count(intensity: f32) -> usize {
     (rain_amount(intensity) * RAIN_STREAK_CAP as f32).round()
         as usize
 }
+// cipratan hujan tanah/air: sub-cap + radius dari fokus.
+// Gerbang hash+radius murni: radius 20 m memusatkan cipratan
+// di layar (di luar itu cincin 0,2 m tak terbaca) dan jumlah
+// lolos gerbang di cakram penuh tetap di bawah sub-cap,
+// jadi cap tidak habis di baris utara pindai. hash2 selalu
+// genap (bit0 mati): geser 1 bit dulu, gerbang lama
+// h % 6 == 1 tidak pernah menyala saat hujan biasa.
+pub(crate) const SPLASH_CAP: usize = 140;
+pub(crate) const SPLASH_RADIUS2: i32 = 20 * 20;
+pub(crate) fn splash_gate(h: u32, rain_amt: f32, d2: i32)
+                          -> bool {
+    rain_amt.is_finite() && rain_amt > 0.0
+        && d2 <= SPLASH_RADIUS2
+        && (h >> 1) % (if rain_amt > 0.6 { 12 } else { 18 })
+            == 0
+}
+// alpha cincin cipratan: lantai 0,55 di atas discard shader
+// fog (c.a < 0,45) sepanjang siklus -- fade lama (maks 0,85,
+// hujan ringan < 0,45) membuat sebagian/bahkan seluruh
+// siklus tak terlihat. Memudar diganti menyusut di akhir
+// siklus (splash_ring_scale), bukan alpha tembus discard.
+pub(crate) fn splash_alpha(ph: f32, rain_amt: f32) -> f32 {
+    let ph = if ph.is_finite() { ph.clamp(0.0, 1.0) }
+             else { 0.0 };
+    let r = if rain_amt.is_finite() {
+        rain_amt.clamp(0.0, 1.0) } else { 0.0 };
+    0.55 + (1.0 - ph) * (0.10 + 0.25 * r)
+}
+// skala cincin cipratan: penuh sampai 75% siklus, menyusut
+// ke 0,35 di akhir supaya reset fase (alpha lantai tetap
+// terlihat) tidak meloncat dari cincin lebar ke titik.
+pub(crate) fn splash_ring_scale(ph: f32) -> f32 {
+    let ph = if ph.is_finite() { ph.clamp(0.0, 1.0) }
+             else { 0.0 };
+    if ph < 0.75 { 1.0 }
+    else { 1.0 - (ph - 0.75) / 0.25 * 0.65 }
+}
 // goyang kanopi (meter, sumbu x): amplitudo ikut angin,
 // fase per pohon dari hash; terbatas +-0,24 m supaya kanopi
 // voxel statis + daun overlay tidak lepas dari batangnya.
@@ -196,20 +233,24 @@ pub(crate) fn rain_gain(intensity: f32, interior: bool) -> f32 {
     let g = rain_amount(intensity) * 0.52;
     if interior { g * 0.35 } else { g }
 }
-// semburan debu gali murni per indeks partikel: radial ke
-// atas dari titik galian, tanah cokelat-krem bergantian,
-// umur 0,4..0,7 dtk. Gravitasi partikel ECS yang menarik
-// turun; kecepatan awal terbatas supaya debu tidak terbang
-// melewati tile sebelah.
+// semburan debu gali murni per indeks partikel: radial di
+// bidang tanah dari titik galian, tanah cokelat-krem
+// bergantian, umur 0,38..0,59 dtk. vel.y partikel ECS
+// adalah kecepatan bidang utara-selatan SEKALIGUS proksi
+// tinggi render, dan gravitasi ECS (+260 unit/dtk^2 ke
+// vel.y) menariknya ke selatan: vy awal dikurangi
+// 130*life (setengah gravitasi x umur) supaya perpindahan
+// bersih selama umur persis radial (sin*spd*life), bukan
+// semua debu hanyut utara >1 tile seperti vy -80..-134
+// lama. spd*life maks 46*0,59 < 32: tetap dalam 1 tile.
 pub(crate) fn dig_dust(i: usize) -> (Vec2, f32, Color) {
     let k = i as f32;
     let ang = k / DIG_DUST_COUNT as f32 * std::f32::consts::TAU
         + (i % 3) as f32 * 0.35;
-    let spd = 42.0 + (i % 5) as f32 * 17.0; // 42..110 unit/dtk
+    let spd = 22.0 + (i % 5) as f32 * 6.0; // 22..46 unit/dtk
+    let life = 0.38 + (i % 4) as f32 * 0.07;
     let vel = vec2(ang.cos() * spd,
-                   -80.0 - (i % 4) as f32 * 18.0
-                   + ang.sin() * 16.0);
-    let life = 0.40 + (i % 4) as f32 * 0.09;
+                   ang.sin() * spd - 130.0 * life);
     let color = if i % 3 == 0 {
         Color::new(0.78, 0.64, 0.44, 1.0) // debu krem kering
     } else if i % 3 == 1 {

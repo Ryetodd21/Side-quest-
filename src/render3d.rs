@@ -358,6 +358,25 @@ pub(crate) fn tree_species(w: &PcgWorld, shops: &[Building],
     }
 }
 
+// alas daun overlay goyang kanopi per spesies (murni, dites
+// terhadap rentang kanopi tree()): harus di dalam rentang
+// daun spesies itu -- alas tetap 4,8 lama melayang di atas
+// mangga (kanopi 2,0-4,7) dan tenggelam di batang jati/
+// bambu/kelapa. v = variasi tinggi yang sama dengan tree().
+pub(crate) fn canopy_y(sp: u8, h: u32) -> f32 {
+    let v = (h % 5) as f32 * 0.22;
+    match sp {
+        SP_BAMBOO => 5.4 + v,        // daun silang 4,9+v..8,4+v
+        SP_TEAK => 6.2 + v * 1.6,    // kanopi th..th+3,5, th=5,6+1,6v
+        SP_PINE => 4.4 + v,          // tingkat th..th+4,9, th=2,6+v
+        SP_MANGO => 3.0,             // kanopi 2,0..4,7
+        SP_BANYAN => 4.2,            // kanopi 3,2..6,0
+        SP_RAIN => 4.0,              // payung 3,6..5,2
+        SP_COCONUT => 5.85 + v,      // pelepah/mahkota 5,85+v..6,65+v
+        _ => 3.6 + v * 1.2,          // umum th..th+3,4, th=2,7+1,2v
+    }
+}
+
 // pohon voxel pixel per spesies: siluet beda jelas dari kamera
 // miring (bambu rumpun tinggi, jati batang lurus menjulang,
 // pinus bertingkat, mangga bulat lebar, beringin akar gantung,
@@ -2993,26 +3012,30 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                     w.water_y(tx, ty) - 0.28
                 } else { w.height_at(tx, ty) };
                 // cipratan hujan di tanah + riak cincin di air:
-                // cincin persegi pipih membesar+memudar, fase
-                // hash+jam; gerbang hash lebih rapat saat badai,
+                // cincin persegi pipih membesar lalu menyusut
+                // di akhir siklus, fase hash+jam; gerbang
+                // hash+radius splash_gate (dites: lolos di
+                // bawah sub-cap, cap tidak habis di utara),
                 // cap partikel yang sama (4 quad, bukan ring
                 // kubus 29 yang mahal)
-                if rain_amt > 0.0 && n_splash < 140
+                if n_splash < SPLASH_CAP
                     && n < ENV_PARTICLE_CAP
                     && matches!(w.tile(tx, ty), TK_GRASS | TK_FIELD
                         | TK_PATH | TK_ROAD | TK_PLAZA | TK_WATER)
-                    && h % (if rain_amt > 0.6 { 3 } else { 6 }) == 1 {
+                    && splash_gate(h, rain_amt, d2) {
                     let ph = (t * 1.9 + (h % 61) as f32 / 61.0)
                         .fract();
                     let water = w.tile(tx, ty) == TK_WATER;
                     let r = (0.07 + ph * if water { 0.34 }
-                             else { 0.22 }) * (0.7 + rain_amt * 0.5);
+                             else { 0.22 }) * (0.7 + rain_amt * 0.5)
+                        * splash_ring_scale(ph);
                     let (cx, cz) = (tx as f32 + 0.5
                         + ((h >> 8) % 40) as f32 / 100.0 - 0.2,
                         ty as f32 + 0.5
                         + ((h >> 16) % 40) as f32 / 100.0 - 0.2);
                     let y = if water { -0.10 } else { 0.04 };
-                    let a = (1.0 - ph) * (0.35 + rain_amt * 0.5);
+                    // lantai alpha di atas discard shader 0,45
+                    let a = splash_alpha(ph, rain_amt);
                     let tint = Color::new(1.45, 1.75, 2.05, a);
                     let th = 0.035;
                     for (x0, z0, x1, z1) in [
@@ -3112,7 +3135,8 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                             };
                             b.cross(tx as f32 + 0.5
                                     + canopy_sway(t, h, wind),
-                                    4.8, ty as f32 + 0.5,
+                                    canopy_y(sp0, h),
+                                    ty as f32 + 0.5,
                                     1.5, 1.1, TX_LEAF, tint0);
                             n += 1;
                         }

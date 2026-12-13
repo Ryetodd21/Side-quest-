@@ -4101,17 +4101,99 @@ fn cuaca_petir_angin_kanopi_debu_dan_cap() {
     assert!(hi_storm - lo_storm > (hi_calm - lo_calm) * 2.0,
             "kanopi badai jauh lebih goyang");
     assert_eq!(canopy_sway(f32::NAN, 1, 1.0), 0.0);
+    // alas overlay kanopi di dalam rentang daun tiap
+    // spesies (rentang tree() per variasi tinggi v), dan
+    // puncak overlay 1,1 m tidak jauh melewati kanopi
+    for h in 0..5u32 {
+        let v = (h % 5) as f32 * 0.22;
+        for (sp, lo, hi) in [
+            (SP_BAMBOO, 4.9 + v, 8.4 + v),
+            (SP_TEAK, 5.6 + v * 1.6, 9.1 + v * 1.6),
+            (SP_PINE, 2.6 + v, 7.5 + v),
+            (SP_MANGO, 2.0, 4.7),
+            (SP_BANYAN, 3.2, 6.0),
+            (SP_RAIN, 3.6, 5.2),
+            (SP_COCONUT, 5.85 + v, 6.65 + v),
+            (SP_GENERIC, 2.7 + v * 1.2, 6.1 + v * 1.2)] {
+            let y = canopy_y(sp, h);
+            assert!((lo..=hi).contains(&y),
+                    "kanopi sp{sp} h{h} y{y} luar {lo}..{hi}");
+            assert!(y + 1.1 <= hi + 0.35,
+                    "puncak overlay sp{sp} h{h} y{y}");
+        }
+    }
+    assert_eq!(canopy_y(99, 3), canopy_y(SP_GENERIC, 3));
+    // cipratan: alpha di atas discard shader 0,45 sepanjang
+    // siklus, termasuk hujan baru mulai (rain_amt ~0, ph=0)
+    // dan badai di akhir siklus (ph->1); akhir siklus
+    // menyusut, bukan memudar tembus discard
+    assert!(splash_alpha(0.0, 0.0001) > 0.45);
+    assert!(splash_alpha(0.9999, 1.0) > 0.45);
+    for i in 0..=20 {
+        for j in 1..=10 {
+            let a = splash_alpha(i as f32 / 20.0,
+                                 j as f32 / 10.0);
+            assert!(a > 0.45 && a <= 1.0, "alpha cipratan {a}");
+        }
+    }
+    assert_eq!(splash_ring_scale(0.5), 1.0);
+    assert!(splash_ring_scale(1.0)
+            < splash_ring_scale(0.75) * 0.5);
+    // gerbang cipratan: kering/jauh tidak lolos; yang lolos
+    // di cakram pindai radius 30 (semua tile dianggap layak)
+    // di bawah sub-cap dan tersebar utara+selatan, jadi cap
+    // tidak habis di baris utara
+    assert!(!splash_gate(0, 0.0, 0));
+    assert!(!splash_gate(0, 1.0, SPLASH_RADIUS2 + 1));
+    for (cx, cy) in [(0i32, 0i32), (100, 50), (-200, 300),
+                     (37, -91)] {
+        for (amt, lo) in [(1.0f32, 60usize), (0.3, 40)] {
+            let (mut cnt, mut south) = (0usize, 0usize);
+            for ty in cy - 30..=cy + 30 {
+                for tx in cx - 30..=cx + 30 {
+                    let d2 = (tx - cx).pow(2) + (ty - cy).pow(2);
+                    if d2 <= 900
+                        && splash_gate(hash2(tx, ty), amt, d2) {
+                        cnt += 1;
+                        if ty > cy { south += 1; }
+                    }
+                }
+            }
+            assert!((lo..SPLASH_CAP).contains(&cnt),
+                    "cipratan ({cx},{cy}) amt{amt} cnt{cnt}");
+            assert!(south > 15,
+                    "cipratan selatan ({cx},{cy}) {south}");
+        }
+    }
     // debu gali: jumlah tetap, kecepatan/umur terbatas,
-    // semburan ke atas (vy negatif dominan), warna tanah
+    // warna tanah; perpindahan bersih lewat particle_system
+    // ECS asli (gravitasi vel.y ikut) radial dalam 1 tile,
+    // ada partikel utara DAN selatan (bukan semua hanyut
+    // utara oleh vy negatif besar seperti dulu)
     assert_eq!(DIG_DUST_COUNT, 14);
+    let (mut north, mut south) = (false, false);
     for i in 0..DIG_DUST_COUNT {
         let (vel, life, color) = dig_dust(i);
         assert!(vel.length() < 190.0, "debu {i} {vel:?}");
-        assert!((0.4..=0.7).contains(&life));
-        assert!(vel.y < -40.0, "debu naik dulu {i} {vel:?}");
+        assert!((0.37..=0.60).contains(&life));
         assert!(color.r > color.b, "tanah cokelat {i}");
         assert_eq!(dig_dust(i).0, vel); // deterministik
+        let mut w = World::new();
+        let e = w.spawn_particle(vec2(100.0, 100.0),
+                                 vel, life, color);
+        let mut last = vec2(100.0, 100.0);
+        for _ in 0..240 {
+            particle_system(&mut w, 1.0 / 240.0);
+            if !w.pos.contains(e) { break; }
+            last = w.pos_of(e);
+        }
+        let disp = last - vec2(100.0, 100.0);
+        assert!(disp.length() < 32.0,
+                "debu {i} pindah {disp:?} lewat 1 tile");
+        if disp.y < -2.0 { north = true; }
+        if disp.y > 2.0 { south = true; }
     }
+    assert!(north && south, "debu radial utara+selatan");
 }
 
 #[test]
