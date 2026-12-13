@@ -500,5 +500,5 @@ gen_world_revisi.js (pixel.js), diinspeksi 2 ronde.
   perahu bob/miring + ombak pecah, kilat petir.
 - Di game: garis hujan 2D deterministik cap 240 sesudah
   tint malam sebelum label/HUD, cincin cipratan pipih per
-  tile (4 quad, cap environment sama), overlay tanah
+  tile (4 quad, sub-cap cipratan 140 sendiri), overlay tanah
   basah alpha maks 0,17, flash petir maks 0,34.
