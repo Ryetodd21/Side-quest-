@@ -1858,6 +1858,9 @@ impl Game {
             self.snap_weather();
     }
     fn hurt_npc(&mut self, idx: usize, dmg: i32, dir: Vec2, by_player: bool) -> bool {
+        self.hurt_npc_ex(idx, dmg, dir, by_player, true)
+    }
+    fn hurt_npc_ex(&mut self, idx: usize, dmg: i32, dir: Vec2, by_player: bool, announce: bool) -> bool {
         if idx >= self.world.villagers.len() || self.world.interior.is_some() { return false; } // warga global tak kena dari koordinat lokal interior
         let (bandit, node, age, name) = {
             let v = &self.world.villagers[idx];
@@ -1886,7 +1889,7 @@ impl Game {
             self.world.rep[node] =
                 (self.world.rep[node] - 2).max(-20);
         }
-        self.combat.banner = if surrendered {
+        if announce { self.combat.banner = if surrendered {
             if bandit { "Bandit menyerah dan kabur!".into() }
             else if by_player {
                 format!("{name} menyerah dan kabur! Reputasi desa turun.")
@@ -1897,9 +1900,11 @@ impl Game {
             format!("{name} membela diri! Reputasi desa turun.")
         } else {
             format!("{name} membela diri!")
-        };
-        self.combat.banner_timer = 2.0;
-        self.play_sfx(SND_HIT, 0.8);
+        }; }
+        if announce {
+            self.combat.banner_timer = 2.0;
+            self.play_sfx(SND_HIT, 0.8);
+        }
         true
     }
     fn apply_social(&mut self, idx: usize, a: SocialAction) {
@@ -3147,7 +3152,10 @@ impl Game {
              && self.guard.bow_draw_t > 0.0) {
             self.guard.combo_t = (self.guard.combo_t - dt).max(0.0);
         }
-        self.guard.counter_t = (self.guard.counter_t - dt).max(0.0);
+        if !(self.progress.weapon == 2
+             && self.guard.bow_draw_t > 0.0) {
+            self.guard.counter_t = (self.guard.counter_t - dt).max(0.0);
+        }
         self.guard.parry_fx_t = (self.guard.parry_fx_t - raw_dt).max(0.0); // flash pakai waktu nyata
         self.combat.cue_cd = (self.combat.cue_cd - dt).max(0.0);
         self.combat.contact_cue_cd = (self.combat.contact_cue_cd - dt).max(0.0);
@@ -3743,6 +3751,7 @@ impl Game {
                         v.phase = phase;
                         if v.state <= 3 {
                             v.provoke = 0; v.hp = v.max_hp;
+                            v.burn_t = 0.0; v.burn_acc = 0.0;
                         }
                         v.activity = activity_age(v.role, v.age, phase,
                             v.pick + clock_day(self.world.clock) as usize);
@@ -5144,7 +5153,16 @@ impl Game {
                         self.combat.atk_buf > 0.0,
                         self.guard.blocking || self.guard.guard_break_t > 0.0,
                         fr.dt) {
-                    BowStep::Idle => self.guard.bow_draw_t = 0.0,
+                    BowStep::Idle => {
+                        self.guard.bow_draw_t = 0.0;
+                        // buffer tap tidak bocor melewati
+                        // block/dash/guard-break/perahu
+                        if self.guard.blocking
+                            || self.guard.guard_break_t > 0.0
+                            || self.guard.dash_t > 0.0 || aboard {
+                            self.combat.atk_buf = 0.0;
+                        }
+                    }
                     BowStep::Drawing(t) => {
                         if self.guard.bow_draw_t <= 0.0 {
                             play_sfx(&self.settings.sounds,
@@ -5208,7 +5226,13 @@ impl Game {
                     // dengan preview/hitbox; jejak warna tier
                     // (api = oranye), partikel di mulut busur
                     let base_ang = dir.y.atan2(dir.x);
-                    for i in 0..bst.arrows {
+                    // panah utama spawn/proses dulu: klaim
+                    // anti-shotgun volley selalu milik utama
+                    let main_i = bow_main_arrow(step);
+                    let order: Vec<u8> = std::iter::once(main_i)
+                        .chain((0..bst.arrows).filter(|&i| i != main_i))
+                        .collect();
+                    for i in order {
                         let a = base_ang + bow_arrow_angle(step, i);
                         let adir = vec2(a.cos(), a.sin());
                         let power = if fire { 4 }
@@ -5555,6 +5579,22 @@ impl Game {
                         if hits_done >= max_hits { break; }
                         if shot.hit[..shot.hit_n as usize]
                             .contains(&tid) { continue; }
+                        // sudah kena volley kipas ini: lewat
+                        // tanpa menghabiskan penetrasi/cap
+                        if shot.volley != 0 {
+                            let already = match (sidx, vi) {
+                                (Some(si), _) => self.entities.world
+                                    .feedback.get_or_default(
+                                        self.entities.world.ai
+                                            .entity_at(si)).volley_hit
+                                        == shot.volley,
+                                (_, Some(vi)) =>
+                                    self.world.villagers[vi].volley_hit
+                                        == shot.volley,
+                                _ => false,
+                            };
+                            if already { continue; }
+                        }
                         // catat anti dobel (cap 32: penetrasi
                         // lebih dari itu berhenti, bukan dobel)
                         if let Some(idx) = pierce_cap_index(hits_done) {
@@ -5619,8 +5659,9 @@ impl Game {
                                     self.world.villagers[vi].volley_hit
                                         = shot.volley;
                                 }
-                                self.hurt_npc(vi, shot.dmg,
-                                    pvel.normalize_or_zero(), !shot.ally);
+                                self.hurt_npc_ex(vi, shot.dmg,
+                                    pvel.normalize_or_zero(), !shot.ally,
+                                    !hit_snd_done);
                                 if shot.burn && !shot.ally {
                                     let v = &mut self.world.villagers[vi];
                                     if v.burn_t <= 0.0 { v.burn_acc = 0.0; }

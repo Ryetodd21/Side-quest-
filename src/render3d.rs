@@ -4341,6 +4341,22 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
         if v.flash > 0.0 { // kilat kena senjata
             style.top = Color::new(2.0, 2.0, 2.0, 1.0);
         }
+        if v.burn_t > 0.0 { // terbakar panah api: lidah api
+            bt.y_off = ground_y(v.pos);
+            for k in 0..4 {
+                let ph = fr.time * 9.0 + k as f32 * 1.7;
+                cube_at(&mut bt,
+                    vec3(v.pos.x / T + (k as f32 - 1.5) * 0.16,
+                         1.15 + ph.sin().abs() * 0.22,
+                         v.pos.y / T),
+                    0.16, TX_ACCENT_MAROON,
+                    if k % 2 == 0 {
+                        Color::new(2.2, 1.05, 0.30, 1.0)
+                    } else {
+                        Color::new(2.3, 1.85, 0.60, 1.0)
+                    });
+            }
+        }
         // gestur idle bergilir: garuk kepala / melambai / diam
         let gesture = if !v.moving && v.state == 1 && v.work == 6 {
             match ((fr.time / 4.0) as usize + v.pick) % 3 {
@@ -4484,7 +4500,10 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                         .health.get_or_default(*e).hp > 0)
                     .map(|(e, _, p, v)| (p.0, v.0,
                         g.entities.world.feedback
-                            .get_or_default(e).slow_t)),
+                            .get_or_default(e).slow_t))
+                    .chain(g.world.villagers.iter()
+                        .filter(|v| v.state >= 5)
+                        .map(|v| (v.pos, v.dir * 60.0, 0.0))),
                 g.player.hero_pos[f] - vec2(0.0, 14.0), dir,
                 bow_speed(g.guard.bow_draw_t)
                     * bow_step_data(step0).speed_mult,
@@ -5278,7 +5297,10 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                         .health.get_or_default(*e).hp > 0)
                     .map(|(e, _, p, v)| (p.0, v.0,
                         g.entities.world.feedback
-                            .get_or_default(e).slow_t)),
+                            .get_or_default(e).slow_t))
+                    .chain(g.world.villagers.iter()
+                        .filter(|v| v.state >= 5)
+                        .map(|v| (v.pos, v.dir * 60.0, 0.0))),
                 lpos - vec2(0.0, 14.0), ldir,
                 bow_speed(g.guard.bow_draw_t)
                     * bow_step_data(step0).speed_mult,
@@ -5810,6 +5832,15 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
                                     g.progress.level)
                  } else if f == leader { g.guard.swing_step } else { 0 },
                  f == leader && g.guard.bow_fire_t > 0.0);
+        if f == leader && g.guard.bow_fire_t > 0.0 {
+            let lpos = g.player.hero_pos[f];
+            ring_cubes(&mut bt, lpos, 0.18, 1.05, 0.10,
+                       TX_ACCENT_MAROON,
+                       Color::new(2.2, 1.05, 0.35, 0.9));
+            ring_cubes(&mut bt, lpos, 0.95, 0.85, 0.07,
+                       TX_ACCENT_MAROON,
+                       Color::new(2.2, 1.45, 0.55, 0.85));
+        }
         if f == leader && g.guard.rage_t > 0.0 {
             // aura Rage interior: cincin api sama luar ruangan
             let lpos = g.player.hero_pos[f];
@@ -5876,19 +5907,29 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
             let base_ang = ldir.y.atan2(ldir.x);
             let acol = if g.guard.bow_fire_t > 0.0 {
                 Color::new(2.1, 1.0, 0.40, 0.9)
-            } else {
+            } else if g.guard.bow_draw_t >= BOW_DRAW_FULL {
+                Color::new(2.0, 2.0, 2.0, 0.95)
+            } else if g.guard.bow_draw_t >= 0.35 {
                 Color::new(bst.col.0 * 1.8, bst.col.1 * 1.8,
                            bst.col.2 * 1.8, 0.9)
+            } else {
+                Color::new(bst.col.0 * 0.9, bst.col.1 * 0.9,
+                           bst.col.2 * 0.9, 0.7)
             };
             let ay = 1.10 + g.player.jump_z[leader];
             for i in 0..bst.arrows {
                 let a = base_ang + bow_arrow_angle(step, i);
                 let ad = vec2(a.cos(), a.sin());
+                let len_u = (2.5 + 4.5 * f) * T;
+                let from_u = lpos + ad * 25.0;
+                let end_u = match proj_wall_t(from_u,
+                                              lpos + ad * len_u) {
+                    Some(wt) => from_u + ad * (len_u - 25.0) * wt,
+                    None => lpos + ad * len_u,
+                };
                 beam_cubes(&mut bt,
-                    vec3(lpos.x / T + ad.x * 0.8, ay,
-                         lpos.y / T + ad.y * 0.8),
-                    vec3(lpos.x / T + ad.x * (2.5 + 4.5 * f), ay,
-                         lpos.y / T + ad.y * (2.5 + 4.5 * f)),
+                    vec3(from_u.x / T, ay, from_u.y / T),
+                    vec3(end_u.x / T, ay, end_u.y / T),
                     0.04, TX_WALL_WHITE, acol);
             }
         }
