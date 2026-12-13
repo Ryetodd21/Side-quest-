@@ -3,7 +3,49 @@
 Game pixel 2D RPG (JRPG) berbahasa Rust + macroquad, untuk Android (landscape).
 Tema: grinding monster pixel open-world. Judul: **Muse N One** (Muse, bukan Miss).
 
-## Keadaan sekarang (2026-12-13, perintah user)
+## Keadaan sekarang (2026-12-13, fokus pedang spek user)
+Combo pedang tumbuh tiap 5 level + 2 skill buff; senjata lain
+tidak berubah (skill lama tombak/panah/sihir tetap):
+- **Combo 3 -> 9 tebasan**: basis Lv1 2/2/3 dipertahankan;
+  Lv5 Tebasan Bayu (3), Lv10 Silang Cahaya (3), Lv15 Putaran
+  Daun (4), Lv20 Jatuh Bintang (4), Lv25 Gelombang Danau (4),
+  Lv30 Mahkota Fajar (5). Tiap langkah: pose/sudut ayun,
+  bentuk busur (balik/lebar/silang X/putaran penuh/jatuhan
+  vertikal/gelombang rendah/mahkota), warna tier, reach
+  62->108, cooldown 0,25-0,48, step-in + volume suara naik.
+  Langkah terakhir tier aktif = finisher (knockback, hit-stop
+  0,085, trauma, cincin kilat). Slash dipertegas: 4 ghost arc
+  + inti putih + partikel warna tier + spark ujung. Pacing
+  dites: monster normal setara tier mati 2-4 hit semua tier.
+  HUD chip + Tas menampilkan tier + unlock berikut; banner
+  level-up khusus saat menyeberang tier.
+- **Skill pedang (menggantikan putaran lama)**: Tameng
+  damage fisik -50%, Anti-Sihir damage sihir -60%, masing-
+  masing aktif 10 dtk cooldown 25 dtk sejak cast, independen.
+  Sihir = ludah racun ranged + cambuk Ponggo + jeritan Ponggo
+  (slow takut 2,2->0,88 dtk); fisik = kontak/terjangan +
+  pukulan NPC/bandit. Lantai chip 1 (buff tidak membuat
+  kebal), block chip tidak menumpuk buff, parry/dash/i-frame
+  membatalkan sebelum buff. Buff pemain saja (pendamping
+  tanpa HP sendiri); cast hanya pedang terpasang, timer tetap
+  jalan saat ganti senjata/karakter, hilang saat tumbang,
+  tidak disimpan di save (level tersimpan = tier pulih).
+- **UI**: tombol Tameng menggantikan Skill saat pedang,
+  tombol Anti-Sihir baru di sel grid kosong (tidak menggeser
+  tombol lama, kidal cermin, dites 4 aspek x 3 ukuran tanpa
+  tumpang tindih); cooldown cakram+busur radial+detik, cincin
+  buff+detik, ikon pixel baru, aura cincin di badan. Keyboard
+  R/U Tameng, T Anti-Sihir (F1 + hint desktop diperbarui).
+- Preview Codixel art-preview/pedang.png (gen_pedang.js).
+- Review ronde 1 difix: hitbox combo dari sweep tabel
+  (Putaran Daun AoE penuh, Jatuh Bintang sempit), buffer
+  Anti-Sihir reset saat ganti senjata/karakter/dash/perahu/
+  interior, chip HUD layout murni anti-tabrak banner/quest/
+  switch/perf + tampil saat buff aktif senjata lain + cache
+  teks, teks Tas/F1/hint dipendekkan + font fit, pose cast
+  tidak menimpa slash, label timer minimal 1.
+
+## Sebelumnya (2026-12-13, perintah user)
 "Audit masih AI slop Upgrade ke audio ala game RPG dengan
 skill game dev" — dilaksanakan, **belum di-build**:
 - **Audit audio**: satu loop pad Am-F-C-G 8 dtk untuk semua
@@ -1747,3 +1789,45 @@ Proyek: `~/workspace/your_files/pixel/` — APK hasil build: `~/workspace/your_f
   SAFE_MARGIN 28 unit (tombol/joystick/panel HP/pojok/chip),
   dites aspek 4:3..20:9 kedua cermin. 85 tes lulus, APK +
   Linux dibangun ulang; Linux tetap windowed + F11.
+- Cuaca hujan/badai + debu gali + goyang kanopi
+  (2026-12-13, item environment dilewati sebelumnya):
+  jadwal deterministik murni seed+jam dunia (slot 180 dtk,
+  transisi smoothstep 30 dtk + penghalusan tau 8 dtk),
+  bobot biome (mangrove 1,6/pesisir-laut 1,45/tepi
+  air-bambu 1,35/jati-sawah 1,2 vs savana 0,4/puncak 0,5/
+  gunung 0,6; dasar badai 6% + hujan 18% x bobot, berawan
+  26%). Pita intensitas cerah <0,18, berawan <0,55, hujan
+  <0,88, badai >=0,88 di chip jam HUD. Garis hujan layar
+  miring angin (cap 240), cipratan tanah + riak air per
+  tile, tanah basah gelap, langit kelabu + fog pendek,
+  bintang/bulan tertutup, petir dobel-kedip + guntur
+  SND_THUNDER jeda 0,4-1,6 dtk (hanya badai), ombak/bob
+  perahu + pelampung menguat, kanopi/rumput/bambu goyang
+  ikut angin cuaca (kanopi +-0,24 m overlay, chunk utuh),
+  kupu-kupu berteduh, burung/jangkrik teredam hujan.
+  Interior berteduh: tanpa hujan, suara hujan 0,35x.
+  Lapisan hujan sintesis orisinal loop 6 dtk indeks 130
+  (131 suara, bus musik/ducking/mute sama). Debu gali
+  14 partikel radial tanah. Preview Codixel
+  art-preview/cuaca.png (gen_cuaca.js). Dilewati: warga
+  berteduh pulang saat badai (FSM jadwal berisiko
+  soft-lock quest; hewan/kupu-kupu saja yang berteduh).
+  88 tes release lulus (85 lama + 3 cuaca, sapuan 200
+  seed di tes cuaca), 0 warning bin. APK/Linux belum
+  dibangun (menunggu review).
+- Sprite judul grid dense + loot titik minat (2026-12-13,
+  item dilewati sebelumnya): frame idle depan Muse/Hana
+  digambar ulang 48x64 -> 96x128 (cluster EPX, rim hangat
+  kiri-atas, bayangan ungu-biru bawah, outline selektif
+  1px dense; wajah/palet persis gameplay) untuk judul +
+  splash, preview Codixel art-preview/sprite-judul.png
+  (gen_sprite_judul.py). Peti cache sekali ambil di kemah/
+  kuil/clearing bunga: isi deterministik seed+posisi+jenis,
+  rarity 60/25/10/5, 5-44 koin + 1-5 bahan (nilai jual
+  maks 54 koin, tanpa inti/ikan = upgrade tetap grinding,
+  tanpa arbitrase), flag per tile di save (field loot,
+  autosave langsung saat dibuka), konteks "Buka Peti"
+  prioritas di atas Pancing/Gali di bawah Sapa/Masuk/
+  perahu, peti voxel tertutup band emas menyala -> terbuka
+  gelap (fingerprint chunk ikut flag). 90 tes release
+  lulus (sweep 200 seed), 0 warning bin.
