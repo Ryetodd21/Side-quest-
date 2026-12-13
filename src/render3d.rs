@@ -3035,7 +3035,7 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                 // permukaan chunk (dulu -0,28: cipratan/crest
                 // tenggelam kalah depth)
                 b.y_off = if w.tile(tx, ty) == TK_WATER {
-                    w.water_y(tx, ty) + WATER_FX_BASE
+                    water_fx_y(w.water_y(tx, ty), 0.0)
                 } else { w.height_at(tx, ty) };
                 // cipratan hujan di tanah + riak cincin di air:
                 // cincin persegi pipih membesar lalu menyusut
@@ -3062,7 +3062,7 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                         + ((h >> 8) % 40) as f32 / 100.0 - 0.2,
                         ty as f32 + 0.5
                         + ((h >> 16) % 40) as f32 / 100.0 - 0.2);
-                    let y = if water { -0.10 } else { 0.04 };
+                    let y = if water { -0.10 } else { 0.06 };
                     // lantai alpha di atas discard shader 0,45
                     let a = splash_alpha(ph, rain_amt);
                     let tint = Color::new(1.45, 1.75, 2.05, a);
@@ -3156,7 +3156,7 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                 // alas tile sebelum match supaya crest/chevron/
                 // buih laut tidak ikut turun ke bawah permukaan
                 b.y_off = if w.tile(tx, ty) == TK_WATER {
-                    w.water_y(tx, ty) + WATER_FX_BASE
+                    water_fx_y(w.water_y(tx, ty), 0.0)
                 } else { w.height_at(tx, ty) };
                 // selain pohon (kanopi sub-cap sendiri),
                 // cabang tile di bawah makan cap bersama:
@@ -3249,11 +3249,11 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                                         + rain_amt * 0.45;
                                     let tint = if night > 0.4 {
                                         Color::new(1.5, 1.7, 2.2,
-                                            (0.30 + strength * 0.45)
+                                            (0.40 + strength * 0.35)
                                             * storm_a)
                                     } else {
                                         Color::new(1.7, 2.0, 2.1,
-                                            (0.22 + strength * 0.55)
+                                            (0.42 + strength * 0.35)
                                             * storm_a)
                                     };
                                     b.quad([vec3(tx as f32, lift, cz),
@@ -3325,7 +3325,7 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                                     vec3(tx as f32 + 0.15, -0.14,
                                          cz + 0.10)],
                                    TX_WATER,
-                                   Color::new(1.5, 1.95, 2.2, 0.45));
+                                   Color::new(1.5, 1.95, 2.2, 0.55));
                         }
                         // garis arus bergerak searah +x (sungai)
                         // + riak kolam; buih di tepi darat
@@ -3588,7 +3588,9 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                             let cyc = (t * 0.45 + (h % 17) as f32 / 17.0)
                                 .fract();
                             let ls = 0.3 * ((wind - 0.68) / 0.22)
-                                .clamp(0.0, 1.0);
+                                .clamp(0.0, 1.0)
+                                * (cyc.min(1.0 - cyc) / 0.15)
+                                    .clamp(0.0, 1.0);
                             b.cross(tx as f32 + cyc * 6.0,
                                     0.35 + cyc * 0.8,
                                     ty as f32 + 0.5 + (cyc * 6.0).sin() * 0.3,
@@ -5091,8 +5093,9 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                 let fall = (fr.time * speed
                     + (h >> 10) as f32 % 613.0)
                     .rem_euclid(sh + 60.0) - 30.0;
-                let a = 0.16 + rain_amt * 0.30
-                    * (0.6 + (h % 40) as f32 / 100.0);
+                let a = (0.16 + rain_amt * 0.30
+                    * (0.6 + (h % 40) as f32 / 100.0))
+                    * splash_onset_scale(rain_amt);
                 draw_line(x0, fall, x0 + slant, fall + len,
                           2.0, Color::new(0.72, 0.82, 0.95, a));
             }

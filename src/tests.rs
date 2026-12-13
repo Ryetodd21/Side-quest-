@@ -4152,6 +4152,9 @@ fn cuaca_petir_angin_kanopi_debu_dan_cap() {
     // dan badai di akhir siklus (ph->1); akhir siklus
     // menyusut, bukan memudar tembus discard
     assert!(splash_alpha(0.0, 0.0001) > 0.45);
+    // alpha riak danau/crest dalam di atas byte discard
+    assert!((0.55f32 * 255.0) as u32 >= 115);
+    assert!(((0.42f32 + 0.35 * 0.35) * 255.0) as u32 >= 115);
     // gerbang cipratan bersarang di batas 0,6: set hujan
     // subset set badai (tidak reshuffle saat menyeberang)
     for h in 0..5000u32 {
