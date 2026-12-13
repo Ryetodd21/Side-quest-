@@ -1768,7 +1768,8 @@ fn build_height(w: &mut PcgWorld, seed: u64, coast: &[i32],
 // Puncak bisa dinaiki: pilih maxima lokal tinggi, ukir jalur
 // switchback Dijkstra berbiaya slope (jalur zigzag mengikuti
 // kontur lebih murah daripada lurus menembus tebing), plaza
-// + kuil kecil di puncak sebagai vista/POI. Tanpa loot ekonomi.
+// + kuil kecil di puncak sebagai vista/POI (+ peti cache
+// kecil sekali ambil seperti kuil lain, cap di poi_loot).
 fn summit_trails(w: &mut PcgWorld, seed: u64) {
     use std::cmp::Reverse;
     use std::collections::BinaryHeap;

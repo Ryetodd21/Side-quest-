@@ -25,6 +25,7 @@ mod panic;
 mod save;
 mod sfx_data;
 mod sprites;
+mod weather;
 mod world;
 pub(crate) use atlas::*;
 pub(crate) use audio::*;
@@ -38,6 +39,7 @@ pub(crate) use render3d::*;
 pub(crate) use panic::*;
 pub(crate) use save::*;
 pub(crate) use sprites::*;
+pub(crate) use weather::*;
 pub(crate) use world::*;
 
 const T: f32 = 32.0; // 32 unit = 1 tile = 1 meter
@@ -172,6 +174,7 @@ struct Progress {
     talk_name: String,
     quest: Option<SideQuest>, // satu quest sampingan aktif
     quest_cds: Vec<((i32, i32), f32)>, // cooldown per rumah
+    loot_claimed: Vec<(i32, i32)>, // tile cache POI sudah diambil (save)
     talk_action: TalkAction, // pilihan quest di akhir dialog penghuni
     outfit_sel: [usize; 2], // pakaian terpilih Muse/Hana
     outfit_owned: [u8; 2], // mask kepemilikan pakaian
@@ -320,7 +323,13 @@ struct Settings {
     amb_t: f32, // timer hitung ulang target ambient
     chatter_t: f32, // timer gumam warga dekat
     voice_cd: f32, // cooldown suara warga anti-spam ketukan panel
-    clock_cache: Option<((i32, i32, i32), String, f32)>, // baris jam HUD
+    clock_cache: Option<((i32, i32, i32, u8), String, f32)>, // baris jam+cuaca HUD
+    weather_i: f32, // intensitas cuaca terhaluskan 0..1 (weather.rs)
+    rain_vol: f32, // volume lapisan hujan kini
+    rain_applied: f32, // volume hujan terakhir dikirim ke audio
+    rain_target: f32, // target volume hujan per tempat/cuaca
+    thunder_t: f32, // hitung mundur guntur sesudah kilat (<=0 diam)
+    strike_seen: i64, // jendela petir terakhir yang sudah berguntur
 }
 
 // State permainan utuh: Game mengomposisi sub-struct per sistem
@@ -366,6 +375,7 @@ struct Frame {
     near_water: bool,
     near_boat: bool, // perahu dalam jangkauan naik
     boat_landing: Option<Vec2>, // titik turun saat di perahu
+    near_loot: Option<(i32, i32, u8)>, // cache POI belum diambil dekat
 }
 
 // semburan debu dash (game-feel, tier kecil): menyembur ke belakang
@@ -650,7 +660,7 @@ impl Game {
             Some(d) => (d.mirror, d.btn_scale, d.perf_on),
             None => (mirror, btn_scale, false),
         };
-        Game { world: TileWorld { edits, seed, visited, interior: None, shops, stocks, restock_t, escort: None, resident: None, door_grace: 0.0, villagers, pois, clock, rep, boat }, player: Player { hero_pos, hero_dir, hero_walk, leader, vel, trail, follower_speed, follower_vel, cam, joy_id, joy_origin, joy_pos, lean, squash, squash_v, anim_speed, sway, sway_v, face_x, hurt_t, hurt, jump_z: [0.0; 2], jump_v: [0.0; 2], jump_buf: 0.0 }, progress: Progress { state, weapon, hp, invuln, kills, level: 1, xp: 0, inti: 0, weapon_up: [0; 4], boss_cd: 0.0, ponggo_cd: 0.0, golem_kills: 0, ponggo_kills: 0, save_t: 0.0, fear_t: 0.0, saved, title_confirm: false, popups: Vec::new(), bahan, ikan, koin, fish_state, fish_t, bobber, talk_npc, talk_line, talk_text: Vec::new(), talk_name: String::new(), quest, quest_cds, talk_action: TalkAction::None, outfit_sel, outfit_owned, tool_owned: tool_owned_m, tool_equipped, title_seed: seed, keypad: None, splash_t: 0.0, splash_sting: 0 }, entities: Entities { world: World::new(), spawn_timer }, combat: Combat { cooldown, slash, slash_dur, atk_buf, banner, banner_timer, trauma, hit_stop, atk_gate, cue_cd, contact_cue_cd }, companion: Companion { comp_cd, cmd_cd, comp_atk, volley, volley_t, callout, callout_t, callout_cd, low_hp_warned, dash_t: comp_dash_t, dash_cd: comp_dash_cd, dash_dir: comp_dash_dir, dash_ghost_t: comp_dash_ghost_t }, guard: Guard { parry_t, parry_cd, counter_t, parry_fx_t, counter_swing, block_armed, blocking, block_hit, prev_parry_held, block_held_t, block_recover, stamina, stamina_idle, guard_break_t, combo_step, swing_step, combo_t, skill_cd, skill_buf, skill_t, bow_draw_t, dash_t, dash_cd, dash_buf, dash_dir, dash_ghost_t, dash_ghosts }, settings: Settings { mirror, btn_scale, sounds, sprites, tex, wrap_cache, hud_cache: None, panic_note, map_open: false, map_just_opened: false, map_confirm: None, map_confirm_tile: None, map_msg: String::new(), shop_open: false, shop_confirm: None, shop_msg: String::new(), social_open: None, social_msg: String::new(), social_lines: Vec::new(), minimap_tex: None, render3d: Render3d::new(),
+        Game { world: TileWorld { edits, seed, visited, interior: None, shops, stocks, restock_t, escort: None, resident: None, door_grace: 0.0, villagers, pois, clock, rep, boat }, player: Player { hero_pos, hero_dir, hero_walk, leader, vel, trail, follower_speed, follower_vel, cam, joy_id, joy_origin, joy_pos, lean, squash, squash_v, anim_speed, sway, sway_v, face_x, hurt_t, hurt, jump_z: [0.0; 2], jump_v: [0.0; 2], jump_buf: 0.0 }, progress: Progress { state, weapon, hp, invuln, kills, level: 1, xp: 0, inti: 0, weapon_up: [0; 4], boss_cd: 0.0, ponggo_cd: 0.0, golem_kills: 0, ponggo_kills: 0, save_t: 0.0, fear_t: 0.0, saved, title_confirm: false, popups: Vec::new(), bahan, ikan, koin, fish_state, fish_t, bobber, talk_npc, talk_line, talk_text: Vec::new(), talk_name: String::new(), quest, quest_cds, loot_claimed: Vec::new(), talk_action: TalkAction::None, outfit_sel, outfit_owned, tool_owned: tool_owned_m, tool_equipped, title_seed: seed, keypad: None, splash_t: 0.0, splash_sting: 0 }, entities: Entities { world: World::new(), spawn_timer }, combat: Combat { cooldown, slash, slash_dur, atk_buf, banner, banner_timer, trauma, hit_stop, atk_gate, cue_cd, contact_cue_cd }, companion: Companion { comp_cd, cmd_cd, comp_atk, volley, volley_t, callout, callout_t, callout_cd, low_hp_warned, dash_t: comp_dash_t, dash_cd: comp_dash_cd, dash_dir: comp_dash_dir, dash_ghost_t: comp_dash_ghost_t }, guard: Guard { parry_t, parry_cd, counter_t, parry_fx_t, counter_swing, block_armed, blocking, block_hit, prev_parry_held, block_held_t, block_recover, stamina, stamina_idle, guard_break_t, combo_step, swing_step, combo_t, skill_cd, skill_buf, skill_t, bow_draw_t, dash_t, dash_cd, dash_buf, dash_dir, dash_ghost_t, dash_ghosts }, settings: Settings { mirror, btn_scale, sounds, sprites, tex, wrap_cache, hud_cache: None, panic_note, map_open: false, map_just_opened: false, map_confirm: None, map_confirm_tile: None, map_msg: String::new(), shop_open: false, shop_confirm: None, shop_msg: String::new(), social_open: None, social_msg: String::new(), social_lines: Vec::new(), minimap_tex: None, render3d: Render3d::new(),
             perf_on, perf_ms: 16.7, perf_t: 0.0,
             perf_samples: VecDeque::new(),
             vol, muted, sound_open: false, settings_open: false,
@@ -666,7 +676,11 @@ impl Game {
             animal_t: 3.0, animal_last: -1,
             mon_voice_cd: 0.0, amb_duck: 1.0,
             amb_target: [0.0; AMB_LAYERS], amb_t: 0.0,
-            chatter_t: 4.0, voice_cd: 0.0, clock_cache: None } }
+            chatter_t: 4.0, voice_cd: 0.0, clock_cache: None,
+            weather_i: weather_target(seed, CLOCK_START,
+                                      BI_KAMPUS as usize),
+            rain_vol: 0.0, rain_applied: -1.0, rain_target: 0.0,
+            thunder_t: 0.0, strike_seen: i64::MIN } }
     }
 
     // gain efektif bus: mute master mengalahkan semua slider,
@@ -718,6 +732,12 @@ impl Game {
                     play_sound(layer, PlaySoundParams {
                         looped: true,
                         volume: self.settings.amb_applied[i - SND_AMB_DAY] });
+                }
+            }
+            if i == SND_AMB_RAIN {
+                if let Some(Some(layer)) = self.settings.sounds.get(i) {
+                    play_sound(layer, PlaySoundParams { looped: true,
+                        volume: self.settings.rain_applied.max(0.0) });
                 }
             }
             if (SND_MUS_VILLAGE..=SND_MUS_BOSS).contains(&i) {
@@ -792,6 +812,21 @@ impl Game {
         true
     }
 
+    // snap cuaca ke biome posisi pemimpin saat ini + reset
+    // petir/guntur tertunda: lompatan posisi (mulai/lanjut,
+    // fast travel, respawn mati) tidak boleh membawa cuaca
+    // biome asal yang baru mengejar lewat penghalusan 8 dtk,
+    // dan guntur dari sambaran di tempat lama tidak bunyi
+    // di tempat baru. Panggil SESUDAH hero_pos dipindah.
+    fn snap_weather(&mut self) {
+        let lp = self.player.hero_pos[self.player.leader];
+        self.settings.weather_i = weather_target(
+            self.world.seed, self.world.clock,
+            biome((lp.x / T) as i32, (lp.y / T) as i32));
+        self.settings.strike_seen = i64::MIN;
+        self.settings.thunder_t = 0.0;
+    }
+
     // mulai grinding dari seed pilihan judul: progres segar Lv1
     // langsung main (tanpa cerita); autosave menimpa save lama
     // hanya sesudah konfirmasi di judul bila save ada
@@ -833,6 +868,7 @@ impl Game {
         self.world.resident = None;
         self.progress.quest = None;
         self.progress.quest_cds.clear();
+        self.progress.loot_claimed.clear();
         self.progress.talk_action = TalkAction::None;
         self.entities.world.clear_slimes();
         self.entities.world.clear_projs();
@@ -842,6 +878,7 @@ impl Game {
         self.player.follower_vel = vec2(0.0, 0.0);
         self.player.trail.clear();
         self.player.cam = self.player.hero_pos[0] - vec2(VIEW_W, VIEW_H) / 2.0;
+        self.snap_weather(); // spawn kampus, jam awal
         self.progress.weapon = 0;
         self.progress.level = 1;
         self.progress.xp = 0;
@@ -906,6 +943,7 @@ impl Game {
             clock: self.world.clock,
             quest: self.progress.quest,
             quest_cds: self.progress.quest_cds.clone(),
+            loot: self.progress.loot_claimed.clone(),
             social: self.world.villagers.iter()
                 .map(|v| (v.greet_day, v.help_day)).collect(),
             mirror: self.settings.mirror,
@@ -960,6 +998,14 @@ impl Game {
         self.world.clock = d.clock;
         self.progress.quest = d.quest;
         self.progress.quest_cds = d.quest_cds.clone();
+        // saring flag loot ke cache POI asli dunia ini: entri
+        // sampah save korup tidak boleh memakan cap 512 lalu
+        // membuang flag asli (peti farmable tiap relog)
+        self.progress.loot_claimed = with_world(|w| d.loot.iter()
+            .copied()
+            .filter(|t| w.interest.iter().any(|&(ix, iy, kind)|
+                poi_has_loot(kind) && (ix, iy) == *t))
+            .collect());
         for (i, r) in d.rep.iter().enumerate() {
             if i < self.world.rep.len() { self.world.rep[i] = *r; }
         }
@@ -999,6 +1045,9 @@ impl Game {
                 self.player.cam = bp - vec2(VIEW_W, VIEW_H) / 2.0;
             }
         }
+        // cuaca di-snap dari biome posisi tersimpan (bukan desa):
+        // save mangrove badai tidak mulai sebagai hujan desa
+        self.snap_weather();
         self.combat.banner = format!(
             "Lanjut! Lv{} - Seed {} - autosave aktif", d.level, d.seed);
         self.combat.banner_timer = 3.2;
@@ -1129,6 +1178,7 @@ impl Game {
         self.player.follower_vel = vec2(0.0, 0.0);
         self.player.trail.clear();
         self.player.cam = pos - vec2(VIEW_W, VIEW_H) / 2.0;
+        self.snap_weather(); // cuaca biome tujuan, bukan asal
         self.entities.world.clear_projs();
         self.companion.volley = 0;
         self.progress.fish_state = FishState::Idle;
@@ -1741,6 +1791,10 @@ impl Game {
             self.companion.dash_t = 0.0;
             self.guard.dash_ghosts.clear();
             self.progress.fish_state = FishState::Idle;
+            // kedua situs respawn memindah hero_pos ke spawn
+            // sebelum cleanup ini: cuaca kampus, bukan biome
+            // tempat mati (interior sudah dibersihkan di atas)
+            self.snap_weather();
     }
     fn hurt_npc(&mut self, idx: usize, dmg: i32, dir: Vec2, by_player: bool) {
         if idx >= self.world.villagers.len() { return; }
@@ -1991,7 +2045,7 @@ impl Game {
             return;
         }
         if self.progress.state == State::Title {
-            self.update_ambient(&fr); // tema judul + ambient bed
+            self.update_ambient(&fr, false); // tema judul + ambient bed
             // strip log crash (game-ui-ux): persisten tiap boot sampai
             // user menghapusnya sendiri; target ketuk setinggi strip
             // penuh di tepi bawah, teks kontras tinggi + label hapus
@@ -2325,7 +2379,7 @@ impl Game {
                     }
                 }
             }
-            self.update_ambient(&fr);
+            self.update_ambient(&fr, false);
             self.draw(&fr);
             if self.settings.map_open { self.draw_map(&fr); }
             next_frame().await;
@@ -2394,7 +2448,7 @@ impl Game {
                     self.play_sfx(SND_BLIP, 0.6);
                 }
             }
-            self.update_ambient(&fr);
+            self.update_ambient(&fr, false);
             self.draw(&fr);
             if self.settings.shop_open { self.draw_shop(&fr); }
             next_frame().await;
@@ -2434,7 +2488,7 @@ impl Game {
                 self.combat.atk_gate = true;
                 self.player.joy_id = None;
             }
-            self.update_ambient(&fr);
+            self.update_ambient(&fr, false);
             self.draw(&fr);
             if self.settings.social_open.is_some() {
                 self.draw_social(&fr);
@@ -2514,7 +2568,7 @@ impl Game {
                 self.combat.atk_gate = true;
                 self.player.joy_id = None;
             }
-            self.update_ambient(&fr);
+            self.update_ambient(&fr, false);
             self.draw(&fr);
             if self.settings.settings_open {
                 self.draw_settings(&fr);
@@ -2607,7 +2661,7 @@ impl Game {
                 self.combat.atk_gate = true;
                 self.player.joy_id = None;
             }
-            self.update_ambient(&fr);
+            self.update_ambient(&fr, false);
             self.draw(&fr);
             if self.settings.bag_open {
                 self.draw_bag(&fr);
@@ -2683,7 +2737,7 @@ impl Game {
                 self.combat.atk_gate = true;
                 self.player.joy_id = None;
             }
-            self.update_ambient(&fr);
+            self.update_ambient(&fr, false);
             self.draw(&fr);
             if self.settings.sound_open { self.draw_sound(&fr); }
             next_frame().await;
@@ -2694,7 +2748,7 @@ impl Game {
                 self.settings.help_open = false;
                 self.combat.atk_gate = true;
             }
-            self.update_ambient(&fr);
+            self.update_ambient(&fr, false);
             self.draw(&fr);
             if self.settings.help_open { self.draw_controls(&fr); }
             next_frame().await;
@@ -2823,6 +2877,35 @@ impl Game {
                     .unwrap_or(std::cmp::Ordering::Equal))
                 .map(|(i, _)| i)
         };
+        // cache loot titik minat belum diambil dalam jangkauan
+        // konteks (luar ruangan, tidak di perahu): peti kemah/
+        // kuil/clearing, sekali ambil per save
+        let near_loot = if self.world.interior.is_some()
+            || self.progress.state != State::Play
+            || self.world.boat.aboard { None } else {
+            let lp = self.player.hero_pos[self.player.leader];
+            let ly = ground_y(lp);
+            with_world(|w| w.interest.iter().copied()
+                .filter(|&(_, _, kind)| poi_has_loot(kind))
+                .map(|(ix, iy, kind)| {
+                    let (ox, oz) = poi_chest_offset(kind);
+                    let c = vec2((ix as f32 + 0.5 + ox) * T,
+                                 (iy as f32 + 0.5 + oz) * T);
+                    // tinggi tile peti (sama dengan render)
+                    let ch = w.height_at(
+                        (ix as f32 + 0.5 + ox).floor() as i32,
+                        (iy as f32 + 0.5 + oz).floor() as i32);
+                    ((c - lp).length(), (ix, iy, kind), ch)
+                })
+                .filter(|(d, (ix, iy, _), ch)| *d < 76.0
+                    // tidak menembus tebing: beda tinggi tanah
+                    // pemimpin vs tile peti maks 1 m
+                    && (ly - ch).abs() <= 1.0
+                    && !self.progress.loot_claimed.contains(&(*ix, *iy)))
+                .min_by(|a, b| a.0.partial_cmp(&b.0)
+                    .unwrap_or(std::cmp::Ordering::Equal))
+                .map(|(_, v, _)| v))
+        };
         // Tas (bukan Senjata): ganti senjata hanya dari Tas;
         // konteks kosong = tombol disembunyikan (Gali hanya
         // bila pacul/sekop terpasang, revisi user)
@@ -2851,6 +2934,7 @@ impl Game {
         else if near_npc.is_some() { labels[1] = "Bicara"; }
         else if near_villager.is_some() { labels[1] = "Sapa"; }
         else if near_door.is_some() { labels[1] = "Masuk"; }
+        else if near_loot.is_some() { labels[1] = "Buka Peti"; }
         else if near_water { labels[1] = "Pancing"; }
         else if dig_visible(self.progress.tool_equipped) {
             labels[1] = "Gali";
@@ -3006,13 +3090,61 @@ impl Game {
             joy_r, labels, top_btns, held, pressed, joy,
             advance, tap_pos, taps, near_door, parry_edge, near_npc,
             near_villager, near_resident, near_water, near_boat,
-            boat_landing }
+            boat_landing, near_loot }
     }
 
     // lapisan ambient per tempat/waktu + ducking dialog/toko/peta
     // (audio-design: bus ambience di bawah SFX, duck saat bicara).
     // Target dihitung 4x/detik, volume digeser halus tiap frame.
-    fn update_ambient(&mut self, fr: &Frame) {
+    // advance = jam dunia maju frame ini (Play, dt>0);
+    // pause/dialog/judul: penghalusan cuaca + guntur ditahan
+    fn update_ambient(&mut self, fr: &Frame, advance: bool) {
+        // cuaca: target murni seed+jam+biome pemimpin,
+        // dihaluskan tau 8 dtk (batas biome tidak melompat).
+        // Interior berteduh (hujan tidak digambar, suara
+        // teredam rain_gain) tapi jadwal tetap jalan dengan
+        // bobot netral desa, supaya hujan reda di luar juga
+        // reda sayupnya di dalam; keluar mengejar biome asli.
+        if advance {
+            let leader = self.player.hero_pos[self.player.leader];
+            let bi = if self.world.interior.is_some() {
+                BI_DESA as usize
+            } else {
+                biome((leader.x / T) as i32,
+                      (leader.y / T) as i32)
+            };
+            let target = weather_target(self.world.seed,
+                                        self.world.clock, bi);
+            self.settings.weather_i = weather_smooth(
+                self.settings.weather_i, target, fr.raw_dt);
+        }
+        // petir badai: kilat visual di render, guntur menyusul
+        // jeda deterministik; interior teredam, judul senyap
+        let flash = if advance {
+            lightning_flash(self.world.seed,
+                self.world.clock, self.settings.weather_i)
+        } else { 0.0 };
+        if flash > 0.0 {
+            let id = lightning_id(self.world.clock);
+            if id != self.settings.strike_seen {
+                self.settings.strike_seen = id;
+                // guntur tertunda tidak ditimpa jeda lebih
+                // panjang: yang paling awal bunyi duluan
+                let delay = thunder_delay(self.world.seed, id);
+                self.settings.thunder_t =
+                    if self.settings.thunder_t <= 0.0 { delay }
+                    else { self.settings.thunder_t.min(delay) };
+            }
+        }
+        if advance && self.settings.thunder_t > 0.0 {
+            self.settings.thunder_t -= fr.raw_dt;
+            if self.settings.thunder_t <= 0.0
+                && self.progress.state != State::Title {
+                let vol = if self.world.interior.is_some() {
+                    0.32 } else { 0.85 };
+                self.play_sfx(SND_THUNDER, vol);
+            }
+        }
         self.settings.amb_t -= fr.raw_dt;
         self.settings.voice_cd = (self.settings.voice_cd - fr.raw_dt).max(0.0);
         if self.settings.amb_t <= 0.0 {
@@ -3168,6 +3300,17 @@ impl Game {
             self.settings.amb_duck = duck;
             for v in t.iter_mut() { *v *= duck; }
             self.settings.amb_target = t;
+            // lapisan hujan sintesis: ducking sama, interior
+            // teredam; hujan menenggelamkan burung/pasar halus
+            self.settings.rain_target = rain_gain(
+                self.settings.weather_i,
+                self.world.interior.is_some()) * duck;
+            let wet = rain_amount(self.settings.weather_i);
+            if wet > 0.0 {
+                t[0] *= 1.0 - wet * 0.7; // burung siang
+                t[4] *= 1.0 - wet * 0.6; // jangkrik malam
+                self.settings.amb_target = t;
+            }
         }
         // crossfade tema: slider musik x ducking terpisah dari
         // level crossfade (bus duck tidak menimpa slider pemain).
@@ -3227,6 +3370,23 @@ impl Game {
                 self.settings.amb_applied[k] = applied;
                 if let Some(Some(layer)) =
                     self.settings.sounds.get(SND_AMB_DAY + k) {
+                    set_sound_volume(layer, applied);
+                }
+            }
+        }
+        // lapisan hujan: crossfade 1,6/dtk seperti ambient,
+        // bus musik (mute/slider berlaku, ducking di target)
+        {
+            let cur = self.settings.rain_vol;
+            let tgt = self.settings.rain_target;
+            let next = cur + (tgt - cur)
+                * (1.0 - (-fr.raw_dt * 1.6).exp());
+            self.settings.rain_vol = next;
+            let applied = next * music_gain;
+            if (applied - self.settings.rain_applied).abs() > 0.001 {
+                self.settings.rain_applied = applied;
+                if let Some(Some(layer)) =
+                    self.settings.sounds.get(SND_AMB_RAIN) {
                     set_sound_volume(layer, applied);
                 }
             }
@@ -3331,8 +3491,13 @@ impl Game {
                     let pick = cand[rand::gen_range(
                         0usize, cand.len().min(6))];
                     self.settings.animal_last = pick.0 as i32;
-                    let vol = [0.50f32, 0.48, 0.52, 0.42, 0.55,
+                    let mut vol = [0.50f32, 0.48, 0.52, 0.42, 0.55,
                                0.46, 0.40, 0.44][pick.0];
+                    // burung/camar (6/7) tenggelam suara hujan
+                    if pick.0 >= 6 {
+                        vol *= 1.0 - rain_amount(
+                            self.settings.weather_i) * 0.7;
+                    }
                     play_sfx_at(&self.settings.sounds,
                         SND_ANIMAL + pick.0,
                         vol * self.bus_level(BUS_MUSIC), pick.1);
@@ -3355,7 +3520,8 @@ impl Game {
         self.progress.talk_npc = idx_clamp(self.progress.talk_npc, 3);
         self.progress.tool_equipped =
             idx_clamp(self.progress.tool_equipped, 3);
-        self.update_ambient(fr);
+        self.update_ambient(fr, weather_advances(
+            self.progress.state == State::Play, fr.dt));
         let was_play = self.progress.state == State::Play;
         if self.progress.state == State::Talk {
             let total = if self.progress.talk_text.is_empty() {
@@ -5950,6 +6116,51 @@ impl Game {
                     self.progress.state = State::Talk;
                     self.player.vel = vec2(0.0, 0.0);
                     self.play_sfx(SND_BLIP, 0.8);
+                } else if let Some((ix, iy, kind)) = fr.near_loot {
+                    // buka cache POI sekali ambil: tandai dulu,
+                    // beri isi deterministik (cap ekonomi di
+                    // poi_loot), autosave langsung supaya relog/
+                    // crash tidak bisa mengambil dua kali
+                    let claimed =
+                        self.progress.loot_claimed.contains(&(ix, iy));
+                    match poi_claim(self.progress.koin, claimed,
+                            poi_loot(self.world.seed, ix, iy, kind)) {
+                        None if !claimed => {
+                            // koin tidak muat utuh: peti tidak
+                            // terkonsumsi, belanja dulu
+                            self.combat.banner =
+                                "Kantong koin hampir penuh. Belanja dulu di warung.".into();
+                            self.combat.banner_timer = 2.0;
+                        }
+                        None => {}
+                        Some((koin, bahan)) => {
+                            self.progress.loot_claimed.push((ix, iy));
+                            self.progress.koin += koin;
+                            self.progress.bahan += bahan;
+                            self.play_sfx(SND_CATCH, 0.9);
+                            self.popup(format!(
+                                "Peti: +{koin} koin +{bahan} bahan"));
+                            self.combat.banner = format!(
+                                "Cache {} dibuka: +{koin} koin, +{bahan} bahan. Sekali ambil.",
+                                match kind {
+                                    IP_KUIL => "kuil",
+                                    IP_KEMAH => "kemah",
+                                    _ => "clearing",
+                                });
+                            self.combat.banner_timer = 2.6;
+                            let (ox, oz) = poi_chest_offset(kind);
+                            let c = vec2((ix as f32 + 0.5 + ox) * T,
+                                         (iy as f32 + 0.5 + oz) * T);
+                            for i in 0..12 {
+                                let a = i as f32 * 0.52;
+                                self.entities.world.spawn_particle(c,
+                                    vec2(a.cos(), a.sin()) * 60.0
+                                        - vec2(0.0, 80.0),
+                                    0.5, Color::new(1.0, 0.85, 0.35, 1.0));
+                            }
+                            self.autosave();
+                        }
+                    }
                 } else if fr.near_water {
                     // lempar kail ke tile air terdekat
                     let (cx, cy) = ((self.player.hero_pos[self.player.leader].x / T).floor() as i32,
@@ -5989,10 +6200,15 @@ impl Game {
                     if !solid(tx, ty) && !is_path(tx, ty) && !self.world.edits.contains(&(tx, ty)) {
                         dig_insert(&mut self.world.edits, (tx, ty), self.player.hero_pos[self.player.leader]);
                         self.play_sfx(SND_HIT, 0.35);
-                        for i in 0..6 {
-                            self.entities.world.spawn_particle(vec2(tx as f32 * T + 16.0, ty as f32 * T + 16.0),
-                                vec2((i as f32 - 2.5) * 36.0, -70.0 - i as f32 * 12.0),
-                                0.45, Color::new(0.55, 0.38, 0.22, 1.0));
+                        // semburan debu gali (game-feel tier
+                        // kecil): radial tanah kering/basah,
+                        // parameter murni dig_dust (dites)
+                        for i in 0..DIG_DUST_COUNT {
+                            let (vel, life, color) = dig_dust(i);
+                            self.entities.world.spawn_particle(
+                                vec2(tx as f32 * T + 16.0,
+                                     ty as f32 * T + 16.0),
+                                vel, life, color);
                         }
                     }
                 }
@@ -6360,13 +6576,15 @@ impl Game {
         let hud_clock = {
             let hour = clock_hour(self.world.clock);
             let (_, rep) = self.rep_near();
-            let key = ((hour * 60.0) as i32, rep, (fr.s * 1000.0) as i32);
+            let wx = weather_of(self.settings.weather_i);
+            let key = ((hour * 60.0) as i32, rep,
+                       (fr.s * 1000.0) as i32, wx as u8);
             if self.settings.clock_cache.as_ref()
                 .map_or(true, |c| c.0 != key) {
-                let line = format!("{:02.0}:{:02.0} {} - {}",
+                let line = format!("{:02.0}:{:02.0} {} {} - {}",
                     hour.floor(), (hour.fract() * 60.0).floor(),
                     phase_label(phase_of(self.world.clock)),
-                    rep_label(rep));
+                    wx.label(), rep_label(rep));
                 let lw = measure_text(&line, None,
                     (15.0 * fr.s) as u16, 1.0).width;
                 self.settings.clock_cache = Some((key, line, lw));

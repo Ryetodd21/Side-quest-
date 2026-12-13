@@ -485,10 +485,19 @@ pub(crate) fn draw_hero(atlas: &SpriteAtlas, kind: usize, cx: f32, feet_y: f32, 
         } else { POSE_IDLE };
     let spr_w = (40.0 + flare * 0.55) * s * (1.0 - squash * 0.35);
     let spr_h = 54.5 * s * (1.0 + squash);
-    draw_sprite(atlas, hero_frame(kind, back, pose),
-        cx + (lean2 * 0.35 + sway_x + head_x * 0.35 + hside * he * 4.0) * s,
-        feet_y - (bob * 0.45 + head_bob * 0.3) * s, spr_w, spr_h, flip < 0.0, WHITE,
-        lean2 * 0.004 + twist * 0.002);
+    // judul/splash: idle depan grid dense 96x128 (Codixel);
+    // pose lain tetap frame gameplay 48x64
+    let (dcx, dfy) = (cx + (lean2 * 0.35 + sway_x + head_x * 0.35
+                            + hside * he * 4.0) * s,
+                      feet_y - (bob * 0.45 + head_bob * 0.3) * s);
+    if pose == POSE_IDLE && !back {
+        draw_title_sprite(atlas, kind, dcx, dfy, spr_w, spr_h,
+                          flip < 0.0, lean2 * 0.004 + twist * 0.002);
+    } else {
+        draw_sprite(atlas, hero_frame(kind, back, pose),
+            dcx, dfy, spr_w, spr_h, flip < 0.0, WHITE,
+            lean2 * 0.004 + twist * 0.002);
+    }
     // jangkar tangan/bahu untuk overlay senjata + tameng prosedural
     let sh_tilt = walk.sin() * 1.8 * sp * (1.0 - env);
     let sh_r = (7.0 + twist, 27.0 + bob - sh_tilt);
