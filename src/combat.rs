@@ -660,6 +660,8 @@ pub(crate) fn spear_dash_hits(old: Vec2, new: Vec2, dir: Vec2,
 // (cooldown tetap), tidak disimpan di save.
 pub(crate) const BOW_DRAW_FULL: f32 = 0.55;
 pub(crate) const BOW_GAP: f32 = 1.0;
+pub(crate) const BOW_AIM_RANGE: f32 = 620.0;
+pub(crate) const BOW_AIM_DOT: f32 = -0.5;
 pub(crate) const BOW_RAGE_GAP: f32 = 0.6;
 pub(crate) const BOW_COMBO_WINDOW: f32 = 2.4; // > jeda+tarik penuh
 pub(crate) const BOW_FIRE_TIME: f32 = 6.0;
@@ -734,6 +736,10 @@ pub(crate) fn bow_arrow_damage(step: u8, i: u8, draw_t: f32,
                                bonus: i32, fire: bool) -> i32 {
     let base = bow_damage(draw_t);
     if i == bow_main_arrow(step) {
+        // bonus level/upgrade/counter hanya pada tarikan
+        // cukup (>=0,35): tap tetap lemah di level tinggi,
+        // menarik tali adalah identitas DPS panah
+        let bonus = if draw_t >= 0.35 { bonus } else { 0 };
         let total = base + bow_step_data(step).dmg_bonus + bonus;
         if fire { total * 2 } else { total }
     } else { base }
@@ -1099,4 +1105,14 @@ pub(crate) fn npc_combat_step(state: u8, timer: f32, dt: f32,
 // 26-30 m (bukan hilang mendadak saat mendekat/menjauh).
 pub(crate) fn animal_fade(dist_m: f32) -> f32 {
     ((30.0 - dist_m) / 4.0).clamp(0.0, 1.0)
+}
+
+// gerbang Rage per senjata: hanya tombak (1) dan panah (2)
+pub(crate) fn rage_weapon_ok(weapon: usize) -> bool {
+    weapon == 1 || weapon == 2
+}
+// keputusan cap anti-dobel penetrasi: indeks tulis berikut
+// atau None bila cap 32 tercapai (panah berhenti)
+pub(crate) fn pierce_cap_index(hits_done: usize) -> Option<usize> {
+    if hits_done < 32 { Some(hits_done) } else { None }
 }

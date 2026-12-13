@@ -2435,7 +2435,7 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
             }
         }
         2 => { // busur vertikal + tali + anak panah saat menarik
-            let pull = (bow_draw / 0.55).clamp(0.0, 1.0) * 0.34;
+            let pull = (bow_draw / BOW_DRAW_FULL).clamp(0.0, 1.0) * 0.34;
             let c = hand + vec3(d.x * 0.30, 0.05, d.y * 0.30);
             let mut prev: Option<Vec3> = None;
             let mut ends = [Vec3::ZERO; 2];
@@ -2490,13 +2490,14 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
                                 0.13, TX_ACCENT_MAROON,
                                 Color::new(2.2, 1.1, 0.35, 1.0));
                     }
-                    cube_at(bt, nock + vec3(0.0, 0.09, 0.0), 0.11,
-                            TX_ACCENT_MAROON,
-                            Color::new(1.7, 0.45, 0.45, 1.0));
-                    cube_at(bt, nock - vec3(0.0, 0.09, 0.0), 0.11,
-                            TX_WALL_WHITE,
-                            Color::new(1.9, 1.9, 1.9, 1.0));
                 }
+                // fletching sekali di nock, bukan per panah kipas
+                cube_at(bt, nock + vec3(0.0, 0.09, 0.0), 0.11,
+                        TX_ACCENT_MAROON,
+                        Color::new(1.7, 0.45, 0.45, 1.0));
+                cube_at(bt, nock - vec3(0.0, 0.09, 0.0), 0.11,
+                        TX_WALL_WHITE,
+                        Color::new(1.9, 1.9, 1.9, 1.0));
             }
         }
         _ => { // tongkat + orb sihir berdenyut di ujung
@@ -4486,7 +4487,8 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                             .get_or_default(e).slow_t)),
                 g.player.hero_pos[f] - vec2(0.0, 14.0), dir,
                 bow_speed(g.guard.bow_draw_t)
-                    * bow_step_data(step0).speed_mult, 620.0, -0.5)
+                    * bow_step_data(step0).speed_mult,
+                    BOW_AIM_RANGE, BOW_AIM_DOT)
         } else { dir };
         weapon3d(&mut bt, g.player.hero_pos[f], wdir, weapon, atk,
                  skill, guard,
@@ -5279,9 +5281,10 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                             .get_or_default(e).slow_t)),
                 lpos - vec2(0.0, 14.0), ldir,
                 bow_speed(g.guard.bow_draw_t)
-                    * bow_step_data(step0).speed_mult, 620.0, -0.5);
+                    * bow_step_data(step0).speed_mult,
+                    BOW_AIM_RANGE, BOW_AIM_DOT);
             let ldir = aim;
-            let f = (g.guard.bow_draw_t / 0.55).clamp(0.0, 1.0);
+            let f = (g.guard.bow_draw_t / BOW_DRAW_FULL).clamp(0.0, 1.0);
             let ay = 1.10 + g.player.jump_z[leader];
             let from = vec3(lpos.x / T + ldir.x * 0.8, ay,
                             lpos.y / T + ldir.y * 0.8);
@@ -5296,25 +5299,40 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                                       g.progress.level);
             let bst = bow_step_data(step);
             let base_ang = ldir.y.atan2(ldir.x);
+            // warna ambang: redup <0,35, tier >=0,35, putih penuh
             let acol = if g.guard.bow_fire_t > 0.0 {
                 Color::new(2.1, 1.0, 0.40, 0.9)
-            } else {
+            } else if g.guard.bow_draw_t >= BOW_DRAW_FULL {
+                Color::new(2.0, 2.0, 2.0, 0.95)
+            } else if g.guard.bow_draw_t >= 0.35 {
                 Color::new(bst.col.0 * 1.8, bst.col.1 * 1.8,
                            bst.col.2 * 1.8, 0.9)
+            } else {
+                Color::new(bst.col.0 * 0.9, bst.col.1 * 0.9,
+                           bst.col.2 * 0.9, 0.7)
             };
             for i in 0..bst.arrows {
                 let a = base_ang + bow_arrow_angle(step, i);
                 let ad = vec2(a.cos(), a.sin());
+                // garis terpotong dinding seperti panah asli
+                let len_u = (2.5 + 4.5 * f) * T;
+                let from_u = lpos + ad * 25.0;
+                let end_u = match proj_wall_t(from_u,
+                                              lpos + ad * len_u) {
+                    Some(wt) => from_u + ad * (len_u - 25.0) * wt,
+                    None => lpos + ad * len_u,
+                };
                 beam_cubes(&mut bt,
-                    vec3(lpos.x / T + ad.x * 0.8, ay,
-                         lpos.y / T + ad.y * 0.8),
-                    vec3(lpos.x / T + ad.x * (2.5 + 4.5 * f), ay,
-                         lpos.y / T + ad.y * (2.5 + 4.5 * f)),
+                    vec3(from_u.x / T, ay, from_u.y / T),
+                    vec3(end_u.x / T, ay, end_u.y / T),
                     0.04, TX_WALL_WHITE, acol);
             }
-            ring_cubes(&mut bt, lpos + ldir * (80.0 + 140.0 * f),
-                       0.35, 0.30, 0.07, TX_ACCENT_MAROON,
-                       Color::new(2.0, 1.7, 0.6, 1.0));
+            if proj_wall_t(lpos, lpos + ldir * (80.0 + 140.0 * f))
+                .is_none() {
+                ring_cubes(&mut bt, lpos + ldir * (80.0 + 140.0 * f),
+                           0.35, 0.30, 0.07, TX_ACCENT_MAROON,
+                           Color::new(2.0, 1.7, 0.6, 1.0));
+            }
         }
         if g.progress.state == State::Play
             && (g.guard.parry_t > 0.0 || g.guard.blocking) {
@@ -5371,6 +5389,15 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                 ring_cubes(&mut bt, lpos, 1.45, 0.72, 0.06,
                            TX_ACCENT_TEAL,
                            Color::new(1.3, 0.9, 1.9, 0.85));
+            }
+            if g.guard.bow_fire_t > 0.0 {
+                // aura Api: cincin oranye selama buff aktif
+                ring_cubes(&mut bt, lpos, 0.18, 1.05, 0.10,
+                           TX_ACCENT_MAROON,
+                           Color::new(2.2, 1.05, 0.35, 0.9));
+                ring_cubes(&mut bt, lpos, 0.95, 0.85, 0.07,
+                           TX_ACCENT_MAROON,
+                           Color::new(2.2, 1.45, 0.55, 0.85));
             }
             if g.guard.rage_t > 0.0 {
                 // aura Rage: cincin api tanah + lidah api
@@ -5841,7 +5868,7 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
         let ldir = g.player.hero_dir[leader];
         bt.y_off = ground_y(lpos);
         if g.guard.bow_draw_t > 0.0 {
-            let f = (g.guard.bow_draw_t / 0.55).clamp(0.0, 1.0);
+            let f = (g.guard.bow_draw_t / BOW_DRAW_FULL).clamp(0.0, 1.0);
             let step = combo_step_for(g.guard.combo_step,
                                       g.guard.combo_t,
                                       g.progress.level);

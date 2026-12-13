@@ -4811,6 +4811,9 @@ fn panah_combo_api_rage_spek_user() {
     assert_eq!(bow_arrow_damage(0, 0, BOW_DRAW_FULL, 3, false), 5);
     assert_eq!(bow_arrow_damage(0, 0, BOW_DRAW_FULL, 3, true), 10);
     assert_eq!(bow_arrow_damage(0, 0, 0.0, 0, true), 2, "tap api 2x1");
+    assert_eq!(bow_arrow_damage(0, 0, 0.0, 7, false), 1,
+               "tap tanpa bonus level: tarik untuk DPS");
+    assert_eq!(bow_arrow_damage(0, 0, 0.35, 7, false), 9);
     assert_eq!(bow_arrow_damage(8, 0, BOW_DRAW_FULL, 7, true), 2,
                "panah samping tidak ikut 2x/bonus");
     assert_eq!(bow_arrow_damage(8, 2, BOW_DRAW_FULL, 7, true),
@@ -4830,6 +4833,11 @@ fn panah_combo_api_rage_spek_user() {
                                        0.0, 0.0, false);
     assert!(cast(2, 2) && !cast(1, 2) && !cast(0, 2) && !cast(3, 2));
     assert!(cast(1, 1) && cast(2, 2) && !cast(0, 1) && !cast(3, 2));
+    assert!(rage_weapon_ok(1) && rage_weapon_ok(2)
+            && !rage_weapon_ok(0) && !rage_weapon_ok(3));
+    assert_eq!(pierce_cap_index(31), Some(31));
+    assert_eq!(pierce_cap_index(32), None);
+    assert_eq!(pierce_cap_index(33), None);
     // chip panah menyebut unlock berikut / maks
     assert!(weapon_combo_chip_label(2, 1).contains("Lv5"));
     assert!(weapon_combo_chip_label(2, 30).contains("maks"));

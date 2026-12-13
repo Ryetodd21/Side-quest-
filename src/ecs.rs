@@ -69,6 +69,7 @@ pub(crate) struct Feedback {
     pub(crate) slow_t: f32, // sisa slow sihir (refresh, tanpa stack)
     pub(crate) burn_t: f32, // sisa burn panah api (refresh, tanpa stack)
     pub(crate) burn_acc: f32, // akumulasi menuju tick burn berikut
+    pub(crate) volley_hit: u32, // volley kipas terakhir yang mengenai (anti shotgun)
 }
 // power: 0 biasa, 1 tembakan skill, 2 counter hasil parry (jejak + hit-stop),
 // 3 ludah monster, 4 panah api (jejak api + burn), 5 panah combo tier
@@ -80,6 +81,8 @@ pub(crate) struct Shot {
     pub(crate) burn: bool, // kena = burn DoT (panah api)
     pub(crate) hit: [u64; 32], // id target sudah kena (anti dobel; 32 menutup kerumunan segaris realistis)
     pub(crate) hit_n: u8,
+    pub(crate) volley: u32, // id tembakan kipas (satu target sekali per volley)
+    pub(crate) tier: u8, // langkah combo+1 untuk warna jejak; 0 bukan panah combo
 }
 
 // Storage kolom satu tipe komponen: ids[i] pemilik data[i].
@@ -215,7 +218,7 @@ impl World {
         self.monster.insert(e, Monster { kind, lvl, elite });
         self.feedback.insert(e, Feedback { flash: 0.0, cue_done: false,
             cue_mark_t: 0.0, warn_cd: 0.0, slow_t: 0.0,
-            burn_t: 0.0, burn_acc: 0.0 });
+            burn_t: 0.0, burn_acc: 0.0, volley_hit: 0 });
         e
     }
     pub(crate) fn spawn_proj(&mut self, pos: Vec2, vel: Vec2, dmg: i32,
@@ -225,15 +228,19 @@ impl World {
         self.vel.insert(e, Velocity(vel));
         self.life.insert(e, Life(life));
         self.shot.insert(e, Shot { dmg, magic, ally, power,
-            pierce: 0, burn: false, hit: [0; 32], hit_n: 0 });
+            pierce: 0, burn: false, hit: [0; 32], hit_n: 0, volley: 0, tier: 0 });
         e
     }
     // proyektil panah combo/api: penetrasi + burn + power jejak
     pub(crate) fn spawn_arrow(&mut self, pos: Vec2, vel: Vec2,
                               dmg: i32, life: f32, power: u8,
-                              pierce: i32, burn: bool) -> Entity {
+                              pierce: i32, burn: bool,
+                              volley: u32, tier: u8) -> Entity {
         let e = self.spawn_proj(pos, vel, dmg, false, life, false, power);
-        self.shot.with_mut(e, |sh| { sh.pierce = pierce; sh.burn = burn; });
+        self.shot.with_mut(e, |sh| {
+            sh.pierce = pierce; sh.burn = burn;
+            sh.volley = volley; sh.tier = tier;
+        });
         e
     }
     pub(crate) fn spawn_particle(&mut self, pos: Vec2, vel: Vec2, life: f32,
