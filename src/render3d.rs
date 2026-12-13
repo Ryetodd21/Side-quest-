@@ -2461,7 +2461,7 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
             let nock = c - vec3(d.x * (0.10 + pull), 0.0, d.y * (0.10 + pull));
             beam_cubes(bt, ends[0], nock, 0.035, TX_WALL_WHITE, WHITE);
             beam_cubes(bt, nock, ends[1], 0.035, TX_WALL_WHITE, WHITE);
-            if bow_draw > 0.0 || atk >= 0.0 {
+            if bow_draw > 0.0 {
                 // kipas panah terpasang = jumlah/sudut langkah
                 // combo berikut (tabel sama dengan hitbox);
                 // Api = poros oranye berapi, tembus = ujung
@@ -5243,7 +5243,23 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
             }
         }
         if g.guard.bow_draw_t > 0.0 {
-            // garis bidik tarikan panah: makin penuh makin jauh/terang
+            // garis bidik = arah auto-aim yang sama dengan saat
+            // lepas (musuh terkunci), bukan sekadar arah hadap
+            let step0 = combo_step_for(g.guard.combo_step,
+                                       g.guard.combo_t,
+                                       g.progress.level);
+            let aim = auto_aim_direction(
+                join3(&g.entities.world.ai, &g.entities.world.pos,
+                      &g.entities.world.vel)
+                    .filter(|(e, _, _, _)| g.entities.world
+                        .health.get_or_default(*e).hp > 0)
+                    .map(|(e, _, p, v)| (p.0, v.0,
+                        g.entities.world.feedback
+                            .get_or_default(e).slow_t)),
+                lpos - vec2(0.0, 14.0), ldir,
+                bow_speed(g.guard.bow_draw_t)
+                    * bow_step_data(step0).speed_mult, 620.0, -0.5);
+            let ldir = aim;
             let f = (g.guard.bow_draw_t / 0.55).clamp(0.0, 1.0);
             let from = vec3(lpos.x / T + ldir.x * 0.8, 1.10,
                             lpos.y / T + ldir.y * 0.8);
@@ -5796,6 +5812,47 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
                        0.16, TX_ACCENT_TEAL,
                        Color::new(2.1, 0.85, 0.45, 1.0));
         }
+    }
+    // garis bidik kipas + busur guard interior sama luar ruangan
+    {
+        let lpos = g.player.hero_pos[leader];
+        let ldir = g.player.hero_dir[leader];
+        bt.y_off = ground_y(lpos);
+        if g.guard.bow_draw_t > 0.0 {
+            let f = (g.guard.bow_draw_t / 0.55).clamp(0.0, 1.0);
+            let step = combo_step_for(g.guard.combo_step,
+                                      g.guard.combo_t,
+                                      g.progress.level);
+            let bst = bow_step_data(step);
+            let base_ang = ldir.y.atan2(ldir.x);
+            let acol = if g.guard.bow_fire_t > 0.0 {
+                Color::new(2.1, 1.0, 0.40, 0.9)
+            } else {
+                Color::new(bst.col.0 * 1.8, bst.col.1 * 1.8,
+                           bst.col.2 * 1.8, 0.9)
+            };
+            for i in 0..bst.arrows {
+                let a = base_ang + bow_arrow_angle(step, i);
+                let ad = vec2(a.cos(), a.sin());
+                beam_cubes(&mut bt,
+                    vec3(lpos.x / T + ad.x * 0.8, 1.10,
+                         lpos.y / T + ad.y * 0.8),
+                    vec3(lpos.x / T + ad.x * (2.5 + 4.5 * f), 1.10,
+                         lpos.y / T + ad.y * (2.5 + 4.5 * f)),
+                    0.04, TX_WALL_WHITE, acol);
+            }
+        }
+        if g.guard.parry_t > 0.0 || g.guard.blocking {
+            let (half, rad, col) = if g.guard.blocking {
+                (1.75, 46.0 / T, Color::new(1.9, 1.55, 0.75, 1.0))
+            } else {
+                (1.0, 40.0 / T, Color::new(1.1, 1.85, 2.2, 1.0))
+            };
+            arc_cubes(&mut bt, lpos, 1.02, rad,
+                      ldir.y.atan2(ldir.x), half, 0.16,
+                      TX_SHIELD, col, 16);
+        }
+        bt.y_off = 0.0;
     }
     // proyektil interior (panah/orb): kubus bercahaya sama
     // luar ruangan, supaya tembakan di dalam rumah terlihat

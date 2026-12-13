@@ -1136,6 +1136,8 @@ impl Game {
 
     fn exit_building(&mut self) {
         self.cancel_bow_draw(); // tarikan interior tidak menyeberang pintu
+        self.entities.world.clear_projs(); // proyektil lokal tidak menyeberang
+        self.companion.volley = 0;
         self.combat.slash = 0.0; self.guard.skill_t = 0.0; self.guard.counter_swing = false;
         self.guard.dash_t = 0.0; self.guard.dash_buf = 0.0;
         self.clear_spear_dash();
@@ -4066,7 +4068,9 @@ impl Game {
                 || is_key_pressed(KeyCode::B) {
                 let blocking = self.guard.block_armed
                     && (fr.held[5] || is_key_down(KeyCode::L));
-                if can_open_bag(self.combat.slash, self.guard.dash_t,
+                if can_open_bag(if self.guard.bow_draw_t > 0.0 { 0.0 }
+                                else { self.combat.slash },
+                                self.guard.dash_t,
                                 blocking, self.guard.guard_break_t, self.guard.skill_t) {
                     self.cancel_bow_draw();
                     self.settings.bag_open = true;
@@ -5100,7 +5104,7 @@ impl Game {
                         fr.dt) {
                     BowStep::Idle => self.guard.bow_draw_t = 0.0,
                     BowStep::Drawing(t) => {
-                        if t <= fr.dt * 1.5 {
+                        if self.guard.bow_draw_t <= 0.0 {
                             play_sfx(&self.settings.sounds,
                                      SND_BOW_DRAW, 0.8);
                         }
@@ -5499,12 +5503,15 @@ impl Game {
                             .contains(&tid) { continue; }
                         // catat anti dobel (cap 32: penetrasi
                         // lebih dari itu berhenti, bukan dobel)
-                        if (shot.hit_n as usize) < shot.hit.len() {
-                            let pe2 = pe;
-                            self.entities.world.shot.with_mut(pe2,
+                        if hits_done < shot.hit.len() {
+                            // indeks dari hits_done lokal, bukan
+                            // snapshot basi: 2 target baru dalam
+                            // satu frame di cap tidak panic
+                            let idx = hits_done;
+                            self.entities.world.shot.with_mut(pe,
                                 |sh| {
-                                    sh.hit[sh.hit_n as usize] = tid;
-                                    sh.hit_n += 1;
+                                    sh.hit[idx] = tid;
+                                    sh.hit_n = (idx + 1) as u8;
                                 });
                         } else if shot.pierce < 0 {
                             // cap anti-dobel tercapai: panah
@@ -7264,7 +7271,12 @@ impl Game {
                     } else if self.world.boat.aboard {
                         "Rage —".to_string()
                     } else { "Rage siap".to_string() };
-                    format!("{} | {}", terjang, rage)
+                    let mut line = format!("{} | {}", terjang, rage);
+                    if self.guard.bow_fire_t > 0.0 {
+                        line += &format!(" | Api {}d",
+                            timer_label(self.guard.bow_fire_t));
+                    }
+                    line
                 } else if self.progress.weapon == 2 {
                     let api = if self.guard.bow_fire_t > 0.0 {
                         format!("Api {}d",
@@ -7286,7 +7298,16 @@ impl Game {
                     } else { "Rage siap".to_string() };
                     format!("{} | {}", api, rage)
                 } else if self.progress.weapon == 0 {
-                    format!("{} | {}", st(0), st(1))
+                    let mut line = format!("{} | {}", st(0), st(1));
+                    if self.guard.bow_fire_t > 0.0 {
+                        line += &format!(" | Api {}d",
+                            timer_label(self.guard.bow_fire_t));
+                    }
+                    if self.guard.rage_t > 0.0 {
+                        line += &format!(" | Rage {}d",
+                            timer_label(self.guard.rage_t));
+                    }
+                    line
                 } else {
                     // senjata lain: hanya buff yang masih aktif
                     let mut parts: Vec<String> = Vec::new();

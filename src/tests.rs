@@ -1521,25 +1521,25 @@ fn proyektil_hit_terawal_musuh_sebelum_dinding() {
     let wall = proj_wall_t(from, to).expect("segmen menembus gedung");
     assert!((wall - 198.0 / 400.0).abs() < 0.001, "muka gedung x=-448: {wall}");
     // musuh di depan gedung: masuk radius di x=-402, sebelum dinding
-    let hit = proj_earliest_enemy(from, to, [(0, vec2(-476.0, -944.0))].into_iter(), Some(wall))
+    let hit = proj_all_enemies_first(from, to, [(0, vec2(-476.0, -944.0))].into_iter(), Some(wall))
         .expect("musuh sebelum dinding harus kena");
     assert_eq!(hit.0, 0);
     assert!((hit.1 - 148.0 / 400.0).abs() < 0.001 && hit.1 < wall);
     // musuh di balik gedung: dinding lebih dulu, tidak kena
-    assert_eq!(proj_earliest_enemy(from, to, [(0, vec2(-396.0, -944.0))].into_iter(),
+    assert_eq!(proj_all_enemies_first(from, to, [(0, vec2(-396.0, -944.0))].into_iter(),
         Some(wall)), None);
     // pusat musuh menempel di sisi jauh muka gedung (x=-342, muka
     // x=-352): radius hit menjorok sebelum dinding, tapi pusatnya
     // di balik dinding -- tidak boleh kena menembus gedung
-    assert_eq!(proj_earliest_enemy(from, to, [(0, vec2(-438.0, -944.0))].into_iter(),
+    assert_eq!(proj_all_enemies_first(from, to, [(0, vec2(-438.0, -944.0))].into_iter(),
         Some(wall)), None);
     // pusat menempel di sisi dekat muka gedung (x=-362): tetap kena
-    assert!(proj_earliest_enemy(from, to, [(0, vec2(-458.0, -944.0))].into_iter(),
+    assert!(proj_all_enemies_first(from, to, [(0, vec2(-458.0, -944.0))].into_iter(),
         Some(wall)).is_some());
     // dua musuh tanpa dinding: yang terawal di segmen menang,
     // bukan yang pertama di urutan spawn; indeks renggang (mayat
     // tersaring pemanggil) tetap dipetakan apa adanya
-    let hit = proj_earliest_enemy(vec2(-100.0, 640.0), vec2(300.0, 640.0),
+    let hit = proj_all_enemies_first(vec2(-100.0, 640.0), vec2(300.0, 640.0),
         [(5, vec2(80.0, 640.0)), (2, vec2(0.0, 640.0))].into_iter(),
         proj_wall_t(vec2(-100.0, 640.0), vec2(300.0, 640.0)))
         .expect("musuh terdekat di segmen harus kena");
@@ -4766,6 +4766,11 @@ fn sprite_judul_grid_dense_96x128_wajah_utuh() {
     let i = (7 * aw + 44) * 4;
     assert_eq!(bytes[i..i + 4], [37, 32, 43, 255]);
 }
+fn proj_all_enemies_first(from: Vec2, to: Vec2,
+    centers: impl Iterator<Item = (usize, Vec2)>,
+    wall_t: Option<f32>) -> Option<(usize, f32)> {
+    proj_all_enemies(from, to, centers, wall_t).into_iter().next()
+}
 #[test]
 fn panah_combo_api_rage_spek_user() {
     // jeda anti-spam: 1,0 dtk, Rage 0,6; batas tepat di bawah/atas
@@ -4841,6 +4846,8 @@ fn panah_burn_dan_penetrasi_garis() {
     }
     assert_eq!(total, 4, "burn penuh 4 tick");
     assert_eq!(burn_step(0.0, 0.0, 1.0).2, 0);
+    assert_eq!(burn_step(0.1, 0.75, 0.0), (0.1, 0.75, 0),
+               "pause dt=0 membekukan akumulator");
     // batas tick: tepat di bawah 0,8 belum, tepat 0,8 kena
     assert_eq!(burn_step(3.2, 0.0, 0.79).2, 0);
     assert_eq!(burn_step(3.2, 0.0, 0.80).2, 1);

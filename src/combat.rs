@@ -748,7 +748,8 @@ pub(crate) fn bow_pierce(step: u8, fire: bool) -> i32 {
 pub(crate) fn burn_refresh(cur: f32) -> f32 { cur.max(BURN_TIME) }
 pub(crate) fn burn_step(burn_t: f32, acc: f32, dt: f32)
     -> (f32, f32, i32) {
-    if burn_t <= 0.0 || dt <= 0.0 { return (burn_t.max(0.0), 0.0, 0); }
+    if burn_t <= 0.0 { return (0.0, 0.0, 0); }
+    if dt <= 0.0 { return (burn_t, acc, 0); } // pause membekukan
     let lived = dt.min(burn_t);
     let total = acc + lived;
     let ticks = (total / BURN_TICK).floor() as i32;
@@ -1014,26 +1015,6 @@ pub(crate) fn segment_circle_t(from: Vec2, to: Vec2, center: Vec2,
 // harus tidak melewati dinding, kalau tidak musuh kena menembus
 // rumah. Input (indeks storage Ai, pusat) supaya pemanggil bisa
 // menyaring mayat (hp<=0 frame ini) tanpa menggeser indeks.
-#[cfg(test)]
-pub(crate) fn proj_earliest_enemy(from: Vec2, to: Vec2,
-        centers: impl Iterator<Item = (usize, Vec2)>,
-        wall_t: Option<f32>) -> Option<(usize, f32)> {
-    let d = to - from;
-    let a = d.length_squared();
-    let mut best: Option<(usize, f32)> = None;
-    for (i, center) in centers {
-        if let Some(w) = wall_t {
-            let t_center = if a > 0.0 {
-                (center - from).dot(d) / a
-            } else { 0.0 };
-            if t_center > w { continue; } // pusat di balik dinding
-        }
-        if let Some(t) = segment_circle_t(from, to, center, PROJ_HIT_R) {
-            if best.map_or(true, |(_, bt)| t < bt) { best = Some((i, t)); }
-        }
-    }
-    best
-}
 pub(crate) fn auto_aim_direction(slimes: impl Iterator<Item = (Vec2, Vec2, f32)>,
                       from: Vec2, facing: Vec2, speed: f32,
                       range: f32, min_dot: f32) -> Vec2 {
