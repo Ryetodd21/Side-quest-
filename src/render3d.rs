@@ -2580,6 +2580,22 @@ pub(crate) fn wind_gust(t: f32) -> f32 {
 pub(crate) fn water_phase(t: f32, tx: i32, ty: i32) -> f32 {
     (t * 0.22 + (hash2(tx, ty) % 97) as f32 / 97.0).fract()
 }
+// ombak laut murni: posisi crest di dalam baris tile 0..1,
+// bergerak ke utara menuju pantai (ty mengecil), panjang
+// gelombang 6 m; kekuatan dari kedalaman: dangkal pecah
+// kuat, dalam hanya band lembut
+pub(crate) fn sea_crest(t: f32, ty: i32, depth: i32) -> (f32, f32) {
+    let off = 1.0 - (t * 0.18 + ty as f32 / 6.0).rem_euclid(1.0);
+    let strength = if depth < 8 { 1.0 }
+        else if depth > 40 { 0.35 }
+        else { 1.0 - (depth - 8) as f32 / 32.0 * 0.65 };
+    (off, strength)
+}
+// ombak sungai murni: posisi chevron crest di tile 0..1,
+// hanyut ke hilir +x searah garis arus lama, gelombang 4 m
+pub(crate) fn river_crest(t: f32, tx: i32) -> f32 {
+    (t * 0.30 + tx as f32 / 4.0).rem_euclid(1.0)
+}
 // posisi daun jatuh murni: siklus turun dari kanopi, drift
 // angin + goyang; k 0..1 = progres siklus
 pub(crate) fn leaf_fall(k: f32, seed: u32, gust: f32) -> (f32, f32, f32) {
@@ -3070,6 +3086,103 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                         }
                     }
                     TK_WATER => {
+                        // ombak permukaan (bukan partikel: tidak
+                        // makan cap 420, gerbang hash membatasi
+                        // quad): laut crest band menuju pantai,
+                        // sungai chevron hanyut ke hilir, danau
+                        // strip riak lambat. Deterministik hash+
+                        // waktu, tanpa flicker platform.
+                        let biome = w.biome_at(tx, ty) as u8;
+                        if crate::pcg::is_sea(w.seed, tx, ty) {
+                            if h % 2 == 0 {
+                                let depth = ty
+                                    - crate::pcg::sea_coast_y(w.seed, tx);
+                                let (off, strength) =
+                                    sea_crest(t, ty, depth);
+                                // crest patah-patah: segmen 2 tile
+                                // nyala 1 tile jeda, ikut kolom
+                                if tx.rem_euclid(3) < 2 {
+                                    let cz = ty as f32 + off;
+                                    let lift = -0.13 + strength * 0.06;
+                                    // malam: kilau bulan perak-biru
+                                    let tint = if night > 0.4 {
+                                        Color::new(1.5, 1.7, 2.2,
+                                            0.30 + strength * 0.45)
+                                    } else {
+                                        Color::new(1.7, 2.0, 2.1,
+                                            0.22 + strength * 0.55)
+                                    };
+                                    b.quad([vec3(tx as f32, lift, cz),
+                                            vec3(tx as f32 + 1.0, lift, cz),
+                                            vec3(tx as f32 + 1.0, lift,
+                                                 cz + 0.16 + strength * 0.10),
+                                            vec3(tx as f32, lift,
+                                                 cz + 0.16 + strength * 0.10)],
+                                           TX_WALL_WHITE, tint);
+                                }
+                                // shore break: buih ekstra dangkal
+                                if depth < 3 && h % 3 == 0 {
+                                    let fz = ty as f32 + off * 0.5;
+                                    b.quad([vec3(tx as f32, -0.11, fz),
+                                            vec3(tx as f32 + 1.0, -0.11, fz),
+                                            vec3(tx as f32 + 1.0, -0.11,
+                                                 fz + 0.30),
+                                            vec3(tx as f32, -0.11,
+                                                 fz + 0.30)],
+                                           TX_WALL_WHITE,
+                                           Color::new(1.8, 2.0, 2.1, 0.55));
+                                }
+                            }
+                        } else if biome == crate::pcg::BI_SUNGAI {
+                            // chevron crest hanyut ke hilir +x
+                            if h % 3 == 0 {
+                                let cx = tx as f32 + river_crest(t, tx);
+                                let cz = ty as f32 + 0.5;
+                                for side in [-1.0f32, 1.0] {
+                                    b.quad([
+                                        vec3(cx, -0.13, cz),
+                                        vec3(cx - 0.38, -0.13,
+                                             cz + side * 0.34),
+                                        vec3(cx - 0.48, -0.13,
+                                             cz + side * 0.34),
+                                        vec3(cx - 0.10, -0.13, cz)],
+                                        TX_WALL_WHITE,
+                                        Color::new(1.6, 1.95, 2.05, 0.70));
+                                }
+                                n += 1;
+                            }
+                            // buih tepi utara sungai (selatan
+                            // sudah di bawah): arus menabrak bank
+                            if w.tile(tx, ty - 1) != TK_WATER {
+                                let foam = ((t * 1.9 + tx as f32).sin()
+                                    - 0.2).clamp(0.0, 0.8) / 0.8;
+                                if foam > 0.02 {
+                                    b.quad([vec3(tx as f32, -0.13,
+                                                 ty as f32),
+                                            vec3(tx as f32 + 1.0, -0.13,
+                                                 ty as f32),
+                                            vec3(tx as f32 + 1.0, -0.13,
+                                                 ty as f32 + 0.16 * foam),
+                                            vec3(tx as f32, -0.13,
+                                                 ty as f32 + 0.16 * foam)],
+                                           TX_WALL_WHITE,
+                                           Color::new(1.6, 1.9, 2.0, 0.75));
+                                }
+                            }
+                        } else if h % 7 == 0 {
+                            // danau/kolam: strip riak lambat
+                            let off = (t * 0.07
+                                + (h % 41) as f32 / 41.0).fract();
+                            let cz = ty as f32 + off;
+                            b.quad([vec3(tx as f32 + 0.15, -0.14, cz),
+                                    vec3(tx as f32 + 0.85, -0.14, cz),
+                                    vec3(tx as f32 + 0.85, -0.14,
+                                         cz + 0.10),
+                                    vec3(tx as f32 + 0.15, -0.14,
+                                         cz + 0.10)],
+                                   TX_WATER,
+                                   Color::new(1.5, 1.95, 2.2, 0.45));
+                        }
                         // garis arus bergerak searah +x (sungai)
                         // + riak kolam; buih di tepi darat
                         if h % 3 == 0 {
@@ -3535,7 +3648,9 @@ fn boat3d(b: &mut B, boat: &Boat, time: f32) {
     let side = vec2(-d.y, d.x);
     let (cx, cz) = (boat.pos.x / T, boat.pos.y / T);
     let spd = boat.vel.length();
-    let bob = (time * 1.7).sin() * 0.05;
+    // bob sinkron ombak laut: fase sama sea_crest (gelombang
+    // 6 m menuju pantai), perahu naik saat crest lewat
+    let bob = (time * 1.13 - cz * 1.047).sin() * 0.06;
     let tilt = (time * 1.3).sin() * 0.045
         + (boat.vel.x * side.x + boat.vel.y * side.y) / 1100.0;
     let pitch = (spd / 160.0).min(1.0) * 0.10; // haluan naik melaju

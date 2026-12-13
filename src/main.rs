@@ -6385,13 +6385,26 @@ impl Game {
         }
         // HUD panel FF: HP + senjata; kidal panel cermin ke kanan
         // (switch Karakter di bawahnya, revisi user)
+        // lebar panel dari teks terukur: nama/HP/inventaris/XP
+        // tidak pernah tumpang tindih (screenshot user)
+        let name = format!("{}  Lv{}", HEROES[self.player.leader],
+                           self.progress.level);
+        let xp_text = format!("XP {}/{}", self.progress.xp,
+            if self.progress.level >= LEVEL_MAX { 0 }
+            else { xp_to_next(self.progress.level) });
+        let mw = |txt: &str, size: f32|
+            measure_text(txt, None, (size * fr.s) as u16, 1.0).width;
+        let (panel_w, hp_dx, xp_dx, xp_on_bar, name_scale) =
+            hud_panel_layout(fr.view_w, fr.s, mw(&name, 23.0),
+                             mw(&hud.hp, 22.0), mw(&hud.inv, 17.0),
+                             mw(&xp_text, 15.0));
         let hx = if self.settings.mirror {
-            fr.view_w * fr.s - 342.0 * fr.s } else { 12.0 * fr.s };
-        ff_panel(hx, fr.oy + 10.0 * fr.s, 330.0 * fr.s, 100.0 * fr.s, fr.s);
-        draw_text(&format!("{}  Lv{}", HEROES[self.player.leader],
-                           self.progress.level),
-                  hx + 16.0 * fr.s, fr.oy + 36.0 * fr.s, 23.0 * fr.s, WHITE);
-        draw_text(&hud.hp, hx + 205.0 * fr.s, fr.oy + 36.0 * fr.s, 22.0 * fr.s,
+            fr.view_w * fr.s - SAFE_MARGIN * fr.s - panel_w
+        } else { SAFE_MARGIN * fr.s };
+        ff_panel(hx, fr.oy + 10.0 * fr.s, panel_w, 100.0 * fr.s, fr.s);
+        draw_text(&name, hx + 16.0 * fr.s, fr.oy + 36.0 * fr.s,
+                  23.0 * fr.s * name_scale, WHITE);
+        draw_text(&hud.hp, hx + hp_dx, fr.oy + 36.0 * fr.s, 22.0 * fr.s,
             Color::new(1.0, 0.92, 0.55, 1.0));
         // bar HP bersegmen 10 sel + ikon hati: nilai terbaca
         // sekilas tanpa membaca angka (game-ui-ux: bukan warna saja)
@@ -6440,21 +6453,21 @@ impl Game {
             else { self.progress.xp as f32
                 / xp_to_next(self.progress.level) as f32 };
         draw_rectangle(hx + 16.0 * fr.s, fr.oy + 93.0 * fr.s,
-            298.0 * fr.s, 7.0 * fr.s, Color::new(0.10, 0.12, 0.26, 0.95));
+            panel_w - 32.0 * fr.s, 7.0 * fr.s,
+            Color::new(0.10, 0.12, 0.26, 0.95));
         draw_rectangle(hx + 16.0 * fr.s, fr.oy + 93.0 * fr.s,
-            298.0 * fr.s * xp_frac.clamp(0.0, 1.0), 7.0 * fr.s,
-            Color::new(0.72, 0.45, 0.98, 1.0));
-        draw_text(&format!("XP {}/{}", self.progress.xp,
-            if self.progress.level >= LEVEL_MAX { 0 }
-            else { xp_to_next(self.progress.level) }),
-            hx + 230.0 * fr.s, fr.oy + 86.0 * fr.s, 15.0 * fr.s,
-            Color::new(0.85, 0.75, 1.0, 1.0));
+            (panel_w - 32.0 * fr.s) * xp_frac.clamp(0.0, 1.0),
+            7.0 * fr.s, Color::new(0.72, 0.45, 0.98, 1.0));
+        // XP rata kanan; inventaris panjang = XP di atas bar
+        draw_text(&xp_text, hx + xp_dx,
+            fr.oy + if xp_on_bar { 91.0 } else { 86.0 } * fr.s,
+            15.0 * fr.s, Color::new(0.85, 0.75, 1.0, 1.0));
         // seed/jam/objektif di bawah tombol pojok,
         // berlawanan panel HP (kidal: kiri)
         // satu chip jam/reputasi saja di bawah pojok; seed
         // pindah Pengaturan (kurang clutter kanan atas)
-        let ix = |w: f32| if self.settings.mirror { 12.0 * fr.s }
-            else { fr.view_w * fr.s - w - 12.0 * fr.s };
+        let ix = |w: f32| if self.settings.mirror { SAFE_MARGIN * fr.s }
+            else { fr.view_w * fr.s - w - SAFE_MARGIN * fr.s };
         {
             let (line, lw) = &hud_clock;
             let lw = *lw;
@@ -6783,6 +6796,10 @@ fn window_conf() -> macroquad::conf::Conf {
             window_width: 1280,
             window_height: 720,
             window_resizable: true,
+            // Android: immersive fullscreen sejak splash (Java
+            // applyImmersive + set_full_screen miniquad); desktop
+            // tetap windowed, F11 manual
+            fullscreen: cfg!(target_os = "android"),
             platform: macroquad::miniquad::conf::Platform {
                 // vsync hint (swap interval 1) di desktop
                 swap_interval: Some(1),

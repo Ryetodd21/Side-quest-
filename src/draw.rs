@@ -1,6 +1,11 @@
 // Gambar: rumah, NPC, pohon, hero, panel FF, layar judul, layout tombol.
 use crate::*;
 
+// Margin aman UI kritis (unit logis VIEW_H=480): notch landscape,
+// lengkungan sudut, dan zona gestur tepi tidak menelan HUD/tombol
+// saat immersive fullscreen; dunia/dekorasi tetap bleed penuh.
+pub(crate) const SAFE_MARGIN: f32 = 28.0;
+
 pub(crate) fn shadow(cx: f32, gy: f32, rx: f32, s: f32, a: f32) {
     draw_ellipse(cx, gy, rx * s, rx * 0.28 * s, 0.0, Color::new(0.05, 0.1, 0.05, a));
 }
@@ -811,30 +816,53 @@ pub(crate) fn button_layout(view_w: f32, s: f32, oy: f32, btn_scale: f32,
     let mut btn_r = [38.0f32, 38.0, 50.0, 38.0, 36.0, 40.0, 40.0, 36.0, 36.0]
         .map(|r| r * btn_scale);
     btn_r[3] = 38.0; // switch karakter tetap: tidak menabrak panel HP
-    let (a, b, c) = (view_w * s - 72.0 * s, view_w * s - 196.0 * s,
-                     view_w * s - 320.0 * s);
+    let (a, b, c) = (view_w * s - 88.0 * s, view_w * s - 212.0 * s,
+                     view_w * s - 336.0 * s);
     let mut btns = [
-        (b, oy + VIEW_H * s - 176.0 * s), // Tas
-        (c, oy + VIEW_H * s - 68.0 * s),  // Konteks/Gali
-        (a, oy + VIEW_H * s - 68.0 * s),  // Serang
-        (50.0 * s, oy + 148.0 * s),       // Karakter di bawah HP
-        (a, oy + VIEW_H * s - 284.0 * s), // Bantu
-        (a, oy + VIEW_H * s - 176.0 * s), // Parry
-        (b, oy + VIEW_H * s - 68.0 * s),  // Skill
-        (c, oy + VIEW_H * s - 176.0 * s), // Dash
-        (b, oy + VIEW_H * s - 284.0 * s), // Lompat
+        (b, oy + VIEW_H * s - 188.0 * s), // Tas
+        (c, oy + VIEW_H * s - 80.0 * s),  // Konteks/Gali
+        (a, oy + VIEW_H * s - 80.0 * s),  // Serang
+        (66.0 * s, oy + 148.0 * s),       // Karakter di bawah HP
+        (a, oy + VIEW_H * s - 296.0 * s), // Bantu
+        (a, oy + VIEW_H * s - 188.0 * s), // Parry
+        (b, oy + VIEW_H * s - 80.0 * s),  // Skill
+        (c, oy + VIEW_H * s - 188.0 * s), // Dash
+        (b, oy + VIEW_H * s - 296.0 * s), // Lompat
     ];
-    let mut joy_home = vec2(100.0 * s, oy + VIEW_H * s - 100.0 * s);
+    let mut joy_home = vec2(116.0 * s, oy + VIEW_H * s - 112.0 * s);
     if mirror { // layout kidal: joystick kanan, tombol kiri,
         // panel HP + switch karakter cermin ke kanan
         for (i, b) in btns.iter_mut().enumerate() {
             if i != 3 { b.0 = view_w * s - b.0; }
         }
-        btns[3].0 = view_w * s - 50.0 * s;
+        btns[3].0 = view_w * s - 66.0 * s;
         joy_home.x = view_w * s - joy_home.x;
     }
     let joy_r = 66.0 * s * btn_scale;
     (btns, btn_r, joy_home, joy_r)
+}
+
+// Panel HP: lebar mengikuti teks terukur (dulu tetap 330 +
+// HP/XP di x tetap = "Lv8P 11/11" tumpang tindih screenshot
+// user). HP/XP rata kanan panel; XP turun ke bar bila
+// inventaris panjang. Lebar input px terskala, hasil px
+// terskala: (lebar panel, x HP relatif, x XP relatif,
+// XP di bar, faktor font nama).
+pub(crate) fn hud_panel_layout(view_w: f32, s: f32, name_w: f32,
+                               hp_w: f32, inv_w: f32, xp_w: f32)
+    -> (f32, f32, f32, bool, f32) {
+    let want = (330.0 * s).max(name_w + hp_w + 44.0 * s)
+        .max(inv_w + 60.0 * s);
+    // cap juga menjauhi tombol pojok seberang (240 + margin)
+    let panel_w = want.min((view_w * s - 268.0 * s).max(300.0 * s))
+        .min(460.0 * s);
+    // nama menyusut hanya bila panel mentok lebar layar
+    let avail = (panel_w - hp_w - 44.0 * s).max(60.0 * s);
+    let name_scale = if name_w > avail { avail / name_w } else { 1.0 };
+    let xp_on_bar = 44.0 * s + inv_w + 12.0 * s + xp_w
+        > panel_w - 16.0 * s;
+    (panel_w, panel_w - 16.0 * s - hp_w,
+     panel_w - 16.0 * s - xp_w, xp_on_bar, name_scale)
 }
 
 // Tombol pojok atas: [Peta, Pengaturan(roda gigi)] di pojok
@@ -848,13 +876,13 @@ pub(crate) fn top_corner_layout(view_w: f32, s: f32, oy: f32,
     let h = 42.0 * s;
     // Pengaturan 132 lebar: label + ikon muat penuh (dulu
     // 108 = teks terpotong di tepi layar, screenshot user);
-    // margin 12 sejajar panel HP, gap antar tombol 8.
+    // margin SAFE_MARGIN sejajar panel HP, gap antar tombol 8.
     if mirror {
-        [(12.0 * s, y, 88.0 * s, h),     // Peta
-         (108.0 * s, y, 132.0 * s, h)]   // Pengaturan
+        [(SAFE_MARGIN * s, y, 88.0 * s, h),          // Peta
+         ((SAFE_MARGIN + 96.0) * s, y, 132.0 * s, h)] // Pengaturan
     } else {
-        [(view_w * s - 240.0 * s, y, 88.0 * s, h),
-         (view_w * s - 144.0 * s, y, 132.0 * s, h)]
+        [(view_w * s - (SAFE_MARGIN + 228.0) * s, y, 88.0 * s, h),
+         (view_w * s - (SAFE_MARGIN + 132.0) * s, y, 132.0 * s, h)]
     }
 }
 
@@ -910,7 +938,7 @@ pub(crate) fn bag_layout(view_w: f32, s: f32, oy: f32) -> BagLayout {
 pub(crate) fn perf_rect(view_w: f32, s: f32, oy: f32, mirror: bool)
     -> (f32, f32, f32, f32) {
     let (w, h) = (205.0 * s, 64.0 * s);
-    let x = if mirror { view_w * s - 8.0 * s - w } else { 8.0 * s };
+    let x = if mirror { view_w * s - SAFE_MARGIN * s - w } else { SAFE_MARGIN * s };
     // di bawah switch karakter (pusat oy+148, r38): tidak
     // menabrak switch/panel HP/joystick di tombol terbesar
     (x, oy + 196.0 * s, w, h)

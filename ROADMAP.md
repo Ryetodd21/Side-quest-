@@ -1727,3 +1727,23 @@ Proyek: `~/workspace/your_files/pixel/` — APK hasil build: `~/workspace/your_f
   bangun 0,24 ms host. APK + Linux dibangun ulang.
   PERLU CEK HP: jalan menyeberang batas chunk/biome tanpa
   platform berubah, malam desa vs hutan vs perahu terbaca.
+- Ombak + HUD (2026-12-13, screenshot user + ponytail-review):
+  panel HP lebar dari teks terukur, HP/XP rata kanan, XP
+  turun ke bar bila inventaris panjang (dulu "Lv8P 11/11"
+  tumpang tindih). Ombak laut crest band 6 m menuju pantai
+  (dangkal pecah kuat + shore break, dalam lembut, kilau
+  bulan malam), sungai chevron crest hanyut ke hilir + buih
+  kedua bank, danau strip riak lambat; bob perahu sinkron
+  fase crest. Preview Codixel art-preview/ombak.png.
+  85 tes release lulus (sweep 200 seed), 0 warning.
+  APK + Linux dibangun ulang.
+- Fullscreen immersive Android (2026-12-13): tema manifest
+  NoTitleBar.Fullscreen + cutout shortEdges, Java
+  applyImmersive (WindowInsetsController hide systemBars +
+  transient-by-swipe API 30+, SYSTEM_UI immersive sticky di
+  bawahnya) di onCreate/onResume/onWindowFocusChanged,
+  padding layout hanya IME (system inset tidak lagi menyusutkan
+  surface), conf fullscreen khusus Android. UI kritis masuk
+  SAFE_MARGIN 28 unit (tombol/joystick/panel HP/pojok/chip),
+  dites aspek 4:3..20:9 kedua cermin. 85 tes lulus, APK +
+  Linux dibangun ulang; Linux tetap windowed + F11.

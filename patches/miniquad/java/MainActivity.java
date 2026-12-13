@@ -12,6 +12,7 @@ import android.view.View;
 import android.view.Surface;
 import android.view.Window;
 import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.view.WindowManager.LayoutParams;
 import android.view.SurfaceView;
 import android.view.SurfaceHolder;
@@ -230,20 +231,11 @@ class ResizingLayout
             Insets imeInsets = insets.getInsets(WindowInsets.Type.ime());
             Insets sysInsets = insets.getInsets(WindowInsets.Type.systemBars());
 
-            // When IME is visible then we dont need bottom inset
-            int bottomPadding = sysInsets.bottom;
-            if (imeInsets.bottom > 0) {
-                bottomPadding = imeInsets.bottom;
-            }
-
-            // The sys insets change when orientation changes and sys bars
-            // change position.
-            v.setPadding(
-                sysInsets.left,
-                sysInsets.top,
-                sysInsets.right,
-                bottomPadding
-            );
+            // Immersive fullscreen: system bars are hidden and the
+            // game surface must fill the whole display, so system
+            // insets never pad the layout (that padding was why the
+            // status bar area stayed black). Only the IME shrinks it.
+            v.setPadding(0, 0, 0, imeInsets.bottom);
         }
         return insets;
     }
@@ -264,6 +256,7 @@ public class MainActivity extends Activity {
 
         this.requestWindowFeature(Window.FEATURE_NO_TITLE);
 
+        applyImmersive();
         view = new QuadSurface(this);
         // Put it inside a parent layout which can resize it using padding
         ResizingLayout layout = new ResizingLayout(this);
@@ -278,6 +271,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        applyImmersive();
         QuadNative.activityOnResume();
 
         //% MAIN_ACTIVITY_ON_RESUME
@@ -317,31 +311,64 @@ public class MainActivity extends Activity {
         //% MAIN_ACTIVITY_ON_ACTIVITY_RESULT
     }
 
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) {
+            applyImmersive();
+        }
+    }
+
+    // Immersive sticky fullscreen: hide status + navigation bars,
+    // swipe from an edge reveals them transiently, content fills
+    // the whole display including the cutout area. Safe-area
+    // margins for HUD/buttons live in the game layout itself.
+    private void applyImmersive() {
+        getWindow().setFlags(LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                             LayoutParams.FLAG_LAYOUT_NO_LIMITS);
+        if (Build.VERSION.SDK_INT >= 28) {
+            getWindow().getAttributes().layoutInDisplayCutoutMode =
+                LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        }
+        View decorView = getWindow().getDecorView();
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+            WindowInsetsController controller =
+                decorView.getWindowInsetsController();
+            if (controller != null) {
+                controller.setSystemBarsBehavior(
+                    WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                controller.hide(WindowInsets.Type.systemBars());
+            }
+        } else {
+            int uiOptions = View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
+            decorView.setSystemUiVisibility(uiOptions);
+        }
+    }
+
     public void setFullScreen(final boolean fullscreen) {
         runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
-                    View decorView = getWindow().getDecorView();
-
                     if (fullscreen) {
-                        getWindow().setFlags(LayoutParams.FLAG_LAYOUT_NO_LIMITS, LayoutParams.FLAG_LAYOUT_NO_LIMITS);
-                        if (Build.VERSION.SDK_INT >= 28) {
-                            getWindow().getAttributes().layoutInDisplayCutoutMode = LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
-                        }
-                        if (Build.VERSION.SDK_INT >= 30) {
-                            getWindow().setDecorFitsSystemWindows(false);
-                        } else {
-                            int uiOptions = View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
-                            decorView.setSystemUiVisibility(uiOptions);
-                        }
-                    }
-                    else {
+                        applyImmersive();
+                    } else {
+                        View decorView = getWindow().getDecorView();
                         if (Build.VERSION.SDK_INT >= 30) {
                             getWindow().setDecorFitsSystemWindows(true);
+                            WindowInsetsController controller =
+                                decorView.getWindowInsetsController();
+                            if (controller != null) {
+                                controller.show(WindowInsets.Type.systemBars());
+                            }
                         } else {
-                          decorView.setSystemUiVisibility(0);
+                            decorView.setSystemUiVisibility(0);
                         }
-
                     }
                 }
             });

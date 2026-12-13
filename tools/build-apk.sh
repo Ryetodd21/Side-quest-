@@ -37,13 +37,15 @@ cat > "$OUT/AndroidManifest.xml" <<EOF
         android:versionName="$VER">
     <uses-sdk android:targetSdkVersion="29" android:minSdkVersion="18" />
     <uses-feature android:glEsVersion="0x00020000" android:required="true"></uses-feature>
-    <application android:hasCode="true" android:label="Muse N One">
+    <application android:hasCode="true" android:label="Muse N One"
+            android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
         <activity
                 android:name=".MainActivity"
                 android:label="Muse N One"
                 android:configChanges="orientation|keyboardHidden|screenSize"
                 android:exported="true"
-                android:screenOrientation="userLandscape">
+                android:screenOrientation="userLandscape"
+                android:windowLayoutInDisplayCutoutMode="shortEdges">
             <meta-data android:name="android.app.lib_name" android:value="pixel" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

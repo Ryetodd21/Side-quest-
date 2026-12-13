@@ -721,6 +721,47 @@ fn buffer_skill_menutup_recovery_block_tapi_tidak_basi() {
 }
 
 #[test]
+fn hud_panel_teks_tidak_tumpang_tindih_dan_ombak_bergerak() {
+    // kasus screenshot user: "Muse si Samurai Lv8" + "HP 11/11"
+    // dan inventaris + XP di panel 330 tetap = tumpang tindih.
+    // Lebar kira-kira font default 0,52 x ukuran per karakter.
+    let w = |txt: &str, size: f32| txt.len() as f32 * size * 0.52;
+    for view_w in [640.0f32, 853.0, 960.0, 1160.0] {
+        for s in [1.0f32, 1.76] {
+            let name_w = w("Muse si Samurai  Lv30", 23.0) * s;
+            let hp_w = w("HP 29/29", 22.0) * s;
+            let inv_w = w("Tombak+3 Bahan 999 Ikan 99 Koin 9999 Inti 99 Sekop", 17.0) * s;
+            let xp_w = w("XP 1234/5678", 15.0) * s;
+            let (panel, hp_dx, xp_dx, xp_bar, name_scale) =
+                hud_panel_layout(view_w, s, name_w, hp_w, inv_w, xp_w);
+            assert!(panel <= view_w * s - 24.0 * s + 0.01);
+            // tidak menabrak tombol Peta/Pengaturan seberang
+            assert!(12.0 * s + panel <= view_w * s - 240.0 * s + 0.01
+                || panel <= 300.0 * s + 0.01);
+            // nama (tersusut bila perlu) berakhir sebelum HP
+            assert!(16.0 * s + name_w * name_scale <= hp_dx - 8.0 * s,
+                "nama vs HP {view_w} s={s}");
+            assert!(hp_dx + hp_w <= panel - 15.0 * s);
+            // XP tidak menabrak inventaris: rata kanan bebas
+            // atau turun ke bar
+            assert!(xp_bar || 44.0 * s + inv_w + 12.0 * s <= xp_dx,
+                "inv vs XP {view_w} s={s}");
+            assert!(xp_dx + xp_w <= panel - 15.0 * s);
+        }
+    }
+    // ombak laut: crest bergerak ke pantai (offset turun
+    // sebelum wrap), dangkal lebih kuat dari dalam
+    let (o0, shallow) = sea_crest(0.0, 320, 2);
+    let (o1, deep) = sea_crest(1.0, 320, 60);
+    assert!(o1 < o0, "crest ke pantai {o0}->{o1}");
+    assert!(shallow > deep && deep >= 0.35);
+    assert!((0.0..=1.0).contains(&o0));
+    // sungai: chevron hanyut ke hilir +x
+    assert!(river_crest(1.0, 40) > river_crest(0.0, 40));
+    assert!((0.0..1.0).contains(&river_crest(9.9, -7)));
+}
+
+#[test]
 fn layout_tombol_remake_tidak_tumpang_tindih_dan_kidal_cermin() {
     // remake Codixel + revisi HUD: tiga kolom jempol aksi,
     // Serang terbesar di sudut, switch Karakter di bawah
@@ -728,13 +769,13 @@ fn layout_tombol_remake_tidak_tumpang_tindih_dan_kidal_cermin() {
     // grid 3 kolom jarak tetap 124x108 (layout diperbagus):
     // Serang sudut, Parry di atasnya, Dash kolom ketiga tengah
     let (btns, btn_r, joy, joy_r) = button_layout(900.0, 2.0, 10.0, 1.0, false);
-    assert_eq!(btns[2], (900.0 * 2.0 - 72.0 * 2.0, 10.0 + VIEW_H * 2.0 - 68.0 * 2.0)); // Serang
-    assert_eq!(btns[5], (900.0 * 2.0 - 72.0 * 2.0, 10.0 + VIEW_H * 2.0 - 176.0 * 2.0)); // Parry
-    assert_eq!(joy, vec2(100.0 * 2.0, 10.0 + VIEW_H * 2.0 - 100.0 * 2.0));
+    assert_eq!(btns[2], (900.0 * 2.0 - 88.0 * 2.0, 10.0 + VIEW_H * 2.0 - 80.0 * 2.0)); // Serang
+    assert_eq!(btns[5], (900.0 * 2.0 - 88.0 * 2.0, 10.0 + VIEW_H * 2.0 - 188.0 * 2.0)); // Parry
+    assert_eq!(joy, vec2(116.0 * 2.0, 10.0 + VIEW_H * 2.0 - 112.0 * 2.0));
     assert_eq!((btn_r[2], joy_r), (50.0, 132.0));
-    assert_eq!(btns[7], (900.0 * 2.0 - 320.0 * 2.0, 10.0 + VIEW_H * 2.0 - 176.0 * 2.0)); // Dash
+    assert_eq!(btns[7], (900.0 * 2.0 - 336.0 * 2.0, 10.0 + VIEW_H * 2.0 - 188.0 * 2.0)); // Dash
     assert_eq!(btn_r[7], 36.0);
-    assert_eq!(btns[3], (50.0 * 2.0, 10.0 + 148.0 * 2.0)); // Karakter bawah HP
+    assert_eq!(btns[3], (66.0 * 2.0, 10.0 + 148.0 * 2.0)); // Karakter bawah HP
     assert_eq!(btn_r[3], 38.0);
     let (mbtns, _, mjoy, _) = button_layout(900.0, 2.0, 10.0, 1.0, true);
     for i in 0..8 { assert_eq!(mbtns[i].0, 900.0 * 2.0 - btns[i].0); assert_eq!(mbtns[i].1, btns[i].1); }
@@ -760,8 +801,8 @@ fn layout_tombol_remake_tidak_tumpang_tindih_dan_kidal_cermin() {
                 let (b, r, j, jr) =
                     button_layout(view_w, 1.0, 0.0, scale, mirror);
                 for i in 0..8 {
-                    assert!(b[i].0 - r[i] >= 0.0
-                            && b[i].0 + r[i] <= view_w,
+                    assert!(b[i].0 - r[i] >= SAFE_MARGIN - 1.0
+                            && b[i].0 + r[i] <= view_w - SAFE_MARGIN + 1.0,
                             "tombol {i} keluar layar {view_w} s={scale}");
                     let top_min = if i == 3 { 102.0 } else { 140.0 };
                     assert!(b[i].1 - r[i] >= top_min
@@ -780,8 +821,17 @@ fn layout_tombol_remake_tidak_tumpang_tindih_dan_kidal_cermin() {
                 }
             }
             let (j, jr) = (j, jr);
-            assert!(j.x - jr >= 0.0 && j.x + jr <= view_w
-                    && j.y + jr <= VIEW_H, "joystick keluar layar");
+            assert!(j.x - jr >= SAFE_MARGIN - 1.0
+                    && j.x + jr <= view_w - SAFE_MARGIN + 1.0
+                    && j.y + jr <= VIEW_H - SAFE_MARGIN + 1.0,
+                    "joystick keluar safe area");
+            for mirror in [false, true] {
+                for r in top_corner_layout(view_w, 1.0, 0.0, mirror) {
+                    assert!(r.0 >= SAFE_MARGIN - 1.0
+                        && r.0 + r.2 <= view_w - SAFE_MARGIN + 1.0
+                        && r.1 >= 12.0, "tombol pojok keluar safe area");
+                }
+            }
         }
     }
 }
