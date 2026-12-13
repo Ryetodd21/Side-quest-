@@ -55,7 +55,7 @@ fn enter_pressed() -> bool {
 }
 
 #[derive(PartialEq, Clone, Copy)]
-enum State { Title, Play, Talk }
+enum State { Splash, Title, Play, Talk }
 
 // dunia: lubang galian + entitas urut gambar
 struct TileWorld {
@@ -179,6 +179,8 @@ struct Progress {
     tool_equipped: usize, // 0 tanpa, 1 pacul, 2 sekop
     title_seed: u64, // seed pending di layar judul
     keypad: Option<String>, // buffer keypad seed; Some = modal terbuka
+    splash_t: f32, // jam splash launch (detik)
+    splash_sting: u8, // bit sting splash sudah bunyi (tebas/logo)
 }
 
 // musuh + proyektil + efek
@@ -476,8 +478,10 @@ fn make_villagers(seed: u64, shops: &[Building], pois: &[Poi],
         let r = rep.get(v.node).copied().unwrap_or(0);
         Villager {
             pos, dir: vec2(0.0, 1.0), walk: (v.pick % 60) as f32 * 0.1,
-            moving: false, home: v.home, node: v.node, role: v.role,
-            name: v.name, variant: v.variant, pick: v.pick,
+            moving: false, home: v.home, node: v.node,
+            role: v.role % RESIDENT_ROLES.len(),
+            name: v.name % RESIDENT_NAMES.len(),
+            variant: v.variant % 6, pick: v.pick,
             age: v.age,
             target: pos, activity: act, phase, state: 1,
             timer: 6.0 + (v.pick % 14) as f32,
@@ -539,7 +543,7 @@ impl Game {
         let joy_id: Option<u64> = None;
         let (joy_origin, joy_pos) = (vec2(0.0, 0.0), vec2(0.0, 0.0));
 
-        let state = State::Title;
+        let state = State::Splash; // splash pixel dulu, judul sesudahnya
         let weapon = 0usize;
         let (hp, invuln) = (max_hp(1), 0.0f32);
         let (kills, bahan, ikan, koin) = (0i32, 0i32, 0i32, KOIN_AWAL);
@@ -646,7 +650,7 @@ impl Game {
             Some(d) => (d.mirror, d.btn_scale, d.perf_on),
             None => (mirror, btn_scale, false),
         };
-        Game { world: TileWorld { edits, seed, visited, interior: None, shops, stocks, restock_t, escort: None, resident: None, door_grace: 0.0, villagers, pois, clock, rep, boat }, player: Player { hero_pos, hero_dir, hero_walk, leader, vel, trail, follower_speed, follower_vel, cam, joy_id, joy_origin, joy_pos, lean, squash, squash_v, anim_speed, sway, sway_v, face_x, hurt_t, hurt, jump_z: [0.0; 2], jump_v: [0.0; 2], jump_buf: 0.0 }, progress: Progress { state, weapon, hp, invuln, kills, level: 1, xp: 0, inti: 0, weapon_up: [0; 4], boss_cd: 0.0, ponggo_cd: 0.0, golem_kills: 0, ponggo_kills: 0, save_t: 0.0, fear_t: 0.0, saved, title_confirm: false, popups: Vec::new(), bahan, ikan, koin, fish_state, fish_t, bobber, talk_npc, talk_line, talk_text: Vec::new(), talk_name: String::new(), quest, quest_cds, talk_action: TalkAction::None, outfit_sel, outfit_owned, tool_owned: tool_owned_m, tool_equipped, title_seed: seed, keypad: None }, entities: Entities { world: World::new(), spawn_timer }, combat: Combat { cooldown, slash, slash_dur, atk_buf, banner, banner_timer, trauma, hit_stop, atk_gate, cue_cd, contact_cue_cd }, companion: Companion { comp_cd, cmd_cd, comp_atk, volley, volley_t, callout, callout_t, callout_cd, low_hp_warned, dash_t: comp_dash_t, dash_cd: comp_dash_cd, dash_dir: comp_dash_dir, dash_ghost_t: comp_dash_ghost_t }, guard: Guard { parry_t, parry_cd, counter_t, parry_fx_t, counter_swing, block_armed, blocking, block_hit, prev_parry_held, block_held_t, block_recover, stamina, stamina_idle, guard_break_t, combo_step, swing_step, combo_t, skill_cd, skill_buf, skill_t, bow_draw_t, dash_t, dash_cd, dash_buf, dash_dir, dash_ghost_t, dash_ghosts }, settings: Settings { mirror, btn_scale, sounds, sprites, tex, wrap_cache, hud_cache: None, panic_note, map_open: false, map_just_opened: false, map_confirm: None, map_confirm_tile: None, map_msg: String::new(), shop_open: false, shop_confirm: None, shop_msg: String::new(), social_open: None, social_msg: String::new(), social_lines: Vec::new(), minimap_tex: None, render3d: Render3d::new(),
+        Game { world: TileWorld { edits, seed, visited, interior: None, shops, stocks, restock_t, escort: None, resident: None, door_grace: 0.0, villagers, pois, clock, rep, boat }, player: Player { hero_pos, hero_dir, hero_walk, leader, vel, trail, follower_speed, follower_vel, cam, joy_id, joy_origin, joy_pos, lean, squash, squash_v, anim_speed, sway, sway_v, face_x, hurt_t, hurt, jump_z: [0.0; 2], jump_v: [0.0; 2], jump_buf: 0.0 }, progress: Progress { state, weapon, hp, invuln, kills, level: 1, xp: 0, inti: 0, weapon_up: [0; 4], boss_cd: 0.0, ponggo_cd: 0.0, golem_kills: 0, ponggo_kills: 0, save_t: 0.0, fear_t: 0.0, saved, title_confirm: false, popups: Vec::new(), bahan, ikan, koin, fish_state, fish_t, bobber, talk_npc, talk_line, talk_text: Vec::new(), talk_name: String::new(), quest, quest_cds, talk_action: TalkAction::None, outfit_sel, outfit_owned, tool_owned: tool_owned_m, tool_equipped, title_seed: seed, keypad: None, splash_t: 0.0, splash_sting: 0 }, entities: Entities { world: World::new(), spawn_timer }, combat: Combat { cooldown, slash, slash_dur, atk_buf, banner, banner_timer, trauma, hit_stop, atk_gate, cue_cd, contact_cue_cd }, companion: Companion { comp_cd, cmd_cd, comp_atk, volley, volley_t, callout, callout_t, callout_cd, low_hp_warned, dash_t: comp_dash_t, dash_cd: comp_dash_cd, dash_dir: comp_dash_dir, dash_ghost_t: comp_dash_ghost_t }, guard: Guard { parry_t, parry_cd, counter_t, parry_fx_t, counter_swing, block_armed, blocking, block_hit, prev_parry_held, block_held_t, block_recover, stamina, stamina_idle, guard_break_t, combo_step, swing_step, combo_t, skill_cd, skill_buf, skill_t, bow_draw_t, dash_t, dash_cd, dash_buf, dash_dir, dash_ghost_t, dash_ghosts }, settings: Settings { mirror, btn_scale, sounds, sprites, tex, wrap_cache, hud_cache: None, panic_note, map_open: false, map_just_opened: false, map_confirm: None, map_confirm_tile: None, map_msg: String::new(), shop_open: false, shop_confirm: None, shop_msg: String::new(), social_open: None, social_msg: String::new(), social_lines: Vec::new(), minimap_tex: None, render3d: Render3d::new(),
             perf_on, perf_ms: 16.7, perf_t: 0.0,
             perf_samples: VecDeque::new(),
             vol, muted, sound_open: false, settings_open: false,
@@ -706,7 +710,9 @@ impl Game {
         for _ in 0..1 {
             if self.settings.sfx_pending.is_empty() { break; }
             let i = self.settings.sfx_pending.remove(0);
-            self.settings.sounds[i] = load_one_sfx(i).await;
+            if let Some(slot) = self.settings.sounds.get_mut(i) {
+                *slot = load_one_sfx(i).await;
+            }
             if (SND_AMB_WATER..=SND_AMB_FALLS).contains(&i) {
                 if let Some(Some(layer)) = self.settings.sounds.get(i) {
                     play_sound(layer, PlaySoundParams {
@@ -1600,8 +1606,9 @@ impl Game {
             max_hp: max_hp(self.progress.level) };
         let Some(idx) = self.shop_index() else { return };
         let stock = self.world.stocks.get(idx).copied()
-            .unwrap_or_else(|| initial_stock(self.world.seed,
-                self.world.shops[idx].x, self.world.shops[idx].y));
+            .unwrap_or_else(|| self.world.shops.get(idx)
+                .map_or_else(|| initial_stock(self.world.seed, 0, 0),
+                    |b| initial_stock(self.world.seed, b.x, b.y)));
         match shop_trade_rep(before, stock, a, self.shop_rep()) {
             Ok((w, st)) => {
                 if idx < self.world.stocks.len() {
@@ -1736,9 +1743,11 @@ impl Game {
             self.progress.fish_state = FishState::Idle;
     }
     fn hurt_npc(&mut self, idx: usize, dmg: i32, dir: Vec2, by_player: bool) {
+        if idx >= self.world.villagers.len() { return; }
         let (bandit, node, age, name) = {
             let v = &self.world.villagers[idx];
-            (v.bandit, v.node, v.age, RESIDENT_NAMES[v.name])
+            (v.bandit, v.node, v.age,
+             RESIDENT_NAMES[v.name % RESIDENT_NAMES.len()])
         };
         let surrendered = {
             let v = &mut self.world.villagers[idx];
@@ -1841,7 +1850,7 @@ impl Game {
         }
         if defending { v.state = 4; v.timer = 1.2; v.moving = false; }
         if node < self.world.rep.len() { self.world.rep[node] = rep; }
-        let name = RESIDENT_NAMES[name_i];
+        let name = RESIDENT_NAMES[name_i % RESIDENT_NAMES.len()];
         let mut lines = social_lines(name, role, &place,
             phase_of(self.world.clock), mood, rep, a, pick + today as usize);
         if a == SocialAction::Ask && rep >= 8 {
@@ -1885,8 +1894,8 @@ impl Game {
             Color::new(1.0, 0.92, 0.55, 1.0));
         let v = &self.world.villagers[idx];
         let rep = self.world.rep.get(v.node).copied().unwrap_or(0);
-        draw_text(&format!("{} - {}", RESIDENT_NAMES[v.name],
-                           RESIDENT_ROLES[v.role]),
+        draw_text(&format!("{} - {}", RESIDENT_NAMES[v.name % RESIDENT_NAMES.len()],
+                           RESIDENT_ROLES[v.role % RESIDENT_ROLES.len()]),
                   x + 16.0 * fr.s, y + 36.0 * fr.s, 27.0 * fr.s, WHITE);
         draw_text("X", x + w - 34.0 * fr.s, y + 36.0 * fr.s,
                   27.0 * fr.s, Color::new(1.0, 0.75, 0.65, 1.0));
@@ -1902,7 +1911,7 @@ impl Game {
         let opening;
         let lines: &[String] = if self.settings.social_lines.is_empty() {
             opening = [format!("{}: Selamat {}! Ada yang bisa kubantu?",
-                         RESIDENT_NAMES[v.name],
+                         RESIDENT_NAMES[v.name % RESIDENT_NAMES.len()],
                          phase_label(phase_of(self.world.clock)))];
             &opening
         } else { &self.settings.social_lines };
@@ -1957,6 +1966,30 @@ impl Game {
     async fn frame(&mut self) {
         let fr = self.begin_frame();
         self.load_pending_sfx().await;
+        if self.progress.state == State::Splash {
+            // splash 2,6 dtk: generasi audio tertunda tetap jalan
+            // 1/frame di atas (tidak menghalangi), tema judul sudah
+            // bunyi sejak new() dengan mute/volume save; sting
+            // tebas + jingle logo lewat bus efek (mute dihormati)
+            self.progress.splash_t += fr.raw_dt.min(0.1);
+            let t = self.progress.splash_t;
+            if t >= 0.9 && self.progress.splash_sting & 1 == 0 {
+                self.progress.splash_sting |= 1;
+                self.play_sfx(SND_SWING, 0.8);
+            }
+            if t >= 1.55 && self.progress.splash_sting & 2 == 0 {
+                self.progress.splash_sting |= 2;
+                self.play_sfx(SND_LEVELUP, 0.7);
+            }
+            let pressed = !fr.taps.is_empty()
+                || get_last_key_pressed().is_some();
+            draw_splash(&self.settings.sprites, fr.s, t);
+            if splash_done(t) || splash_skip(t, pressed) {
+                self.progress.state = State::Title;
+            }
+            next_frame().await;
+            return;
+        }
         if self.progress.state == State::Title {
             self.update_ambient(&fr); // tema judul + ambient bed
             // strip log crash (game-ui-ux): persisten tiap boot sampai
@@ -3311,6 +3344,17 @@ impl Game {
     // update: dialog, gerak, pendamping, tempur, AI monster,
     // memancing/gali, partikel, kamera. Tanpa menggambar.
     fn update(&mut self, fr: &Frame) {
+        // normalisasi indeks state sekali per frame: leader/
+        // senjata/pakaian/NPC/alat dari save/input/state basi
+        // tidak pernah mengindeks array tetap di luar batas
+        self.player.leader = idx_clamp(self.player.leader, 2);
+        self.progress.weapon = idx_clamp(self.progress.weapon, 4);
+        for sel in &mut self.progress.outfit_sel {
+            *sel = idx_clamp(*sel, OUTFIT_COUNT);
+        }
+        self.progress.talk_npc = idx_clamp(self.progress.talk_npc, 3);
+        self.progress.tool_equipped =
+            idx_clamp(self.progress.tool_equipped, 3);
         self.update_ambient(fr);
         let was_play = self.progress.state == State::Play;
         if self.progress.state == State::Talk {
@@ -4741,7 +4785,7 @@ impl Game {
                 // step-in: badan ikut melangkah ke arah serangan, lalu
                 // deselerasi gerak memulihkannya (tidak membeku kaku)
                 // step-in per tebasan combo, finisher melangkah paling jauh
-                self.player.vel += dir * if self.progress.weapon == 0 { [85.0, 95.0, 135.0][self.guard.swing_step as usize] }
+                self.player.vel += dir * if self.progress.weapon == 0 { [85.0, 95.0, 135.0][idx_clamp(self.guard.swing_step as usize, 3)] }
                     else if self.progress.weapon == 1 { 55.0 } else { 35.0 }; // tusukan: langkah kecil, komitmen di tempat
                 self.player.squash_v[self.player.leader] -= 2.6;
                 self.player.sway_v[self.player.leader] -= dir.x * 5.0;
@@ -6651,7 +6695,7 @@ impl Game {
                     .clone();
                 (self.progress.talk_name.clone(), talk_owned.as_str())
             } else {
-                (NPC_NAMES[self.progress.talk_npc].to_string(),
+                (NPC_NAMES[idx_clamp(self.progress.talk_npc, 3)].to_string(),
                  npc_lines(self.progress.talk_npc)[self.progress.talk_line.min(2)])
             };
             draw_text(&panel_title,

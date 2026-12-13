@@ -1187,3 +1187,195 @@ pub(crate) fn draw_keypad(buf: &str, current_seed: u64, s: f32) {
     draw_ui_btn(lay.cancel, "Batal", s, false);
     draw_ui_btn(lay.confirm, "Pakai Seed ini", s, true);
 }
+
+// Splash pixel saat launch (Codixel + game-feel/game-ui-ux):
+// partikel berkumpul -> fajar gunung/desa/laut -> tebasan
+// samurai -> logo per huruf pop ease-out -> hero + siluet
+// Ponggo. 2,6 dtk, bisa dilewati ketuk/tombol sesudah 0,25
+// dtk (ketuk tak sengaja saat app dibuka tidak menelan splash),
+// sesudahnya judul + strip crash tampil seperti biasa.
+pub(crate) const SPLASH_DUR: f32 = 2.6;
+pub(crate) fn splash_done(t: f32) -> bool { t >= SPLASH_DUR }
+pub(crate) fn splash_skip(t: f32, pressed: bool) -> bool {
+    pressed && t >= 0.25
+}
+fn splash_ease(x: f32) -> f32 {
+    let x = x.clamp(0.0, 1.0);
+    1.0 - (1.0 - x).powi(3)
+}
+// kemajuan huruf logo ke-i: 0 belum, 1 utuh (bertahap kiri->kanan)
+pub(crate) fn splash_letter(t: f32, i: usize) -> f32 {
+    splash_ease((t - 1.05 - i as f32 * 0.055) / 0.28)
+}
+fn lerp_col(a: Color, b: Color, u: f32) -> Color {
+    Color::new(a.r + (b.r - a.r) * u, a.g + (b.g - a.g) * u,
+               a.b + (b.b - a.b) * u, a.a + (b.a - a.a) * u)
+}
+pub(crate) fn draw_splash(atlas: &SpriteAtlas, s: f32, t: f32) {
+    let (w, h) = (screen_width(), screen_height());
+    let dawn = splash_ease((t - 0.35) / 0.9);
+    // langit band datar: navy malam -> biru judul (hue-shift)
+    for i in 0..10 {
+        let f = i as f32 / 10.0;
+        let dark = Color::new(0.04 + 0.03 * f, 0.06 + 0.05 * f,
+                              0.18 + 0.10 * f, 1.0);
+        let lit = Color::new(0.30 + 0.55 * f, 0.42 + 0.25 * f,
+                             0.85 - 0.25 * f, 1.0);
+        draw_rectangle(0.0, h * f, w, h / 10.0 + 1.0,
+                       lerp_col(dark, lit, dawn));
+    }
+    // bintang pixel deterministik, memudar saat fajar
+    for i in 0..90u32 {
+        let hx = (i.wrapping_mul(2654435761) >> 8) % 1000;
+        let hy = (i.wrapping_mul(40503) >> 4) % 1000;
+        if (hy as f32 / 1000.0) < dawn * 0.9 { continue; }
+        let px = if i % 7 == 0 { 3.0 } else { 2.0 } * s;
+        draw_rectangle(hx as f32 / 1000.0 * w,
+                       hy as f32 / 1000.0 * h * 0.62, px, px,
+                       Color::new(1.0, 0.95, 0.84,
+                                  0.9 * (1.0 - dawn * 0.8)));
+    }
+    // matahari terbit kanan
+    let sun_y = h * (0.68 - 0.40 * dawn);
+    draw_circle(w * 0.86, sun_y, 40.0 * s,
+                Color::new(1.0, 0.85, 0.5, 0.35));
+    draw_circle(w * 0.86, sun_y, 27.0 * s,
+                Color::new(1.0, 0.90, 0.62, 1.0));
+    // gunung naik bertahap + salju (siluet judul, lebih rendah)
+    let rise = splash_ease((t - 0.3) / 0.8);
+    for i in 0..4 {
+        let hx = w * (i as f32 / 3.0);
+        let peak = h * 0.82 - 165.0 * s * rise;
+        draw_triangle(vec2(hx - 230.0 * s, h * 0.82),
+            vec2(hx + 230.0 * s, h * 0.82), vec2(hx, peak),
+            Color::new(0.32, 0.42, 0.62, 0.8));
+        draw_triangle(vec2(hx - 34.0 * s, peak + 44.0 * s * rise),
+            vec2(hx + 34.0 * s, peak + 44.0 * s * rise),
+            vec2(hx, peak), WHITE);
+    }
+    // laut selatan + busa bergerak, strip rumput desa
+    draw_rectangle(0.0, h * 0.88, w, h * 0.12,
+                   Color::new(0.10, 0.34, 0.62, 1.0));
+    let foam = (t * 46.0 * s) % (52.0 * s);
+    let mut fx = -52.0 * s + foam;
+    while fx < w {
+        draw_rectangle(fx, h * 0.915, 22.0 * s, 3.0 * s,
+                       Color::new(0.55, 0.85, 0.90, 0.8));
+        fx += 52.0 * s;
+    }
+    draw_rectangle(0.0, h * 0.80, w, h * 0.08,
+                   Color::new(0.24, 0.58, 0.26, 1.0));
+    draw_rectangle(0.0, h * 0.80, w, 8.0 * s,
+                   Color::new(0.38, 0.78, 0.34, 1.0));
+    // rumah + pohon muncul bertahap (skala pop ease-out)
+    let hv = splash_ease((t - 0.55) / 0.6);
+    if hv > 0.05 {
+        draw_house(w * 0.08, h * 0.86, s * 1.5 * hv, 0, t);
+        draw_house(w * 0.74, h * 0.86, s * 1.5 * hv, 2, t);
+        draw_tree(w * 0.30, h * 0.86, s * 1.4 * hv, 0, 7, t);
+    }
+    // partikel pixel emas berkumpul ke titik logo
+    if t < 1.15 {
+        let conv = splash_ease(t / 0.9);
+        for i in 0..70 {
+            let a = i as f32 * 2.39996;
+            let r0 = 30.0 + ((i * 37) % 130) as f32;
+            let sx = w * 0.5 + a.cos() * r0 * 3.4 * s;
+            let sy = h * 0.30 + a.sin() * r0 * 1.1 * s;
+            let tx = w * 0.5 + a.cos() * 52.0 * s;
+            let ty = h * 0.26 + a.sin() * 18.0 * s;
+            let px = 3.0 * s;
+            draw_rectangle(sx + (tx - sx) * conv,
+                           sy + (ty - sy) * conv, px, px,
+                if i % 3 == 0 { Color::new(1.0, 0.95, 0.84, 1.0) }
+                else { Color::new(0.91, 0.71, 0.30, 1.0) });
+        }
+    }
+    // tebasan samurai diagonal menyapu logo
+    if (0.9..1.35).contains(&t) {
+        let p = (t - 0.9) / 0.45;
+        let x0 = w * (0.18 + 0.64 * p);
+        for i in 0..46 {
+            let f = i as f32;
+            draw_rectangle(x0 - f * 5.0 * s,
+                           h * 0.16 + f * 3.4 * s, 9.0 * s, 5.0 * s,
+                if i < 8 { WHITE }
+                else { Color::new(0.91, 0.71, 0.30,
+                                  1.0 - f / 46.0) });
+        }
+    }
+    // logo per huruf jatuh pop + bayangan navy
+    let title = "Muse N One";
+    let fs = 76.0 * s;
+    let widths: Vec<f32> = title.chars()
+        .map(|c| measure_text(&c.to_string(), None,
+                              fs as u16, 1.0).width).collect();
+    let total: f32 = widths.iter().sum();
+    let mut lx = (w - total) / 2.0;
+    for (i, c) in title.chars().enumerate() {
+        let p = splash_letter(t, i);
+        if p > 0.0 && c != ' ' {
+            let drop = (1.0 - p) * -34.0 * s;
+            let y = h * 0.28 + drop;
+            draw_text(&c.to_string(), lx + 3.0 * s, y + 3.0 * s, fs,
+                      Color::new(0.1, 0.15, 0.4, 0.9 * p));
+            draw_text(&c.to_string(), lx, y, fs,
+                      Color::new(1.0, 1.0, 1.0, p));
+        }
+        lx += widths[i];
+    }
+    // garis emas + subjudul
+    let bar = splash_ease((t - 1.55) / 0.4);
+    if bar > 0.0 {
+        draw_rectangle(w / 2.0 - 190.0 * s * bar, h * 0.28 + 22.0 * s,
+                       380.0 * s * bar, 5.0 * s,
+                       Color::new(0.91, 0.71, 0.30, 1.0));
+    }
+    let sub_a = splash_ease((t - 1.75) / 0.35);
+    if sub_a > 0.0 {
+        let sub = "Grinding Monster Pixel";
+        let sw = measure_text(sub, None, (30.0 * s) as u16, 1.0).width;
+        draw_text(sub, (w - sw) / 2.0, h * 0.28 + 62.0 * s, 30.0 * s,
+                  Color::new(1.0, 0.92, 0.55, sub_a));
+    }
+    // hero pop squash di tanah desa
+    let pop = splash_ease((t - 1.8) / 0.3);
+    if pop > 0.05 {
+        draw_hero(atlas, 0, w * 0.46, h * 0.92, s * 2.0 * pop,
+            vec2(0.0, 1.0), 0.0, 0.0, -1.0, 0, t, 0.0, 0.0,
+            false, false, 0, 1.0, -1.0, -1.0, 0.0,
+            vec2(0.0, 0.0), 0.0);
+        draw_hero(atlas, 1, w * 0.56, h * 0.92, s * 2.0 * pop,
+            vec2(0.0, 1.0), 0.0, 0.0, -1.0, 3, t, 0.0, 0.0,
+            false, false, 0, 1.0, -1.0, -1.0, 0.0,
+            vec2(0.0, 0.0), 0.0);
+    }
+    // siluet Ponggo tease pojok kiri atas: kepala gelap, mata
+    // amber, untaian merah bergelombang
+    let pa = splash_ease((t - 2.0) / 0.4);
+    if pa > 0.0 {
+        let (cx, cy) = (w * 0.09, h * 0.16);
+        draw_circle(cx, cy, 30.0 * s,
+                    Color::new(0.10, 0.08, 0.17, 0.92 * pa));
+        for i in 0..5 {
+            let sx = cx + (i as f32 - 2.0) * 9.0 * s;
+            let sway = (t * 6.0 + i as f32).sin() * 4.0 * s;
+            draw_rectangle(sx + sway, cy + 24.0 * s, 5.0 * s,
+                           34.0 * s,
+                           Color::new(0.59, 0.17, 0.20, 0.9 * pa));
+        }
+        for dx in [-11.0, 7.0] {
+            draw_rectangle(cx + dx * s, cy - 4.0 * s, 7.0 * s,
+                           7.0 * s,
+                           Color::new(1.0, 0.69, 0.25, pa));
+        }
+    }
+    // petunjuk lewati: label eksplisit, berkedip halus
+    if t > 1.9 {
+        let hint = "Ketuk / tombol apa saja untuk lewati";
+        let hw = measure_text(hint, None, (19.0 * s) as u16, 1.0).width;
+        let blink = 0.65 + 0.35 * (t * 4.0).sin();
+        draw_text(hint, (w - hw) / 2.0, h * 0.965, 19.0 * s,
+                  Color::new(1.0, 0.96, 0.75, blink));
+    }
+}

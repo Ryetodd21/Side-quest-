@@ -260,7 +260,7 @@ fn char_map(cell: usize, x: usize, y: usize) -> Option<[u8;3]> {
             "ssssssssssssssss"],
         _ => return None,
     };
-    let ch = rows[y].as_bytes()[x];
+    let ch = *rows.get(y).and_then(|r| r.as_bytes().get(x))?;
     Some(match ch {
         b'S' => SKIN, b's' => SKIN_SH, b'd' => [178,120,84],
         b'K' => INK, b'W' => CREAM[2], b'w' => CREAM[0],
@@ -750,7 +750,7 @@ fn env_map(cell: usize, x: usize, y: usize) -> Option<Option<[u8; 3]>> {
             })),
         _ => return None,
     };
-    let ch = rows[y].as_bytes()[x];
+    let ch = *rows.get(y).and_then(|r| r.as_bytes().get(x))?;
     Some(pal(ch, cell))
 }
 

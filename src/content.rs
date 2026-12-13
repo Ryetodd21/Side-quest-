@@ -5,6 +5,11 @@ pub(crate) const WEAPONS: [(&str, &str); 4] = [
     ("Panah", "tahan-tarik: tap 1, penuh 2"),
     ("Sihir", "orb 1 + slow, skill petir AoE"),
 ];
+// indeks state/save/input ke array tetap: clamp, jangan panic
+// (crash strip HP: len 5 index 14 dari build lama)
+pub(crate) fn idx_clamp(i: usize, len: usize) -> usize {
+    if len == 0 { 0 } else { i.min(len - 1) }
+}
 pub(crate) const HEROES: [&str; 2] = ["Muse si Samurai", "Hana si Miko"];
 pub(crate) const NPC_NAMES: [&str; 3] = ["Kakek Gen", "Ibu Sari", "Pak Bimo"];
 // dialog warga hub: petunjuk grinding (tanpa cerita/bab)

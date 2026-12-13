@@ -3121,8 +3121,17 @@ fn environment_codixel_angin_air_daun_malam_dan_cap() {
     assert!(x1 > x0 + 2.0, "drift gust {x0}->{x1}");
     // langit + gelap malam koheren jam
     assert_eq!(night_alpha(12.0), 0.0);
-    assert!(night_alpha(18.5) > 0.1 && night_alpha(18.5) < 0.42);
-    assert_eq!(night_alpha(23.0), 0.42);
+    assert!(night_alpha(18.5) > 0.1 && night_alpha(18.5) < 0.60);
+    assert_eq!(night_alpha(23.0), 0.60);
+    assert_eq!(night_factor(0.0), 1.0);
+    assert_eq!(night_factor(12.0), 0.0);
+    // transisi senja/fajar monoton halus, tidak patah
+    let dusk: Vec<f32> = (0..=8).map(|i|
+        night_factor(17.5 + i as f32 * 0.25)).collect();
+    assert!(dusk.windows(2).all(|w| w[1] >= w[0]));
+    let dawn: Vec<f32> = (0..=10).map(|i|
+        night_factor(4.5 + i as f32 * 0.25)).collect();
+    assert!(dawn.windows(2).all(|w| w[1] <= w[0]));
     assert!(sky_of_hour(12.0).b > sky_of_hour(23.0).b);
     assert!(sky_of_hour(18.0).r > sky_of_hour(12.0).r,
             "senja lebih jingga");
@@ -3795,17 +3804,76 @@ fn koin_awal_100_dan_urutan_chunk_terdekat_dulu() {
     assert!(OUTFIT_PRICES[3] >= KOIN_AWAL);
     assert!(upgrade_cost(0).is_some_and(|(koin, inti)|
         koin <= KOIN_AWAL && inti > 0));
-    // urutan bangun chunk: 20 chunk terlihat unik, fokus dulu,
-    // jarak tidak menurun (budget per frame membangun terdekat)
+    // urutan bangun chunk: 20 terlihat dulu (fokus pertama,
+    // jarak tidak menurun), lalu 22 cincin prefetch supaya
+    // chunk yang masuk radius gambar sudah ter-cache
+    // (anti pop-in platform berubah-ubah)
     let order = chunk_build_order(3, -2);
-    assert_eq!(order.len(), 20);
+    assert_eq!(order.len(), 42);
     assert_eq!(order[0], (3, -2));
     let mut uniq = order.clone();
     uniq.sort();
     uniq.dedup();
-    assert_eq!(uniq.len(), 20);
-    let dist: Vec<i32> = order.iter()
+    assert_eq!(uniq.len(), 42);
+    let dist: Vec<i32> = order[..20].iter()
         .map(|&(cx, cy)| (cx - 3).pow(2) + (cy + 2).pow(2)).collect();
     assert!(dist.windows(2).all(|w| w[0] <= w[1]));
-    assert!(order.contains(&(1, -4)) && order.contains(&(5, -1)));
+    assert!(order[..20].contains(&(1, -4))
+        && order[..20].contains(&(5, -1)));
+    assert!(order[20..].contains(&(0, -5))
+        && order[20..].contains(&(6, 0)));
+    // fingerprint galian komutatif: set sama urutan bangun
+    // beda = fp sama (dulu urutan HashSet mengubah fp =
+    // chunk dibangun ulang tanpa galian berubah)
+    let a: HashSet<(i32, i32)> =
+        [(1, 2), (3, 4), (5, 6), (7, 8)].into_iter().collect();
+    let b: HashSet<(i32, i32)> =
+        [(7, 8), (5, 6), (3, 4), (1, 2)].into_iter().collect();
+    assert_eq!(edits_fp(&a, 0, 0), edits_fp(&b, 0, 0));
+    assert_ne!(edits_fp(&a, 0, 0),
+               edits_fp(&HashSet::new(), 0, 0));
+}
+
+#[test]
+fn indeks_14_ke_koleksi_5_tidak_panic() {
+    // regresi crash strip HP (len 5, index 14): semua jalur
+    // indeks state/save/input kini clamp/sentinel/default
+    assert_eq!(idx_clamp(14, 5), 4);
+    assert_eq!(idx_clamp(14, 0), 0);
+    assert_eq!(idx_clamp(2, 5), 2);
+    // storage ECS len 5, entity_at(14) = sentinel aman
+    let mut st: Storage<Health> = Storage::new();
+    for id in 0..5u64 {
+        st.insert(Entity(id), Health { hp: 1, max_hp: 1 });
+    }
+    assert_eq!(st.len(), 5);
+    assert_eq!(st.entity_at(14), Entity(u64::MAX));
+    assert_eq!(st.get_or_default(st.entity_at(14)).hp, 0);
+    // monster kind 14 di luar tabel 13: spec clamp, spawn aman
+    assert_eq!(monster_spec(14).name, monster_spec(12).name);
+    let mut w = World::new();
+    let e = w.spawn_monster(vec2(0.0, 0.0), 10, 0.0, 14, 1, false);
+    assert_eq!(w.monster.get_or_default(e).kind, 12);
+    // seed screenshot user tetap menggenerate dunia valid
+    pcg_init(20261213);
+    assert!(with_world(|w| w.nodes.len()) >= 5);
+}
+
+#[test]
+fn splash_timing_skip_dan_huruf_logo() {
+    // durasi 2-3 dtk, selesai tepat di batas
+    assert!((2.0..=3.0).contains(&SPLASH_DUR));
+    assert!(!splash_done(0.0) && !splash_done(SPLASH_DUR - 0.01));
+    assert!(splash_done(SPLASH_DUR));
+    // skip: ketuk awal (<0,25 dtk) tidak menelan splash,
+    // sesudahnya ketuk/tombol apa pun melewati; tanpa input
+    // tidak pernah skip sendiri
+    assert!(!splash_skip(0.1, true));
+    assert!(splash_skip(0.25, true) && splash_skip(2.0, true));
+    assert!(!splash_skip(2.0, false));
+    // huruf logo bertahap kiri->kanan, semua utuh sebelum akhir
+    assert_eq!(splash_letter(0.5, 0), 0.0);
+    assert!(splash_letter(1.3, 0) > splash_letter(1.3, 9));
+    assert_eq!(splash_letter(SPLASH_DUR, 9), 1.0);
+    assert!((0.0..=1.0).contains(&splash_letter(1.2, 4)));
 }

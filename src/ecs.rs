@@ -195,6 +195,7 @@ impl World {
     pub(crate) fn spawn_monster(&mut self, pos: Vec2, max_hp: i32,
                                 flank: f32, kind: u8, lvl: i32,
                                 elite: bool) -> Entity {
+        let kind = kind.min((MONSTER_COUNT - 1) as u8);
         let brute = monster_spec(kind).heavy;
         let e = self.spawn();
         self.pos.insert(e, Position(pos));

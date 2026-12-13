@@ -1686,3 +1686,44 @@ Proyek: `~/workspace/your_files/pixel/` — APK hasil build: `~/workspace/your_f
 - 82 tes release lulus (sweep 200 seed), 0 warning.
   APK + Linux dibangun ulang. PERLU CEK HP: dash 3x+
   beruntun, ganti seed di judul lalu Mulai Seed Ini.
+
+- Crash strip index-14/len-5 (screenshot user): hardening indeks state/save/input (idx_clamp, normalisasi leader/senjata/pakaian/NPC/alat per frame, guard hurt_npc/atlas/sounds/shops, nama/role/kind monster clamp), tes regresi indeks_14_ke_koleksi_5_tidak_panic, 83 tes, APK+Linux rebuild.
+
+## Splash animation pixel Codixel (2026-12-13)
+- Launch: splash 2,6 dtk sebelum judul — partikel emas
+  berkumpul, fajar gunung/desa/laut, tebasan samurai, logo
+  Muse N One per huruf pop, garis emas + subjudul, hero pop,
+  siluet Ponggo tease. Ketuk/tombol lewati sesudah 0,25 dtk.
+- Sting tebas + jingle logo lewat bus efek (mute/volume save
+  dihormati); generasi audio tertunda tetap 1/frame; strip
+  crash tetap tampil di judul sesudah splash.
+- Preview Codixel art-preview/splash.png (gen_splash.js),
+  2 ronde iterasi. Tes splash_timing_skip_dan_huruf_logo,
+  84 tes release, APK + Linux dibangun ulang.
+
+## Platform stabil + malam gelap (2026-12-13)
+- Laporan user: "platform atau lain kadang berubah ubah",
+  malam harus gelap (Codixel + gamedev).
+- Stabilitas: skirt horizon sel/tint per quad posisi dunia
+  (dulu biome fokus = seluruh skirt ganti tekstur mendadak),
+  skirt digambar sebelum chunk + turun 0,30 m (anti
+  z-fighting kedip menembus tanah), cincin prefetch chunk
+  satu lapis di luar radius gambar + retain +-3 (chunk masuk
+  radius sudah ter-cache, bukan pop-in), chunk radius 1
+  sekitar fokus selalu dibangun (anti lubang teleport/dash),
+  fingerprint galian komutatif (urutan HashSet tidak lagi
+  memicu rebuild chunk sia-sia), buih tepi air tumbuh/
+  menyusut ikut sinus (bukan kedip ambang).
+- Malam gelap: faktor malam smoothstep (senja 17.30-19.30,
+  penuh 19.30-04.30, fajar 04.30-07.00), overlay 0,60
+  biru-ungu (dulu 0,42), langit malam lebih gelap, bintang
+  berkelip + bulan sabit berjalan, fog malam 24/54 m, pool
+  cahaya hangat pemain/pendamping/perahu + lampu jalan/
+  jendela/api diperkuat, interior malam hangat 0,38x overlay
+  luar. Label/HUD/minimap sesudah overlay tetap terbaca.
+- Preview Codixel art-preview/malam.png (gen_malam.js):
+  siang/senja/malam desa sama. 84 tes release lulus
+  (sweep 200 seed), 0 warning, chunk terpadat 19.972 vertex
+  bangun 0,24 ms host. APK + Linux dibangun ulang.
+  PERLU CEK HP: jalan menyeberang batas chunk/biome tanpa
+  platform berubah, malam desa vs hutan vs perahu terbaca.

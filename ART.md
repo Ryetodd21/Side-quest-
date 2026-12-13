@@ -481,3 +481,12 @@ gen_world_revisi.js (pixel.js), diinspeksi 2 ronde.
 - Voxel di render3d: kepala berlapis dagu meruncing, rambut
   sisi bergelombang, 4 pita usus segmen bergoyang, mulut
   terbuka saat windup, bar HP boss, penanda peta ungu.
+
+## Malam gelap (2026-12-13, Codixel)
+- Ramp malam hue-shift: bayangan biru-ungu sejuk, aksen
+  cahaya hangat emas; band langit datar, bintang pixel,
+  bulan sabit. Overlay malam 0,60 (faktor smoothstep
+  17.30-19.30 naik, 04.30-07.00 turun), fog malam pendek,
+  pool cahaya hangat pemain/pendamping/perahu/lampu/
+  jendela/api, interior hangat. Preview: art-preview/
+  malam.png (gen_malam.js), siang/senja/malam desa sama.

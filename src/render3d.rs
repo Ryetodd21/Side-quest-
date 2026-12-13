@@ -1582,11 +1582,18 @@ fn terrain_sides(b: &mut B, w: &PcgWorld, tx: i32, ty: i32) {
 // satu hitch besar; chunk tepi menyusul frame berikutnya,
 // chunk basi bermesh lama tetap digambar apa adanya.
 pub(crate) fn chunk_build_order(fcx: i32, fcy: i32) -> Vec<(i32, i32)> {
-    let mut v: Vec<(i32, i32)> = (fcy - 2..=fcy + 1)
-        .flat_map(|cy| (fcx - 2..=fcx + 2).map(move |cx| (cx, cy)))
+    // terlihat dulu (5x4), lalu cincin prefetch satu chunk di
+    // luarnya: saat fokus menyeberang batas, chunk yang masuk
+    // radius gambar sudah ter-cache, bukan pop-in platform/
+    // pohon/bangunan menyusul beberapa frame (laporan user:
+    // "platform atau lain kadang berubah ubah")
+    let mut v: Vec<(i32, i32)> = (fcy - 3..=fcy + 2)
+        .flat_map(|cy| (fcx - 3..=fcx + 3).map(move |cx| (cx, cy)))
         .collect();
     v.sort_by_key(|&(cx, cy)| {
-        ((cx - fcx).pow(2) + (cy - fcy).pow(2), cy, cx)
+        let visible = (cx - fcx).abs() <= 2
+            && (-2..=1).contains(&(cy - fcy));
+        (!visible, (cx - fcx).pow(2) + (cy - fcy).pow(2), cy, cx)
     });
     v
 }
@@ -2149,12 +2156,19 @@ void main() {
 
 // sidik jari lubang galian di chunk: rebuild hanya chunk yang
 // berubah saat menggali (edits <= 512, murah dihitung per frame)
-fn edits_fp(edits: &HashSet<(i32, i32)>, cx: i32, cy: i32) -> u64 {
+pub(crate) fn edits_fp(edits: &HashSet<(i32, i32)>, cx: i32, cy: i32) -> u64 {
+    // komutatif (xor hash per galian): urutan iterasi HashSet
+    // tidak deterministik dan berubah saat resize, jadi fp
+    // lama bisa berubah tanpa galian berubah = chunk dibangun
+    // ulang sia-sia (hitch, platform terasa berubah)
     let mut h = 0xcbf2_9ce4_8422_2325u64;
     for &(tx, ty) in edits {
         if tx.div_euclid(CHUNK) == cx && ty.div_euclid(CHUNK) == cy {
-            h ^= ((tx as i64) << 32 | (ty as u32) as i64) as u64;
-            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+            let mut x = ((tx as i64) << 32 | (ty as u32) as i64) as u64;
+            x ^= x >> 33;
+            x = x.wrapping_mul(0xff51_afd7_ed55_8ccd);
+            x ^= x >> 33;
+            h ^= x;
         }
     }
     h
@@ -2579,7 +2593,7 @@ pub(crate) fn leaf_fall(k: f32, seed: u32, gust: f32) -> (f32, f32, f32) {
 // oranye, malam biru tua (koheren clock content.rs)
 pub(crate) fn sky_of_hour(hour: f32) -> Color {
     let day = SKY;
-    let night = Color::new(0.05, 0.08, 0.20, 1.0);
+    let night = Color::new(0.03, 0.05, 0.14, 1.0);
     let dusk = Color::new(0.96, 0.55, 0.34, 1.0);
     let mix = |a: Color, b: Color, k: f32| Color::new(
         a.r + (b.r - a.r) * k, a.g + (b.g - a.g) * k,
@@ -2595,12 +2609,24 @@ pub(crate) fn sky_of_hour(hour: f32) -> Color {
         mix(dusk, day, hour - 6.0)
     } else { night }
 }
-// gelap overlay malam 0..0.42 murni dari jam
-pub(crate) fn night_alpha(hour: f32) -> f32 {
+// faktor malam 0..1 murni dari jam: senja 17.30-19.30 naik,
+// malam penuh 19.30-04.30, fajar 04.30-07.00 turun (smoothstep
+// supaya transisi tidak patah per jam)
+pub(crate) fn night_factor(hour: f32) -> f32 {
+    let smooth = |k: f32| { let k = k.clamp(0.0, 1.0);
+        k * k * (3.0 - 2.0 * k) };
     if (7.0..17.5).contains(&hour) { 0.0 }
-    else if (17.5..19.5).contains(&hour) { (hour - 17.5) * 0.21 }
-    else if (4.5..7.0).contains(&hour) { (7.0 - hour) * 0.168 }
-    else { 0.42 }
+    else if (17.5..19.5).contains(&hour) {
+        smooth((hour - 17.5) / 2.0)
+    } else if (4.5..7.0).contains(&hour) {
+        1.0 - smooth((hour - 4.5) / 2.5)
+    } else { 1.0 }
+}
+// gelap overlay malam 0..0.60: benar-benar gelap (permintaan
+// user), tapi pool cahaya hangat + label/HUD sesudah overlay
+// tetap terbaca; 0.42 lama terasa senja terus
+pub(crate) fn night_alpha(hour: f32) -> f32 {
+    night_factor(hour) * 0.60
 }
 
 fn glow_quad(b: &mut B, cx: f32, y: f32, cz: f32, r: f32,
@@ -2618,7 +2644,7 @@ fn flame_fx(b: &mut B, x: f32, y: f32, z: f32, s: f32, t: f32,
     b.cross(x, y, z, 0.62 * s * flick, 0.85 * s * flick, TX_FLAME,
             Color::new(2.2, 1.7, 1.1, 1.0));
     glow_quad(b, x, y + 0.03, z, 1.15 * s,
-              Color::new(1.9, 1.05, 0.35, 0.30 + night * 0.55));
+              Color::new(2.1, 1.2, 0.4, 0.35 + night * 0.60));
     for k in 0..3 {
         if *n >= ENV_PARTICLE_CAP { return; }
         let cyc = (t * (0.35 + k as f32 * 0.11)
@@ -2871,7 +2897,7 @@ fn animal(b: &mut B, kind: u8, x: f32, z: f32, t: f32, h: u32,
 fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
     let t = fr.time;
     let hour = clock_hour(g.world.clock);
-    let night = night_alpha(hour) / 0.42;
+    let night = night_factor(hour);
     let gust = wind_gust(t);
     let mut n = 0usize; // partikel terhitung vs cap
     let (fx, fz) = (focus.x as i32, focus.z as i32);
@@ -3057,12 +3083,17 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                                    Color::new(1.5, 2.0, 2.3, 0.85));
                             n += 1;
                         }
-                        if w.tile(tx, ty + 1) != TK_WATER
-                            && (t * 1.6 + tx as f32).sin() > 0.25 {
+                        // buih tepi: lebar tumbuh/menyusut ikut
+                        // sinus, bukan muncul-hilang berkedip di
+                        // ambang (platform berubah-ubah)
+                        let foam = ((t * 1.6 + tx as f32).sin() - 0.25)
+                            .clamp(0.0, 0.75) / 0.75;
+                        if w.tile(tx, ty + 1) != TK_WATER && foam > 0.02 {
+                            let fz = ty as f32 + 1.0 - 0.18 * foam;
                             b.quad([vec3(tx as f32, -0.14, ty as f32 + 1.0),
                                     vec3(tx as f32 + 1.0, -0.14, ty as f32 + 1.0),
-                                    vec3(tx as f32 + 1.0, -0.14, ty as f32 + 0.82),
-                                    vec3(tx as f32, -0.14, ty as f32 + 0.82)],
+                                    vec3(tx as f32 + 1.0, -0.14, fz),
+                                    vec3(tx as f32, -0.14, fz)],
                                    TX_WALL_WHITE,
                                    Color::new(1.6, 1.9, 2.0, 0.8));
                             n += 1;
@@ -3166,9 +3197,9 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                             w.tile(tx, ty + 1) != TK_HOUSE;
                         if south_edge && night > 0.08 && h % 3 == 0 {
                             glow_quad(b, tx as f32 + 0.5, 0.04,
-                                      ty as f32 + 1.3, 1.15,
-                                      Color::new(1.9, 1.15, 0.4,
-                                                 0.16 + night * 0.5));
+                                      ty as f32 + 1.3, 1.7,
+                                      Color::new(2.1, 1.3, 0.45,
+                                                 0.18 + night * 0.68));
                             b.quad([vec3(tx as f32 + 0.28, 1.05, ty as f32 + 1.03),
                                     vec3(tx as f32 + 0.72, 1.05, ty as f32 + 1.03),
                                     vec3(tx as f32 + 0.72, 1.6, ty as f32 + 1.03),
@@ -3210,9 +3241,9 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                         if let Some((ox, oz)) = lamp_at(w, tx, ty) {
                             glow_quad(b, tx as f32 + ox + 0.07, 0.05,
                                       ty as f32 + oz + 0.07,
-                                      1.5 + night * 1.3,
-                                      Color::new(1.9, 1.2, 0.45,
-                                          0.10 + night * 0.55));
+                                      1.6 + night * 2.3,
+                                      Color::new(2.1, 1.35, 0.5,
+                                          0.12 + night * 0.72));
                             n += 1;
                             if night > 0.08 {
                                 flame_fx(b, tx as f32 + ox + 0.07,
@@ -3301,6 +3332,25 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
             }
         }
     });
+    // pool cahaya pemain + pendamping + lentera perahu: malam
+    // gelap tapi lingkaran main terbaca (level-design: cahaya
+    // memandu, bukan dinding gelap); denyut halus ikut waktu
+    if night > 0.03 {
+        b.y_off = 0.0;
+        let pulse = 1.0 + (t * 2.3).sin() * 0.05;
+        for f in 0..2 {
+            let hp = g.player.hero_pos[f];
+            let r = if f == g.player.leader { 3.4 } else { 2.5 };
+            glow_quad(b, hp.x / T, ground_y(hp) + 0.06, hp.y / T,
+                      r * pulse * (0.55 + night * 0.45),
+                      Color::new(2.0, 1.45, 0.7, night * 0.52));
+        }
+        if g.world.boat.aboard {
+            let bp = g.world.boat.pos;
+            glow_quad(b, bp.x / T, 0.10, bp.y / T, 4.2 * pulse,
+                      Color::new(2.1, 1.5, 0.65, night * 0.58));
+        }
+    }
     // ---- POI desa/kota: api unggun pasar/pelataran,
     // spanduk berkibar, asap warung, air mancur pelataran ----
     for poi in &g.world.pois {
@@ -3659,8 +3709,36 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
     let shy = shake * (fr.time * 53.0).cos();
     // kamera rendah ~39 derajat: tinggi 13,8 m, mundur 16,8 m
     let cam_pos = focus + vec3(shx, CAM_H + shy, CAM_BACK);
-    let sky = sky_of_hour(clock_hour(g.world.clock));
+    let hour = clock_hour(g.world.clock);
+    let nf = night_factor(hour);
+    let sky = sky_of_hour(hour);
     clear_background(sky);
+    // bintang + bulan sabit pixel di langit malam (2D sebelum
+    // kamera 3D: geometri dunia menutupinya di horizon).
+    // Deterministik hash sel layar, alpha ikut faktor malam.
+    if nf > 0.03 {
+        let (sw, sh) = (screen_width(), screen_height());
+        for i in 0..110u32 {
+            let h = hash2(i as i32 * 37, i as i32 * 91);
+            if (h % 100) as f32 / 100.0 > nf { continue; }
+            let x = (h % 997) as f32 / 997.0 * sw;
+            let y = ((h >> 10) % 499) as f32 / 499.0 * sh * 0.42;
+            let tw = 0.55 + 0.45 * (fr.time * 1.7 + i as f32).sin();
+            let sz = if h % 11 == 0 { 3.0 } else { 2.0 };
+            draw_rectangle(x, y, sz, sz,
+                Color::new(0.92, 0.94, 1.0, nf * tw * 0.9));
+        }
+        // bulan berjalan pelan melintasi malam (19.30-04.30)
+        let mp = if hour >= 19.5 { (hour - 19.5) / 9.0 }
+                 else { (hour + 4.5) / 9.0 };
+        let (mx, my) = (sw * (0.12 + mp.clamp(0.0, 1.0) * 0.76),
+                        sh * (0.20 - (mp * std::f32::consts::PI).sin() * 0.09));
+        let mr = (sh * 0.045).max(14.0);
+        draw_circle(mx, my, mr,
+                    Color::new(0.93, 0.94, 0.86, nf));
+        draw_circle(mx + mr * 0.42, my - mr * 0.30, mr * 0.88,
+                    Color::new(sky.r, sky.g, sky.b, nf));
+    }
     let cam_target = focus + vec3(0.0, 0.7, 0.0);
     set_camera(&Camera3D {
         position: cam_pos,
@@ -3675,7 +3753,10 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
     if let Some(m) = &mat {
         m.set_uniform("cam_pos", [cam_pos.x, cam_pos.y, cam_pos.z]);
         m.set_uniform("fog_color", [sky.r, sky.g, sky.b]);
-        m.set_uniform("fog_range", [FOG_NEAR, FOG_FAR]);
+        // fog malam lebih pendek: jarak jauh tenggelam gelap,
+        // pop chunk tepi ikut tertutup fog
+        m.set_uniform("fog_range",
+            [FOG_NEAR - nf * 6.0, FOG_FAR - nf * 14.0]);
         gl_use_material(m);
     }
     // chunk radius 1 di sekitar fokus (96 m span, fog menutup tepi)
@@ -3693,9 +3774,10 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
     let mut bt = std::mem::replace(&mut g.settings.render3d.scratch_bt, B::new());
     bt.clear();
     {
-        let (gcell, gtint) = ground_cell(
-            biome(focus.x as i32, focus.z as i32),
-            focus.x as i32, focus.z as i32);
+        // sel/tint per quad dari posisi dunianya sendiri: dulu
+        // dari biome fokus, jadi seluruh skirt horizon berganti
+        // tekstur/warna mendadak saat fokus menyeberang biome
+        // (platform berubah-ubah)
         let ox = ((focus.x - SKIRT_R) / 12.0).floor() * 12.0;
         let oz = ((focus.z - SKIRT_R) / 12.0).floor() * 12.0;
         // sudut skirt mengikuti elevasi permukaan: horizon
@@ -3707,7 +3789,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                           oz + (i / 17) as f32 * 12.0);
             w.surf_y((x as i32).clamp(-WORLD_HALF, WORLD_HALF - 1),
                      (z as i32).clamp(-WORLD_HALF, WORLD_HALF - 1))
-                - 0.08
+                - 0.30
         }).collect());
         for iz in 0..16 {
             for ix in 0..16 {
@@ -3715,6 +3797,9 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                 let (a, b2, c, d2) = (sh[iz * 17 + ix],
                     sh[iz * 17 + ix + 1], sh[(iz + 1) * 17 + ix + 1],
                     sh[(iz + 1) * 17 + ix]);
+                let (gcell, gtint) = ground_cell(
+                    biome((x + 6.0) as i32, (z + 6.0) as i32),
+                    (x + 6.0) as i32, (z + 6.0) as i32);
                 bt.quad([vec3(x, d2, z + 12.0),
                          vec3(x + 12.0, c, z + 12.0),
                          vec3(x + 12.0, b2, z),
@@ -3723,6 +3808,18 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
             }
         }
     }
+    // skirt digambar SEBELUM chunk: dulu satu mesh dengan
+    // entitas sesudah chunk, di jarak jauh presisi depth
+    // membuat skirt di bawah tanah berkedip menembus permukaan
+    // (z-fighting platform). Chunk lebih dekat menang depth.
+    if !bt.v.is_empty() {
+        let mesh = Mesh { vertices: std::mem::take(&mut bt.v),
+                          indices: std::mem::take(&mut bt.i),
+                          texture: Some(tex.clone()) };
+        draw_mesh(&mesh);
+        bt.v = mesh.vertices; bt.i = mesh.indices;
+        bt.clear();
+    }
     let (mut n_chunks, mut n_verts) = (0usize, 0usize);
     // baris chunk ekstra di utara: bangunan tinggi berpusat di
     // chunk fcy-2 tepinya terlihat kamera sebelum batas chunk
@@ -3730,8 +3827,8 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
     let mut build_total_ms = 0.0f32;
     // fingerprint galian sekali per frame untuk semua chunk
     let edits = &g.world.edits;
-    let fps: Vec<u64> = (fcy - 2..=fcy + 1)
-        .flat_map(|cy| (fcx - 2..=fcx + 2)
+    let fps: Vec<u64> = (fcy - 3..=fcy + 2)
+        .flat_map(|cy| (fcx - 3..=fcx + 3)
             .map(move |cx| edits_fp(edits, cx, cy)))
         .collect();
     // budget bangun 4 ms/frame (gamedev-performance: time-slice;
@@ -3739,7 +3836,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
     // sisanya terdekat dulu menyusul frame berikut)
     let build_deadline = get_time() + 0.004;
     for (cx, cy) in chunk_build_order(fcx, fcy) {
-        let fp = fps[((cy - fcy + 2) * 5 + cx - fcx + 2) as usize];
+        let fp = fps[((cy - fcy + 3) * 7 + cx - fcx + 3) as usize];
         let cached = g.settings.render3d.chunks.get(&(cx, cy));
         let stale = cached.map_or(true, |(f, _)| *f != fp);
         // deadline dihormati juga untuk chunk pertama: dulu satu
@@ -3747,8 +3844,13 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
         // menyeberang batas chunk = hitch/freeze sesaat di HP.
         // Pengecualian hanya chunk fokus yang belum punya mesh
         // sama sekali (lubang tanah di bawah pemain lebih buruk).
-        let focus_missing = (cx, cy) == (fcx, fcy) && cached.is_none();
-        if stale && (focus_missing || get_time() < build_deadline) {
+        // chunk radius 1 sekitar fokus selalu dibangun sekarang:
+        // lubang tanah dekat pemain (teleport/dash menyeberang
+        // batas) terbaca platform berubah; cincin luar + prefetch
+        // ikut budget 4 ms
+        let near_missing = cached.is_none()
+            && (cx - fcx).abs() <= 1 && (cy - fcy).abs() <= 1;
+        if stale && (near_missing || get_time() < build_deadline) {
             let t0 = get_time();
             let data = with_world(|w| build_chunk(
                 w, &g.world.edits, &g.world.shops, cx, cy));
@@ -3771,7 +3873,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
     }
     // buang chunk jauh supaya cache tidak tumbuh tanpa batas
     g.settings.render3d.chunks.retain(|&(cx, cy), _|
-        (cx - fcx).abs() <= 2 && (cy - fcy).abs() <= 2);
+        (cx - fcx).abs() <= 3 && (cy - fcy).abs() <= 3);
     g.settings.render3d.build_ms = build_total_ms;
     g.settings.render3d.last_chunks = n_chunks;
     g.settings.render3d.last_verts = n_verts;
@@ -4670,7 +4772,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
     let na = night_alpha(clock_hour(g.world.clock));
     if na > 0.01 {
         draw_rectangle(0.0, 0.0, screen_width(), screen_height(),
-                       Color::new(0.04, 0.06, 0.18, na));
+                       Color::new(0.03, 0.04, 0.14, na));
     }
     // ---- label terproyeksi (overlay 2D di atas 3D): nama NPC,
     // TOKO, Q quest/escort, callout pendamping, COUNTER, kilat
@@ -4723,7 +4825,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
             if (v.pos - g.player.hero_pos[leader]).length() < 14.0 * T {
                 label_at(cam_pos, cam_target,
                          vec3(v.pos.x / T, ground_y(v.pos) + 2.12, v.pos.y / T),
-                         RESIDENT_NAMES[v.name], ls, WHITE, dark_bg);
+                         RESIDENT_NAMES[v.name % RESIDENT_NAMES.len()], ls, WHITE, dark_bg);
                 if fr.near_villager == Some(vi) {
                     label_at(cam_pos, cam_target,
                              vec3(v.pos.x / T, ground_y(v.pos) + 2.62, v.pos.y / T),
@@ -4879,10 +4981,12 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
     set_default_camera();
     // tint malam koheren jam dunia (label/HUD sesudahnya tetap
     // terbaca; pijar lampu/api menembus gelap)
-    let na = night_alpha(clock_hour(g.world.clock));
+    // interior malam: hangat lampu ruangan, bukan gelap biru
+    // luar ruangan penuh (penghuni/perabot tetap terbaca)
+    let na = night_alpha(clock_hour(g.world.clock)) * 0.38;
     if na > 0.01 {
         draw_rectangle(0.0, 0.0, screen_width(), screen_height(),
-                       Color::new(0.04, 0.06, 0.18, na));
+                       Color::new(0.10, 0.06, 0.10, na));
     }
     let ls = (17.0 * fr.s).max(13.0);
     let dark_bg = Color::new(0.10, 0.09, 0.16, 0.78);
