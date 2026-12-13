@@ -4978,6 +4978,8 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
         } else { // panah: poros + mata baja + jejak (volley emas)
             let tint = if ally {
                 Color::new(2.0, 1.6, 0.5, 1.0)
+            } else if power == 4 {
+                Color::new(2.1, 1.0, 0.40, 1.0) // poros api
             } else { Color::new(1.3, 1.05, 0.8, 1.0) };
             let len = if power > 0 { 0.95 } else { 0.62 };
             beam_cubes(&mut bt,
@@ -5280,9 +5282,10 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                     * bow_step_data(step0).speed_mult, 620.0, -0.5);
             let ldir = aim;
             let f = (g.guard.bow_draw_t / 0.55).clamp(0.0, 1.0);
-            let from = vec3(lpos.x / T + ldir.x * 0.8, 1.10,
+            let ay = 1.10 + g.player.jump_z[leader];
+            let from = vec3(lpos.x / T + ldir.x * 0.8, ay,
                             lpos.y / T + ldir.y * 0.8);
-            let to = vec3(lpos.x / T + ldir.x * (2.5 + 4.5 * f), 1.10,
+            let to = vec3(lpos.x / T + ldir.x * (2.5 + 4.5 * f), ay,
                           lpos.y / T + ldir.y * (2.5 + 4.5 * f));
             beam_cubes(&mut bt, from, to, 0.055, TX_WALL_WHITE,
                        Color::new(1.6, 1.7, 1.4 + f, 0.85));
@@ -5303,9 +5306,9 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                 let a = base_ang + bow_arrow_angle(step, i);
                 let ad = vec2(a.cos(), a.sin());
                 beam_cubes(&mut bt,
-                    vec3(lpos.x / T + ad.x * 0.8, 1.10,
+                    vec3(lpos.x / T + ad.x * 0.8, ay,
                          lpos.y / T + ad.y * 0.8),
-                    vec3(lpos.x / T + ad.x * (2.5 + 4.5 * f), 1.10,
+                    vec3(lpos.x / T + ad.x * (2.5 + 4.5 * f), ay,
                          lpos.y / T + ad.y * (2.5 + 4.5 * f)),
                     0.04, TX_WALL_WHITE, acol);
             }
@@ -5850,13 +5853,14 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
                 Color::new(bst.col.0 * 1.8, bst.col.1 * 1.8,
                            bst.col.2 * 1.8, 0.9)
             };
+            let ay = 1.10 + g.player.jump_z[leader];
             for i in 0..bst.arrows {
                 let a = base_ang + bow_arrow_angle(step, i);
                 let ad = vec2(a.cos(), a.sin());
                 beam_cubes(&mut bt,
-                    vec3(lpos.x / T + ad.x * 0.8, 1.10,
+                    vec3(lpos.x / T + ad.x * 0.8, ay,
                          lpos.y / T + ad.y * 0.8),
-                    vec3(lpos.x / T + ad.x * (2.5 + 4.5 * f), 1.10,
+                    vec3(lpos.x / T + ad.x * (2.5 + 4.5 * f), ay,
                          lpos.y / T + ad.y * (2.5 + 4.5 * f)),
                     0.04, TX_WALL_WHITE, acol);
             }

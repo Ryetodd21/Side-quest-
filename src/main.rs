@@ -1231,6 +1231,10 @@ impl Game {
         self.progress.fish_state = FishState::Idle;
         self.progress.invuln = self.progress.invuln.max(1.0);
         self.cancel_bow_draw();
+        // buff/combo tidak menyeberang fast travel (cd tetap)
+        self.guard.combo_step = 0; self.guard.combo_t = 0.0;
+        self.guard.bow_fire_t = 0.0; self.guard.rage_t = 0.0;
+        self.guard.counter_t = 0.0;
         self.combat.atk_gate = true;
         self.settings.map_open = false;
         self.settings.map_confirm = None;
@@ -1837,6 +1841,7 @@ impl Game {
             self.guard.sword_buff_t = [0.0; 2]; // buff hilang saat tumbang, cooldown tetap
             self.guard.rage_t = 0.0; // Rage hilang saat tumbang, cooldown tetap
             self.guard.bow_fire_t = 0.0; // Api juga hilang, cd tetap
+            self.guard.bow_gap_t = 0.0; // respawn tanpa jeda basi
             self.clear_spear_dash();
             self.combat.atk_buf = 0.0;
             self.combat.atk_gate = true; // Serang ditahan saat mati != serangan respawn
@@ -1856,11 +1861,14 @@ impl Game {
             (v.bandit, v.node, v.age,
              RESIDENT_NAMES[v.name % RESIDENT_NAMES.len()])
         };
+        // kipas 5 panah satu tembakan = satu potongan
+        // reputasi/provoke: hanya kena pertama (flash masih 0)
+        let fresh = self.world.villagers[idx].flash <= 0.0;
         let surrendered = {
             let v = &mut self.world.villagers[idx];
             v.hp = (v.hp - dmg).max(1);
             v.flash = 0.25;
-            v.provoke = v.provoke.saturating_add(2);
+            if fresh { v.provoke = v.provoke.saturating_add(2); }
             v.mood = -3;
             let old = v.pos;
             v.pos += dir * 14.0;
@@ -1871,7 +1879,7 @@ impl Game {
                 v.state = 5; v.timer = 0.0; false
             }
         };
-        if by_player && !bandit && node < self.world.rep.len() {
+        if fresh && by_player && !bandit && node < self.world.rep.len() {
             self.world.rep[node] =
                 (self.world.rep[node] - 2).max(-20);
         }
@@ -2856,6 +2864,7 @@ impl Game {
                     && self.settings.social_open.is_none())) {
             self.settings.help_open = !self.settings.help_open;
             if self.settings.help_open { self.cancel_bow_draw(); }
+            else { self.combat.atk_gate = true; }
             self.player.joy_id = None;
         }
         let dt = hit_stop_step(&mut self.combat.hit_stop, raw_dt);
@@ -3096,7 +3105,8 @@ impl Game {
         // overlay peta/toko/sosial = pause lembut: timer tempur membeku,
         // kalau tidak guard break/skill cooldown bisa ditunggu pulih
         // dengan aman di dalam overlay sementara slime membeku
-        let overlay = self.settings.map_open || self.settings.shop_open
+        let overlay = self.progress.state == State::Talk
+            || self.settings.map_open || self.settings.shop_open
             || self.settings.sound_open || self.settings.settings_open
             || self.settings.bag_open || self.settings.help_open
             || self.settings.social_open.is_some();
