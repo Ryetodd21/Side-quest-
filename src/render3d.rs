@@ -5677,6 +5677,31 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
                        Color::new(2.1 * dim, 1.15 * dim,
                                   0.45 * dim, 0.9));
         }
+        if f == leader && g.combat.slash > 0.0
+            && g.progress.weapon == 1 && !g.guard.spear_dash {
+            // garis tusuk / cincin Putaran interior = reach
+            // hitbox langkah ini, warna tier (Rage merah)
+            let st = spear_step_data(g.guard.swing_step);
+            let lpos = g.player.hero_pos[f];
+            let glow = if g.guard.rage_t > 0.0 {
+                Color::new(2.1, 0.85, 0.45, 1.0)
+            } else {
+                Color::new(st.col.0 * 1.9, st.col.1 * 1.9,
+                           st.col.2 * 1.9, 1.0)
+            };
+            if st.shape == 5 {
+                ring_cubes(&mut bt, lpos, 1.0, st.reach / T, 0.16,
+                           TX_ACCENT_TEAL, glow);
+            } else {
+                beam_cubes(&mut bt,
+                           vec3(lpos.x / T + dir.x * 0.7, 1.05,
+                                lpos.y / T + dir.y * 0.7),
+                           vec3(lpos.x / T + dir.x * st.reach / T,
+                                1.05,
+                                lpos.y / T + dir.y * st.reach / T),
+                           0.16, TX_ACCENT_TEAL, glow);
+            }
+        }
         if f == leader && g.guard.spear_dash {
             // garis ujung Terjang interior sepanjang kapsul tip
             let lpos = g.player.hero_pos[f];

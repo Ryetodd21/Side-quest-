@@ -287,7 +287,7 @@ struct Settings {
     // cache teks chip pedang: kunci (level, senjata, detik
     // buff/cd ter-ceil, skala) -> (baris1, baris2, lebar perlu)
     chip_cache: Option<((i32, usize, i32, i32, i32, i32, i32,
-                         i32, i32, i32, i32),
+                         i32, i32, i32, i32, i32),
                         String, String, f32)>,
     panic_note: Option<String>, // log crash terakhir, tampil di judul sampai dihapus user
     map_open: bool, // overlay minimap (pause lembut saat Play)
@@ -1844,8 +1844,8 @@ impl Game {
             // tempat mati (interior sudah dibersihkan di atas)
             self.snap_weather();
     }
-    fn hurt_npc(&mut self, idx: usize, dmg: i32, dir: Vec2, by_player: bool) {
-        if idx >= self.world.villagers.len() || self.world.interior.is_some() { return; } // warga global tak kena dari koordinat lokal interior
+    fn hurt_npc(&mut self, idx: usize, dmg: i32, dir: Vec2, by_player: bool) -> bool {
+        if idx >= self.world.villagers.len() || self.world.interior.is_some() { return false; } // warga global tak kena dari koordinat lokal interior
         let (bandit, node, age, name) = {
             let v = &self.world.villagers[idx];
             (v.bandit, v.node, v.age,
@@ -1884,6 +1884,7 @@ impl Game {
         };
         self.combat.banner_timer = 2.0;
         self.play_sfx(SND_HIT, 0.8);
+        true
     }
     fn apply_social(&mut self, idx: usize, a: SocialAction) {
         if idx >= self.world.villagers.len() { return; }
@@ -4407,8 +4408,9 @@ impl Game {
                             && !shot_blocked(dash_old,
                                 vp - vec2(0.0, 10.0)) {
                             self.guard.spear_dash_npc.push(vi);
-                            self.hurt_npc(vi, dmg, dir, true);
-                            hit_any = true;
+                            if self.hurt_npc(vi, dmg, dir, true) {
+                                hit_any = true;
+                            }
                         }
                     }
                     if hit_any {
@@ -5021,9 +5023,11 @@ impl Game {
                                 && !shot_blocked(target,
                                     self.world.villagers[vi].pos
                                         - vec2(0.0, 10.0)) {
-                                self.hurt_npc(vi, LIGHTNING_DAMAGE + bonus,
-                                    to.normalize_or_zero(), true);
-                                hit_any = true;
+                                if self.hurt_npc(vi,
+                                    LIGHTNING_DAMAGE + bonus,
+                                    to.normalize_or_zero(), true) {
+                                    hit_any = true;
+                                }
                             }
                         }
                         if hit_any {
@@ -5262,8 +5266,9 @@ impl Game {
                             } else {
                                 combo_hits(self.guard.swing_step, dir, to)
                             }) && !shot_blocked(origin, vp - vec2(0.0, 10.0)) {
-                                self.hurt_npc(vi, dmg, dir, true);
-                                hit_any = true;
+                                if self.hurt_npc(vi, dmg, dir, true) {
+                                    hit_any = true;
+                                }
                             }
                         }
                         if hit_any {
@@ -7043,6 +7048,7 @@ impl Game {
                 timer_label(self.guard.rage_t),
                 timer_label(self.guard.rage_cd),
                 timer_label(self.guard.dash_cd),
+                self.world.boat.aboard as i32,
                 (fr.s * 1000.0) as i32);
             if self.settings.chip_cache.as_ref()
                 .map_or(true, |c| c.0 != key) {
@@ -7064,7 +7070,9 @@ impl Game {
                     // siap hanya bila cd skill DAN cd dash siap
                     let tcd = self.guard.skill_cd[1]
                         .max(self.guard.dash_cd);
-                    let terjang = if tcd > 0.0 {
+                    let terjang = if self.world.boat.aboard {
+                        "Terjang —".to_string() // cast ditolak di perahu
+                    } else if tcd > 0.0 {
                         format!("Terjang cd {}d", timer_label(tcd))
                     } else { "Terjang siap".to_string() };
                     let rage = if self.guard.rage_t > 0.0 {
@@ -7073,6 +7081,8 @@ impl Game {
                     } else if self.guard.rage_cd > 0.0 {
                         format!("Rage cd {}d",
                                 timer_label(self.guard.rage_cd))
+                    } else if self.world.boat.aboard {
+                        "Rage —".to_string()
                     } else { "Rage siap".to_string() };
                     format!("{} | {}", terjang, rage)
                 } else if self.progress.weapon == 0 {
