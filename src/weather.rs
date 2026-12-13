@@ -153,8 +153,7 @@ pub(crate) fn splash_gate(h: u32, rain_amt: f32, d2: i32)
                           -> bool {
     rain_amt.is_finite() && rain_amt > 0.0
         && d2 <= SPLASH_RADIUS2
-        && (h >> 1) % (if rain_amt > 0.6 { 12 } else { 18 })
-            == 0
+        && (h >> 1) % 36 < (if rain_amt > 0.6 { 3 } else { 2 })
 }
 // alpha cincin cipratan: lantai 0,55 di atas discard shader
 // fog (c.a < 0,45) sepanjang siklus -- fade lama (maks 0,85,

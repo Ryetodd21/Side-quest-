@@ -3161,12 +3161,14 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                         n += 1;
                         // bambu bergoyang: daun ekstra saat gust
                         if sp == SP_BAMBOO && wind > 0.55 && h % 2 == 0 {
+                            let bs = ((wind - 0.55) * 4.0)
+                                .clamp(0.0, 1.0) * 0.3;
                             let c2 = (t * 0.17 + 0.4).fract();
                             let (lx, ly, lz) = leaf_fall(c2, h ^ 7, wind,
                                 canopy_y(sp, h) + 1.5);
                             b.cross(tx as f32 + 0.5 + lx, ly,
                                     ty as f32 + 0.5 + lz,
-                                    0.3, 0.3, TX_LEAF, tint);
+                                    bs, bs, TX_LEAF, tint);
                             n += 1;
                         }
                     }
@@ -3487,16 +3489,17 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                             n += 1;
                         }
                         // kupu-kupu di atas rumput/bunga siang
-                        if night < 0.3 && rain_amt <= 0.0 && h % 67 == 0 {
+                        if night < 0.3 && rain_amt < 0.25 && h % 67 == 0 {
+                            let bs = (1.0 - rain_amt * 4.0).clamp(0.0, 1.0);
                             let ph = t * 0.9 + h as f32;
                             let (bx2, bz2) = (tx as f32 + 0.5 + ph.sin() * 1.8,
                                               ty as f32 + 0.5 + (ph * 0.8).cos() * 1.4);
                             let flap = (t * 16.0 + h as f32).sin().abs();
                             for side in [-1.0f32, 1.0] {
                                 b.quad([vec3(bx2, 0.85, bz2),
-                                        vec3(bx2 + side * 0.2, 0.85 + flap * 0.16, bz2 + 0.08),
-                                        vec3(bx2 + side * 0.2, 0.85 + flap * 0.16, bz2 - 0.14),
-                                        vec3(bx2, 0.85, bz2 - 0.06)],
+                                        vec3(bx2 + side * 0.2 * bs, 0.85 + flap * 0.16 * bs, bz2 + 0.08 * bs),
+                                        vec3(bx2 + side * 0.2 * bs, 0.85 + flap * 0.16 * bs, bz2 - 0.14 * bs),
+                                        vec3(bx2, 0.85, bz2 - 0.06 * bs)],
                                        TX_BANNER,
                                        Color::new(1.9, 1.2, 1.7, 1.0));
                             }
@@ -3742,9 +3745,9 @@ fn boat3d(b: &mut B, boat: &Boat, time: f32, wi: f32) {
     // 6 m menuju pantai), perahu naik saat crest lewat
     // badai: bob + miring cadik menguat ikut porsi hujan
     let storm_k = rain_amount(wi);
-    let bob = (time * (1.13 + storm_k * 0.5) - cz * 1.047).sin()
+    let bob = (time * 1.38 - cz * 1.047).sin()
         * 0.06 * (1.0 + storm_k * 2.4);
-    let tilt = (time * (1.3 + storm_k * 0.6)).sin()
+    let tilt = (time * 1.6).sin()
         * 0.045 * (1.0 + storm_k * 2.0)
         + (boat.vel.x * side.x + boat.vel.y * side.y) / 1100.0;
     let pitch = (spd / 160.0).min(1.0) * 0.10; // haluan naik melaju
@@ -3838,7 +3841,7 @@ fn boat3d(b: &mut B, boat: &Boat, time: f32, wi: f32) {
              y + 0.21 + bob, TX_SAIL, white);
     }
     // bendera segitiga merah di puncak yard (berkibar)
-    let wav = (time * (6.0 + storm_k * 5.0)).sin()
+    let wav = (time * 8.5).sin()
         * 0.08 * (1.0 + storm_k);
     for i in 0..3 {
         cube_at(b, at(-0.55 - i as f32 * 0.17, wav * i as f32,
@@ -5009,7 +5012,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
             let wind = weather_wind(wi, wind_gust(fr.time));
             let slant = 6.0 + wind * 30.0; // px per garis
             let len = 13.0 + rain_amt * 13.0;
-            let speed = 620.0 + rain_amt * 380.0;
+            let speed = 810.0; // konstan: time*speed(wi) teleport
             for i in 0..rain_streak_count(wi) {
                 let h = hash2(i as i32 * 131, i as i32 * 57);
                 let x0 = (h % 997) as f32 / 997.0 * (sw + 80.0)

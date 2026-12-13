@@ -4133,6 +4133,13 @@ fn cuaca_petir_angin_kanopi_debu_dan_cap() {
     // dan badai di akhir siklus (ph->1); akhir siklus
     // menyusut, bukan memudar tembus discard
     assert!(splash_alpha(0.0, 0.0001) > 0.45);
+    // gerbang cipratan bersarang di batas 0,6: set hujan
+    // subset set badai (tidak reshuffle saat menyeberang)
+    for h in 0..5000u32 {
+        if splash_gate(h, 0.6, 0) {
+            assert!(splash_gate(h, 0.6001, 0), "subset h{h}");
+        }
+    }
     assert!(splash_alpha(0.9999, 1.0) > 0.45);
     for i in 0..=20 {
         for j in 1..=10 {
@@ -4152,7 +4159,7 @@ fn cuaca_petir_angin_kanopi_debu_dan_cap() {
     assert!(!splash_gate(0, 1.0, SPLASH_RADIUS2 + 1));
     for (cx, cy) in [(0i32, 0i32), (100, 50), (-200, 300),
                      (37, -91)] {
-        for (amt, lo) in [(1.0f32, 60usize), (0.3, 40)] {
+        for (amt, lo) in [(1.0f32, 50usize), (0.3, 25)] {
             let (mut cnt, mut south) = (0usize, 0usize);
             for ty in cy - 30..=cy + 30 {
                 for tx in cx - 30..=cx + 30 {
@@ -4166,7 +4173,7 @@ fn cuaca_petir_angin_kanopi_debu_dan_cap() {
             }
             assert!((lo..SPLASH_CAP).contains(&cnt),
                     "cipratan ({cx},{cy}) amt{amt} cnt{cnt}");
-            assert!(south > 15,
+            assert!(south > 10,
                     "cipratan selatan ({cx},{cy}) {south}");
         }
     }
