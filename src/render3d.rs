@@ -2603,6 +2603,15 @@ pub(crate) fn water_phase(t: f32, tx: i32, ty: i32) -> f32 {
 // bergerak ke utara menuju pantai (ty mengecil), panjang
 // gelombang 6 m; kekuatan dari kedalaman: dangkal pecah
 // kuat, dalam hanya band lembut
+// alas FX permukaan air: y_off tile air = water_y + alas
+// ini, literal lift quad permukaan (-0,14..-0,10) mendarat
+// di atas permukaan chunk (water_y), bukan di bawahnya
+// kalah depth. Seam murni: vertex Y = water_fx_y(water_y,
+// lift) dites > water_y untuk semua lift permukaan.
+pub(crate) const WATER_FX_BASE: f32 = 0.15;
+pub(crate) fn water_fx_y(water_y: f32, lift: f32) -> f32 {
+    water_y + WATER_FX_BASE + lift
+}
 pub(crate) fn sea_crest(t: f32, ty: i32, depth: i32) -> (f32, f32) {
     let off = 1.0 - (t * 0.18 + ty as f32 / 6.0).rem_euclid(1.0);
     let strength = if depth < 8 { 1.0 }
@@ -2673,7 +2682,7 @@ fn glow_quad(b: &mut B, cx: f32, y: f32, cz: f32, r: f32,
 // api unggun/lentera: silang api berdenyut + bara naik +
 // pijar tanah; skala s, intensitas malam menguatkan pijar
 fn flame_fx(b: &mut B, x: f32, y: f32, z: f32, s: f32, t: f32,
-            seed: u32, night: f32, n: &mut usize) {
+            seed: u32, night: f32, wind: f32, n: &mut usize) {
     let flick = 0.9 + 0.18 * (t * 11.0 + seed as f32).sin()
         + 0.08 * (t * 23.0).sin();
     b.cross(x, y, z, 0.62 * s * flick, 0.85 * s * flick, TX_FLAME,
@@ -2686,7 +2695,7 @@ fn flame_fx(b: &mut B, x: f32, y: f32, z: f32, s: f32, t: f32,
                    + (seed % 50) as f32 / 50.0 + k as f32 * 0.37)
             .fract();
         let ex = x + (cyc * 7.0 + k as f32 * 2.1).sin() * 0.16 * s
-            + wind_gust(t) * cyc * 0.5;
+            + wind * cyc * 0.5; // bara ikut angin cuaca
         cube_at(b, vec3(ex, y + 0.5 * s + cyc * 1.3 * s, z),
                 0.045, TX_EMBER, Color::new(2.4, 1.5, 0.6, 1.0));
         *n += 1;
@@ -2694,12 +2703,12 @@ fn flame_fx(b: &mut B, x: f32, y: f32, z: f32, s: f32, t: f32,
 }
 // asap cerobong/dapur: gumpal naik membesar drift angin
 fn smoke_fx(b: &mut B, x: f32, y: f32, z: f32, t: f32,
-            seed: u32, n: &mut usize) {
+            seed: u32, wind: f32, n: &mut usize) {
     for k in 0..3 {
         if *n >= ENV_PARTICLE_CAP { return; }
         let cyc = (t * 0.16 + (seed % 40) as f32 / 40.0
                    + k as f32 / 3.0).fract();
-        let sx = x + wind_gust(t) * cyc * 2.2
+        let sx = x + wind * cyc * 2.2 // asap ikut angin cuaca
             + (cyc * 5.0 + k as f32).sin() * 0.2;
         let w = 0.45 + cyc * 1.15;
         b.cross(sx, y + cyc * 2.6, z, w, w * 0.8, TX_SMOKE,
@@ -3021,9 +3030,12 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                 if d2 > ENV_RADIUS * ENV_RADIUS { continue; }
                 let h = hash2(tx, ty);
                 // efek tile relatif elevasi/permukaan airnya;
-                // air darat: literal lama relatif -0,28
+                // air: alas WATER_FX_BASE di atas water_y
+                // supaya lift permukaan negatif tetap di atas
+                // permukaan chunk (dulu -0,28: cipratan/crest
+                // tenggelam kalah depth)
                 b.y_off = if w.tile(tx, ty) == TK_WATER {
-                    w.water_y(tx, ty) - 0.28
+                    w.water_y(tx, ty) + WATER_FX_BASE
                 } else { w.height_at(tx, ty) };
                 // cipratan hujan di tanah + riak cincin di air:
                 // cincin persegi pipih membesar lalu menyusut
@@ -3043,7 +3055,9 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                              else { 0.22 }) * (0.7 + rain_amt * 0.5)
                         * splash_ring_scale(ph)
                         // tier baru >0,6 tumbuh, tidak pop
-                        * splash_tier_scale(h, rain_amt);
+                        * splash_tier_scale(h, rain_amt)
+                        // onset hujan tumbuh dari titik
+                        * splash_onset_scale(rain_amt);
                     let (cx, cz) = (tx as f32 + 0.5
                         + ((h >> 8) % 40) as f32 / 100.0 - 0.2,
                         ty as f32 + 0.5
@@ -3137,6 +3151,13 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                            Color::new(1.7, 0.62, 0.4, 1.0));
                     n += 1;
                 }
+                // perahu/pelampung/camar laut di atas memakai
+                // y_off=0 absolut (permukaan laut); kembalikan
+                // alas tile sebelum match supaya crest/chevron/
+                // buih laut tidak ikut turun ke bawah permukaan
+                b.y_off = if w.tile(tx, ty) == TK_WATER {
+                    w.water_y(tx, ty) + WATER_FX_BASE
+                } else { w.height_at(tx, ty) };
                 // selain pohon (kanopi sub-cap sendiri),
                 // cabang tile di bawah makan cap bersama:
                 // lewati bila n penuh, pindai tetap lanjut
@@ -3146,21 +3167,28 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                 }
                 match w.tile(tx, ty) {
                     TK_TREE => {
+                        // spesies sekali untuk kanopi+daun jatuh
+                        // (tree_species memindai 13x13 tile air);
+                        // hanya bila salah satu benar-benar digambar
+                        let canopy_on = h % 3 == 0
+                            && n_canopy < CANOPY_OVERLAY_CAP;
+                        let leaf_on = h % 5 == 0
+                            && n < ENV_PARTICLE_CAP;
+                        if !canopy_on && !leaf_on { continue; }
+                        let sp = tree_species(w, shops, tx, ty);
                         // goyang kanopi: daun overlay di puncak
                         // kanopi voxel statis bergeser ikut
                         // angin/cuaca (canopy_sway terbatas
                         // +-0,24 m, chunk tidak dibangun ulang)
-                        if h % 3 == 0
-                            && n_canopy < CANOPY_OVERLAY_CAP {
-                            let sp0 = tree_species(w, shops, tx, ty);
-                            let tint0 = match sp0 {
+                        if canopy_on {
+                            let tint0 = match sp {
                                 SP_BAMBOO => Color::new(1.1, 1.45, 0.8, 0.9),
                                 SP_PINE => Color::new(0.55, 1.0, 0.65, 0.9),
                                 _ => Color::new(0.9, 1.35, 0.7, 0.9),
                             };
                             b.cross(tx as f32 + 0.5
                                     + canopy_sway(t, h, wind),
-                                    canopy_y(sp0, h),
+                                    canopy_y(sp, h),
                                     ty as f32 + 0.5,
                                     1.5, 1.1, TX_LEAF, tint0);
                             n_canopy += 1;
@@ -3168,10 +3196,7 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                         // 1 dari 5 pohon menjatuhkan daun:
                         // warna spesies, drift angin cuaca
                         // (cap bersama, beda dari kanopi)
-                        if h % 5 != 0 || n >= ENV_PARTICLE_CAP {
-                            continue;
-                        }
-                        let sp = tree_species(w, shops, tx, ty);
+                        if !leaf_on { continue; }
                         let tint = match sp {
                             SP_BAMBOO => Color::new(1.15, 1.5, 0.8, 1.0),
                             SP_TEAK => Color::new(1.7, 1.25, 0.55, 1.0),
@@ -3307,10 +3332,10 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                         if h % 3 == 0 {
                             let ph = water_phase(t, tx, ty);
                             let sx = tx as f32 + ph;
-                            b.quad([vec3(sx, -0.16, ty as f32 + 0.72),
-                                    vec3(sx + 0.55, -0.16, ty as f32 + 0.72),
-                                    vec3(sx + 0.55, -0.16, ty as f32 + 0.5),
-                                    vec3(sx, -0.16, ty as f32 + 0.5)],
+                            b.quad([vec3(sx, -0.13, ty as f32 + 0.72),
+                                    vec3(sx + 0.55, -0.13, ty as f32 + 0.72),
+                                    vec3(sx + 0.55, -0.13, ty as f32 + 0.5),
+                                    vec3(sx, -0.13, ty as f32 + 0.5)],
                                    TX_WATER,
                                    Color::new(1.5, 2.0, 2.3, 0.85));
                             n += 1;
@@ -3334,10 +3359,10 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                         if h % 5 == 1 {
                             let ph = water_phase(t * 1.7, tx, ty);
                             let sx = tx as f32 + ph * 0.7;
-                            b.quad([vec3(sx, -0.15, ty as f32 + 0.35),
-                                    vec3(sx + 0.3, -0.15, ty as f32 + 0.35),
-                                    vec3(sx + 0.3, -0.15, ty as f32 + 0.22),
-                                    vec3(sx, -0.15, ty as f32 + 0.22)],
+                            b.quad([vec3(sx, -0.12, ty as f32 + 0.35),
+                                    vec3(sx + 0.3, -0.12, ty as f32 + 0.35),
+                                    vec3(sx + 0.3, -0.12, ty as f32 + 0.22),
+                                    vec3(sx, -0.12, ty as f32 + 0.22)],
                                    TX_WALL_WHITE,
                                    Color::new(2.0, 2.2, 2.3, 0.75));
                             n += 1;
@@ -3445,7 +3470,8 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                         if south_edge && h % 6 == 0
                             && tx.rem_euclid(7) == 0 {
                             smoke_fx(b, tx as f32 + 0.5, 4.6,
-                                     ty as f32 + 0.5, t, h, &mut n);
+                                     ty as f32 + 0.5, t, h, wind,
+                                     &mut n);
                         }
                         if south_edge && h % 4 == 1 {
                             let sway = (t * 2.2 + tx as f32).sin()
@@ -3480,7 +3506,8 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                             if night > 0.08 {
                                 flame_fx(b, tx as f32 + ox + 0.07,
                                          2.55, ty as f32 + oz + 0.07,
-                                         0.55, t, h, night, &mut n);
+                                         0.55, t, h, night, wind,
+                                         &mut n);
                             }
                         }
                     }
@@ -3609,7 +3636,8 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                 b.cube(px - 0.12, 0.0, py - 0.45, px + 0.12, 0.18,
                        py + 0.45, TX_WOOD, Color::new(0.6, 0.48, 0.36, 1.0));
                 flame_fx(b, px, 0.15, py, 1.0, t,
-                         hash2(poi.tile.0, poi.tile.1), night, &mut n);
+                         hash2(poi.tile.0, poi.tile.1), night,
+                         wind, &mut n);
                 // spanduk pasar di dua tiang, berkibar angin
                 for side in [-1.0f32, 1.0] {
                     let bx = px + side * 2.6;
@@ -3628,9 +3656,11 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
             POI_SHOP => {
                 // asap dapur warung + api tungku kecil
                 smoke_fx(b, px, 3.4, py, t,
-                         hash2(poi.tile.0, poi.tile.1), &mut n);
+                         hash2(poi.tile.0, poi.tile.1), wind,
+                         &mut n);
                 flame_fx(b, px + 0.9, 0.35, py + 0.9, 0.6, t,
-                         hash2(poi.tile.1, poi.tile.0), night, &mut n);
+                         hash2(poi.tile.1, poi.tile.0), night,
+                         wind, &mut n);
             }
             POI_MOSQUE => {
                 // lentera halaman masjid malam
@@ -3638,7 +3668,7 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                     for side in [-1.0f32, 1.0] {
                         flame_fx(b, px + side * 2.2, 1.7, py + 1.6,
                                  0.7, t, hash2(poi.tile.0, side as i32),
-                                 night, &mut n);
+                                 night, wind, &mut n);
                     }
                 }
             }
@@ -5067,8 +5097,12 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                           2.0, Color::new(0.72, 0.82, 0.95, a));
             }
         }
-        let flash = lightning_flash(g.world.seed,
-                                    g.world.clock, wi);
+        // kilat hanya saat jam maju: pause/dialog/judul
+        // clock beku = flash membeku menyala di layar
+        let flash = if weather_advances(
+            g.progress.state == State::Play, fr.dt) {
+            lightning_flash(g.world.seed, g.world.clock, wi)
+        } else { 0.0 };
         if flash > 0.01 {
             draw_rectangle(0.0, 0.0, screen_width(),
                 screen_height(),

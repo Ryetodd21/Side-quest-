@@ -2033,7 +2033,7 @@ impl Game {
             return;
         }
         if self.progress.state == State::Title {
-            self.update_ambient(&fr); // tema judul + ambient bed
+            self.update_ambient(&fr, false); // tema judul + ambient bed
             // strip log crash (game-ui-ux): persisten tiap boot sampai
             // user menghapusnya sendiri; target ketuk setinggi strip
             // penuh di tepi bawah, teks kontras tinggi + label hapus
@@ -2367,7 +2367,7 @@ impl Game {
                     }
                 }
             }
-            self.update_ambient(&fr);
+            self.update_ambient(&fr, false);
             self.draw(&fr);
             if self.settings.map_open { self.draw_map(&fr); }
             next_frame().await;
@@ -2436,7 +2436,7 @@ impl Game {
                     self.play_sfx(SND_BLIP, 0.6);
                 }
             }
-            self.update_ambient(&fr);
+            self.update_ambient(&fr, false);
             self.draw(&fr);
             if self.settings.shop_open { self.draw_shop(&fr); }
             next_frame().await;
@@ -2476,7 +2476,7 @@ impl Game {
                 self.combat.atk_gate = true;
                 self.player.joy_id = None;
             }
-            self.update_ambient(&fr);
+            self.update_ambient(&fr, false);
             self.draw(&fr);
             if self.settings.social_open.is_some() {
                 self.draw_social(&fr);
@@ -2556,7 +2556,7 @@ impl Game {
                 self.combat.atk_gate = true;
                 self.player.joy_id = None;
             }
-            self.update_ambient(&fr);
+            self.update_ambient(&fr, false);
             self.draw(&fr);
             if self.settings.settings_open {
                 self.draw_settings(&fr);
@@ -2649,7 +2649,7 @@ impl Game {
                 self.combat.atk_gate = true;
                 self.player.joy_id = None;
             }
-            self.update_ambient(&fr);
+            self.update_ambient(&fr, false);
             self.draw(&fr);
             if self.settings.bag_open {
                 self.draw_bag(&fr);
@@ -2725,7 +2725,7 @@ impl Game {
                 self.combat.atk_gate = true;
                 self.player.joy_id = None;
             }
-            self.update_ambient(&fr);
+            self.update_ambient(&fr, false);
             self.draw(&fr);
             if self.settings.sound_open { self.draw_sound(&fr); }
             next_frame().await;
@@ -2736,7 +2736,7 @@ impl Game {
                 self.settings.help_open = false;
                 self.combat.atk_gate = true;
             }
-            self.update_ambient(&fr);
+            self.update_ambient(&fr, false);
             self.draw(&fr);
             if self.settings.help_open { self.draw_controls(&fr); }
             next_frame().await;
@@ -3054,14 +3054,16 @@ impl Game {
     // lapisan ambient per tempat/waktu + ducking dialog/toko/peta
     // (audio-design: bus ambience di bawah SFX, duck saat bicara).
     // Target dihitung 4x/detik, volume digeser halus tiap frame.
-    fn update_ambient(&mut self, fr: &Frame) {
+    // advance = jam dunia maju frame ini (Play, dt>0);
+    // pause/dialog/judul: penghalusan cuaca + guntur ditahan
+    fn update_ambient(&mut self, fr: &Frame, advance: bool) {
         // cuaca: target murni seed+jam+biome pemimpin,
         // dihaluskan tau 8 dtk (batas biome tidak melompat).
         // Interior berteduh (hujan tidak digambar, suara
         // teredam rain_gain) tapi jadwal tetap jalan dengan
         // bobot netral desa, supaya hujan reda di luar juga
         // reda sayupnya di dalam; keluar mengejar biome asli.
-        {
+        if advance {
             let leader = self.player.hero_pos[self.player.leader];
             let bi = if self.world.interior.is_some() {
                 BI_DESA as usize
@@ -3076,8 +3078,10 @@ impl Game {
         }
         // petir badai: kilat visual di render, guntur menyusul
         // jeda deterministik; interior teredam, judul senyap
-        let flash = lightning_flash(self.world.seed,
-            self.world.clock, self.settings.weather_i);
+        let flash = if advance {
+            lightning_flash(self.world.seed,
+                self.world.clock, self.settings.weather_i)
+        } else { 0.0 };
         if flash > 0.0 {
             let id = lightning_id(self.world.clock);
             if id != self.settings.strike_seen {
@@ -3090,7 +3094,7 @@ impl Game {
                     else { self.settings.thunder_t.min(delay) };
             }
         }
-        if self.settings.thunder_t > 0.0 {
+        if advance && self.settings.thunder_t > 0.0 {
             self.settings.thunder_t -= fr.raw_dt;
             if self.settings.thunder_t <= 0.0
                 && self.progress.state != State::Title {
@@ -3445,8 +3449,13 @@ impl Game {
                     let pick = cand[rand::gen_range(
                         0usize, cand.len().min(6))];
                     self.settings.animal_last = pick.0 as i32;
-                    let vol = [0.50f32, 0.48, 0.52, 0.42, 0.55,
+                    let mut vol = [0.50f32, 0.48, 0.52, 0.42, 0.55,
                                0.46, 0.40, 0.44][pick.0];
+                    // burung/camar (6/7) tenggelam suara hujan
+                    if pick.0 >= 6 {
+                        vol *= 1.0 - rain_amount(
+                            self.settings.weather_i) * 0.7;
+                    }
                     play_sfx_at(&self.settings.sounds,
                         SND_ANIMAL + pick.0,
                         vol * self.bus_level(BUS_MUSIC), pick.1);
@@ -3469,7 +3478,8 @@ impl Game {
         self.progress.talk_npc = idx_clamp(self.progress.talk_npc, 3);
         self.progress.tool_equipped =
             idx_clamp(self.progress.tool_equipped, 3);
-        self.update_ambient(fr);
+        self.update_ambient(fr, weather_advances(
+            self.progress.state == State::Play, fr.dt));
         let was_play = self.progress.state == State::Play;
         if self.progress.state == State::Talk {
             let total = if self.progress.talk_text.is_empty() {

@@ -4061,6 +4061,25 @@ fn cuaca_petir_angin_kanopi_debu_dan_cap() {
         assert!((0.4..=1.6).contains(&d));
         assert_eq!(d, thunder_delay(9, id));
     }
+    // cuaca/kilat/guntur hanya maju saat jam maju:
+    // Play+dt>0 ya; pause dt=0, dialog/judul, NaN tidak
+    assert!(weather_advances(true, 0.016));
+    assert!(!weather_advances(true, 0.0));
+    assert!(!weather_advances(false, 0.016));
+    assert!(!weather_advances(true, f32::NAN));
+    assert!(!weather_advances(true, -0.1));
+    // vertex FX permukaan air di atas water_y untuk semua
+    // lift permukaan render (cipratan -0,10, crest min
+    // -0,13+0,35*0,06, shore -0,11, chevron/buih/arus/
+    // cincin -0,13, danau/buih -0,14, kilau -0,12);
+    // laut water_y=0 dan air darat bertingkat sama-sama
+    for wy in [0.0f32, 0.32, 2.32, -1.28] {
+        for lift in [-0.10f32, -0.13 + 0.35 * 0.06, -0.07,
+                     -0.11, -0.13, -0.14, -0.12] {
+            assert!(water_fx_y(wy, lift) > wy,
+                    "FX air wy{wy} lift{lift} tenggelam");
+        }
+    }
     assert_eq!(lightning_id(-0.1), -1);
     assert_eq!(lightning_id(0.0), 0);
     assert_eq!(lightning_id(LIGHTNING_WINDOW), 1);
@@ -4150,6 +4169,14 @@ fn cuaca_petir_angin_kanopi_debu_dan_cap() {
     assert_eq!(splash_tier_scale(4, 1.0), 1.0);
     assert_eq!(splash_tier_scale(0, 0.6), 1.0);
     assert_eq!(splash_tier_scale(4, f32::NAN), 0.0);
+    // onset hujan: radius 0 tepat di rain_amt 0, mungil
+    // sesaat sesudahnya, penuh di 0,15, NaN = 0 (tidak pop)
+    assert_eq!(splash_onset_scale(0.0), 0.0);
+    let onset = splash_onset_scale(0.0001);
+    assert!(onset > 0.0 && onset < 0.01, "onset {onset}");
+    assert_eq!(splash_onset_scale(0.15), 1.0);
+    assert_eq!(splash_onset_scale(1.0), 1.0);
+    assert_eq!(splash_onset_scale(f32::NAN), 0.0);
     // sub-cap cipratan/kanopi sendiri: total pindai terbatas
     assert!(ENV_PARTICLE_CAP + SPLASH_CAP
             + CANOPY_OVERLAY_CAP <= 760);

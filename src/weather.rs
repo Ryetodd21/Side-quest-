@@ -169,6 +169,13 @@ pub(crate) fn splash_tier_scale(h: u32, rain_amt: f32) -> f32 {
     if !rain_amt.is_finite() { return 0.0; }
     ((rain_amt - 0.6) / 0.15).clamp(0.0, 1.0)
 }
+// skala onset cipratan: radius tumbuh dari 0 saat hujan
+// baru mulai (rain_amt 0) ke penuh di 0,15, supaya cincin
+// pertama tidak pop ukuran hampir penuh di ambang gerbang
+pub(crate) fn splash_onset_scale(rain_amt: f32) -> f32 {
+    if !rain_amt.is_finite() { return 0.0; }
+    (rain_amt / 0.15).clamp(0.0, 1.0)
+}
 pub(crate) fn splash_alpha(ph: f32, rain_amt: f32) -> f32 {
     let ph = if ph.is_finite() { ph.clamp(0.0, 1.0) }
              else { 0.0 };
@@ -233,6 +240,14 @@ pub(crate) fn lightning_flash(seed: u64, clock: f32,
     let b = if dt > 0.16 {
         0.65 * (-(dt - 0.16) * 16.0).exp() } else { 0.0 };
     (a + b).clamp(0.0, 1.0)
+}
+// cuaca hanya maju saat jam dunia maju: Play dengan dt>0
+// (overlay pause dt=0, dialog/judul jam beku). Di luar itu
+// penghalusan/guntur/kilat ditahan, bukan membeku menyala
+// di nilai clock yang sama atau menyeberang pita badai
+// selama pause.
+pub(crate) fn weather_advances(play: bool, dt: f32) -> bool {
+    play && dt.is_finite() && dt > 0.0
 }
 // jeda guntur sesudah kilat 0,4..1,6 dtk deterministik
 pub(crate) fn thunder_delay(seed: u64, id: i64) -> f32 {
