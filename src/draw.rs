@@ -34,6 +34,7 @@ pub(crate) fn ff_panel(x: f32, y: f32, w: f32, h: f32, s: f32) {
 // ikon pixel kecil untuk tombol/HUD (rect cluster, satu bahasa
 // dengan preview Codixel): 0 katana 1 tombak 2 busur 3 tongkat
 // 4 parry 5 skill 6 dash 7 bantu 8 gali 9 karakter 10 tas 11 gigi
+// 12 lompat 13 tameng 14 anti-sihir 15 Terjang 16 Rage
 pub(crate) fn pixel_icon(kind: usize, cx: f32, cy: f32, s: f32,
                          col: Color) {
     let r = |dx: f32, dy: f32, w: f32, h: f32, c: Color| {

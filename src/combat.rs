@@ -509,7 +509,8 @@ pub(crate) fn sword_timer_step(t: f32, dt: f32) -> f32 {
 // berkelanjutan COMBO SAJA pedang di atas; rotasi penuh
 // tombak (Rage 10/25 + Terjang AoE 5/6 dtk) mengejar/melewati
 // karena skill pedang defensif -- identitas tombak ofensif,
-// pedang aman. Tombak menang jangkauan (150-190 vs 62-108). Panah full-draw 2,
+// pedang aman. Tombak menang jangkauan garis (150-190 vs
+// 62-108; Putaran AoE 132). Panah full-draw 2,
 // sihir 1 + slow di bawah keduanya. Pacing rpg: monster normal
 // setara level mati 2-4 hit tombak di semua tier (dites).
 // Combo tombak memakai ComboStep yang sama: sweep = lebar

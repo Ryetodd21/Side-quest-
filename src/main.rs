@@ -1138,6 +1138,9 @@ impl Game {
         self.combat.slash = 0.0; self.guard.skill_t = 0.0; self.guard.counter_swing = false;
         self.guard.dash_t = 0.0; self.guard.dash_buf = 0.0;
         self.clear_spear_dash();
+        reset_skill_buffers(&mut self.guard.skill_buf,
+                            &mut self.guard.skill2_buf);
+        self.combat.atk_buf = 0.0; self.player.jump_buf = 0.0;
         self.settings.shop_open = false;
         self.settings.shop_confirm = None;
         let Some(interior) = self.world.interior.take() else { return };
@@ -6220,6 +6223,10 @@ impl Game {
                     self.play_sfx(SND_BLIP, 0.8);
                     self.guard.dash_t = 0.0; self.guard.dash_buf = 0.0;
                     self.clear_spear_dash();
+                    reset_skill_buffers(&mut self.guard.skill_buf,
+                                        &mut self.guard.skill2_buf);
+                    self.combat.atk_buf = 0.0;
+                    self.player.jump_buf = 0.0;
                     if r.shop {
                         self.cancel_bow_draw(); // lepas tali di overlay
                         // toko tidak menembak saat toko ditutup
@@ -6394,6 +6401,10 @@ impl Game {
                     let idx = fr.near_villager.unwrap_or(0);
                     self.guard.dash_t = 0.0; self.guard.dash_buf = 0.0;
                     self.clear_spear_dash();
+                    reset_skill_buffers(&mut self.guard.skill_buf,
+                                        &mut self.guard.skill2_buf);
+                    self.combat.atk_buf = 0.0;
+                    self.player.jump_buf = 0.0;
                     self.cancel_bow_draw();
                     self.player.vel = vec2(0.0, 0.0);
                     self.settings.social_open = Some(idx);
@@ -6419,6 +6430,10 @@ impl Game {
                     self.cancel_bow_draw(); // dialog warga: tarikan tidak bocor
                     self.guard.dash_t = 0.0; self.guard.dash_buf = 0.0;
                     self.clear_spear_dash();
+                    reset_skill_buffers(&mut self.guard.skill_buf,
+                                        &mut self.guard.skill2_buf);
+                    self.combat.atk_buf = 0.0;
+                    self.player.jump_buf = 0.0;
                     self.progress.state = State::Talk;
                     self.player.vel = vec2(0.0, 0.0);
                     self.play_sfx(SND_BLIP, 0.8);

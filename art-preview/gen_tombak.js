@@ -153,7 +153,7 @@ function panel(step) {
              2.8, col);
     }
   }
-  if (shape === 8) { // Naga Fajar: kepala naga di ujung tusuk
+  if (shape === 8) { // Naga Petir: kepala naga di ujung tusuk
     for (const off of [-11, 11])
       thrustLine(b, hx - 10, hy + off, tx - 6, ty + off * 0.4,
                  P.mix(col, red, 0.35), 2.8);

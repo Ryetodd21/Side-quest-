@@ -10,9 +10,9 @@ selesai sebelumnya; panah/sihir belum):
   sakit per tusukan dari pedang 2/2/3); Lv5 Angin Timur (4),
   Lv10 Silang Bambu (4), Lv15 Putaran Lontar (5, AoE
   lingkaran), Lv20 Jatuh Langit (5), Lv25 Arus Danau (5),
-  Lv30 Naga Petir (6). Reach 150->190, lebar garis 26-44,
-  cooldown 0,44-0,72 (siklus lebih lambat dari pedang: DPS
-  berkelanjutan pedang tetap di atas, dites), jendela combo
+  Lv30 Naga Petir (6). Reach garis 150->190 (Putaran AoE 132), lebar garis 26-44,
+  cooldown 0,44-0,72 (DPS combo saja pedang di atas;
+  rotasi Rage+Terjang tombak ofensif mengejar), jendela combo
   0,85 dtk. Tiap langkah pose/efek/warna sendiri (balik
   diagonal, angin ganda, silang X, putaran, jatuhan vertikal,
   arus rendah, naga bertanduk). Pacing dites: monster normal

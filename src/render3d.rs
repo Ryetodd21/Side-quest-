@@ -5649,9 +5649,46 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
                                   jump: g.player.jump_z[f],
                                   ..Default::default() },
                      1.0, 1.0);
+        // pose tempur pemimpin sama luar ruangan: combo/Terjang/
+        // cast terbaca di interior, bukan idle
+        let (atk, skill) = if f == leader {
+            (if g.combat.slash > 0.0 {
+                (1.0 - g.combat.slash / g.combat.slash_dur)
+                    .clamp(0.0, 1.0)
+            } else { -1.0 },
+             if g.guard.skill_t > 0.0 && g.combat.slash <= 0.0 {
+                (1.0 - g.guard.skill_t / 0.20).clamp(0.0, 1.0)
+            } else { -1.0 })
+        } else { (-1.0, -1.0) };
         weapon3d(&mut bt, g.player.hero_pos[f], dir, weapon,
-                 -1.0, -1.0, false, 0.0, fr.time,
-                 g.player.jump_z[f], 0);
+                 atk, skill, false, 0.0, fr.time,
+                 g.player.jump_z[f],
+                 if f == leader { g.guard.swing_step } else { 0 });
+        if f == leader && g.guard.rage_t > 0.0 {
+            // aura Rage interior: cincin api sama luar ruangan
+            let lpos = g.player.hero_pos[f];
+            let dim = if g.progress.weapon == 1 { 1.0 } else { 0.35 };
+            ring_cubes(&mut bt, lpos, 0.22, 0.95, 0.12,
+                       TX_ACCENT_MAROON,
+                       Color::new(2.1 * dim, 0.75 * dim,
+                                  0.35 * dim, 0.95));
+            ring_cubes(&mut bt, lpos, 0.85, 0.80, 0.08,
+                       TX_ACCENT_MAROON,
+                       Color::new(2.1 * dim, 1.15 * dim,
+                                  0.45 * dim, 0.9));
+        }
+        if f == leader && g.guard.spear_dash {
+            // garis ujung Terjang interior sepanjang kapsul tip
+            let lpos = g.player.hero_pos[f];
+            let ext = (SPEAR_DASH_TIP + SPEAR_DASH_TIP_RADIUS) / T;
+            beam_cubes(&mut bt,
+                       vec3(lpos.x / T + dir.x * 0.7, 1.05,
+                            lpos.y / T + dir.y * 0.7),
+                       vec3(lpos.x / T + dir.x * ext, 1.05,
+                            lpos.y / T + dir.y * ext),
+                       0.16, TX_ACCENT_TEAL,
+                       Color::new(2.1, 0.85, 0.45, 1.0));
+        }
     }
     if !bt.v.is_empty() {
         let mesh = Mesh { vertices: std::mem::take(&mut bt.v),
