@@ -25,6 +25,7 @@ mod panic;
 mod save;
 mod sfx_data;
 mod sprites;
+mod weather;
 mod world;
 pub(crate) use atlas::*;
 pub(crate) use audio::*;
@@ -38,6 +39,7 @@ pub(crate) use render3d::*;
 pub(crate) use panic::*;
 pub(crate) use save::*;
 pub(crate) use sprites::*;
+pub(crate) use weather::*;
 pub(crate) use world::*;
 
 const T: f32 = 32.0; // 32 unit = 1 tile = 1 meter
@@ -320,7 +322,13 @@ struct Settings {
     amb_t: f32, // timer hitung ulang target ambient
     chatter_t: f32, // timer gumam warga dekat
     voice_cd: f32, // cooldown suara warga anti-spam ketukan panel
-    clock_cache: Option<((i32, i32, i32), String, f32)>, // baris jam HUD
+    clock_cache: Option<((i32, i32, i32, u8), String, f32)>, // baris jam+cuaca HUD
+    weather_i: f32, // intensitas cuaca terhaluskan 0..1 (weather.rs)
+    rain_vol: f32, // volume lapisan hujan kini
+    rain_applied: f32, // volume hujan terakhir dikirim ke audio
+    rain_target: f32, // target volume hujan per tempat/cuaca
+    thunder_t: f32, // hitung mundur guntur sesudah kilat (<=0 diam)
+    strike_seen: i64, // jendela petir terakhir yang sudah berguntur
 }
 
 // State permainan utuh: Game mengomposisi sub-struct per sistem
@@ -666,7 +674,11 @@ impl Game {
             animal_t: 3.0, animal_last: -1,
             mon_voice_cd: 0.0, amb_duck: 1.0,
             amb_target: [0.0; AMB_LAYERS], amb_t: 0.0,
-            chatter_t: 4.0, voice_cd: 0.0, clock_cache: None } }
+            chatter_t: 4.0, voice_cd: 0.0, clock_cache: None,
+            weather_i: weather_target(seed, CLOCK_START,
+                                      BI_KAMPUS as usize),
+            rain_vol: 0.0, rain_applied: -1.0, rain_target: 0.0,
+            thunder_t: 0.0, strike_seen: i64::MIN } }
     }
 
     // gain efektif bus: mute master mengalahkan semua slider,
@@ -718,6 +730,12 @@ impl Game {
                     play_sound(layer, PlaySoundParams {
                         looped: true,
                         volume: self.settings.amb_applied[i - SND_AMB_DAY] });
+                }
+            }
+            if i == SND_AMB_RAIN {
+                if let Some(Some(layer)) = self.settings.sounds.get(i) {
+                    play_sound(layer, PlaySoundParams { looped: true,
+                        volume: self.settings.rain_applied.max(0.0) });
                 }
             }
             if (SND_MUS_VILLAGE..=SND_MUS_BOSS).contains(&i) {
@@ -815,6 +833,10 @@ impl Game {
         self.world.shops = with_world(|w| shop_buildings(w));
         self.world.pois = with_world(|w| pois(w, &self.world.shops));
         self.world.clock = CLOCK_START;
+        self.settings.weather_i = weather_target(
+            seed, CLOCK_START, BI_KAMPUS as usize);
+        self.settings.strike_seen = i64::MIN;
+        self.settings.thunder_t = 0.0;
         self.world.rep = vec![0; with_world(|w| w.nodes.len()) + 1];
         self.world.villagers = make_villagers(
             seed, &self.world.shops.clone(), &self.world.pois.clone(),
@@ -973,6 +995,10 @@ impl Game {
             .zip(d.social.iter()) {
             v.greet_day = g; v.help_day = h;
         }
+        self.settings.weather_i = weather_target(
+            self.world.seed, self.world.clock, BI_DESA as usize);
+        self.settings.strike_seen = i64::MIN;
+        self.settings.thunder_t = 0.0;
         self.settings.mirror = d.mirror;
         self.settings.btn_scale = d.btn_scale;
         self.settings.vol = d.vol;
@@ -3013,6 +3039,46 @@ impl Game {
     // (audio-design: bus ambience di bawah SFX, duck saat bicara).
     // Target dihitung 4x/detik, volume digeser halus tiap frame.
     fn update_ambient(&mut self, fr: &Frame) {
+        // cuaca: target murni seed+jam+biome pemimpin,
+        // dihaluskan tau 8 dtk (batas biome tidak melompat).
+        // Interior berteduh (hujan tidak digambar, suara
+        // teredam rain_gain) tapi jadwal tetap jalan dengan
+        // bobot netral desa, supaya hujan reda di luar juga
+        // reda sayupnya di dalam; keluar mengejar biome asli.
+        {
+            let leader = self.player.hero_pos[self.player.leader];
+            let bi = if self.world.interior.is_some() {
+                BI_DESA as usize
+            } else {
+                biome((leader.x / T) as i32,
+                      (leader.y / T) as i32)
+            };
+            let target = weather_target(self.world.seed,
+                                        self.world.clock, bi);
+            self.settings.weather_i = weather_smooth(
+                self.settings.weather_i, target, fr.raw_dt);
+        }
+        // petir badai: kilat visual di render, guntur menyusul
+        // jeda deterministik; interior teredam, judul senyap
+        let flash = lightning_flash(self.world.seed,
+            self.world.clock, self.settings.weather_i);
+        if flash > 0.0 {
+            let id = lightning_id(self.world.clock);
+            if id != self.settings.strike_seen {
+                self.settings.strike_seen = id;
+                self.settings.thunder_t =
+                    thunder_delay(self.world.seed, id);
+            }
+        }
+        if self.settings.thunder_t > 0.0 {
+            self.settings.thunder_t -= fr.raw_dt;
+            if self.settings.thunder_t <= 0.0
+                && self.progress.state != State::Title {
+                let vol = if self.world.interior.is_some() {
+                    0.32 } else { 0.85 };
+                self.play_sfx(SND_THUNDER, vol);
+            }
+        }
         self.settings.amb_t -= fr.raw_dt;
         self.settings.voice_cd = (self.settings.voice_cd - fr.raw_dt).max(0.0);
         if self.settings.amb_t <= 0.0 {
@@ -3168,6 +3234,17 @@ impl Game {
             self.settings.amb_duck = duck;
             for v in t.iter_mut() { *v *= duck; }
             self.settings.amb_target = t;
+            // lapisan hujan sintesis: ducking sama, interior
+            // teredam; hujan menenggelamkan burung/pasar halus
+            self.settings.rain_target = rain_gain(
+                self.settings.weather_i,
+                self.world.interior.is_some()) * duck;
+            let wet = rain_amount(self.settings.weather_i);
+            if wet > 0.0 {
+                t[0] *= 1.0 - wet * 0.7; // burung siang
+                t[4] *= 1.0 - wet * 0.6; // jangkrik malam
+                self.settings.amb_target = t;
+            }
         }
         // crossfade tema: slider musik x ducking terpisah dari
         // level crossfade (bus duck tidak menimpa slider pemain).
@@ -3227,6 +3304,23 @@ impl Game {
                 self.settings.amb_applied[k] = applied;
                 if let Some(Some(layer)) =
                     self.settings.sounds.get(SND_AMB_DAY + k) {
+                    set_sound_volume(layer, applied);
+                }
+            }
+        }
+        // lapisan hujan: crossfade 1,6/dtk seperti ambient,
+        // bus musik (mute/slider berlaku, ducking di target)
+        {
+            let cur = self.settings.rain_vol;
+            let tgt = self.settings.rain_target;
+            let next = cur + (tgt - cur)
+                * (1.0 - (-fr.raw_dt * 1.6).exp());
+            self.settings.rain_vol = next;
+            let applied = next * music_gain;
+            if (applied - self.settings.rain_applied).abs() > 0.001 {
+                self.settings.rain_applied = applied;
+                if let Some(Some(layer)) =
+                    self.settings.sounds.get(SND_AMB_RAIN) {
                     set_sound_volume(layer, applied);
                 }
             }
@@ -5989,10 +6083,15 @@ impl Game {
                     if !solid(tx, ty) && !is_path(tx, ty) && !self.world.edits.contains(&(tx, ty)) {
                         dig_insert(&mut self.world.edits, (tx, ty), self.player.hero_pos[self.player.leader]);
                         self.play_sfx(SND_HIT, 0.35);
-                        for i in 0..6 {
-                            self.entities.world.spawn_particle(vec2(tx as f32 * T + 16.0, ty as f32 * T + 16.0),
-                                vec2((i as f32 - 2.5) * 36.0, -70.0 - i as f32 * 12.0),
-                                0.45, Color::new(0.55, 0.38, 0.22, 1.0));
+                        // semburan debu gali (game-feel tier
+                        // kecil): radial tanah kering/basah,
+                        // parameter murni dig_dust (dites)
+                        for i in 0..DIG_DUST_COUNT {
+                            let (vel, life, color) = dig_dust(i);
+                            self.entities.world.spawn_particle(
+                                vec2(tx as f32 * T + 16.0,
+                                     ty as f32 * T + 16.0),
+                                vel, life, color);
                         }
                     }
                 }
@@ -6360,13 +6459,15 @@ impl Game {
         let hud_clock = {
             let hour = clock_hour(self.world.clock);
             let (_, rep) = self.rep_near();
-            let key = ((hour * 60.0) as i32, rep, (fr.s * 1000.0) as i32);
+            let wx = weather_of(self.settings.weather_i);
+            let key = ((hour * 60.0) as i32, rep,
+                       (fr.s * 1000.0) as i32, wx as u8);
             if self.settings.clock_cache.as_ref()
                 .map_or(true, |c| c.0 != key) {
-                let line = format!("{:02.0}:{:02.0} {} - {}",
+                let line = format!("{:02.0}:{:02.0} {} {} - {}",
                     hour.floor(), (hour.fract() * 60.0).floor(),
                     phase_label(phase_of(self.world.clock)),
-                    rep_label(rep));
+                    wx.label(), rep_label(rep));
                 let lw = measure_text(&line, None,
                     (15.0 * fr.s) as u16, 1.0).width;
                 self.settings.clock_cache = Some((key, line, lw));
