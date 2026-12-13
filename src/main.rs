@@ -287,7 +287,7 @@ struct Settings {
     // cache teks chip pedang: kunci (level, senjata, detik
     // buff/cd ter-ceil, skala) -> (baris1, baris2, lebar perlu)
     chip_cache: Option<((i32, usize, i32, i32, i32, i32, i32,
-                         i32, i32, i32),
+                         i32, i32, i32, i32),
                         String, String, f32)>,
     panic_note: Option<String>, // log crash terakhir, tampil di judul sampai dihapus user
     map_open: bool, // overlay minimap (pause lembut saat Play)
@@ -3081,11 +3081,17 @@ impl Game {
         // overlay peta/toko/sosial = pause lembut: timer tempur membeku,
         // kalau tidak guard break/skill cooldown bisa ditunggu pulih
         // dengan aman di dalam overlay sementara slime membeku
-        let dt = if self.settings.map_open || self.settings.shop_open
+        let overlay = self.settings.map_open || self.settings.shop_open
             || self.settings.sound_open || self.settings.settings_open
             || self.settings.bag_open || self.settings.help_open
-            || self.settings.social_open.is_some() {
-            0.0 } else { dt };
+            || self.settings.social_open.is_some();
+        if overlay {
+            // buffer skill tidak boleh membeku lalu menyala basi
+            // sesudah overlay ditutup
+            reset_skill_buffers(&mut self.guard.skill_buf,
+                                &mut self.guard.skill2_buf);
+        }
+        let dt = if overlay { 0.0 } else { dt };
         // self.combat.cooldown/pose/buffer berkurang di semua self.progress.state (pakai dt: tetap
         // membeku saat hit-stop) supaya tidak bocor melewati dialog;
         // self.progress.invuln + self.combat.banner sengaja hanya di Play (perlindungan pasca-dialog
@@ -3763,7 +3769,12 @@ impl Game {
                                 let dmg = if v.bandit { 2 } else { 1 };
                                 let away = (leader_pos - v.pos)
                                     .normalize_or_zero();
-                                if self.guard.parry_t > 0.0 {
+                                if self.guard.parry_t > 0.0
+                                    && self.progress.invuln <= 0.0
+                                    && !dash_invulnerable(
+                                        self.guard.dash_t)
+                                    && self.player.jump_z[
+                                        self.player.leader] < 0.55 {
                                     self.guard.parry_t = 0.0;
                                     self.guard.counter_t =
                                         COUNTER_WINDOW;
@@ -4100,7 +4111,8 @@ impl Game {
             let aboard = self.world.boat.aboard;
             // Space kini LOMPAT (revisi pass gerakan); parry/block
             // keyboard = L saja, sentuh tetap tombol Parry.
-            let parry_pressed = !aboard && (fr.pressed[5] || fr.parry_edge
+            let parry_pressed = !aboard && self.guard.dash_t <= 0.0
+                && (fr.pressed[5] || fr.parry_edge
                 || is_key_pressed(KeyCode::L));
             let parry_held = fr.held[5] || is_key_down(KeyCode::L);
             if parry_pressed && self.guard.parry_cd <= 0.0 && self.guard.block_recover <= 0.0
@@ -4113,7 +4125,8 @@ impl Game {
                 self.player.squash_v[self.player.leader] -= 1.8; // badan merendah siap menangkis
                 self.play_sfx(SND_SWING, 0.45);
             }
-            let blocking_now = !aboard && self.guard.block_armed && parry_held && self.guard.block_recover <= 0.0
+            let blocking_now = !aboard && self.guard.dash_t <= 0.0
+                && self.guard.block_armed && parry_held && self.guard.block_recover <= 0.0
                 && self.guard.guard_break_t <= 0.0;
             if blocking_now {
                 self.guard.block_held_t += fr.dt;
@@ -4192,7 +4205,8 @@ impl Game {
             let ld0 = self.player.leader;
             if self.player.jump_buf > 0.0 && jump_can(
                 self.player.jump_z[ld0] <= 0.0, self.guard.blocking,
-                self.guard.guard_break_t > 0.0, aboard, false) {
+                self.guard.guard_break_t > 0.0, aboard, false,
+                self.guard.dash_t > 0.0) {
                 self.player.jump_buf = 0.0;
                 self.player.jump_v[ld0] = JUMP_V;
                 self.player.jump_z[ld0] = 0.01;
@@ -4877,7 +4891,8 @@ impl Game {
                         self.guard.skill_cd[1], self.guard.dash_cd,
                         self.guard.blocking, self.guard.block_recover,
                         self.guard.dash_t, self.guard.guard_break_t,
-                        aboard)) {
+                        aboard,
+                        self.player.jump_z[self.player.leader] > 0.0)) {
                 self.guard.skill_buf = 0.0;
                 self.guard.counter_swing = false;
                 self.cancel_bow_draw(); // skill = komitmen serangan, tarikan batal
@@ -6195,6 +6210,8 @@ impl Game {
                     self.cancel_bow_draw();
                     self.player.vel = vec2(0.0, 0.0);
                     self.play_sfx(SND_BLIP, 0.8);
+                    self.guard.dash_t = 0.0; self.guard.dash_buf = 0.0;
+                    self.clear_spear_dash();
                     if r.shop {
                         self.cancel_bow_draw(); // lepas tali di overlay
                         // toko tidak menembak saat toko ditutup
@@ -6367,6 +6384,8 @@ impl Game {
                     && fr.near_villager.is_some() {
                     // sapa warga aktif: panel pilihan RDR2 versi RPG
                     let idx = fr.near_villager.unwrap_or(0);
+                    self.guard.dash_t = 0.0; self.guard.dash_buf = 0.0;
+                    self.clear_spear_dash();
                     self.cancel_bow_draw();
                     self.player.vel = vec2(0.0, 0.0);
                     self.settings.social_open = Some(idx);
@@ -6390,6 +6409,8 @@ impl Game {
                     self.progress.talk_text.clear();
                     self.progress.talk_line = 0;
                     self.cancel_bow_draw(); // dialog warga: tarikan tidak bocor
+                    self.guard.dash_t = 0.0; self.guard.dash_buf = 0.0;
+                    self.clear_spear_dash();
                     self.progress.state = State::Talk;
                     self.player.vel = vec2(0.0, 0.0);
                     self.play_sfx(SND_BLIP, 0.8);
@@ -6998,6 +7019,7 @@ impl Game {
                 timer_label(self.guard.skill_cd[1]),
                 timer_label(self.guard.rage_t),
                 timer_label(self.guard.rage_cd),
+                timer_label(self.guard.dash_cd),
                 (fr.s * 1000.0) as i32);
             if self.settings.chip_cache.as_ref()
                 .map_or(true, |c| c.0 != key) {
@@ -7016,9 +7038,11 @@ impl Game {
                                             self.progress.level)
                 } else { "Buff aktif".to_string() };
                 let line2 = if self.progress.weapon == 1 {
-                    let terjang = if self.guard.skill_cd[1] > 0.0 {
-                        format!("Terjang cd {}d",
-                            timer_label(self.guard.skill_cd[1]))
+                    // siap hanya bila cd skill DAN cd dash siap
+                    let tcd = self.guard.skill_cd[1]
+                        .max(self.guard.dash_cd);
+                    let terjang = if tcd > 0.0 {
+                        format!("Terjang cd {}d", timer_label(tcd))
                     } else { "Terjang siap".to_string() };
                     let rage = if self.guard.rage_t > 0.0 {
                         format!("Rage {}d",

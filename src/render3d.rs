@@ -4955,10 +4955,13 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                 let p = 1.0 - a;
                 let (amt, env) = swing_curve(p);
                 let reach = if g.guard.spear_dash {
-                    SPEAR_DASH_TIP
+                    SPEAR_DASH_TIP + SPEAR_DASH_TIP_RADIUS
                 } else { st.reach };
-                let ext = reach / T
-                    * (0.35 + 0.65 * ((amt + 0.22) / 1.34).clamp(0.0, 1.0));
+                // Terjang: ujung kapsul penuh sejak frame cast
+                let ext = if g.guard.spear_dash { reach / T }
+                    else { reach / T
+                        * (0.35 + 0.65
+                           * ((amt + 0.22) / 1.34).clamp(0.0, 1.0)) };
                 if env > 0.05 {
                     let y = match st.shape {
                         6 => 1.85 - 1.15 * p, // jatuhan menurun
@@ -4991,14 +4994,19 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                             // (radius hitbox, sepanjang jalur
                             // yang sudah dilalui + ke depan)
                             let bh = SPEAR_DASH_RADIUS / T;
+                            // belakang = jarak yang sudah dilalui
+                            // (~148 unit penuh) + radius kapsul
+                            let back = ((1.0 - g.guard.dash_t
+                                / DASH_TIME).clamp(0.0, 1.0) * 148.0
+                                + SPEAR_DASH_RADIUS) / T;
                             for sgn in [-1.0f32, 1.0] {
                                 let off = vec3(-ldir.y * sgn * bh,
                                                0.02,
                                                ldir.x * sgn * bh);
                                 beam_cubes(&mut bt,
-                                    vec3(lpos.x / T - ldir.x * 3.6,
+                                    vec3(lpos.x / T - ldir.x * back,
                                          0.30,
-                                         lpos.y / T - ldir.y * 3.6)
+                                         lpos.y / T - ldir.y * back)
                                         + off,
                                     to + off, 0.05, TX_WALL_WHITE,
                                     Color::new(glow.r, glow.g,

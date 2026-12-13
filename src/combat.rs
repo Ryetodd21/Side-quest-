@@ -590,10 +590,10 @@ pub(crate) const RAGE_MOVE_FACTOR: f32 = 1.12;
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn spear_terjang_ready(weapon: usize, buf: f32, cd: f32,
         dash_cd: f32, blocking: bool, recover: f32, dash_t: f32,
-        guard_break_t: f32, aboard: bool) -> bool {
+        guard_break_t: f32, aboard: bool, airborne: bool) -> bool {
     weapon == 1 && buf > 0.0 && cd <= 0.0 && dash_cd <= 0.0
         && !blocking && recover <= 0.0 && dash_t <= 0.0
-        && guard_break_t <= 0.0 && !aboard
+        && guard_break_t <= 0.0 && !aboard && !airborne
 }
 pub(crate) fn rage_damage_bonus(rage_t: f32) -> i32 {
     if rage_t > 0.0 { RAGE_DAMAGE_BONUS } else { 0 }
@@ -922,8 +922,10 @@ pub(crate) fn jump_step(z: f32, v: f32, dt: f32) -> (f32, f32, bool) {
     if z <= 0.0 { (0.0, 0.0, true) } else { (z, v, false) }
 }
 pub(crate) fn jump_can(grounded: bool, blocking: bool,
-        guard_break: bool, aboard: bool, dialog: bool) -> bool {
+        guard_break: bool, aboard: bool, dialog: bool,
+        dashing: bool) -> bool {
     grounded && !blocking && !guard_break && !aboard && !dialog
+        && !dashing
 }
 // ---- NPC bisa menyerang (gamedev-game-ai FSM): state warga
 // 4 peringatan -> 5 kejar -> 6 ancang (telegraph) -> 7 pulih;

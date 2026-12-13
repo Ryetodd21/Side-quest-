@@ -640,13 +640,16 @@ fn combo_tombak_tier_terjang_dan_rage() {
     assert!(!spear_dash_hits(old, new, dir, vec2(234.01, 0.0)));
     // gerbang Terjang: dash_cd belum siap = tidak bisa rantai
     assert!(spear_terjang_ready(1, 0.3, 0.0, 0.0, false, 0.0, 0.0,
-                                0.0, false));
+                                0.0, false, false));
     assert!(!spear_terjang_ready(1, 0.3, 0.0, 0.5, false, 0.0, 0.0,
-                                 0.0, false), "rantai dash ditolak");
+                                 0.0, false, false),
+            "rantai dash ditolak");
     assert!(!spear_terjang_ready(0, 0.3, 0.0, 0.0, false, 0.0, 0.0,
-                                 0.0, false));
+                                 0.0, false, false));
     assert!(!spear_terjang_ready(1, 0.3, 0.0, 0.0, false, 0.0, 0.0,
-                                 0.0, true), "perahu menolak");
+                                 0.0, true, false), "perahu menolak");
+    assert!(!spear_terjang_ready(1, 0.3, 0.0, 0.0, false, 0.0, 0.0,
+                                 0.0, false, true), "udara menolak");
     // i-frame Terjang = dash biasa: 0,18 pertama kebal,
     // 0,04 terakhir rentan (batas persis)
     assert!(dash_invulnerable(DASH_TIME));
@@ -3913,12 +3916,13 @@ fn lompat_busur_darat_dan_aturan() {
     assert!((0.75..1.0).contains(&peak), "puncak lompat {peak} m");
     assert!((0.6..0.9).contains(&air), "waktu udara {air} dtk");
     assert_eq!(z, 0.0);
-    assert!(jump_can(true, false, false, false, false));
-    assert!(!jump_can(false, false, false, false, false));
-    assert!(!jump_can(true, true, false, false, false)); // block
-    assert!(!jump_can(true, false, true, false, false)); // guard break
-    assert!(!jump_can(true, false, false, true, false)); // perahu
-    assert!(!jump_can(true, false, false, false, true)); // dialog
+    assert!(jump_can(true, false, false, false, false, false));
+    assert!(!jump_can(false, false, false, false, false, false));
+    assert!(!jump_can(true, true, false, false, false, false)); // block
+    assert!(!jump_can(true, false, true, false, false, false)); // guard break
+    assert!(!jump_can(true, false, false, true, false, false)); // perahu
+    assert!(!jump_can(true, false, false, false, true, false)); // dialog
+    assert!(!jump_can(true, false, false, false, false, true)); // dash
 }
 #[test]
 fn npc_tempur_fsm_peringatan_telegraph_kabur() {
