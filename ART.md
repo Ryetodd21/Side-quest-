@@ -515,3 +515,15 @@ gen_world_revisi.js (pixel.js), diinspeksi 2 ronde.
   mahkota cincin tanah+kepala emas), pose katana mengikuti
   arah/lebar/tinggi ayun tabel combo, aura buff cincin
   pinggang cyan (Tameng) / kepala ungu (Anti-Sihir).
+
+## Tombak: combo tier + Terjang/Rage (2026-12-13, Codixel)
+- Preview lokal art-preview/tombak.png (di-generate gen_tombak.js; PNG tidak ikut repo): 9 langkah
+  combo tusuk + Terjang + Rage. Garis tusuk warna tier +
+  inti putih + garis tepi selebar hitbox, poros kayu dan
+  mata daun tetap terbaca di atas efek.
+- Di game (render3d): pose poros per langkah (balik
+  diagonal, silang, putaran penuh, jatuhan dari atas, arus
+  rendah, naga bertanduk emas), bentuk khas (angin ganda,
+  X, cincin putaran, balok vertikal, busur tanah, kepala
+  naga), aura Rage cincin api + lidah api mengelilingi
+  badan, garis ujung tombak Terjang sepanjang kapsul.

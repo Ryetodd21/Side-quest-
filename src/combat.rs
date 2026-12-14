@@ -406,16 +406,25 @@ pub(crate) fn combo_hits(step: u8, dir: Vec2, to: Vec2) -> bool {
 }
 // label chip HUD ringkas (muat panel sempit): nama pendek =
 // kata terakhir nama langkah ("Bayu", "Fajar")
+#[cfg(test)]
 pub(crate) fn combo_chip_label(level: i32) -> String {
+    weapon_combo_chip_label(0, level)
+}
+// label chip combo per senjata (0 pedang, 1 tombak): jumlah
+// langkah + unlock berikut; tabel dari sumber yang sama
+// dengan hitbox/animasi senjata itu
+pub(crate) fn weapon_combo_chip_label(weapon: usize, level: i32)
+    -> String {
     let steps = combo_steps(level);
+    let table = if weapon == 1 { &SPEAR_COMBO } else { &COMBO };
     let short = |name: &'static str| {
         name.rsplit(' ').next().unwrap_or(name)
     };
     if steps >= COMBO_STEPS_MAX {
         format!("Combo {} maks {}", steps,
-                short(COMBO[(steps - 1) as usize].name))
+                short(table[(steps - 1) as usize].name))
     } else {
-        let next = COMBO[steps as usize];
+        let next = table[steps as usize];
         format!("Combo {} - Lv{} {}", steps, next.unlock,
                 short(next.name))
     }
@@ -469,12 +478,18 @@ pub(crate) fn fear_duration(blocking: bool, resist_t: f32) -> f32 {
 // perahu. Ganti senjata/karakter/dash/perahu/interior mereset
 // kedua buffer supaya tekanan lama tidak menyala belakangan.
 #[allow(clippy::too_many_arguments)]
+pub(crate) fn buff_cast_ready(weapon: usize, expected: usize,
+        buf: f32, cd: f32, blocking: bool, recover: f32,
+        dash_t: f32, guard_break_t: f32, aboard: bool) -> bool {
+    weapon == expected && buf > 0.0 && cd <= 0.0 && !blocking
+        && recover <= 0.0 && dash_t <= 0.0
+        && guard_break_t <= 0.0 && !aboard
+}
 pub(crate) fn sword_cast_ready(weapon: usize, buf: f32, cd: f32,
         blocking: bool, recover: f32, dash_t: f32,
         guard_break_t: f32, aboard: bool) -> bool {
-    weapon == 0 && buf > 0.0 && cd <= 0.0 && !blocking
-        && recover <= 0.0 && dash_t <= 0.0
-        && guard_break_t <= 0.0 && !aboard
+    buff_cast_ready(weapon, 0, buf, cd, blocking, recover,
+                    dash_t, guard_break_t, aboard)
 }
 pub(crate) fn reset_skill_buffers(a: &mut f32, b: &mut f32) {
     *a = 0.0; *b = 0.0;
@@ -487,22 +502,126 @@ pub(crate) fn timer_label(t: f32) -> i32 {
 pub(crate) fn sword_timer_step(t: f32, dt: f32) -> f32 {
     (t - dt.max(0.0)).max(0.0)
 }
-// ---- hierarki senjata (spek user): Pedang = Tombak > Panah > Sihir.
-// Pedang combo 2/2/3 (finisher setara tombak), tombak tusuk jauh
-// damage 3 tapi lambat, panah full-draw 2, sihir 1 + slow. Pacing
-// rpg: monster normal mati 2-4 hit pedang setara level, berat tanky.
-pub(crate) const SPEAR_DAMAGE: i32 = 3;
-pub(crate) const SPEAR_REACH: f32 = 150.0; // jauh di atas reach pedang 62-108
-pub(crate) const SPEAR_COOLDOWN: f32 = 0.62; // lambat: komitmen menusuk
-// tusukan tombak: garis sempit ke depan, BUKAN ayunan busur. Kena kalau
-// target di sepanjang garis (0..reach) dan jarak tegak lurus < 26;
-// musuh menempel di pusat pemain selalu kena (arah tak terdefinisi).
-pub(crate) fn spear_thrust_hits(from: Vec2, dir: Vec2, target: Vec2) -> bool {
+// ---- hierarki senjata (spek user): tombak LEBIH SAKIT per
+// tusukan dari pedang (basis 3/3/4 vs 2/2/3, finisher Lv30 6
+// vs 5), tapi siklus combo jauh lebih lambat (basis 1,68 dtk
+// vs 0,96; Lv30 4,84 vs 3,06) dan garis tusuk sempit: DPS
+// berkelanjutan COMBO SAJA pedang di atas; rotasi penuh
+// tombak (Rage 10/25 + Terjang AoE 5/6 dtk) mengejar/melewati
+// karena skill pedang defensif -- identitas tombak ofensif,
+// pedang aman. Tombak menang jangkauan garis (150-190 vs
+// 62-108; Putaran AoE 132). Panah full-draw 2,
+// sihir 1 + slow di bawah keduanya. Pacing rpg: monster normal
+// setara level mati 2-4 hit tombak di semua tier (dites).
+// Combo tombak memakai ComboStep yang sama: sweep = lebar
+// setengah garis tusuk (unit tegak lurus); Putaran Lontar
+// (shape 5) = AoE lingkaran penuh radius reach.
+// Bentuk: 0 lurus, 1 balik diagonal, 2 penutup berat,
+// 3 angin ganda, 4 silang X, 5 putaran, 6 jatuhan langit,
+// 7 arus rendah lebar, 8 naga.
+pub(crate) const SPEAR_COMBO_WINDOW: f32 = 0.85;
+pub(crate) const SPEAR_COMBO: [ComboStep; 9] = [
+    ComboStep { name: "Tusuk Pembuka", unlock: 1, dmg: 3, cd: 0.52,
+        reach: 150.0, sweep: 26.0, sign: 1.0, shape: 0,
+        col: (0.55, 0.90, 1.0), step_in: 55.0, slash_dur: 0.26, snd_vol: 0.72 },
+    ComboStep { name: "Tusuk Balik", unlock: 1, dmg: 3, cd: 0.48,
+        reach: 154.0, sweep: 28.0, sign: -1.0, shape: 1,
+        col: (1.0, 0.75, 0.47), step_in: 60.0, slash_dur: 0.24, snd_vol: 0.74 },
+    ComboStep { name: "Tusuk Penutup", unlock: 1, dmg: 4, cd: 0.68,
+        reach: 162.0, sweep: 30.0, sign: 1.0, shape: 2,
+        col: (1.0, 0.92, 0.86), step_in: 85.0, slash_dur: 0.32, snd_vol: 0.90 },
+    ComboStep { name: "Angin Timur", unlock: 5, dmg: 4, cd: 0.46,
+        reach: 168.0, sweep: 30.0, sign: -1.0, shape: 3,
+        col: (0.45, 0.95, 0.55), step_in: 75.0, slash_dur: 0.22, snd_vol: 0.82 },
+    ComboStep { name: "Silang Bambu", unlock: 10, dmg: 4, cd: 0.44,
+        reach: 166.0, sweep: 38.0, sign: 1.0, shape: 4,
+        col: (0.86, 0.96, 0.47), step_in: 70.0, slash_dur: 0.22, snd_vol: 0.84 },
+    ComboStep { name: "Putaran Lontar", unlock: 15, dmg: 5, cd: 0.58,
+        reach: 132.0, sweep: 6.28, sign: 1.0, shape: 5,
+        col: (0.35, 0.90, 0.82), step_in: 40.0, slash_dur: 0.30, snd_vol: 0.88 },
+    ComboStep { name: "Jatuh Langit", unlock: 20, dmg: 5, cd: 0.52,
+        reach: 178.0, sweep: 28.0, sign: -1.0, shape: 6,
+        col: (0.75, 0.65, 1.0), step_in: 95.0, slash_dur: 0.28, snd_vol: 0.92 },
+    ComboStep { name: "Arus Danau", unlock: 25, dmg: 5, cd: 0.50,
+        reach: 172.0, sweep: 44.0, sign: 1.0, shape: 7,
+        col: (0.35, 0.75, 1.0), step_in: 80.0, slash_dur: 0.26, snd_vol: 0.90 },
+    ComboStep { name: "Naga Petir", unlock: 30, dmg: 6, cd: 0.72,
+        reach: 190.0, sweep: 34.0, sign: 1.0, shape: 8,
+        col: (1.0, 0.59, 0.27), step_in: 110.0, slash_dur: 0.34, snd_vol: 1.0 },
+];
+pub(crate) fn spear_step_data(step: u8) -> ComboStep {
+    SPEAR_COMBO[(step.min(COMBO_STEPS_MAX - 1)) as usize]
+}
+// kena tusukan langkah ini: garis sempit ke depan (sepanjang
+// 0..reach, tegak lurus < lebar tabel); Putaran Lontar =
+// lingkaran penuh; menempel di pusat selalu kena
+pub(crate) fn spear_hits(step: u8, from: Vec2, dir: Vec2,
+                         target: Vec2) -> bool {
+    let st = spear_step_data(step);
     let to = target - from;
     if to.length() < 30.0 { return true; }
+    if st.shape == 5 { return to.length() < st.reach; }
     let along = to.dot(dir);
-    if !(0.0..=SPEAR_REACH).contains(&along) { return false; }
-    (to - dir * along).length() < 26.0
+    (0.0..=st.reach).contains(&along)
+        && (to - dir * along).length() < st.sweep
+}
+// ---- skill tombak (spek user): Terjang = dash berdamage
+// cooldown 6 dtk; Rage buff 10 dtk cooldown 25 dtk sejak cast.
+// Terjang memakai state dash biasa persis (0,22 dtk, i-frame
+// 0,18 dtk pertama, 0,04 dtk terakhir rentan, tabrakan dunia
+// dash_step, cooldown dash biasa ikut jalan) ditambah kapsul
+// damage di sepanjang jalur gerak + ujung tombak di depan.
+// Rage: +1 damage semua serangan tombak (combo + Terjang,
+// menumpuk dengan bonus level/upgrade/counter parry),
+// cooldown serangan x0,85, gerak +12%. Hanya serangan tombak
+// yang diuntungkan; timer tetap jalan saat ganti senjata/
+// karakter/perahu, hilang saat tumbang (cooldown tetap),
+// tidak disimpan di save (level tersimpan = tier pulih).
+pub(crate) const SPEAR_DASH_CD: f32 = 6.0;
+pub(crate) const SPEAR_DASH_DAMAGE: i32 = 5;
+pub(crate) const SPEAR_DASH_RADIUS: f32 = 42.0; // kapsul jalur badan
+pub(crate) const SPEAR_DASH_TIP: f32 = 84.0; // ujung tombak di depan
+pub(crate) const SPEAR_DASH_TIP_RADIUS: f32 = 30.0;
+pub(crate) const RAGE_TIME: f32 = 10.0;
+pub(crate) const RAGE_CD: f32 = 25.0;
+pub(crate) const RAGE_DAMAGE_BONUS: i32 = 1;
+pub(crate) const RAGE_CD_FACTOR: f32 = 0.85;
+pub(crate) const RAGE_MOVE_FACTOR: f32 = 1.12;
+// gerbang Terjang (murni, dites): seperti skill lain PLUS
+// cooldown dash biasa harus siap, jadi dash biasa tidak bisa
+// dirantai Terjang (double i-frame) dan sebaliknya
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn spear_terjang_ready(weapon: usize, buf: f32, cd: f32,
+        dash_cd: f32, blocking: bool, recover: f32, dash_t: f32,
+        guard_break_t: f32, aboard: bool, airborne: bool) -> bool {
+    weapon == 1 && buf > 0.0 && cd <= 0.0 && dash_cd <= 0.0
+        && !blocking && recover <= 0.0 && dash_t <= 0.0
+        && guard_break_t <= 0.0 && !aboard && !airborne
+}
+pub(crate) fn rage_damage_bonus(rage_t: f32) -> i32 {
+    if rage_t > 0.0 { RAGE_DAMAGE_BONUS } else { 0 }
+}
+pub(crate) fn rage_cooldown(cd: f32, rage_t: f32) -> f32 {
+    if rage_t > 0.0 { cd * RAGE_CD_FACTOR } else { cd }
+}
+// jarak titik ke segmen (kapsul Terjang): hitbox = jalur yang
+// benar-benar dilalui frame ini, bukan lingkaran di posisi akhir
+pub(crate) fn segment_distance(a: Vec2, b: Vec2, p: Vec2) -> f32 {
+    let ab = b - a;
+    let t = if ab.length_squared() < 0.001 { 0.0 }
+        else { ((p - a).dot(ab) / ab.length_squared()).clamp(0.0, 1.0) };
+    (p - (a + ab * t)).length()
+}
+// kena Terjang frame ini: kapsul jalur badan (old->new, radius
+// 42) ATAU kapsul ujung tombak (garis 30..84 di depan badan
+// yang menyapu old->new, radius 30). Visual garis tombak +
+// ghost dash menggambar persis dua kapsul ini.
+pub(crate) fn spear_dash_hits(old: Vec2, new: Vec2, dir: Vec2,
+                              target: Vec2) -> bool {
+    segment_distance(old, new, target) <= SPEAR_DASH_RADIUS
+        || segment_distance(old + dir * 30.0,
+                            new + dir * SPEAR_DASH_TIP,
+                            target) <= SPEAR_DASH_TIP_RADIUS
 }
 // panah: TAHAN Serang menarik tali dulu, lepas menembak. Tap = lemah,
 // tarikan >= 0,35 dtk = damage penuh tier panah; kecepatan ikut tarikan.
@@ -667,7 +786,7 @@ pub(crate) fn contact_cue_due(state: SlimeState, dist: f32, closing: f32, invuln
 // cooldown skill senjata lain; pedang memakai SWORD_SKILL_CD
 // per skill (Tameng/Anti-Sihir), indeks 0 di sini tidak dipakai
 pub(crate) fn skill_cooldown(weapon: usize) -> f32 {
-    [SWORD_SKILL_CD, 7.0, 5.0, 8.0][weapon]
+    [SWORD_SKILL_CD, SPEAR_DASH_CD, 5.0, 8.0][weapon]
 }
 // buffer input Skill (gamedev-input-systems, pola sama dengan atk_buf):
 // tekan sesaat sebelum lepas block tidak hilang -- skill menyala begitu
@@ -806,8 +925,10 @@ pub(crate) fn jump_step(z: f32, v: f32, dt: f32) -> (f32, f32, bool) {
     if z <= 0.0 { (0.0, 0.0, true) } else { (z, v, false) }
 }
 pub(crate) fn jump_can(grounded: bool, blocking: bool,
-        guard_break: bool, aboard: bool, dialog: bool) -> bool {
+        guard_break: bool, aboard: bool, dialog: bool,
+        dashing: bool) -> bool {
     grounded && !blocking && !guard_break && !aboard && !dialog
+        && !dashing
 }
 // ---- NPC bisa menyerang (gamedev-game-ai FSM): state warga
 // 4 peringatan -> 5 kejar -> 6 ancang (telegraph) -> 7 pulih;
