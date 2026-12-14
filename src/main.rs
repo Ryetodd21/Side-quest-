@@ -166,6 +166,7 @@ struct Player {
     // terhalus yang digambar + jarak spring-arm terhalus
     cam_yaw: f32, cam_pitch: f32,
     cam_yaw_s: f32, cam_pitch_s: f32, cam_dist_s: f32,
+    cam_pitch_eff: f32, // pitch render nyata (blocked lift)
     // view_w HUD frame terakhir (begin_frame): snap fokus
     // di luar begin_frame (teleport/load/keluar pintu)
     // memakai lebar nyata ini, bukan VIEW_W tetap 800 --
@@ -888,7 +889,7 @@ impl Game {
                         d.cam_sens, d.cam_invert),
             None => (mirror, btn_scale, false, cam_sens, cam_invert),
         };
-        Game { world: TileWorld { edits, seed, visited, interior: None, shops, stocks, restock_t, escort: None, resident: None, resident_up: None, door_grace: 0.0, villagers, pois, clock, rep, boat, sim_frame: 0 }, player: Player { hero_pos, hero_dir, hero_walk, leader, vel, trail, follower_speed, follower_vel, cam, cam_yaw: 0.0, cam_pitch: CAM_PITCH_DEFAULT, cam_yaw_s: 0.0, cam_pitch_s: CAM_PITCH_DEFAULT, cam_dist_s: CAM_DIST, last_view_w, orbit_id: None, orbit_last: vec2(0.0, 0.0), orbit2_id: None, orbit2_last: vec2(0.0, 0.0), mouse_orbit: None, mouse_last: vec2(0.0, 0.0), mouse_dragging: false, joy_id, joy_origin, joy_pos, anim_speed, hurt_t, hurt, jump_z: [0.0; 2], jump_v: [0.0; 2], jump_buf: 0.0 }, progress: Progress { state, weapon, hp, invuln, kills, level: 1, xp: 0, inti: 0, weapon_up: [0; 4], boss_cd: 0.0, ponggo_cd: 0.0, golem_kills: 0, ponggo_kills: 0, save_t: 0.0, fear_t: 0.0, saved, title_confirm: false, popups: Vec::new(), bahan, ikan, koin, fish_state, fish_t, bobber, talk_npc, talk_line, talk_text: Vec::new(), talk_name: String::new(), quest, quest_cds, loot_claimed: Vec::new(), talk_action: TalkAction::None, outfit_sel, outfit_owned, tool_owned: tool_owned_m, tool_equipped, title_seed: seed, keypad: None, splash_t: 0.0, splash_sting: 0 }, entities: Entities { world: World::new(), spawn_timer }, combat: Combat { cooldown, slash, slash_dur, atk_buf, banner, banner_timer, banner_prio, banner_queue, trauma, hit_stop, atk_gate, cue_cd, contact_cue_cd }, companion: Companion { comp_cd, cmd_cd, comp_atk, volley, volley_t, callout, callout_t, callout_cd, low_hp_warned, dash_t: comp_dash_t, dash_cd: comp_dash_cd, dash_dir: comp_dash_dir, dash_ghost_t: comp_dash_ghost_t, target_id: u64::MAX }, guard: Guard { parry_t, parry_cd, counter_t, parry_fx_t, counter_swing, block_armed, blocking, block_hit, prev_parry_held, block_held_t, block_recover, stamina, stamina_idle, guard_break_t, combo_step, swing_step, combo_t, skill_cd, sword_buff_t, sword_skill_cd, rage_t, rage_cd, spear_dash: false, spear_dash_dmg: 0, spear_dash_hit: Vec::new(), spear_dash_npc: Vec::new(), skill_buf, skill2_buf, skill_t, bow_draw_t, bow_fire_t: 0.0, bow_gap_t: 0.0, bow_gap_max: 1.0, bow_volley_seq: 0, mage_element: 0, mage_switch_cd: 0.0,
+        Game { world: TileWorld { edits, seed, visited, interior: None, shops, stocks, restock_t, escort: None, resident: None, resident_up: None, door_grace: 0.0, villagers, pois, clock, rep, boat, sim_frame: 0 }, player: Player { hero_pos, hero_dir, hero_walk, leader, vel, trail, follower_speed, follower_vel, cam, cam_yaw: 0.0, cam_pitch: CAM_PITCH_DEFAULT, cam_yaw_s: 0.0, cam_pitch_s: CAM_PITCH_DEFAULT, cam_dist_s: CAM_DIST, cam_pitch_eff: CAM_PITCH_DEFAULT, last_view_w, orbit_id: None, orbit_last: vec2(0.0, 0.0), orbit2_id: None, orbit2_last: vec2(0.0, 0.0), mouse_orbit: None, mouse_last: vec2(0.0, 0.0), mouse_dragging: false, joy_id, joy_origin, joy_pos, anim_speed, hurt_t, hurt, jump_z: [0.0; 2], jump_v: [0.0; 2], jump_buf: 0.0 }, progress: Progress { state, weapon, hp, invuln, kills, level: 1, xp: 0, inti: 0, weapon_up: [0; 4], boss_cd: 0.0, ponggo_cd: 0.0, golem_kills: 0, ponggo_kills: 0, save_t: 0.0, fear_t: 0.0, saved, title_confirm: false, popups: Vec::new(), bahan, ikan, koin, fish_state, fish_t, bobber, talk_npc, talk_line, talk_text: Vec::new(), talk_name: String::new(), quest, quest_cds, loot_claimed: Vec::new(), talk_action: TalkAction::None, outfit_sel, outfit_owned, tool_owned: tool_owned_m, tool_equipped, title_seed: seed, keypad: None, splash_t: 0.0, splash_sting: 0 }, entities: Entities { world: World::new(), spawn_timer }, combat: Combat { cooldown, slash, slash_dur, atk_buf, banner, banner_timer, banner_prio, banner_queue, trauma, hit_stop, atk_gate, cue_cd, contact_cue_cd }, companion: Companion { comp_cd, cmd_cd, comp_atk, volley, volley_t, callout, callout_t, callout_cd, low_hp_warned, dash_t: comp_dash_t, dash_cd: comp_dash_cd, dash_dir: comp_dash_dir, dash_ghost_t: comp_dash_ghost_t, target_id: u64::MAX }, guard: Guard { parry_t, parry_cd, counter_t, parry_fx_t, counter_swing, block_armed, blocking, block_hit, prev_parry_held, block_held_t, block_recover, stamina, stamina_idle, guard_break_t, combo_step, swing_step, combo_t, skill_cd, sword_buff_t, sword_skill_cd, rage_t, rage_cd, spear_dash: false, spear_dash_dmg: 0, spear_dash_hit: Vec::new(), spear_dash_npc: Vec::new(), skill_buf, skill2_buf, skill_t, bow_draw_t, bow_fire_t: 0.0, bow_gap_t: 0.0, bow_gap_max: 1.0, bow_volley_seq: 0, mage_element: 0, mage_switch_cd: 0.0,
             mage_heal_cd: 0.0, mage_skill_cd: [0.0; 5],
             rel_popup_cd: 0.0,
             cahaya_heal_cd: 0.0, tanah_volley: 0, heal_buf: 0.0, dash_t, dash_cd, dash_buf, dash_dir, dash_ghost_t, dash_ghosts }, settings: Settings { mirror, btn_scale, cam_sens, cam_invert, sounds, sprites, tex, wrap_cache, hud_cache: None, chip_cache: None, panic_note, map_open: false, panel_guard: false, map_confirm: None, map_confirm_tile: None, map_msg: String::new(), shop_open: false, shop_confirm: None, shop_msg: String::new(), social_open: None, social_msg: String::new(), social_lines: Vec::new(), minimap_tex: None, render3d: Render3d::new(),
@@ -1126,6 +1127,8 @@ impl Game {
         // tidak menyeret cam_y lama melintasi lereng (frame
         // berikut draw_world mengisi dari tanah tujuan)
         self.settings.render3d.cam_y = f32::NAN;
+        self.settings.render3d.cam_lift_y = f32::NAN;
+        self.player.cam_pitch_eff = CAM_PITCH_DEFAULT;
         self.player.orbit_id = None;
         self.player.orbit2_id = None;
         self.player.mouse_orbit = None;
@@ -8572,7 +8575,7 @@ impl Game {
                         self.player.cam
                             + vec2(fr.view_w, VIEW_H) / 2.0,
                         self.player.cam_yaw_s,
-                        self.player.cam_pitch_s,
+                        self.player.cam_pitch_eff,
                         self.player.cam_dist_s, cam_view_w(fr.aspect));
                     // self.progress.invuln harus sudah habis saat mendarat, kalau tidak
                     // parry memang tidak bisa dan cue cuma menyesatkan.
@@ -8770,7 +8773,7 @@ impl Game {
                                 self.player.cam
                                     + vec2(fr.view_w, VIEW_H) / 2.0,
                                 self.player.cam_yaw_s,
-                                self.player.cam_pitch_s,
+                                self.player.cam_pitch_eff,
                                 self.player.cam_dist_s, cam_view_w(fr.aspect));
                             if self.companion.callout_cd <= 0.0 && (behind || off_screen) {
                                 self.companion.callout = if behind { "Di belakangmu!".into() }
@@ -10207,8 +10210,13 @@ impl Game {
                 if i < st_cells { st_c }
                 else { Color::new(0.10, 0.12, 0.26, 0.95) });
         }
-        draw_text("ST", hx + 202.0 * fr.s, fr.oy + 67.0 * fr.s, 15.0 * fr.s,
-            Color::new(0.75, 0.92, 1.0, 1.0));
+        // ST disembunyikan saat XP naik ke barisnya (panel
+        // sempit XP mulai x202, menimpa label ini)
+        if !xp_on_bar {
+            draw_text("ST", hx + 202.0 * fr.s,
+                fr.oy + 67.0 * fr.s, 15.0 * fr.s,
+                Color::new(0.75, 0.92, 1.0, 1.0));
+        }
         // ikon senjata aktif + inventaris
         pixel_icon(self.progress.weapon, hx + 26.0 * fr.s,
                    fr.oy + 80.0 * fr.s, fr.s * 0.62,
@@ -10224,10 +10232,19 @@ impl Game {
         draw_rectangle(hx + 16.0 * fr.s, fr.oy + 93.0 * fr.s,
             (panel_w - 32.0 * fr.s) * xp_frac.clamp(0.0, 1.0),
             7.0 * fr.s, Color::new(0.72, 0.45, 0.98, 1.0));
-        // XP rata kanan; inventaris panjang = XP di atas bar
-        draw_text(&xp_text, hx + xp_dx,
-            fr.oy + if xp_on_bar { 91.0 } else { 86.0 } * fr.s,
-            15.0 * fr.s, Color::new(0.85, 0.75, 1.0, 1.0));
+        // XP rata kanan; inventaris panjang = XP baris atas
+        // (73, glyph 62..73 di atas inventaris 74..86)
+        // XP naik: mulai sesudah sel stamina (x202) dan
+        // font menyusut bila panel sempit, tepi kanan tetap
+        // di dalam panel
+        let (xp_x, xp_font) = if xp_on_bar {
+            let x = xp_dx.max(202.0 * fr.s);
+            let avail = (panel_w - 16.0 * fr.s - x).max(30.0 * fr.s);
+            (x, 15.0 * fr.s * (avail / mw(&xp_text, 15.0)).min(1.0))
+        } else { (xp_dx, 15.0 * fr.s) };
+        draw_text(&xp_text, hx + xp_x,
+            fr.oy + if xp_on_bar { 73.0 } else { 86.0 } * fr.s,
+            xp_font, Color::new(0.85, 0.75, 1.0, 1.0));
         // chip senjata: tier combo + status dua skill pedang/
         // tombak. Tampil saat salah satunya terpasang ATAU buff
         // (Tameng/Anti-Sihir/Rage) masih aktif walau senjata

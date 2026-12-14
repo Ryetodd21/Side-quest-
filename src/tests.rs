@@ -1109,6 +1109,15 @@ fn hud_panel_teks_tidak_tumpang_tindih_dan_ombak_bergerak() {
             assert!(xp_bar || 44.0 * s + inv_w + 12.0 * s <= xp_dx,
                 "inv vs XP {view_w} s={s}");
             assert!(xp_dx + xp_w <= panel - 15.0 * s);
+            // XP naik mulai x202 (sesudah sel stamina,
+            // ST disembunyikan) dan muat panel sesudah
+            // font menyusut
+            if xp_bar {
+                let x = xp_dx.max(202.0 * s);
+                assert!(x >= 202.0 * s
+                    && panel - 16.0 * s - x >= 30.0 * s,
+                    "XP naik vs stamina {view_w} s={s}");
+            }
         }
     }
     // ombak laut: crest bergerak ke pantai (offset turun
@@ -8297,8 +8306,8 @@ fn kamera_orbit_yaw_pitch_gerak_dan_pull_in() {
                CAM_DIST);
     assert!((cam_pull_in(CAM_DIST, CAM_MIN_DIST, Some(12.0))
              - 11.55).abs() < 0.001);
-    assert!((cam_pull_in(CAM_DIST, CAM_MIN_DIST, Some(2.0))
-             - 1.55).abs() < 0.001);
+    assert_eq!(cam_pull_in(CAM_DIST, CAM_MIN_DIST, Some(2.0)),
+               CAM_MIN_DIST, "hit dekat mentok lantai luar");
     assert_eq!(cam_pull_in(CAM_DIST, CAM_MIN_DIST, Some(99.0)),
                CAM_DIST);
     assert_eq!(cam_pull_in(CAM_INT_DIST, CAM_INT_MIN_DIST,
@@ -8399,11 +8408,10 @@ fn kamera_orbit_review_r1_pull_in_pohon_chip_cull_langit() {
         FRAC_PI_2, CAM_INT_PITCH_MIN, CAM_INT_DIST, false);
     assert_eq!(hit, Some(0.8), "sampel mulai 0,8 {hit:?}");
 
-    // 2) lantai pull-in 0,55 m (r5, dulu ~1 m): tepat di
-    // bawah/di atas lantai lama 5/3,5 dan lantai baru
-    // 0,55 (di atas z_near 0,5, hero terpotong diterima);
+    // 2) lantai pull-in luar 3,4 m (bug screenshot hutan/
+    // gunung: 0,55 = kamera di dalam hero), interior 0,55;
     // snap masuk, lambat keluar, teleport langsung masuk
-    assert_eq!((CAM_MIN_DIST, CAM_INT_MIN_DIST), (0.55, 0.55));
+    assert_eq!((CAM_MIN_DIST, CAM_INT_MIN_DIST), (3.4, 0.55));
     assert!(CAM_MIN_DIST > CAM_Z_NEAR
             && CAM_INT_MIN_DIST > CAM_Z_NEAR);
     assert!((cam_pull_in(CAM_DIST, CAM_MIN_DIST, Some(4.9))
@@ -8411,12 +8419,33 @@ fn kamera_orbit_review_r1_pull_in_pohon_chip_cull_langit() {
     assert!((cam_pull_in(CAM_DIST, CAM_MIN_DIST, Some(5.1))
              - 4.65).abs() < 0.001, "di atas lantai lama 5");
     assert_eq!(cam_pull_in(CAM_DIST, CAM_MIN_DIST, Some(0.9)),
-               CAM_MIN_DIST, "hit 0,9 -> lantai 0,55");
-    assert!((cam_pull_in(CAM_DIST, CAM_MIN_DIST, Some(1.05))
-             - 0.60).abs() < 0.001, "tepat di atas lantai baru");
-    assert!((cam_pull_in(CAM_DIST, CAM_MIN_DIST, Some(1.2))
-             - 0.75).abs() < 0.001,
-        "hit 1,2 tidak lagi mentok lantai lama 1,0");
+               CAM_MIN_DIST, "hit 0,9 -> lantai 3,4");
+    assert_eq!(cam_pull_in(CAM_DIST, CAM_MIN_DIST, Some(3.84)),
+               CAM_MIN_DIST, "hit-margin tepat di lantai");
+    assert!((cam_pull_in(CAM_DIST, CAM_MIN_DIST, Some(3.86))
+             - 3.41).abs() < 0.001, "tepat di atas lantai baru");
+    // tertekan ke lantai: pitch posisi terangkat, di atas
+    // lantai pitch user apa adanya (batas +-0,01)
+    assert!((cam_blocked_pitch(0.4, CAM_MIN_DIST) - 0.96).abs() < 0.001);
+    assert_eq!(cam_blocked_pitch(1.0, CAM_MIN_DIST), 1.0);
+    assert!((cam_blocked_pitch(0.4, CAM_MIN_DIST + 0.02)
+             - 0.96).abs() < 0.01, "kontinu di lantai");
+    assert_eq!(cam_blocked_pitch(0.4, 6.0), 0.4);
+    assert_eq!(cam_blocked_pitch(0.4, 6.01), 0.4);
+    // lift di atas penghalang/band, bebas tidak berubah
+    assert_eq!(outdoor_cam_lift(vec3(1.0, 2.0, 3.0), 6.0, None),
+               vec3(1.0, 6.5, 3.0));
+    assert_eq!(outdoor_cam_lift(vec3(1.0, 7.0, 3.0), 6.0, None),
+               vec3(1.0, 7.0, 3.0));
+    assert_eq!(outdoor_cam_lift(vec3(1.0, 2.0, 3.0), 0.0,
+                                Some((1.7, 2.5))),
+               vec3(1.0, 3.0, 3.0));
+    // lift step: NaN snap, naik snap, turun terhalus, dt0 diam
+    assert_eq!(cam_lift_step(f32::NAN, 5.0, 0.016), 5.0);
+    assert_eq!(cam_lift_step(2.0, 5.0, 0.016), 5.0);
+    let dn = cam_lift_step(5.0, 2.0, 0.016);
+    assert!(dn < 5.0 && dn > 4.5, "turun halus {dn}");
+    assert_eq!(cam_lift_step(5.0, 2.0, 0.0), 5.0);
     assert_eq!(cam_pull_in(CAM_INT_DIST, CAM_INT_MIN_DIST,
              Some(0.9)), CAM_INT_MIN_DIST,
         "interior hit 0,9 -> lantai 0,55");
@@ -9260,8 +9289,7 @@ fn kamera_orbit_review_r5_prefilter_banner_perahu_chunk_aspect() {
                 // brute-force: uji titik satu-satu (daftar
                 // dibangun ulang per titik oleh wrapper)
                 let dir = cam_offset(yaw, pitch, 1.0);
-                let side = vec3(yaw.cos(), 0.0, -yaw.sin())
-                    * 0.6;
+                let side = vec3(yaw.cos(), 0.0, -yaw.sin());
                 let mut cache = Vec::new();
                 let mut brute = None;
                 let mut d = 0.8f32;
@@ -9269,7 +9297,11 @@ fn kamera_orbit_review_r5_prefilter_banner_perahu_chunk_aspect() {
                 // sampel akhir ter-clamp ke CAM_DIST
                 'luar: loop {
                     let dd = d.min(CAM_DIST);
-                    for off in [Vec3::ZERO, side, -side] {
+                    let taper = dd / CAM_DIST;
+                    for off in [Vec3::ZERO, side * 0.6 * taper,
+                            side * -0.6 * taper,
+                            side * 1.2 * taper,
+                            side * -1.2 * taper] {
                         let p = focus + dir * dd + off;
                         let (top, band) = cam_obstacle_top(
                             w, &shops, &pois, boat, p.x, p.z,
