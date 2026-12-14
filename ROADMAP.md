@@ -1972,3 +1972,20 @@ Proyek: `~/workspace/your_files/pixel/` — APK hasil build: `~/workspace/your_f
   perahu, peti voxel tertutup band emas menyala -> terbuka
   gelap (fingerprint chunk ikut flag). 90 tes release
   lulus (sweep 200 seed), 0 warning bin.
+- Interior lantai dua bangunan besar (2026-12-13, item
+  dilewati sebelumnya): kampus/masjid >=16x10 m berlantai
+  dua (rumah 7-10 m tetap satu lantai), tangga barat-laut
+  2x3 tile undakan voxel tepi emas + label Tangga Naik/Turun,
+  konteks Naik/Turun (G di Linux), lantai atas multi-area
+  perpustakaan barat/kantor timur/ruang selatan dengan
+  partisi + celah pintu, perabot rak/meja/lemari menempel
+  dinding, tint lantai hangat beda lantai bawah, penghuni
+  lantai dua deterministik dialog saja (quest/toko tetap
+  bawah). Transisi bersih sama pintu (proyektil/FX/tarikan/
+  dash/combo tidak menyeberang), save/autosave di lantai
+  dua tetap posisi luar pintu, mati/fast-travel/peta aman.
+  Flood-fill tes: keset->tangga dan tangga->semua lantai
+  atas tercapai, switch dua kali pulih persis, batas ambang
+  15/16 m dan 9/10 m dites. Preview Codixel
+  art-preview/interior-lantai-dua.png
+  (gen_interior_lantai_dua.js).

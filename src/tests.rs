@@ -2701,6 +2701,165 @@ fn chunk_mesh_voxel_fase3() {
 }
 
 #[test]
+fn interior_lantai_dua_bangunan_besar() {
+    pcg_init(DEFAULT_SEED);
+    let mk = |w, h, kind| Building { x: 0, y: 0, w, h, kind,
+        variant: 0, wall_h: 5.0, roof_h: 0.7 };
+    // batas ambang tepat di bawah/di atas (ponytail-review):
+    // 15 m / tinggi 9 / rumah besar = satu lantai; 16x10
+    // kampus/masjid = dua lantai
+    assert!(!has_upper_floor(&mk(15, 14, TK_CAMPUS)));
+    assert!(!has_upper_floor(&mk(20, 9, TK_CAMPUS)));
+    assert!(!has_upper_floor(&mk(20, 14, TK_HOUSE)));
+    assert!(has_upper_floor(&mk(16, 10, TK_CAMPUS)));
+    assert!(has_upper_floor(&mk(20, 14, TK_LANDMARK)));
+    // tinggi undakan: batas selatan/utara + di luar rentang
+    assert_eq!(stair_height(5.0), 0.0);
+    assert!((stair_height(3.5) - 0.45).abs() < 0.001);
+    assert_eq!(stair_height(2.0), 0.90);
+    assert_eq!(stair_height(6.0), 0.0);
+    assert_eq!(stair_height(0.0), 0.90);
+    // pulih perahu: aboard di air dekat perahu = pulih;
+    // perahu di darat / pemain jauh / tidak aboard = tidak
+    assert!(boat_restore(true, true, 0.0));
+    assert!(boat_restore(true, true, T - 0.1));
+    assert!(!boat_restore(true, true, T));
+    assert!(!boat_restore(true, false, 0.0));
+    assert!(!boat_restore(false, true, 0.0));
+    let flood = |room: &Interior, from: (i32, i32)| {
+        let mut seen = vec![false; (room.w * room.h) as usize];
+        let mut stack = vec![from];
+        seen[(from.1 * room.w + from.0) as usize] = true;
+        while let Some((x, y)) = stack.pop() {
+            for (dx, dy) in [(1,0),(-1,0),(0,1),(0,-1)] {
+                let (nx, ny) = (x + dx, y + dy);
+                if (0..room.w).contains(&nx)
+                    && (0..room.h).contains(&ny)
+                    && !seen[(ny * room.w + nx) as usize]
+                    && matches!(room.tile(nx, ny),
+                                IN_FLOOR | IN_MAT | IN_STAIR) {
+                    seen[(ny * room.w + nx) as usize] = true;
+                    stack.push((nx, ny));
+                }
+            }
+        }
+        seen
+    };
+    for b in [mk(28, 16, TK_CAMPUS), mk(22, 13, TK_CAMPUS),
+              mk(20, 12, TK_CAMPUS), mk(20, 14, TK_LANDMARK),
+              mk(16, 10, TK_CAMPUS)] {
+        let mut room = with_world(|w|
+            make_interior(DEFAULT_SEED, b, w));
+        assert_eq!(room.floor, 0);
+        let stair = room.stair_tile().expect("ada tangga");
+        assert_eq!(room.tile(stair.0, stair.1), IN_STAIR);
+        // bawah: keset -> tangga + penghuni, semua lantai bebas
+        // tercapai (tidak ada kantong tersegel)
+        let seen = flood(&room, room.mat_tile());
+        assert!(seen[(stair.1 * room.w + stair.0) as usize],
+            "tangga tercapai dari keset {b:?}");
+        for ty in 0..room.h { for tx in 0..room.w {
+            if matches!(room.tile(tx, ty),
+                        IN_FLOOR | IN_MAT | IN_STAIR) {
+                assert!(seen[(ty * room.w + tx) as usize],
+                    "lantai bawah {tx},{ty} tersegel {b:?}");
+            }
+        } }
+        let ground_tiles = room.tiles.clone();
+        assert!(room.switch_floor());
+        assert_eq!(room.floor, 1);
+        // atas: tangga -> penghuni atas + semua lantai bebas;
+        // multi-area: partisi melebihi dinding keliling
+        let seen = flood(&room, stair);
+        let ur = room.upper_resident_tile();
+        assert!(seen[(ur.1 * room.w + ur.0) as usize],
+            "penghuni atas tercapai {b:?}");
+        assert!(room.tiles.iter().filter(|&&t| t == IN_PROP)
+                    .count() >= 6, "perabot lantai dua {b:?}");
+        assert!(room.tiles.iter().filter(|&&t| t == IN_WALL)
+                    .count()
+                > (2 * room.w + 2 * room.h - 4) as usize,
+            "partisi multi-area lantai dua {b:?}");
+        for ty in 0..room.h { for tx in 0..room.w {
+            if matches!(room.tile(tx, ty),
+                        IN_FLOOR | IN_MAT | IN_STAIR) {
+                assert!(seen[(ty * room.w + tx) as usize],
+                    "lantai dua {tx},{ty} tersegel {b:?}");
+            }
+        } }
+        // mesh lantai dua beda + tangga jadi geometri
+        let up_mesh = interior_mesh(&room, false);
+        assert!(!up_mesh.vertices.is_empty());
+        // 9 sub-undakan tangga monoton naik ke utara (bukan
+        // gergaji antar-tile): puncak per pita 1/3 tile
+        let mut tops = [0.0f32; 9];
+        for v in &up_mesh.vertices {
+            let (x, z) = (v.position.x, v.position.z);
+            if (2.0..4.0).contains(&x) && (2.0..5.0).contains(&z) {
+                let band = ((z - 2.0) * 3.0) as usize;
+                if band < 9 {
+                    tops[band] = tops[band].max(v.position.y);
+                }
+            }
+        }
+        // band 0 = utara teratas: makin ke selatan makin rendah
+        for k in 1..9 {
+            assert!(tops[k] <= tops[k - 1] + 0.001,
+                "undakan gergaji {b:?}: {tops:?}");
+        }
+        assert!(tops[0] >= 0.85 && tops[8] <= 0.35,
+            "rentang undakan {b:?}: {tops:?}");
+        assert!(up_mesh.indices.iter()
+            .all(|&i| (i as usize) < up_mesh.vertices.len()));
+        // turun lagi = grid bawah persis pulih
+        assert!(room.switch_floor());
+        assert_eq!(room.floor, 0);
+        assert_eq!(room.tiles, ground_tiles);
+    }
+    // rumah kecil: tidak ada tangga, switch menolak
+    let mut house = with_world(|w|
+        make_interior(DEFAULT_SEED, mk(10, 8, TK_HOUSE), w));
+    assert!(house.stair_tile().is_none());
+    assert!(!house.switch_floor());
+    assert_eq!(house.floor, 0);
+    // penghuni atas deterministik, bukan pedagang, nama beda
+    // dari penghuni bawah bila keduanya ada
+    let w = generate(DEFAULT_SEED);
+    let shops = shop_buildings(&w);
+    let big: Vec<_> = w.buildings.iter().copied()
+        .filter(|b| has_upper_floor(b)).collect();
+    assert!(big.len() >= 4, "kampus+masjid berlantai dua");
+    for b in &big {
+        let up = upper_resident_for(DEFAULT_SEED, &shops, &w, b);
+        assert_eq!(up, upper_resident_for(DEFAULT_SEED,
+                                          &shops, &w, b));
+        if let Some(u) = up {
+            assert!(!u.shop);
+            if let Some(g) = resident_for(DEFAULT_SEED,
+                                          &shops, &w, b) {
+                assert_ne!(u.name, g.name);
+            }
+        }
+    }
+    assert!(big.iter().any(|b|
+        upper_resident_for(DEFAULT_SEED, &shops, &w, b).is_some()),
+        "ada penghuni lantai dua");
+    // lemari pakaian rumah: tile solid semua ukuran rumah
+    for iw in 7..=10 { for ih in 6..=8 {
+        let room = with_world(|w| make_interior(
+            DEFAULT_SEED, mk(iw, ih, TK_HOUSE), w));
+        let (wx, wy) = room.wardrobe_pos();
+        assert_eq!(room.tile(wx.floor() as i32,
+                             wy.floor() as i32), IN_PROP,
+            "lemari solid {iw}x{ih}");
+    } }
+    let house_b = w.buildings.iter()
+        .find(|b| b.kind == TK_HOUSE).copied().unwrap();
+    assert!(upper_resident_for(DEFAULT_SEED, &shops, &w,
+                               &house_b).is_none());
+}
+
+#[test]
 fn efek_senjata_interior_3d_fase45() {
     // senjata di tangan: keempat senjata jadi geometri voxel,
     // indeks valid, ukuran masuk akal (katana < tombak)

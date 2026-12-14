@@ -2113,7 +2113,7 @@ pub(crate) struct Render3d {
     scratch_bt: B,
     // mesh ruangan interior di-cache per bangunan: ruangan
     // statis selama di dalam, bangun ulang tiap frame mubazir
-    room: Option<((u64, i32, i32, i32, i32, u8, bool), Mesh)>,
+    room: Option<((u64, i32, i32, i32, i32, u8, bool, u8), Mesh)>,
     seed: u64,
     material: Option<Material>,
     pub(crate) last_chunks: usize,
@@ -2747,7 +2747,9 @@ pub(crate) fn interior_mesh(interior: &Interior, shop: bool) -> MeshData {
                     // counter warung rendah, sisanya rak tinggi
                     let px = w * 2 / 3;
                     let low = (shop && ty == 3)
-                        || (tx > px && w >= 8 && h >= 7);
+                        || (interior.floor == 1 && ty >= h / 2)
+                        || (tx > px && w >= 8 && h >= 7
+                            && interior.floor == 0);
                     let ph = if low { 0.85 } else { 1.55 };
                     b.cube(x + 0.08, 0.0, z + 0.08, x + 0.92, ph,
                            z + 0.92, TX_WOOD,
@@ -2779,9 +2781,38 @@ pub(crate) fn interior_mesh(interior: &Interior, shop: bool) -> MeshData {
                     b.top(tx, ty, 0.03, TX_ACCENT_MAROON,
                           Color::new(1.25, 0.45, 0.48, 1.0));
                 }
+                IN_STAIR => {
+                    // anak tangga naik ke utara: 3 undakan per
+                    // tile, makin tinggi makin terang (rim Codixel),
+                    // tepi emas di undakan teratas terbaca arah
+                    b.top(tx, ty, 0.0, TX_WOOD, shade(WHITE, 0.8));
+                    for k in 0..3 {
+                        let zz = z + k as f32 / 3.0;
+                        // monoton naik ke utara 0,10..0,90,
+                        // <=0,10 m dari ramp ground_y/stair_height
+                        let hh = 0.10 + (4 - ty).max(0) as f32 * 0.30
+                            + (2 - k) as f32 * 0.10;
+                        b.cube(x + 0.06, 0.0, zz, x + 0.94, hh,
+                               zz + 1.0 / 3.0, TX_WOOD,
+                               Color::new(0.85 + hh * 0.35,
+                                          0.62 + hh * 0.22,
+                                          0.40, 1.0));
+                    }
+                    if ty == 2 {
+                        b.cube(x + 0.06, 1.02, z, x + 0.94, 1.12,
+                               z + 0.12, TX_ACCENT_MAROON,
+                               Color::new(1.9, 1.45, 0.55, 1.0));
+                    }
+                }
                 _ => {
-                    let tint = if (tx + ty) % 2 == 0 { WHITE }
-                        else { shade(WHITE, 0.90) };
+                    // lantai dua tint lebih hangat: beda lantai
+                    // terbaca tanpa label saja (ui-ux)
+                    let tint = if interior.floor == 1 {
+                        if (tx + ty) % 2 == 0 {
+                            Color::new(1.12, 0.98, 0.82, 1.0)
+                        } else { Color::new(0.98, 0.86, 0.72, 1.0) }
+                    } else if (tx + ty) % 2 == 0 { WHITE }
+                    else { shade(WHITE, 0.90) };
                     b.top(tx, ty, 0.0, TX_WOOD, tint);
                 }
             }
@@ -2792,12 +2823,15 @@ pub(crate) fn interior_mesh(interior: &Interior, shop: bool) -> MeshData {
     let (rx, rz) = if w >= 8 && h >= 7 {
         (w as f32 / 3.0, h as f32 / 2.0) // karpet ruang tamu barat
     } else { (cx, cz) };
+    if interior.floor == 0 { // karpet tidak menembus partisi atas
     b.quad([vec3(rx - w as f32 * 0.18, 0.02, rz + h as f32 * 0.20),
             vec3(rx + w as f32 * 0.18, 0.02, rz + h as f32 * 0.20),
             vec3(rx + w as f32 * 0.18, 0.02, rz - h as f32 * 0.20),
             vec3(rx - w as f32 * 0.18, 0.02, rz - h as f32 * 0.20)],
            TX_ACCENT_BLUE, Color::new(0.75, 0.9, 1.35, 0.85));
+    }
     let mat = interior.mat_tile();
+    if interior.floor == 0 { // tiang pintu hanya lantai bawah
     for sgn in [-1.0f32, 1.0] {
         let px = mat.0 as f32 + 0.5 + sgn * 0.55;
         b.cube(px - 0.09, 0.0, h as f32 - 0.12, px + 0.09, 2.05,
@@ -2805,19 +2839,19 @@ pub(crate) fn interior_mesh(interior: &Interior, shop: bool) -> MeshData {
     }
     b.cube(mat.0 as f32 - 0.15, 2.05, h as f32 - 0.12,
            mat.0 as f32 + 1.15, 2.22, h as f32 + 0.06, TX_WOOD, WHITE);
-    if !shop { // lemari pakaian: gantungan baju warna-warni
-        let (rx, rz) = if w >= 8 && h >= 7 {
-            (w as f32 - 1.6, h as f32 - 1.55) // sudut kamar
-        } else { (1.6, 1.55) };
-        b.cube(rx - 0.85, 0.0, rz - 0.35, rx + 0.85, 2.05, rz + 0.35,
+    }
+    if !shop && interior.floor == 0
+        && interior.building.kind == TK_HOUSE { // lemari rumah saja
+        let (rx, rz) = interior.wardrobe_pos();
+        b.cube(rx - 0.45, 0.0, rz - 0.35, rx + 0.45, 2.05, rz + 0.35,
                TX_WOOD, Color::new(0.72, 0.52, 0.34, 1.0));
         for k in 0..4 {
             let gc = [Color::new(0.25, 0.40, 0.90, 1.0),
                       Color::new(0.90, 0.30, 0.35, 1.0),
                       Color::new(0.35, 0.75, 0.45, 1.0),
                       Color::new(0.95, 0.80, 0.40, 1.0)][k];
-            b.cube(rx - 0.68 + k as f32 * 0.38, 0.75, rz + 0.36,
-                   rx - 0.38 + k as f32 * 0.38, 1.75, rz + 0.46,
+            b.cube(rx - 0.36 + k as f32 * 0.20, 0.75, rz + 0.36,
+                   rx - 0.20 + k as f32 * 0.20, 1.75, rz + 0.46,
                    TX_WALL_WHITE, gc);
         }
     }
@@ -5968,7 +6002,9 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
 // Mengembalikan nama ruangan untuk HUD pemanggil.
 pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
     let Some(interior) = g.world.interior.clone() else { return "" };
-    let resident = g.world.resident;
+    let resident = if interior.floor == 1 {
+        g.world.resident_up
+    } else { g.world.resident };
     let shop = resident.map_or(false, |r| r.shop);
     let leader = g.player.leader;
     let focus = vec3((g.player.hero_pos[leader].x / T)
@@ -5999,7 +6035,8 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
     }
     let tex = g.settings.tex.texture();
     let bd = interior.building;
-    let room_key = (g.world.seed, bd.x, bd.y, bd.w, bd.h, bd.kind, shop);
+    let room_key = (g.world.seed, bd.x, bd.y, bd.w, bd.h, bd.kind,
+                    shop, interior.floor);
     if g.settings.render3d.room.as_ref().map_or(true, |(k, _)| *k != room_key) {
         let data = interior_mesh(&interior, shop);
         g.settings.render3d.room = Some((room_key, Mesh {
@@ -6014,7 +6051,9 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
     let mut bt = std::mem::replace(&mut g.settings.render3d.scratch_bt, B::new());
     bt.clear();
     if let Some(r) = resident {
-        let rt = interior.resident_tile(r.shop);
+        let rt = if interior.floor == 1 {
+            interior.upper_resident_tile()
+        } else { interior.resident_tile(r.shop) };
         let pos = vec2(rt.0 as f32 * T + 16.0,
                        (rt.1 + 1) as f32 * T - 4.0);
         let talk = g.progress.state == State::Talk || g.settings.shop_open;
@@ -6244,7 +6283,9 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
     let ls = (17.0 * fr.s).max(13.0);
     let dark_bg = Color::new(0.10, 0.09, 0.16, 0.78);
     if let Some(r) = resident {
-        let rt = interior.resident_tile(r.shop);
+        let rt = if interior.floor == 1 {
+            interior.upper_resident_tile()
+        } else { interior.resident_tile(r.shop) };
         let pos = vec2(rt.0 as f32 * T + 16.0,
                        (rt.1 + 1) as f32 * T - 4.0);
         label_at(cam_pos, cam_target,
@@ -6256,14 +6297,27 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
                      ls * 1.5, Color::new(0.91, 0.71, 0.30, 1.0), dark_bg);
         }
     }
-    let mat_tile = interior.mat_tile();
-    label_at(cam_pos, cam_target,
-             vec3(mat_tile.0 as f32 + 0.5, 2.5, mat_tile.1 as f32 + 0.5),
-             "Keluar", ls, Color::new(1.0, 0.90, 0.70, 1.0), dark_bg);
-    match (interior.building.kind, resident) {
-        (_, Some(r)) if r.shop => "Warung Desa",
-        (TK_CAMPUS, _) => "Gedung Kampus",
-        (TK_LANDMARK, _) => "Masjid",
+    if interior.floor == 0 {
+        let mat_tile = interior.mat_tile();
+        label_at(cam_pos, cam_target,
+                 vec3(mat_tile.0 as f32 + 0.5, 2.5,
+                      mat_tile.1 as f32 + 0.5),
+                 "Keluar", ls, Color::new(1.0, 0.90, 0.70, 1.0),
+                 dark_bg);
+    }
+    if let Some(st) = interior.stair_tile() {
+        label_at(cam_pos, cam_target,
+                 vec3(st.0 as f32 + 1.0, 2.6, st.1 as f32 + 0.5),
+                 if interior.floor == 1 { "Tangga Turun" }
+                 else { "Tangga Naik" },
+                 ls, Color::new(1.0, 0.85, 0.55, 1.0), dark_bg);
+    }
+    match (interior.building.kind, resident, interior.floor) {
+        (_, Some(r), _) if r.shop => "Warung Desa",
+        (TK_CAMPUS, _, 1) => "Gedung Kampus Lantai 2",
+        (TK_CAMPUS, _, _) => "Gedung Kampus",
+        (TK_LANDMARK, _, 1) => "Masjid Lantai 2",
+        (TK_LANDMARK, _, _) => "Masjid",
         _ => "Rumah Warga",
     }
 }

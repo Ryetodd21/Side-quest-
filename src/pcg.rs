@@ -2480,11 +2480,21 @@ pub(crate) const IN_FLOOR: u8 = 0;
 pub(crate) const IN_WALL: u8 = 1;
 pub(crate) const IN_PROP: u8 = 2;
 pub(crate) const IN_MAT: u8 = 3;
+pub(crate) const IN_STAIR: u8 = 4;
+// bangunan besar berlantai dua: kampus/masjid 20-28 m (rumah
+// 7-10 m tetap satu lantai, tinggi dinding luarnya 3 m).
+// Batas dites tepat di bawah/di atas ambang.
+pub(crate) fn has_upper_floor(b: &Building) -> bool {
+    b.w >= 16 && b.h >= 10
+        && matches!(b.kind, TK_CAMPUS | TK_LANDMARK)
+}
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Interior {
     pub(crate) building: Building,
     pub(crate) w: i32, pub(crate) h: i32,
-    pub(crate) tiles: Vec<u8>,
+    pub(crate) tiles: Vec<u8>,       // lantai aktif (0/1)
+    pub(crate) other_tiles: Vec<u8>, // lantai satunya; kosong = 1 lantai
+    pub(crate) floor: u8,            // 0 bawah, 1 atas
     pub(crate) door: (i32, i32),      // tile pintu di dunia luar
     pub(crate) exit_outside: (i32, i32), // tile tiba sesudah keluar
 }
@@ -2495,12 +2505,36 @@ impl Interior {
         } else { IN_WALL }
     }
     pub(crate) fn mat_tile(&self) -> (i32, i32) { (self.w / 2, self.h - 2) }
+    // tangga barat-laut 2x3 tile, sama di kedua lantai supaya
+    // naik/turun selalu mendarat di tempat yang dikenal pemain
+    pub(crate) fn stair_tile(&self) -> Option<(i32, i32)> {
+        if self.other_tiles.is_empty() { None } else { Some((2, 3)) }
+    }
+    // ganti lantai murni: tukar grid aktif, dua kali = kembali
+    // persis (dites). False bila bangunan satu lantai.
+    pub(crate) fn switch_floor(&mut self) -> bool {
+        if self.other_tiles.is_empty() { return false; }
+        std::mem::swap(&mut self.tiles, &mut self.other_tiles);
+        self.floor ^= 1;
+        true
+    }
     // posisi penghuni: warung di belakang counter, rumah/kampus
     // di ruang tamu/kantor barat, masjid di aula utara
     pub(crate) fn resident_tile(&self, shop: bool) -> (i32, i32) {
         if shop { (self.w / 2, 2) }
         else if self.building.kind == TK_LANDMARK { (self.w / 2, 3) }
         else { (self.w / 3, 3) }
+    }
+    // posisi lemari pakaian (tile): satu sumber untuk render,
+    // label, dan aksi -- dulu render tenggara, aksi barat-laut
+    pub(crate) fn wardrobe_pos(&self) -> (f32, f32) {
+        if self.w >= 8 && self.h >= 7 {
+            (self.w as f32 - 1.6, self.h as f32 - 1.55)
+        } else { (1.6, 1.55) }
+    }
+    // penghuni lantai dua di ruang timur (kantor/perpustakaan)
+    pub(crate) fn upper_resident_tile(&self) -> (i32, i32) {
+        (self.w * 3 / 4, 3)
     }
 }
 // tile keluar bangunan: selatan pintu bila terjangkau, else
@@ -2608,6 +2642,31 @@ pub(crate) fn make_interior(seed: u64, b: Building, w: &PcgWorld) -> Interior {
             if tx != iw / 2 { set(&mut tiles, tx, 3, IN_PROP); }
         }
     }
+    if b.kind == TK_HOUSE && !shop {
+        // tile lemari pakaian solid (render/label/aksi sama):
+        // bukan hantu yang bisa ditembus / tumpang ranjang
+        let (wx, wy) = if iw >= 8 && ih >= 7 {
+            (iw - 2, ih - 2)
+        } else { (1, 1) };
+        set(&mut tiles, wx, wy, IN_PROP);
+    }
+    // sudut lantai tersegel dua perabot: bersihkan satu
+    // perabot tetangga (tanpa mengubah urutan RNG)
+    for (cx, cy, dx, dy) in [(1, 1, 1, 0), (iw - 2, 1, -1, 0),
+                             (1, ih - 2, 1, 0),
+                             (iw - 2, ih - 2, -1, 0)] {
+        let at = |tiles: &Vec<u8>, x: i32, y: i32|
+            tiles[(y * iw + x) as usize];
+        if at(&tiles, cx, cy) == IN_FLOOR
+            && matches!(at(&tiles, cx + dx, cy), IN_PROP | IN_WALL)
+            && matches!(at(&tiles, cx, cy + dy), IN_PROP | IN_WALL) {
+            if at(&tiles, cx + dx, cy) == IN_PROP {
+                tiles[(cy * iw + cx + dx) as usize] = IN_FLOOR;
+            } else if at(&tiles, cx, cy + dy) == IN_PROP {
+                tiles[((cy + dy) * iw + cx) as usize] = IN_FLOOR;
+            }
+        }
+    }
     let mat = (iw / 2, ih - 2);
     tiles[(mat.1 * iw + mat.0) as usize] = IN_MAT;
     tiles[((ih - 1) * iw + mat.0) as usize] = IN_MAT; // ambang pintu
@@ -2617,7 +2676,71 @@ pub(crate) fn make_interior(seed: u64, b: Building, w: &PcgWorld) -> Interior {
             tiles[(ty * iw + mat.0) as usize] = IN_FLOOR;
         }
     }
-    Interior { building: b, w: iw, h: ih, tiles,
+    // lantai dua bangunan besar: multi-area perpustakaan barat /
+    // kantor timur / ruang selatan, partisi + celah pintu lebar,
+    // perabot menempel dinding, tangga sama persis posisinya.
+    // Sirkulasi tangga->semua lantai dibuktikan flood-fill tes
+    // (level-design: tidak ada soft-lock, jalan pulang selalu ada).
+    let mut other_tiles = Vec::new();
+    if has_upper_floor(&b) {
+        // tangga lantai bawah: bersihkan perabot/partisi di
+        // 2x3 barat-laut + jalur pendekatan selatannya
+        for ty in 2..=5 {
+            for tx in 2..=3 {
+                tiles[(ty * iw + tx) as usize] =
+                    if ty <= 4 { IN_STAIR } else { IN_FLOOR };
+            }
+        }
+        let mut up = vec![IN_FLOOR; (iw * ih) as usize];
+        for ty in 0..ih {
+            for tx in 0..iw {
+                if tx == 0 || ty == 0 || tx == iw - 1 || ty == ih - 1 {
+                    up[(ty * iw + tx) as usize] = IN_WALL;
+                }
+            }
+        }
+        let px = iw / 2;      // partisi vertikal barat/timur
+        let hy = ih / 2;      // partisi horizontal utara/selatan
+        for ty in 1..ih - 1 {
+            if ty != hy - 1 && ty != hy {
+                set(&mut up, px, ty, IN_WALL);
+            }
+        }
+        for tx in 1..iw - 1 {
+            if tx != px - 2 && tx != px + 2 {
+                set(&mut up, tx, hy, IN_WALL);
+            }
+        }
+        // perabot: rak buku utara, meja timur, ranjang/lemari
+        // selatan -- semua menempel dinding, jalur bebas
+        for tx in 5..px - 1 {
+            if rng.chance(0.8) { set(&mut up, tx, 1, IN_PROP); }
+        }
+        for tx in px + 2..iw - 2 {
+            if tx != iw * 3 / 4 && rng.chance(0.75) {
+                set(&mut up, tx, 1, IN_PROP);
+            }
+        }
+        for ty in hy + 2..ih - 1 {
+            if rng.chance(0.8) { set(&mut up, 1, ty, IN_PROP); }
+            if rng.chance(0.8) { set(&mut up, iw - 2, ty, IN_PROP); }
+        }
+        for tx in px + 3..iw - 3 {
+            if rng.chance(0.6) { set(&mut up, tx, ih - 2, IN_PROP); }
+        }
+        // tangga + pendekatan + tile penghuni atas selalu bebas
+        for ty in 2..=5 {
+            for tx in 2..=3 {
+                up[(ty * iw + tx) as usize] =
+                    if ty <= 4 { IN_STAIR } else { IN_FLOOR };
+            }
+        }
+        let ur = (iw * 3 / 4, 3);
+        up[(ur.1 * iw + ur.0) as usize] = IN_FLOOR;
+        other_tiles = up;
+    }
+    Interior { building: b, w: iw, h: ih, tiles, other_tiles,
+               floor: 0,
                door: door_tile(&b), exit_outside: exit_outside(w, &b) }
 }
 // ---- raster minimap (murni): downsample 4 tile/piksel, prioritas
@@ -2698,6 +2821,16 @@ pub(crate) fn minimap_rgba(w: &PcgWorld) -> (u16, u16, Vec<u8>) {
 }
 pub(crate) fn interior_active() -> bool {
     INTERIOR.with(|c| c.borrow().is_some())
+}
+pub(crate) fn interior_tile_at(tx: i32, ty: i32) -> Option<u8> {
+    INTERIOR.with(|c| c.borrow().as_ref().map(|i| i.tile(tx, ty)))
+}
+// tinggi undakan tangga (m) dari posisi y dalam tile: 0 di
+// pendekatan selatan (y=5) naik linear ke 0,90 di tepi utara
+// (y=2), sama tinggi undakan teratas render. Di-clamp supaya
+// posisi di luar rentang tidak melayang/tenggelam.
+pub(crate) fn stair_height(y_tiles: f32) -> f32 {
+    ((5.0 - y_tiles) / 3.0 * 0.90).clamp(0.0, 0.90)
 }
 
 // ---- penghuni + toko interior (murni, deterministik seed+koordinat
@@ -2808,6 +2941,25 @@ pub(crate) fn resident_for(seed: u64, shops: &[Building],
         place,
         node,
     })
+}
+
+// penghuni lantai dua bangunan besar: orang kedua deterministik
+// (seed digeser, geografi/peran sama), nama tidak sama dengan
+// penghuni bawah. Hanya dialog -- quest/toko tetap lantai bawah
+// supaya escort tidak muncul dari orang yang salah.
+pub(crate) fn upper_resident_for(seed: u64, shops: &[Building],
+                                 w: &PcgWorld, b: &Building)
+    -> Option<Resident> {
+    if !has_upper_floor(b) { return None; }
+    let mut r = resident_for(seed ^ 0x6c61_6e74_6169_3200,
+                             shops, w, b)?;
+    if let Some(g) = resident_for(seed, shops, w, b) {
+        if r.name == g.name {
+            r.name = (r.name + 1) % crate::RESIDENT_NAMES.len();
+        }
+    }
+    r.shop = false;
+    Some(r)
 }
 
 // ---- quest sampingan penghuni (murni, deterministik seed+bangunan:
