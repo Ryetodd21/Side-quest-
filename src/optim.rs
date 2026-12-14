@@ -79,23 +79,44 @@ pub(crate) fn chunk_priority_score(dx: i32, dy: i32,
         .clamp(-32.0, 32.0);
     tier + dist - 12.0 * view_dot - lead
 }
-/// Urutan bangun 7x7 di sekitar fokus menurut skor di atas;
-/// seri dipecah (dy, dx) supaya deterministik antar-run.
-pub(crate) fn chunk_priority_order(fcx: i32, fcy: i32,
-    view: (f32, f32), vel_mps: (f32, f32), chunk_m: f32)
-    -> [(i32, i32); 49] {
-    let mut v = [(0i32, 0i32); 49];
-    let mut i = 0;
-    for dy in -3..=3 { for dx in -3..=3 {
-        v[i] = (dx, dy); i += 1;
-    }}
+/// Urutan bangun (2r+1)x(2r+1) di sekitar fokus menurut
+/// skor di atas; seri dipecah (dy, dx) supaya deterministik
+/// antar-run. radius di-clamp 1..4 (preset kualitas Fase 2:
+/// Rendah 2, Sedang 3, Tinggi 4).
+pub(crate) fn chunk_priority_order_radius(fcx: i32, fcy: i32,
+    view: (f32, f32), vel_mps: (f32, f32), chunk_m: f32,
+    radius: i32) -> Vec<(i32, i32)> {
+    let mut v = Vec::new();
+    chunk_priority_order_into(fcx, fcy, view, vel_mps,
+                              chunk_m, radius, &mut v);
+    v
+}
+/// Sama, ke buffer pemanggil yang dipakai ulang antar-frame
+/// (jalur render tidak mengalokasi Vec tiap frame).
+pub(crate) fn chunk_priority_order_into(fcx: i32, fcy: i32,
+    view: (f32, f32), vel_mps: (f32, f32), chunk_m: f32,
+    radius: i32, v: &mut Vec<(i32, i32)>) {
+    let r = radius.clamp(1, 4);
+    v.clear();
+    for dy in -r..=r { for dx in -r..=r { v.push((dx, dy)); } }
     v.sort_by(|a, b| {
         chunk_priority_score(a.0, a.1, view, vel_mps, chunk_m)
             .total_cmp(&chunk_priority_score(b.0, b.1, view,
                                              vel_mps, chunk_m))
             .then(a.1.cmp(&b.1)).then(a.0.cmp(&b.0))
     });
-    v.map(|(dx, dy)| (fcx + dx, fcy + dy))
+    for e in v.iter_mut() { *e = (fcx + e.0, fcy + e.1); }
+}
+/// Urutan bangun 7x7 (radius 3, preset Sedang/spike wgpu).
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) fn chunk_priority_order(fcx: i32, fcy: i32,
+    view: (f32, f32), vel_mps: (f32, f32), chunk_m: f32)
+    -> [(i32, i32); 49] {
+    let v = chunk_priority_order_radius(fcx, fcy, view,
+        vel_mps, chunk_m, 3);
+    let mut out = [(0i32, 0i32); 49];
+    out.copy_from_slice(&v);
+    out
 }
 
 // ---- Budget upload (§13) ----
@@ -164,4 +185,77 @@ impl SharedMesh {
                 v.pos.iter().chain(&v.uv).chain(&v.color)
                     .all(|x| x.is_finite()))
     }
+}
+
+// ---- Preset kualitas (Fase 2, ARCHITECTURE §10) ----
+// Angka pilihan agent (user tidak menentukan): Sedang =
+// perilaku sebelum preset PERSIS (chunk 7x7, fog 30..68,
+// partikel 420, hewan 64) dan default Android, jadi HP yang
+// sudah jalan tidak berubah. Rendah untuk HP lemah: chunk
+// 5x5 + fog lebih pendek + cap lebih kecil. Tinggi default
+// Linux/desktop: chunk 9x9 + fog lebih jauh + cap lebih
+// besar. Preset hanya visual/perf: gameplay, spawn, damage,
+// dan save progres tidak berubah di preset mana pun.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) struct QualityPreset {
+    pub(crate) chunk_radius: i32, // chunk dari fokus (2=5x5)
+    pub(crate) fog_near: f32,
+    pub(crate) fog_far: f32,
+    pub(crate) env_cap: usize,    // cap partikel lingkungan
+    pub(crate) animal_cap: usize, // cap hewan tergambar
+}
+pub(crate) const QUALITY_RENDAH: u8 = 0;
+pub(crate) const QUALITY_SEDANG: u8 = 1;
+pub(crate) const QUALITY_TINGGI: u8 = 2;
+pub(crate) fn quality_clamp(q: u8) -> u8 { q.min(QUALITY_TINGGI) }
+pub(crate) fn quality_preset(q: u8) -> QualityPreset {
+    match quality_clamp(q) {
+        QUALITY_RENDAH => QualityPreset {
+            chunk_radius: 2, fog_near: 24.0, fog_far: 52.0,
+            env_cap: 180, animal_cap: 32 },
+        QUALITY_TINGGI => QualityPreset {
+            chunk_radius: 4, fog_near: 38.0, fog_far: 84.0,
+            env_cap: 640, animal_cap: 96 },
+        _ => QualityPreset {
+            chunk_radius: 3, fog_near: 30.0, fog_far: 68.0,
+            env_cap: 420, animal_cap: 64 },
+    }
+}
+pub(crate) fn quality_name(q: u8) -> &'static str {
+    match quality_clamp(q) {
+        QUALITY_RENDAH => "Rendah",
+        QUALITY_TINGGI => "Tinggi",
+        _ => "Sedang",
+    }
+}
+/// Default platform: desktop Tinggi, Android Sedang
+/// (= perilaku lama). Save lama tanpa field kualitas
+/// memakai default ini.
+pub(crate) fn quality_default(desktop: bool) -> u8 {
+    if desktop { QUALITY_TINGGI } else { QUALITY_SEDANG }
+}
+pub(crate) fn quality_next(q: u8) -> u8 {
+    (quality_clamp(q) + 1) % 3
+}
+
+// ---- Budget subsystem (Fase 2) ----
+// Budget frame ms per subsystem untuk overlay perf (render =
+// CPU submit saja, bukan GPU; begin_frame input/layout dan
+// panel di luar draw_hud tidak terukur), target
+// 60 FPS (16,7 ms) dengan headroom termal HP. AI adalah
+// subset update dan chunk subset render, jadi budget TIDAK
+// dijumlahkan: tiap baris dinilai sendiri lawan budgetnya.
+// Angka pilihan agent; verdict HP lemah user yang menilai
+// apakah budget ini realistis di perangkatnya.
+pub(crate) const PERF_BUDGET_MS: [f32; 5] =
+    [5.0, 2.0, 4.0, 6.0, 2.0]; // update, AI, chunk, render, UI
+pub(crate) const PERF_LABELS: [&str; 5] =
+    ["upd", "ai", "chunk", "submit", "ui"];
+/// EMA sampel ms: nilai rusak (NaN/negatif) tidak meracuni
+/// overlay; sampel dibatasi 100 ms seperti perf_ms frame.
+pub(crate) fn perf_ema(prev: f32, sample_ms: f32) -> f32 {
+    let prev = if prev.is_finite() && prev > 0.0 { prev } else { 0.0 };
+    let s = if sample_ms.is_finite() {
+        sample_ms.clamp(0.0, 100.0) } else { 0.0 };
+    prev + (s - prev) * 0.08
 }

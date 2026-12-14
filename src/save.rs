@@ -48,6 +48,7 @@ pub(crate) struct SaveData {
     pub(crate) vol: [f32; 4],
     pub(crate) muted: bool,
     pub(crate) perf_on: bool,
+    pub(crate) quality: u8, // preset kualitas 0..2 (save lama: default platform)
     pub(crate) keys: Bindings, // rebind (save lama: bawaan)
     pub(crate) quest: Option<SideQuest>,
     pub(crate) quest_cds: Vec<((i32, i32), f32)>,
@@ -70,7 +71,9 @@ impl Default for SaveData {
             ponggo_kills: 0, clock: CLOCK_START, mirror: false,
             btn_scale: 1.0, cam_sens: 1.0, cam_invert: false,
             vol: [1.0; 4], muted: false,
-            perf_on: false, keys: Bindings::default(),
+            perf_on: false,
+            quality: quality_default(!cfg!(target_os = "android")),
+            keys: Bindings::default(),
             quest: None, quest_cds: Vec::new(),
             social: Vec::new(), loot: Vec::new(),
         }
@@ -107,7 +110,7 @@ pub(crate) fn save_serialize(d: &SaveData) -> String {
          tool_equipped={}\nrep={}\nvisited={}\n\
          boat={:.1},{:.1},{}\nboss_cd={:.1}\nponggo_cd={:.1}\n\
          golem_kills={}\nponggo_kills={}\nclock={:.1}\n\
-         mirror={}\nbtn_scale={:.3}\ncam_sens={:.3}\ncam_invert={}\nvol={}\nmuted={}\nperf={}\n\
+         mirror={}\nbtn_scale={:.3}\ncam_sens={:.3}\ncam_invert={}\nvol={}\nmuted={}\nperf={}\nquality={}\n\
          quest={}\nquest_cds={}\nsocial={}\nloot={}\nkeys={}\n",
         SAVE_VERSION, d.seed, d.level, d.xp, d.hp, d.kills,
         d.koin, d.bahan, d.ikan, d.inti, d.weapon,
@@ -124,7 +127,8 @@ pub(crate) fn save_serialize(d: &SaveData) -> String {
         d.ponggo_cd, d.golem_kills, d.ponggo_kills, d.clock,
         d.mirror as i32, d.btn_scale, cam_sens_clamp(d.cam_sens),
         d.cam_invert as i32, csv_f32(&d.vol),
-        d.muted as i32, d.perf_on as i32, quest, quest_cds, social, loot,
+        d.muted as i32, d.perf_on as i32, quality_clamp(d.quality),
+        quest, quest_cds, social, loot,
         d.keys.serialize())
 }
 
@@ -272,6 +276,13 @@ pub(crate) fn save_parse(text: &str) -> Option<SaveData> {
             }
             "muted" => d.muted = i(v).unwrap_or(0) != 0,
             "perf" => d.perf_on = i(v).unwrap_or(0) != 0,
+            // preset kualitas: rusak/ekstrem di-clamp 0..2,
+            // field hilang (save lama) = default platform
+            "quality" => d.quality = match i(v) {
+                Some(n) => quality_clamp(n.clamp(0, 2) as u8),
+                None => quality_default(
+                    !cfg!(target_os = "android")),
+            },
             // parse tepat per posisi: satu token rusak menolak
             // entri utuh, bukan menggeser field berikutnya jadi
             // quest/hari lain (filter_map lama melakukan itu)
