@@ -243,8 +243,11 @@ struct Guard {
     combo_step: u8,
     swing_step: u8,
     combo_t: f32,
-    skill_cd: [f32; 4],
+    skill_cd: [f32; 4], // skill tombak/panah/sihir (0 tak dipakai)
+    sword_buff_t: [f32; 2], // sisa aktif Tameng/Anti-Sihir
+    sword_skill_cd: [f32; 2], // cooldown Tameng/Anti-Sihir
     skill_buf: f32,
+    skill2_buf: f32, // buffer Anti-Sihir (tombol 9 / T)
     skill_t: f32, // timer pose skill (visual saja, seumur slash skill)
     bow_draw_t: f32, // lama menarik tali panah; 0 = tidak sedang menarik
     dash_t: f32,
@@ -275,6 +278,10 @@ struct Settings {
     tex: TexAtlas, // atlas tekstur tanah/bangunan Fase 2 (siap mesh 3D)
     wrap_cache: Option<((bool, usize, usize, usize, usize, i32, i32), Vec<String>)>,
     hud_cache: Option<HudCache>,
+    // cache teks chip pedang: kunci (level, senjata, detik
+    // buff/cd ter-ceil, skala) -> (baris1, baris2, lebar perlu)
+    chip_cache: Option<((i32, usize, i32, i32, i32, i32, i32),
+                        String, String, f32)>,
     panic_note: Option<String>, // log crash terakhir, tampil di judul sampai dihapus user
     map_open: bool, // overlay minimap (pause lembut saat Play)
     map_just_opened: bool, // ketuk pembuka tidak ikut memilih node
@@ -355,14 +362,14 @@ struct Frame {
     s: f32,
     view_w: f32,
     oy: f32,
-    btns: [(f32, f32); 9],
-    btn_r: [f32; 9],
+    btns: [(f32, f32); 10],
+    btn_r: [f32; 10],
     joy_home: Vec2,
     joy_r: f32,
-    labels: [&'static str; 9],
+    labels: [&'static str; 10],
     top_btns: [(f32, f32, f32, f32); 2], // [Peta, Pengaturan]
-    held: [bool; 9],
-    pressed: [bool; 9],
+    held: [bool; 10],
+    pressed: [bool; 10],
     joy: Vec2,
     advance: bool,
     tap_pos: Option<Vec2>, // ketukan/klik terbawah frame ini (strip crash)
@@ -602,6 +609,8 @@ impl Game {
         let contact_cue_cd = 0.0f32; // throttle peringatan kontak antar musuh
         let skill_cd = [0.0f32; 4];
         let skill_buf = 0.0f32; // buffer tekan Skill (termasuk saat block)
+        let (sword_buff_t, sword_skill_cd, skill2_buf) =
+            ([0.0f32; 2], [0.0f32; 2], 0.0f32);
         let skill_t = 0.0f32; // pose skill khas per senjata (visual)
         let bow_draw_t = 0.0f32; // tarikan tali panah (tahan Serang, lepas tembak)
         let (dash_t, dash_cd, dash_buf, dash_ghost_t) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
@@ -660,7 +669,7 @@ impl Game {
             Some(d) => (d.mirror, d.btn_scale, d.perf_on),
             None => (mirror, btn_scale, false),
         };
-        Game { world: TileWorld { edits, seed, visited, interior: None, shops, stocks, restock_t, escort: None, resident: None, door_grace: 0.0, villagers, pois, clock, rep, boat }, player: Player { hero_pos, hero_dir, hero_walk, leader, vel, trail, follower_speed, follower_vel, cam, joy_id, joy_origin, joy_pos, lean, squash, squash_v, anim_speed, sway, sway_v, face_x, hurt_t, hurt, jump_z: [0.0; 2], jump_v: [0.0; 2], jump_buf: 0.0 }, progress: Progress { state, weapon, hp, invuln, kills, level: 1, xp: 0, inti: 0, weapon_up: [0; 4], boss_cd: 0.0, ponggo_cd: 0.0, golem_kills: 0, ponggo_kills: 0, save_t: 0.0, fear_t: 0.0, saved, title_confirm: false, popups: Vec::new(), bahan, ikan, koin, fish_state, fish_t, bobber, talk_npc, talk_line, talk_text: Vec::new(), talk_name: String::new(), quest, quest_cds, loot_claimed: Vec::new(), talk_action: TalkAction::None, outfit_sel, outfit_owned, tool_owned: tool_owned_m, tool_equipped, title_seed: seed, keypad: None, splash_t: 0.0, splash_sting: 0 }, entities: Entities { world: World::new(), spawn_timer }, combat: Combat { cooldown, slash, slash_dur, atk_buf, banner, banner_timer, trauma, hit_stop, atk_gate, cue_cd, contact_cue_cd }, companion: Companion { comp_cd, cmd_cd, comp_atk, volley, volley_t, callout, callout_t, callout_cd, low_hp_warned, dash_t: comp_dash_t, dash_cd: comp_dash_cd, dash_dir: comp_dash_dir, dash_ghost_t: comp_dash_ghost_t }, guard: Guard { parry_t, parry_cd, counter_t, parry_fx_t, counter_swing, block_armed, blocking, block_hit, prev_parry_held, block_held_t, block_recover, stamina, stamina_idle, guard_break_t, combo_step, swing_step, combo_t, skill_cd, skill_buf, skill_t, bow_draw_t, dash_t, dash_cd, dash_buf, dash_dir, dash_ghost_t, dash_ghosts }, settings: Settings { mirror, btn_scale, sounds, sprites, tex, wrap_cache, hud_cache: None, panic_note, map_open: false, map_just_opened: false, map_confirm: None, map_confirm_tile: None, map_msg: String::new(), shop_open: false, shop_confirm: None, shop_msg: String::new(), social_open: None, social_msg: String::new(), social_lines: Vec::new(), minimap_tex: None, render3d: Render3d::new(),
+        Game { world: TileWorld { edits, seed, visited, interior: None, shops, stocks, restock_t, escort: None, resident: None, door_grace: 0.0, villagers, pois, clock, rep, boat }, player: Player { hero_pos, hero_dir, hero_walk, leader, vel, trail, follower_speed, follower_vel, cam, joy_id, joy_origin, joy_pos, lean, squash, squash_v, anim_speed, sway, sway_v, face_x, hurt_t, hurt, jump_z: [0.0; 2], jump_v: [0.0; 2], jump_buf: 0.0 }, progress: Progress { state, weapon, hp, invuln, kills, level: 1, xp: 0, inti: 0, weapon_up: [0; 4], boss_cd: 0.0, ponggo_cd: 0.0, golem_kills: 0, ponggo_kills: 0, save_t: 0.0, fear_t: 0.0, saved, title_confirm: false, popups: Vec::new(), bahan, ikan, koin, fish_state, fish_t, bobber, talk_npc, talk_line, talk_text: Vec::new(), talk_name: String::new(), quest, quest_cds, loot_claimed: Vec::new(), talk_action: TalkAction::None, outfit_sel, outfit_owned, tool_owned: tool_owned_m, tool_equipped, title_seed: seed, keypad: None, splash_t: 0.0, splash_sting: 0 }, entities: Entities { world: World::new(), spawn_timer }, combat: Combat { cooldown, slash, slash_dur, atk_buf, banner, banner_timer, trauma, hit_stop, atk_gate, cue_cd, contact_cue_cd }, companion: Companion { comp_cd, cmd_cd, comp_atk, volley, volley_t, callout, callout_t, callout_cd, low_hp_warned, dash_t: comp_dash_t, dash_cd: comp_dash_cd, dash_dir: comp_dash_dir, dash_ghost_t: comp_dash_ghost_t }, guard: Guard { parry_t, parry_cd, counter_t, parry_fx_t, counter_swing, block_armed, blocking, block_hit, prev_parry_held, block_held_t, block_recover, stamina, stamina_idle, guard_break_t, combo_step, swing_step, combo_t, skill_cd, sword_buff_t, sword_skill_cd, skill_buf, skill2_buf, skill_t, bow_draw_t, dash_t, dash_cd, dash_buf, dash_dir, dash_ghost_t, dash_ghosts }, settings: Settings { mirror, btn_scale, sounds, sprites, tex, wrap_cache, hud_cache: None, chip_cache: None, panic_note, map_open: false, map_just_opened: false, map_confirm: None, map_confirm_tile: None, map_msg: String::new(), shop_open: false, shop_confirm: None, shop_msg: String::new(), social_open: None, social_msg: String::new(), social_lines: Vec::new(), minimap_tex: None, render3d: Render3d::new(),
             perf_on, perf_ms: 16.7, perf_t: 0.0,
             perf_samples: VecDeque::new(),
             vol, muted, sound_open: false, settings_open: false,
@@ -1073,7 +1082,9 @@ impl Game {
         self.guard.blocking = false;
         self.guard.block_armed = false;
         self.guard.parry_t = 0.0;
-        self.guard.skill_buf = 0.0;
+        reset_skill_buffers(&mut self.guard.skill_buf,
+                                    &mut self.guard.skill2_buf);
+        self.combat.slash = 0.0; self.guard.skill_t = 0.0;
         self.combat.atk_buf = 0.0;
         self.player.hero_pos[self.player.leader] =
             vec2(mat.0 as f32 * T + 16.0, (mat.1 + 1) as f32 * T - 4.0);
@@ -1103,6 +1114,7 @@ impl Game {
     }
 
     fn exit_building(&mut self) {
+        self.combat.slash = 0.0; self.guard.skill_t = 0.0; self.guard.counter_swing = false;
         self.settings.shop_open = false;
         self.settings.shop_confirm = None;
         let Some(interior) = self.world.interior.take() else { return };
@@ -1166,6 +1178,7 @@ impl Game {
     // teleport bersama fast travel node + titik bebas: pendamping
     // ikut, proyektil/volley dibersihkan, i-frame singkat tiba
     fn teleport_to(&mut self, tile: (i32, i32), banner: String) {
+        self.combat.slash = 0.0; self.guard.skill_t = 0.0; self.guard.counter_swing = false;
         self.world.boat.aboard = false; // jaring pengaman
         self.world.boat.vel = Vec2::ZERO;
         let pos = vec2(tile.0 as f32 * T + 16.0, (tile.1 + 1) as f32 * T - 2.0);
@@ -1784,8 +1797,11 @@ impl Game {
             self.guard.blocking = false; self.guard.block_armed = false;
             self.guard.stamina = STAMINA_MAX; self.guard.guard_break_t = 0.0;
             self.guard.combo_step = 0; self.guard.combo_t = 0.0;
+            self.combat.slash = 0.0; self.guard.skill_t = 0.0; self.guard.counter_swing = false;
             self.cancel_bow_draw(); // mati saat menarik: respawn tanpa panah bocor
-            self.guard.skill_buf = 0.0; self.combat.atk_buf = 0.0;
+            self.guard.skill_buf = 0.0; self.guard.skill2_buf = 0.0;
+            self.guard.sword_buff_t = [0.0; 2]; // buff hilang saat tumbang, cooldown tetap
+            self.combat.atk_buf = 0.0;
             self.combat.atk_gate = true; // Serang ditahan saat mati != serangan respawn
             self.guard.dash_t = 0.0; self.guard.dash_buf = 0.0;
             self.companion.dash_t = 0.0;
@@ -2610,7 +2626,8 @@ impl Game {
                                 self.progress.weapon = i;
                                 self.guard.combo_step = 0;
                                 self.guard.combo_t = 0.0;
-                                self.guard.skill_buf = 0.0;
+                                reset_skill_buffers(&mut self.guard.skill_buf,
+                                    &mut self.guard.skill2_buf);
                                 self.combat.banner = format!("{} - {}",
                                     WEAPONS[i].0, WEAPONS[i].1);
                                 self.combat.banner_timer = 2.2;
@@ -2909,7 +2926,8 @@ impl Game {
         // Tas (bukan Senjata): ganti senjata hanya dari Tas;
         // konteks kosong = tombol disembunyikan (Gali hanya
         // bila pacul/sekop terpasang, revisi user)
-        let mut labels = ["Tas", "", "Serang", "Karakter", "Bantu", "Parry", "Skill", "Dash", "Lompat"];
+        let mut labels = ["Tas", "", "Serang", "Karakter", "Bantu", "Parry", "Skill", "Dash", "Lompat", "Anti-Sihir"];
+        if self.progress.weapon == 0 { labels[6] = "Tameng"; }
         if let Some(r) = near_resident {
             labels[1] = if r.shop { "Toko" }
                 else if self.progress.quest.is_none() { "Quest" }
@@ -2954,7 +2972,7 @@ impl Game {
                 && rect_hit(top_btns[i], p))
         };
         let in_btn = |i: usize, p: Vec2| (p - vec2(btns[i].0, btns[i].1)).length() < btn_r[i] * s * 1.15;
-        let (mut held, mut pressed) = ([false; 9], [false; 9]);
+        let (mut held, mut pressed) = ([false; 10], [false; 10]);
         let mut tap = false;
         let mut tap_pos: Option<Vec2> = None;
         let mut taps: Vec<Vec2> = Vec::new();
@@ -2990,7 +3008,7 @@ impl Game {
                     && self.settings.social_open.is_none()
                     && top_at(p).is_none()
                     && joy_zone && p.y > oy + VIEW_H * s * 0.28
-                    && !(0..9).any(|i| in_btn(i, p)) {
+                    && !(0..10).any(|i| in_btn(i, p)) {
                     self.player.joy_id = Some(t.id);
                     self.player.joy_origin = p;
                     self.player.joy_pos = p;
@@ -2999,7 +3017,9 @@ impl Game {
             if Some(t.id) == self.player.joy_id {
                 if ended { self.player.joy_id = None; } else { self.player.joy_pos = p; }
             } else {
-                for i in 0..9 {
+                for i in 0..10 {
+                    // Anti-Sihir hanya ada saat pedang terpasang
+                    if i == 9 && self.progress.weapon != 0 { continue; }
                     if in_btn(i, p) {
                         if t.phase == TouchPhase::Started { pressed[i] = true; }
                         if !ended { held[i] = true; }
@@ -3056,7 +3076,13 @@ impl Game {
         self.combat.cue_cd = (self.combat.cue_cd - dt).max(0.0);
         self.combat.contact_cue_cd = (self.combat.contact_cue_cd - dt).max(0.0);
         for cd in self.guard.skill_cd.iter_mut() { *cd = (*cd - dt).max(0.0); }
+        // buff/cooldown pedang jalan terus walau ganti senjata
+        for t in self.guard.sword_buff_t.iter_mut()
+            .chain(self.guard.sword_skill_cd.iter_mut()) {
+            *t = sword_timer_step(*t, dt);
+        }
         self.guard.skill_buf = skill_buffer_step(self.guard.skill_buf, dt, false);
+        self.guard.skill2_buf = skill_buffer_step(self.guard.skill2_buf, dt, false);
         self.guard.dash_cd = (self.guard.dash_cd - dt).max(0.0);
         self.guard.dash_buf = (self.guard.dash_buf - dt).max(0.0);
         for g in self.guard.dash_ghosts.iter_mut() { g.5 += raw_dt; }
@@ -3719,18 +3745,26 @@ impl Game {
                                         self.guard.dash_t)
                                     && self.player.jump_z[
                                         self.player.leader] < 0.55 {
-                                    if self.guard.blocking
+                                    let blocked = self.guard.blocking
                                         && block_covers(
                                             self.player.hero_dir[
                                                 self.player.leader],
-                                            -away) {
+                                            -away);
+                                    // pukulan NPC/bandit = fisik:
+                                    // Tameng memotong, lantai 1 HP tetap
+                                    let taken = buffed_damage(dmg,
+                                        DmgKind::Fisik,
+                                        self.guard.sword_buff_t[0],
+                                        self.guard.sword_buff_t[1],
+                                        blocked);
+                                    if blocked {
                                         self.progress.hp =
-                                            (self.progress.hp - 1)
+                                            (self.progress.hp - taken)
                                                 .max(1);
                                         play_sfx(&self.settings.sounds, SND_BLOCK, 0.9);
                                     } else {
                                         self.progress.hp =
-                                            (self.progress.hp - dmg)
+                                            (self.progress.hp - taken)
                                                 .max(1);
                                         play_sfx(&self.settings.sounds, SND_HURT, 0.8);
                                         self.player.hurt_t[
@@ -3972,7 +4006,7 @@ impl Game {
                 let blocking = self.guard.block_armed
                     && (fr.held[5] || is_key_down(KeyCode::L));
                 if can_open_bag(self.combat.slash, self.guard.dash_t,
-                                blocking, self.guard.guard_break_t) {
+                                blocking, self.guard.guard_break_t, self.guard.skill_t) {
                     self.cancel_bow_draw();
                     self.settings.bag_open = true;
                     self.settings.bag_msg.clear();
@@ -4011,7 +4045,10 @@ impl Game {
                 if self.progress.weapon == 2 && fr.held[2] {
                     self.combat.atk_gate = true;
                 }
-                self.guard.combo_step = 0; self.guard.combo_t = 0.0; self.guard.skill_buf = 0.0; // guard tetap naik bila ditahan
+                self.guard.combo_step = 0; self.guard.combo_t = 0.0; reset_skill_buffers(&mut self.guard.skill_buf,
+                    &mut self.guard.skill2_buf); // guard tetap naik bila ditahan
+                self.combat.slash = 0.0; self.guard.skill_t = 0.0;
+                self.guard.counter_swing = false;
                 self.combat.banner = format!("Sekarang bermain sebagai {}", HEROES[self.player.leader]);
                 self.combat.banner_timer = 1.8;
             }
@@ -4088,7 +4125,8 @@ impl Game {
                 self.guard.skill_t = 0.0;
                 self.combat.cooldown = self.combat.cooldown.min(DASH_TIME);
                 self.combat.atk_buf = 0.0;
-                self.guard.skill_buf = 0.0;
+                reset_skill_buffers(&mut self.guard.skill_buf,
+                                    &mut self.guard.skill2_buf);
                 self.cancel_bow_draw(); // dash membatalkan tarikan panah
                 self.guard.parry_t = 0.0;
                 self.progress.fish_state = FishState::Idle;
@@ -4669,14 +4707,55 @@ impl Game {
 
             // (trigger parry/block ada sebelum gerak: block memperlambat
             // gerak, jadi statusnya harus tahu sebelum velocity dihitung)
-            // skill senjata (tombol Skill, self.combat.cooldown per senjata)
+            // dua skill pedang (spek user): Tameng (tombol 6/R/U)
+            // + Anti-Sihir (tombol 9/T), buff 10 dtk cooldown
+            // 25 dtk. Cast instan, tidak memutus combo; gerbang
+            // sama dengan skill lain (bukan saat block/dash/
+            // guard break/perahu). Senjata lain: skill lama.
             if !aboard && (fr.pressed[6] || is_key_pressed(KeyCode::R) || is_key_pressed(KeyCode::U)) {
                 self.guard.skill_buf = skill_buffer_step(self.guard.skill_buf, 0.0, true);
             }
-            if !aboard && self.guard.skill_buf > 0.0
+            if !aboard && self.progress.weapon == 0
+                && (fr.pressed[9] || is_key_pressed(KeyCode::T)) {
+                self.guard.skill2_buf = skill_buffer_step(self.guard.skill2_buf, 0.0, true);
+            }
+            if self.progress.weapon == 0 {
+                for (i, buf) in [(0usize, self.guard.skill_buf),
+                                 (1usize, self.guard.skill2_buf)] {
+                    if sword_cast_ready(self.progress.weapon, buf,
+                            self.guard.sword_skill_cd[i],
+                            self.guard.blocking, self.guard.block_recover,
+                            self.guard.dash_t, self.guard.guard_break_t,
+                            aboard) {
+                        if i == 0 { self.guard.skill_buf = 0.0; }
+                        else { self.guard.skill2_buf = 0.0; }
+                        self.guard.sword_buff_t[i] = SWORD_BUFF_TIME;
+                        self.guard.sword_skill_cd[i] = SWORD_SKILL_CD;
+                        self.guard.skill_t = 0.20; // pose angkat bilah
+                        self.play_sfx(if i == 0 { SND_BLOCK } else { SND_SKILL }, 0.85);
+                        let c = self.player.hero_pos[self.player.leader]
+                            - vec2(0.0, 14.0);
+                        let col = if i == 0 {
+                            Color::new(0.55, 0.85, 1.0, 1.0)
+                        } else { Color::new(0.75, 0.55, 1.0, 1.0) };
+                        self.entities.world.spawn_ring(c, col);
+                        for k in 0..14 {
+                            let a = k as f32 * std::f32::consts::TAU / 14.0;
+                            self.entities.world.spawn_particle(c,
+                                vec2(a.cos(), a.sin()) * 130.0
+                                    + vec2(0.0, -60.0), 0.45, col);
+                        }
+                        self.popup(format!("{} aktif 10 dtk ({})",
+                            SWORD_SKILLS[i].0, SWORD_SKILLS[i].1));
+                    }
+                }
+            }
+            if !aboard && self.progress.weapon != 0
+                && self.guard.skill_buf > 0.0
                 && self.guard.skill_cd[self.progress.weapon] <= 0.0 && !self.guard.blocking && self.guard.block_recover <= 0.0
                 && self.guard.dash_t <= 0.0 && self.guard.guard_break_t <= 0.0 {
                 self.guard.skill_buf = 0.0;
+                self.guard.counter_swing = false;
                 self.cancel_bow_draw(); // skill = komitmen serangan, tarikan batal
                 self.guard.skill_cd[self.progress.weapon] = skill_cooldown(self.progress.weapon);
                 self.combat.slash_dur = 0.20;
@@ -4692,37 +4771,7 @@ impl Game {
                 let dir = self.player.hero_dir[self.player.leader];
                 let bonus = self.dmg_bonus();
                 match self.progress.weapon {
-                    0 => { // Pedang: putaran tebasan melingkar
-                        self.entities.world.spawn_ring(c, Color::new(0.55, 0.90, 1.0, 1.0));
-                        let mut hit_any = false;
-                        for idx in 0..self.entities.world.ai.len() {
-                            let e = self.entities.world.ai.entity_at(idx);
-                            let to = self.entities.world.pos_of(e) - c;
-                            if to.length() < 98.0
-                                && !shot_blocked(c, self.entities.world.pos_of(e) - vec2(0.0, 10.0)) {
-                                hit_enemy(&mut self.entities.world, e, 3 + bonus,
-                                    to.normalize_or_zero(), (220.0, 70.0),
-                                    false, false);
-                                hit_any = true;
-                            }
-                        }
-                        for vi in 0..self.world.villagers.len() {
-                            let to = self.world.villagers[vi].pos - c;
-                            if to.length() < 98.0
-                                && !shot_blocked(c,
-                                    self.world.villagers[vi].pos
-                                        - vec2(0.0, 10.0)) {
-                                self.hurt_npc(vi, 3 + bonus,
-                                    to.normalize_or_zero(), true);
-                                hit_any = true;
-                            }
-                        }
-                        if hit_any {
-                            self.play_sfx(SND_HIT, 0.85);
-                            self.combat.hit_stop = self.combat.hit_stop.max(0.07);
-                            self.combat.trauma = (self.combat.trauma + 0.3).min(1.0);
-                        }
-                    }
+                    0 => {} // pedang: Tameng/Anti-Sihir di atas
                     1 => { // Tombak: terjangan tusuk menembus garis musuh
                         self.player.vel += dir * 540.0;
                         self.progress.invuln = self.progress.invuln.max(0.25);
@@ -4916,17 +4965,22 @@ impl Game {
                 self.combat.atk_buf = 0.0;
                 // combo pedang: langkah berikut selama jendela combo hidup;
                 // tahan Serang mengalir lewat combo, jeda lama = reset
-                self.guard.swing_step = if self.progress.weapon == 0 { combo_step_for(self.guard.combo_step, self.guard.combo_t) }
-                    else { 0 };
+                self.guard.swing_step = if self.progress.weapon == 0 {
+                        combo_step_for(self.guard.combo_step,
+                                       self.guard.combo_t,
+                                       self.progress.level)
+                    } else { 0 };
                 self.combat.cooldown = if self.progress.weapon == 0 { combo_cooldown(self.guard.swing_step) }
                     else if self.progress.weapon == 1 { SPEAR_COOLDOWN }
                     else { 0.55 }; // sihir; panah siklus tarik-lepas sendiri
                 self.combat.slash_dur = if self.progress.weapon == 1 { 0.28 } // tusukan lambat
-                    else if self.progress.weapon == 0 && self.guard.swing_step == 2 { 0.20 }
-                    else if self.progress.weapon == 0 { 0.15 } else { 0.16 };
+                    else if self.progress.weapon == 0 {
+                        combo_step_data(self.guard.swing_step).slash_dur
+                    } else { 0.16 };
                 self.combat.slash = self.combat.slash_dur;
                 if self.progress.weapon == 0 {
-                    self.guard.combo_step = (self.guard.swing_step + 1) % 3;
+                    self.guard.combo_step = (self.guard.swing_step + 1)
+                        % combo_steps(self.progress.level);
                     self.guard.combo_t = COMBO_WINDOW;
                 }
                 // counter hasil parry: serangan berikutnya berbonus + emas
@@ -4934,9 +4988,18 @@ impl Game {
                 if self.guard.counter_swing { self.guard.counter_t = 0.0; }
                 let bonus = self.dmg_bonus()
                         + if self.guard.counter_swing { counter_damage(0) } else { 0 };
+                // suara ayun per langkah: volume naik per tier,
+                // finisher + langkah khusus ditambah denting skill
                 self.play_sfx(match self.progress.weapon { 1 => SND_SPEAR, 2 => SND_BOW_RELEASE, 3 => SND_ORB, _ => SND_SWING },
                     if self.progress.weapon == 3 { 0.5 }
-                    else if self.progress.weapon == 0 && self.guard.swing_step == 2 { 0.9 } else { 0.7 });
+                    else if self.progress.weapon == 0 {
+                        combo_step_data(self.guard.swing_step).snd_vol
+                    } else { 0.7 });
+                if self.progress.weapon == 0
+                    && self.guard.swing_step >= 3 {
+                    self.play_sfx(SND_SKILL,
+                        0.25 + 0.07 * self.guard.swing_step as f32);
+                }
                 let c = self.player.hero_pos[self.player.leader] - vec2(0.0, 14.0);
                 let mut dir = self.player.hero_dir[self.player.leader];
                 if self.progress.weapon == 3 {
@@ -4951,33 +5014,47 @@ impl Game {
                 // step-in: badan ikut melangkah ke arah serangan, lalu
                 // deselerasi gerak memulihkannya (tidak membeku kaku)
                 // step-in per tebasan combo, finisher melangkah paling jauh
-                self.player.vel += dir * if self.progress.weapon == 0 { [85.0, 95.0, 135.0][idx_clamp(self.guard.swing_step as usize, 3)] }
-                    else if self.progress.weapon == 1 { 55.0 } else { 35.0 }; // tusukan: langkah kecil, komitmen di tempat
+                self.player.vel += dir * if self.progress.weapon == 0 {
+                        combo_step_data(self.guard.swing_step).step_in
+                    } else if self.progress.weapon == 1 { 55.0 } else { 35.0 }; // tusukan: langkah kecil, komitmen di tempat
+                // partikel jejak slash warna tier (menonjol, game-feel)
+                if self.progress.weapon == 0 {
+                    let st = combo_step_data(self.guard.swing_step);
+                    let col = Color::new(st.col.0, st.col.1, st.col.2, 1.0);
+                    let n = 6 + self.guard.swing_step as i32 * 2;
+                    for k in 0..n {
+                        let a = dir.y.atan2(dir.x) + st.sign
+                            * (k as f32 / n as f32 - 0.5) * st.sweep;
+                        self.entities.world.spawn_particle(
+                            c + vec2(a.cos(), a.sin()) * st.reach * 0.75,
+                            vec2(a.cos(), a.sin()) * 90.0
+                                + vec2(0.0, -30.0), 0.32, col);
+                    }
+                }
                 self.player.squash_v[self.player.leader] -= 2.6;
                 self.player.sway_v[self.player.leader] -= dir.x * 5.0;
                 match self.progress.weapon {
                     0 | 1 => {
-                        let (reach, dmg) = if self.progress.weapon == 0 {
+                        let (_reach, dmg) = if self.progress.weapon == 0 {
                                 (combo_reach(self.guard.swing_step), combo_damage(self.guard.swing_step) + bonus)
                             } else { (SPEAR_REACH, SPEAR_DAMAGE + bonus) };
                         let mut hit_any = false;
                         for idx in 0..self.entities.world.ai.len() {
                             let e = self.entities.world.ai.entity_at(idx);
                             let to = self.entities.world.pos_of(e) - c;
-                            let dist = to.length();
-                            // jarak sangat dekat selalu kena: arah ke slime yang
-                            // menempel di pusat pemain tidak terdefinisi
                             if (if self.progress.weapon == 1 {
                                     spear_thrust_hits(c, dir, self.entities.world.pos_of(e))
                                 } else {
-                                    dist < reach && (dist < 30.0
-                                        || to.normalize_or_zero().dot(dir) > 0.25)
+                                    // hitbox = busur sweep tabel
+                                    combo_hits(self.guard.swing_step, dir, to)
                                 })
                                 && !shot_blocked(c, self.entities.world.pos_of(e) - vec2(0.0, 10.0)) {
                                 // knockback: finisher combo mendorong
                                 // paling jauh; brute tetap tahan
                                 let finisher = self.progress.weapon == 0
-                                    && self.guard.swing_step == 2;
+                                    && combo_is_finisher(
+                                        self.guard.swing_step,
+                                        self.progress.level);
                                 hit_enemy(&mut self.entities.world, e, dmg,
                                     dir, (if finisher { 300.0 } else { 160.0 },
                                           if finisher { 95.0 } else { 55.0 }),
@@ -4988,13 +5065,10 @@ impl Game {
                         for vi in 0..self.world.villagers.len() {
                             let vp = self.world.villagers[vi].pos;
                             let to = vp - c;
-                            let dist = to.length();
                             if (if self.progress.weapon == 1 {
                                 spear_thrust_hits(c, dir, vp)
                             } else {
-                                dist < reach && (dist < 30.0
-                                    || to.normalize_or_zero()
-                                        .dot(dir) > 0.25)
+                                combo_hits(self.guard.swing_step, dir, to)
                             }) && !shot_blocked(c, vp - vec2(0.0, 10.0)) {
                                 self.hurt_npc(vi, dmg, dir, true);
                                 hit_any = true;
@@ -5002,12 +5076,19 @@ impl Game {
                         }
                         if hit_any {
                             self.play_sfx(SND_HIT, 0.8);
+                            let fin = self.progress.weapon == 0
+                                && combo_is_finisher(self.guard.swing_step,
+                                                     self.progress.level);
                             self.combat.hit_stop = self.combat.hit_stop.max(if self.guard.counter_swing { 0.09 }
-                                else if self.progress.weapon == 0 && self.guard.swing_step == 2 { 0.075 }
-                                else if self.progress.weapon == 0 { 0.045 } else { 0.055 });
+                                else if fin { 0.085 }
+                                else if self.progress.weapon == 0 { 0.05 } else { 0.055 });
                             if self.guard.counter_swing { self.combat.trauma = (self.combat.trauma + 0.3).min(1.0); }
-                            if self.progress.weapon == 0 && self.guard.swing_step == 2 {
-                                self.combat.trauma = (self.combat.trauma + 0.2).min(1.0);
+                            if fin {
+                                self.combat.trauma = (self.combat.trauma + 0.25).min(1.0);
+                                // kilat finisher: cincin warna tier
+                                let st = combo_step_data(self.guard.swing_step);
+                                self.entities.world.spawn_ring(c,
+                                    Color::new(st.col.0, st.col.1, st.col.2, 1.0));
                             }
                         }
                     }
@@ -5055,11 +5136,15 @@ impl Game {
                         && !dash_invulnerable(self.guard.dash_t)
                         && self.player.jump_z[self.player.leader] < 0.55 {
                         let away = pvel.normalize_or_zero();
-                        let dmg = if self.guard.blocking
-                            && block_covers(
+                        // ludah racun + cambuk Ponggo = damage sihir:
+                        // Anti-Sihir memotong, Tameng tidak; block
+                        // dari depan tetap chip 1 (tak menumpuk)
+                        let dmg = buffed_damage(shot.dmg, DmgKind::Sihir,
+                            self.guard.sword_buff_t[0],
+                            self.guard.sword_buff_t[1],
+                            self.guard.blocking && block_covers(
                                 self.player.hero_dir[self.player.leader],
-                                -away) { blocked_damage(shot.dmg) }
-                            else { shot.dmg };
+                                -away));
                         self.progress.hp -= dmg;
                         if self.progress.hp <= 0 {
                             // ludah membunuh: respawn sama seperti kontak
@@ -5209,6 +5294,7 @@ impl Game {
                     }
                     self.entities.world.despawn(*e);
                 }
+                let old_tier = combo_tier(self.progress.level);
                 let (lvl, xp, up) = gain_xp(self.progress.level,
                     self.progress.xp, xp_gain);
                 self.progress.level = lvl;
@@ -5217,10 +5303,16 @@ impl Game {
                     self.progress.hp = (self.progress.hp
                         + max_hp(lvl) / 2).min(max_hp(lvl));
                     self.play_sfx(SND_LEVELUP, 0.95);
-                    self.combat.banner = format!(
-                        "LEVEL UP! Lv{} - HP maks {} - damage +{}",
-                        lvl, max_hp(lvl), level_damage_bonus(lvl));
-                    self.combat.banner_timer = 3.2;
+                    self.combat.banner = if combo_tier(lvl) > old_tier {
+                        // menyeberang tier combo: umumkan langkah baru
+                        let st = COMBO[(combo_steps(lvl) - 1) as usize];
+                        format!("LEVEL UP! Lv{} - Combo baru: {} ({} tebasan)!",
+                                lvl, st.name, combo_steps(lvl))
+                    } else {
+                        format!("LEVEL UP! Lv{} - HP maks {} - damage +{}",
+                                lvl, max_hp(lvl), level_damage_bonus(lvl))
+                    };
+                    self.combat.banner_timer = 3.6;
                     let pp = self.player.hero_pos[self.player.leader];
                     self.entities.world.spawn_ring(
                         pp - vec2(0.0, 16.0),
@@ -5554,9 +5646,9 @@ impl Game {
                                 self.play_sfx(SND_PONGGO_SHRIEK, 0.95);
                                 if dist < 340.0
                                     && !dash_invulnerable(self.guard.dash_t) {
-                                    self.progress.fear_t =
-                                        if self.guard.blocking { 0.8 }
-                                        else { 2.2 };
+                                    self.progress.fear_t = fear_duration(
+                                        self.guard.blocking,
+                                        self.guard.sword_buff_t[1]);
                                     self.combat.banner =
                                         "Jeritan Ponggo! Gerakmu melambat ketakutan!".into();
                                     self.combat.banner_timer = 1.8;
@@ -5755,7 +5847,9 @@ impl Game {
                         // BLOCK: damage jadi chip, knockback pemain kecil,
                         // musuh terpental, percikan di muka guard, self.guard.stamina
                         // terkuras (brute lebih berat)
-                        self.progress.hp -= blocked_damage(raw);
+                        self.progress.hp -= buffed_damage(raw,
+                            DmgKind::Fisik, self.guard.sword_buff_t[0],
+                            self.guard.sword_buff_t[1], true);
                         self.guard.block_hit = true;
                         self.play_sfx(SND_BLOCK, 0.9);
                         self.progress.invuln = 0.7;
@@ -5798,7 +5892,9 @@ impl Game {
                             }
                         }
                     } else {
-                        self.progress.hp -= raw;
+                        self.progress.hp -= buffed_damage(raw,
+                            DmgKind::Fisik, self.guard.sword_buff_t[0],
+                            self.guard.sword_buff_t[1], false);
                         self.play_sfx(SND_HURT, 0.8);
                         self.progress.invuln = 1.0;
                         self.player.squash_v[self.player.leader] -= 4.0;
@@ -6058,7 +6154,9 @@ impl Game {
                         self.guard.dash_buf = 0.0;
                         // buffer serang/skill sebelum naik tidak
                         // boleh menyala di perahu (tanpa tempur)
-                        self.guard.skill_buf = 0.0;
+                        reset_skill_buffers(&mut self.guard.skill_buf,
+                                    &mut self.guard.skill2_buf);
+                        self.combat.slash = 0.0; self.guard.skill_t = 0.0;
                         self.combat.atk_buf = 0.0;
                         self.player.jump_z = [0.0; 2];
                         self.player.jump_v = [0.0; 2];
@@ -6294,7 +6392,7 @@ impl Game {
             ("WASD / Panah", "Gerak / kemudi perahu"),
             ("Shift", "Sprint"),
             ("F / J", "Serang (tahan: tarik panah)"),
-            ("R / U", "Skill senjata"),
+            ("R/U / T", "Skill/Tameng / Anti-Sihir"),
             ("Space", "Lompat (lewati pagar rendah)"),
             ("L", "Parry (tahan: block)"),
             ("I", "Dash"),
@@ -6403,7 +6501,9 @@ impl Game {
                                if self.progress.weapon_up[i] > 0 {
                                    format!("+{}", self.progress.weapon_up[i])
                                } else { String::new() },
-                               WEAPONS[i].1,
+                               if i == 0 {
+                                   combo_chip_label(self.progress.level)
+                               } else { WEAPONS[i].1.to_string() },
                                if self.progress.weapon == i {
                                    "  [terpasang]" } else { "" }),
                        self.progress.weapon == i));
@@ -6445,14 +6545,22 @@ impl Game {
                 pixel_icon(8, r.0 + 24.0 * fr.s, r.1 + r.3 / 2.0,
                            fr.s * 0.62, WHITE);
             }
+            let lw = measure_text(label, None,
+                (18.0 * fr.s) as u16, 1.0).width;
+            let fs = 18.0 * fr.s * text_fit_scale(lw, r.2 - 56.0 * fr.s);
             draw_text(label, r.0 + 44.0 * fr.s,
-                      r.1 + r.3 / 2.0 + 6.0 * fr.s, 18.0 * fr.s, WHITE);
+                      r.1 + r.3 / 2.0 + 6.0 * fr.s, fs, WHITE);
         }
-        if !self.settings.bag_msg.is_empty() {
-            draw_text(&self.settings.bag_msg, x + 20.0 * fr.s,
-                      y + h - 8.0 * fr.s, 17.0 * fr.s,
-                      Color::new(1.0, 0.96, 0.75, 1.0));
-        }
+        let bag_note = if self.settings.bag_msg.is_empty() {
+            "Tameng fisik -50% | Anti-Sihir -60% | 10 dtk, cd 25 dtk"
+                .to_string()
+        } else { self.settings.bag_msg.clone() };
+        let nw = measure_text(&bag_note, None,
+            (15.0 * fr.s) as u16, 1.0).width;
+        draw_text(&bag_note, x + 20.0 * fr.s,
+                  y + h - 8.0 * fr.s,
+                  15.0 * fr.s * text_fit_scale(nw, w - 40.0 * fr.s),
+                  Color::new(1.0, 0.96, 0.75, 1.0));
     }
 
     fn draw_sound(&mut self, fr: &Frame) {
@@ -6680,6 +6788,69 @@ impl Game {
         draw_text(&xp_text, hx + xp_dx,
             fr.oy + if xp_on_bar { 91.0 } else { 86.0 } * fr.s,
             15.0 * fr.s, Color::new(0.85, 0.75, 1.0, 1.0));
+        // chip pedang: tier combo + status dua skill. Tampil
+        // saat pedang terpasang ATAU buff masih aktif walau
+        // senjata diganti. Teks+lebar di-cache per detik timer;
+        // layout murni (draw.rs) membatasi lebar + menggeser
+        // banner turun supaya tidak tumpang tindih quest/banner.
+        let chip_visible = self.progress.state == State::Play
+            && (self.progress.weapon == 0
+                || self.guard.sword_buff_t.iter().any(|&t| t > 0.0));
+        let mut banner_dy = 0.0f32;
+        if chip_visible {
+            let key = (self.progress.level, self.progress.weapon,
+                timer_label(self.guard.sword_buff_t[0]),
+                timer_label(self.guard.sword_buff_t[1]),
+                timer_label(self.guard.sword_skill_cd[0]),
+                timer_label(self.guard.sword_skill_cd[1]),
+                (fr.s * 1000.0) as i32);
+            if self.settings.chip_cache.as_ref()
+                .map_or(true, |c| c.0 != key) {
+                let short = ["Tmg", "Anti"];
+                let st = |i: usize| {
+                    if self.guard.sword_buff_t[i] > 0.0 {
+                        format!("{} {}d", short[i],
+                                timer_label(self.guard.sword_buff_t[i]))
+                    } else if self.guard.sword_skill_cd[i] > 0.0 {
+                        format!("{} cd {}d", short[i],
+                                timer_label(self.guard.sword_skill_cd[i]))
+                    } else { format!("{} siap", short[i]) }
+                };
+                let line1 = if self.progress.weapon == 0 {
+                    combo_chip_label(self.progress.level)
+                } else { "Buff pedang aktif".to_string() };
+                let line2 = format!("{} | {}", st(0), st(1));
+                let need = mw(&line1, 16.0)
+                    .max(mw(&line2, 15.0) + 30.0 * fr.s)
+                    + 24.0 * fr.s;
+                self.settings.chip_cache =
+                    Some((key, line1, line2, need));
+            }
+            if let Some((_, line1, line2, need)) =
+                self.settings.chip_cache.clone() {
+                let (rect, dy) = sword_chip_layout(fr.view_w, fr.s,
+                    fr.oy, self.settings.mirror, need);
+                banner_dy = dy;
+                let (cx0, cy0, cw, ch) = rect;
+                draw_rectangle(cx0, cy0, cw, ch,
+                    Color::new(0.05, 0.08, 0.30, 0.82));
+                draw_rectangle_lines(cx0, cy0, cw, ch, 2.0 * fr.s,
+                    Color::new(0.55, 0.90, 1.0, 0.85));
+                let f1 = 16.0 * fr.s * text_fit_scale(
+                    mw(&line1, 16.0), cw - 24.0 * fr.s);
+                draw_text(&line1, cx0 + 12.0 * fr.s, cy0 + 20.0 * fr.s,
+                          f1, Color::new(1.0, 0.92, 0.55, 1.0));
+                pixel_icon(13, cx0 + 16.0 * fr.s, cy0 + 35.0 * fr.s,
+                           fr.s * 0.45,
+                           if self.guard.sword_buff_t[0] > 0.0 {
+                               Color::new(0.55, 0.90, 1.0, 1.0)
+                           } else { Color::new(0.6, 0.65, 0.75, 1.0) });
+                let f2 = 15.0 * fr.s * text_fit_scale(
+                    mw(&line2, 15.0), cw - 42.0 * fr.s);
+                draw_text(&line2, cx0 + 30.0 * fr.s, cy0 + 40.0 * fr.s,
+                          f2, WHITE);
+            }
+        }
         // seed/jam/objektif di bawah tombol pojok,
         // berlawanan panel HP (kidal: kiri)
         // satu chip jam/reputasi saja di bawah pojok; seed
@@ -6710,18 +6881,18 @@ impl Game {
         if self.combat.banner_timer > 0.0 && self.progress.state == State::Play {
             let a = (self.combat.banner_timer / 0.6).clamp(0.0, 1.0);
             let bw = hud.bw;
-            draw_rectangle((fr.view_w * fr.s - bw) / 2.0 - 16.0 * fr.s, fr.oy + 148.0 * fr.s,
+            draw_rectangle((fr.view_w * fr.s - bw) / 2.0 - 16.0 * fr.s, fr.oy + 148.0 * fr.s + banner_dy,
                 bw + 32.0 * fr.s, 42.0 * fr.s, Color::new(0.05, 0.08, 0.3, 0.90 * a));
-            draw_rectangle_lines((fr.view_w * fr.s - bw) / 2.0 - 16.0 * fr.s, fr.oy + 148.0 * fr.s,
+            draw_rectangle_lines((fr.view_w * fr.s - bw) / 2.0 - 16.0 * fr.s, fr.oy + 148.0 * fr.s + banner_dy,
                 bw + 32.0 * fr.s, 42.0 * fr.s, 2.5 * fr.s, Color::new(1.0, 0.92, 0.55, a));
-            draw_text(&self.combat.banner, (fr.view_w * fr.s - bw) / 2.0, fr.oy + 176.0 * fr.s, 23.0 * fr.s,
+            draw_text(&self.combat.banner, (fr.view_w * fr.s - bw) / 2.0, fr.oy + 176.0 * fr.s + banner_dy, 23.0 * fr.s,
                 Color::new(1.0, 0.96, 0.75, a));
         }
         // popup drop/XP bertumpuk di bawah banner
         for (i, (text, t)) in self.progress.popups.iter().enumerate() {
             let a = (t / 0.6).clamp(0.0, 1.0);
             let tw = measure_text(text, None, (19.0 * fr.s) as u16, 1.0).width;
-            let y = fr.oy + (200.0 + i as f32 * 30.0) * fr.s;
+            let y = fr.oy + (200.0 + i as f32 * 30.0) * fr.s + banner_dy;
             draw_rectangle((fr.view_w * fr.s - tw) / 2.0 - 12.0 * fr.s,
                 y - 20.0 * fr.s, tw + 24.0 * fr.s, 28.0 * fr.s,
                 Color::new(0.05, 0.08, 0.3, 0.82 * a));
@@ -6784,14 +6955,21 @@ impl Game {
             if DESKTOP {
                 // HUD desktop: tanpa joystick/tombol sentuh;
                 // bilah petunjuk tombol + prompt konteks [G]
-                let hint = "WASD gerak - Shift sprint - Space lompat - F serang - R skill - L parry - I dash - E bantu - C karakter - B tas - M peta - F1 bantuan";
-                let hw = measure_text(hint, None, (16.0 * fr.s) as u16, 1.0).width;
+                let hint = if self.progress.weapon == 0 {
+                    "WASD gerak - F serang - R Tameng - T Anti-Sihir - L parry - I dash - B tas - M peta - F1 bantuan"
+                } else {
+                    "WASD gerak - F serang - R skill - L parry - I dash - B tas - M peta - F1 bantuan"
+                };
+                let hw0 = measure_text(hint, None, (16.0 * fr.s) as u16, 1.0).width;
+                let hfs = 16.0 * fr.s * text_fit_scale(
+                    hw0, fr.view_w * fr.s - 56.0 * fr.s);
+                let hw = hw0 * hfs / (16.0 * fr.s);
                 let hx2 = (fr.view_w * fr.s - hw) / 2.0;
                 let hy = fr.oy + VIEW_H * fr.s - 34.0 * fr.s;
                 draw_rectangle(hx2 - 14.0 * fr.s, hy - 20.0 * fr.s,
                     hw + 28.0 * fr.s, 28.0 * fr.s,
                     Color::new(0.05, 0.08, 0.30, 0.78));
-                draw_text(hint, hx2, hy, 16.0 * fr.s,
+                draw_text(hint, hx2, hy, hfs,
                           Color::new(0.88, 0.93, 1.0, 0.95));
                 if !fr.labels[1].is_empty() {
                     let ctx = format!("[G] {}", fr.labels[1]);
@@ -6846,10 +7024,12 @@ impl Game {
                 Color::new(0.78, 0.60, 1.0, 1.0),
                 Color::new(0.55, 0.85, 1.0, 1.0),
                 Color::new(0.62, 0.95, 0.72, 1.0),
+                Color::new(0.75, 0.55, 1.0, 1.0),
             ];
-            let btn_icon = [10usize, 8, 0, 9, 7, 4, 5, 6, 12];
-            for i in 0..9 {
+            let btn_icon = [10usize, 8, 0, 9, 7, 4, 5, 6, 12, 14];
+            for i in 0..10 {
                 if i == 1 && fr.labels[1].is_empty() { continue; }
+                if i == 9 && self.progress.weapon != 0 { continue; }
                 let (bx, by) = fr.btns[i];
                 let r = fr.btn_r[i] * fr.s * if fr.held[i] { 0.92 } else { 1.0 };
                 let a = if fr.held[i] { 0.68 } else { 0.44 };
@@ -6863,6 +7043,7 @@ impl Game {
                     Color::new(btn_col[i].r, btn_col[i].g,
                                btn_col[i].b, a * 0.55));
                 let icon_kind = if i == 2 { self.progress.weapon }
+                    else if i == 6 && self.progress.weapon == 0 { 13 }
                     else { btn_icon[i] };
                 pixel_icon(icon_kind, bx, by - r * 0.30,
                            fr.s * (r / fr.s) / 52.0,
@@ -6872,10 +7053,52 @@ impl Game {
                     draw_circle(bx, by, r * (self.companion.cmd_cd / 7.0).clamp(0.0, 1.0),
                         Color::new(0.02, 0.03, 0.10, 0.55));
                 }
-                if i == 6 && self.guard.skill_cd[self.progress.weapon] > 0.0 {
-                    draw_circle(bx, by, r * (self.guard.skill_cd[self.progress.weapon]
-                        / skill_cooldown(self.progress.weapon)).clamp(0.0, 1.0),
-                        Color::new(0.02, 0.03, 0.10, 0.55));
+                // cooldown skill: cakram + busur radial + detik.
+                // Pedang: Tameng (6) & Anti-Sihir (9) cd 25 dtk,
+                // cincin terang selama buff aktif 10 dtk.
+                let skill_state = if i == 6 && self.progress.weapon == 0 {
+                        Some((self.guard.sword_skill_cd[0],
+                              self.guard.sword_buff_t[0], SWORD_SKILL_CD))
+                    } else if i == 9 {
+                        Some((self.guard.sword_skill_cd[1],
+                              self.guard.sword_buff_t[1], SWORD_SKILL_CD))
+                    } else if i == 6 {
+                        Some((self.guard.skill_cd[self.progress.weapon],
+                              0.0, skill_cooldown(self.progress.weapon)))
+                    } else { None };
+                if let Some((cd, buff, cd_max)) = skill_state {
+                    if buff > 0.0 {
+                        draw_circle_lines(bx, by, r * 1.12, 4.5 * fr.s,
+                            Color::new(btn_col[i].r, btn_col[i].g,
+                                       btn_col[i].b, 0.98));
+                        let t = format!("{}", timer_label(buff));
+                        let tw = measure_text(&t, None,
+                            (17.0 * fr.s) as u16, 1.0).width;
+                        draw_text(&t, bx - tw / 2.0, by - r * 0.62,
+                                  17.0 * fr.s,
+                                  Color::new(0.75, 1.0, 0.85, 1.0));
+                    } else if cd > 0.0 {
+                        let frac = (cd / cd_max).clamp(0.0, 1.0);
+                        draw_circle(bx, by, r * frac,
+                            Color::new(0.02, 0.03, 0.10, 0.55));
+                        for k in 0..28 {
+                            if k as f32 / 28.0 >= frac { break; }
+                            let a = -std::f32::consts::FRAC_PI_2
+                                + k as f32 / 28.0
+                                    * std::f32::consts::TAU;
+                            draw_rectangle(
+                                bx + a.cos() * r * 1.06 - 2.5 * fr.s,
+                                by + a.sin() * r * 1.06 - 2.5 * fr.s,
+                                5.0 * fr.s, 5.0 * fr.s,
+                                Color::new(1.0, 0.92, 0.55, 0.95));
+                        }
+                        let t = format!("{}", timer_label(cd));
+                        let tw = measure_text(&t, None,
+                            (17.0 * fr.s) as u16, 1.0).width;
+                        draw_text(&t, bx - tw / 2.0, by - r * 0.62,
+                                  17.0 * fr.s,
+                                  Color::new(1.0, 0.92, 0.55, 1.0));
+                    }
                 }
                 if i == 7 {
                     if self.guard.dash_cd > 0.0 {

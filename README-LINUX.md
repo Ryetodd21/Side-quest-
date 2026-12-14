@@ -44,7 +44,8 @@ muncul di mangrove/hutan jati/bambu/dekat masjid.
 | WASD / Panah | Gerak / kemudi perahu |
 | Shift | Sprint |
 | F / J | Serang (tahan: tarik panah) |
-| R / U | Skill senjata |
+| R / U | Pedang: Tameng; senjata lain: Skill |
+| T | Pedang: Anti-Sihir |
 | Space | Lompat (lewati pagar/sumur rendah) |
 | L | Parry (tahan: block) |
 | I | Dash |
@@ -71,3 +72,14 @@ ganti seed, ketik angka untuk seed.
 ## Kredit suara
 
 39 suara rekaman CC0/CC-BY, kredit lengkap di `SOUNDS.md`.
+
+## Pedang
+
+Combo tumbuh tiap 5 level: basis 3 tebasan (2/2/3), Lv5
+Tebasan Bayu, Lv10 Silang Cahaya, Lv15 Putaran Daun, Lv20
+Jatuh Bintang, Lv25 Gelombang Danau, Lv30 Mahkota Fajar
+(total 9 tebasan, animasi/warna beda per langkah). Dua skill
+buff: **Tameng** (R/U) damage fisik -50% dan **Anti-Sihir**
+(T) damage sihir -60% (ludah racun, cambuk + jeritan Ponggo),
+aktif 10 detik, cooldown 25 detik. Buff tetap jalan saat
+ganti senjata, hilang saat tumbang, tidak disimpan di save.

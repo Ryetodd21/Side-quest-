@@ -1,6 +1,6 @@
 // Konten grinding: senjata, dialog warga, ekonomi warung, quest.
 pub(crate) const WEAPONS: [(&str, &str); 4] = [
-    ("Pedang", "combo 3 tebasan 2/2/3"),
+    ("Pedang", "combo tumbuh per 5 Lv; Tameng + Anti-Sihir"),
     ("Tombak", "tusukan jauh damage 3, lambat"),
     ("Panah", "tahan-tarik: tap 1, penuh 2"),
     ("Sihir", "orb 1 + slow, skill petir AoE"),
@@ -104,9 +104,10 @@ pub(crate) fn dig_visible(tool_equipped: usize) -> bool {
 // Tas tidak bisa dibuka di tengah aksi tempur (ganti senjata
 // dibatasi ke Tas + panel pause; murni, dites)
 pub(crate) fn can_open_bag(slash: f32, dash_t: f32,
-                           blocking: bool, guard_break_t: f32) -> bool {
+                           blocking: bool, guard_break_t: f32,
+                           skill_t: f32) -> bool {
     slash <= 0.0 && dash_t <= 0.0 && !blocking
-        && guard_break_t <= 0.0
+        && guard_break_t <= 0.0 && skill_t <= 0.0
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
