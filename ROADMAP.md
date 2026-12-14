@@ -1989,3 +1989,42 @@ Proyek: `~/workspace/your_files/pixel/` — APK hasil build: `~/workspace/your_f
   15/16 m dan 9/10 m dites. Preview Codixel
   art-preview/interior-lantai-dua.png
   (gen_interior_lantai_dua.js).
+- Platform/jalan (2026-12-13, review round 1 diperbaiki):
+  hierarki lebar transek 5 seed p10/p50/p90/maks: spine aspal
+  3,9/4,1/4,7/5,1 m > sekunder 3,2/3,2/3,2/4,2 > konektor/
+  utama desa tanah footprint 2,8-3,1/3,1/4,1 (visual median
+  2,5) > gang 2,1/2,1/3,1 (visual median 1,7); miss dihitung
+  0, lantai p10 + cap p99 dites. Band hipsometrik tabel
+  tunggal, kelas muka per pasangan tile, air laut per jarak
+  darat alami (BFS cap 55) + buih sisi alami saja, marka/strip
+  aus satu garis tengah, tanah tidak menimpa aspal/plaza,
+  alun-alun utuh. Preview art-preview/platform-jalan.png
+  berskala 8 px=1 m. Belum build APK/Linux, menunggu review
+  + cek HP (keterbacaan malam/hujan, FPS chunk).
+- Platform/jalan review round 2+3 diperbaiki (2026-12-13):
+  round 2 lampu aspal satu sisi + tiang tepat di pijar malam
+  (gang/plaza/aspal/dermaga/jembatan, lamp_pos tunggal), dek
+  jembatan dari run aspal berakhir air dua sisi, kelas muka
+  jatuh ke air darat, kontur minimap sisi tinggi saja, perahu
+  ambient hanya air 3x3 penuh. Round 3 lampu diagonal: sumbu
+  dominan kontinuitas (EW>=NS utara fase tx kelipatan 24,
+  selain itu barat fase ty kelipatan 24) menggantikan fase
+  (tx+ty) yang berpasangan/bercelah 48-65 m di spine NE;
+  jarak lampu 10-32 m dites sintetis diagonal lebar 4
+  (NE -1/2 + curam 1/2) dan spine NE nyata seed bawaan.
+  Cap dek jembatan run ≤8 tile dites batas persis 8=dek,
+  9=bukan. 114 tes lulus, 2 ignored, 0 warning
+  (cargo test --release --offline). Belum build APK/Linux,
+  menunggu review + cek HP.
+- Platform/jalan review round 4 Nice diperbaiki (2026-12-13):
+  gerbang kontur minimap `lv>=8` dihapus, batas 3/4 dataran
+  rendah kini bergaris 1 px sisi tinggi seperti batas lain
+  (dites sintetis 3/4 + 11/12). Kontur level <8 terukur
+  516-1.028 piksel = 1,2-2,3% piksel layak di 5 seed
+  (bawaan/42/777/2026/1), jauh di bawah kontur >=8 yang
+  sudah ada, jadi tanpa pengecualian dataran rendah.
+  114 tes lulus, 2 ignored, 0 warning
+  (cargo test --release --offline). APK 1.815.187 byte
+  (v0.5.0 code 500, apksigner v1/v2/v3 terverifikasi) +
+  tarball Linux 1.895.030 byte terbangun; menunggu cek HP
+  (keterbacaan kontur rendah, malam/hujan, FPS chunk).
