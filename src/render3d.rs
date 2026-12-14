@@ -53,13 +53,15 @@ pub(crate) const CAM_INT_DIST: f32 = 10.9343;
 pub(crate) const CAM_INT_YAW_MAX: f32 = 1.2217; // 70 derajat
 pub(crate) const CAM_INT_PITCH_MIN: f32 = 0.5236; // 30 derajat
 pub(crate) const CAM_INT_PITCH_MAX: f32 = 1.0123; // 58 derajat
-// lantai pull-in 0,55 m luar+interior: tepat di atas
-// z_near 0,5 (kamera tidak menembus penghalang dekat;
-// hero bisa terpotong sebagian di lantai ini, diterima --
-// lebih baik daripada kamera di dalam pohon/dinding).
-// Lantai lama 1,0/0,9 masih di luar penghalang sangat dekat.
+// lantai pull-in luar 3,4 m (bug screenshot hutan/gunung
+// 2026-12-14: lantai 0,55 m = kamera DI DALAM hero, kaki/
+// badan navy menelan layar). 3,4 m hero utuh terbaca;
+// penghalang lebih dekat dari itu diatasi pitch terangkat
+// + lift di atas penghalang (cam_blocked_pitch/
+// outdoor_cam_lift), bukan mendekat lagi. Interior tetap
+// 0,55 (cutaway, hero di tengah ruangan).
 pub(crate) const CAM_Z_NEAR: f32 = 0.5;
-pub(crate) const CAM_MIN_DIST: f32 = 0.55;
+pub(crate) const CAM_MIN_DIST: f32 = 3.4;
 pub(crate) const CAM_INT_MIN_DIST: f32 = 0.55;
 // shake kamera maks (trauma 1): offset lateral/vertikal
 // masing-masing <= nilai ini sesudah pull-in, jadi margin
@@ -173,6 +175,39 @@ pub(crate) fn cam_pull_in(desired: f32, min: f32,
 // memantul saat penghalang lewat)
 pub(crate) fn cam_dist_step(cur: f32, want: f32, dt: f32) -> f32 {
     if want < cur { want } else { cam_smooth(cur, want, dt, 3.5) }
+}
+// penghalang menekan spring-arm: pitch posisi kamera
+// terangkat smoothstep want 6 m -> lantai 3,4 m ke
+// >=55 derajat supaya hero terlihat melewati pohon/
+// tebing, bukan kamera masuk hero/penghalang.
+pub(crate) fn cam_blocked_pitch(pitch: f32, want: f32) -> f32 {
+    // kontinu: want 6 m = pitch user, lantai = >=0,96,
+    // smoothstep di antaranya (tidak teleport 1,9 m)
+    let t = ((6.0 - want) / (6.0 - CAM_MIN_DIST))
+        .clamp(0.0, 1.0);
+    let t = t * t * (3.0 - 2.0 * t);
+    pitch + (pitch.max(0.96) - pitch) * t
+}
+// kamera akhir di dalam/di bawah penghalang (lantai
+// jarak menahan pull-in): angkat ke atas puncak+0,5
+// (margin > shake 0,4), sama pola interior_cam_lift.
+pub(crate) fn outdoor_cam_lift(cam_pos: Vec3, top: f32,
+                               band: Option<(f32, f32)>)
+    -> Vec3 {
+    let mut y = cam_pos.y;
+    if y < top + CAM_RAY_MARGIN { y = top + 0.5; }
+    if let Some((lo, hi)) = band {
+        if y > lo - CAM_RAY_MARGIN && y < hi + CAM_RAY_MARGIN {
+            y = hi + 0.5;
+        }
+    }
+    vec3(cam_pos.x, y, cam_pos.z)
+}
+// lift naik snap (aman), turun terhalus; NaN = snap
+pub(crate) fn cam_lift_step(cur: f32, want: f32, dt: f32)
+    -> f32 {
+    if !cur.is_finite() || want >= cur { want }
+    else { cam_smooth(cur, want, dt, 3.5) }
 }
 // jari orbit cadangan: jari kedua yang mulai di zona orbit
 // saat jari pertama aktif dipromosikan begitu jari pertama
@@ -729,7 +764,7 @@ fn seg_rect(a: Vec2, b: Vec2, r: (f32, f32, f32, f32),
 // Prefilter SEKALI per sinar (bukan per titik sampel 3
 // jalur x ~53 langkah): daftar kecil bangunan/gerbang/
 // rumpun/spanduk pasar yang bbox-nya menyentuh segmen
-// fokus->kamera (pad 0,6 = jalur samping sinar), plus
+// fokus->kamera (pad 1,2 = jalur samping sinar terlebar), plus
 // posisi mercusuar sekali. arrival_tile/lighthouse_pos
 // yang mahal tidak lagi dihitung per titik; uji titik
 // sesudahnya hanya memindai daftar kecil ini. Tanpa
@@ -747,7 +782,7 @@ pub(crate) fn cam_ray_lists(w: &PcgWorld, shops: &[Building],
         .filter(|bd| seg_rect(a, b,
             (bd.x as f32 - 0.4, (bd.x + bd.w) as f32 + 0.4,
              bd.y as f32 - 0.4, (bd.y + bd.h) as f32 + 1.2),
-            0.6))
+            1.2))
         .map(|bd| (bd, shops.contains(&bd)))
         .collect();
     // gerbang: node jauh dari segmen dilewati SEBELUM
@@ -756,13 +791,13 @@ pub(crate) fn cam_ray_lists(w: &PcgWorld, shops: &[Building],
     for (i, &(nx, ny, _)) in w.nodes.iter().enumerate() {
         if !seg_rect(a, b, (nx as f32 - 34.0, nx as f32 + 34.0,
                             ny as f32 - 34.0, ny as f32 + 34.0),
-                     0.6) {
+                     1.2) {
             continue;
         }
         let (ax, ay) = arrival_tile(w, i + 1);
         let (x, z) = (ax as f32, ay as f32);
         if seg_rect(a, b, (x - 1.72, x + 2.74, z + 0.3, z + 0.72),
-                    0.6) {
+                    1.2) {
             gates.push((x, z, w.height_at(ax, ay)));
         }
     }
@@ -783,7 +818,7 @@ pub(crate) fn cam_ray_lists(w: &PcgWorld, shops: &[Building],
                              cz - 2.4, cz - 2.0),
                 _ => (cx - 1.7, cx + 1.7, cz - 1.7, cz + 1.7),
             };
-            seg_rect(a, b, r, 0.6)
+            seg_rect(a, b, r, 1.2)
         })
         .map(|(ix, iy, kind)| (ix as f32 + 0.5,
                                iy as f32 + 0.5,
@@ -799,12 +834,12 @@ pub(crate) fn cam_ray_lists(w: &PcgWorld, shops: &[Building],
             (px - MARKET_BANNER_OFF - MARKET_BANNER_LEN,
              px + MARKET_BANNER_OFF + MARKET_BANNER_LEN,
              py + MARKET_BANNER_Z - 0.05,
-             py + MARKET_BANNER_Z + 0.05), 0.6))
+             py + MARKET_BANNER_Z + 0.05), 1.2))
         .collect();
     let (lx, lz) = lighthouse_pos(w);
     let lighthouse = seg_rect(a, b,
         (lx as f32 - 0.9, lx as f32 + 0.9,
-         lz as f32 - 0.9, lz as f32 + 0.9), 0.6)
+         lz as f32 - 0.9, lz as f32 + 0.9), 1.2)
         .then_some((lx, lz));
     (buildings, gates, interest, market, lighthouse)
 }
@@ -1139,8 +1174,9 @@ pub(crate) fn cam_obstacle_top(w: &PcgWorld,
                        px, pz, cache)
 }
 // penghalang pertama sepanjang sinar fokus->kamera luar:
-// sampel tiap 0,4 m mulai 0,8 m (penghalang sangat dekat
-// tetap tertangkap) di 3 jalur (tengah +-0,6 m tegak lurus)
+// sampel tiap 0,4 m mulai 0,8 m di 5 jalur (tengah
+// +-0,6/+-1,2 m tegak lurus, menyempit ke fokus supaya
+// pohon di samping hero tidak menarik kamera)
 // supaya pohon sempit di tepi sinar tetap menarik kamera.
 // focus = asal jalur kamera sungguhan (cam_pos = focus +
 // offset), BUKAN target tatap focus+0,7: sinar dari target
@@ -1160,7 +1196,7 @@ pub(crate) fn cam_first_hit_outdoor(w: &PcgWorld, focus: Vec3,
                                     boat: Option<(Vec2, Vec2)>)
     -> Option<f32> {
     let dir = cam_offset(yaw, pitch, 1.0);
-    let side = vec3(yaw.cos(), 0.0, -yaw.sin()) * 0.6;
+    let side = vec3(yaw.cos(), 0.0, -yaw.sin());
     let end = focus + dir * dist;
     let (buildings, gates, interest, market, lighthouse) =
         cam_ray_lists(w, shops, pois,
@@ -1175,7 +1211,10 @@ pub(crate) fn cam_first_hit_outdoor(w: &PcgWorld, focus: Vec3,
         // 10,93 interior) tidak boleh melewatkan dinding
         // tepat di posisi kamera akhir
         let dd = d.min(dist);
-        for off in [Vec3::ZERO, side, -side] {
+        let taper = dd / dist;
+        for off in [Vec3::ZERO, side * 0.6 * taper,
+                    side * -0.6 * taper, side * 1.2 * taper,
+                    side * -1.2 * taper] {
             let p = focus + dir * dd + off;
             let (top, band) = cam_obstacle_lists(
                 w, &buildings, &gates, &interest, &market,
@@ -4041,13 +4080,14 @@ pub(crate) struct Render3d {
     pub(crate) last_verts: usize,
     pub(crate) build_ms: f32,
     pub(crate) cam_y: f32, // elevasi fokus terhalus
+    pub(crate) cam_lift_y: f32, // lift penghalang terhalus turun
 }
 
 impl Render3d {
     pub(crate) fn new() -> Render3d {
         Render3d { chunks: HashMap::new(), scratch_bt: B::new(), room: None, seed: u64::MAX,
                    material: None, last_chunks: 0, last_verts: 0,
-                   build_ms: 0.0, cam_y: f32::NAN }
+                   build_ms: 0.0, cam_y: f32::NAN, cam_lift_y: f32::NAN }
     }
     fn material(&mut self) -> Option<Material> {
         if self.material.is_none() {
@@ -6348,10 +6388,41 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
     g.player.cam_dist_s = cam_dist_step(g.player.cam_dist_s,
         cam_want, fr.raw_dt)
         .clamp(CAM_MIN_DIST, CAM_DIST);
-    let cam_pos = cam_target0
-        + cam_offset(cam_yaw, cam_pitch, g.player.cam_dist_s)
+    let cam_pitch_eff = cam_blocked_pitch(cam_pitch, cam_want);
+    g.player.cam_pitch_eff = cam_pitch_eff;
+    let cam_pos0 = cam_target0
+        + cam_offset(cam_yaw, cam_pitch_eff,
+                     g.player.cam_dist_s)
         + vec3(cam_yaw.cos() * shx, shy, -cam_yaw.sin() * shx)
         - vec3(0.0, 0.7, 0.0);
+    // lantai jarak bisa mendaratkan kamera di dalam pohon/
+    // tebing/bangunan: angkat di atas puncaknya
+    let cam_pos = with_world(|w| {
+        let side = vec2(cam_yaw.cos(), -cam_yaw.sin());
+        let c = vec2(cam_pos0.x, cam_pos0.z);
+        let (buildings, gates, interest, market, lighthouse) =
+            cam_ray_lists(w, &g.world.shops, &g.world.pois,
+                          c - side * 1.2, c + side * 1.2);
+        let boat = boat_cam_obstacle(g.world.boat.aboard,
+            g.world.boat.pos, g.world.boat.dir);
+        let mut cache: Vec<(i32, i32, f32, f32)> = Vec::new();
+        let (mut top, mut band) = (0.0f32, None);
+        for off in [0.0f32, 0.6, -0.6, 1.2, -1.2] {
+            let q = c + side * off;
+            let (t, bd) = cam_obstacle_lists(w, &buildings,
+                &gates, &interest, &market, lighthouse, boat,
+                &g.world.shops, q.x, q.y, &mut cache);
+            top = top.max(t);
+            if let Some((lo, hi)) = bd {
+                band = band_merge(band, lo, hi);
+            }
+        }
+        outdoor_cam_lift(cam_pos0, top, band)
+    });
+    let ly = &mut g.settings.render3d.cam_lift_y;
+    *ly = cam_lift_step(*ly, cam_pos.y, fr.raw_dt);
+    let cam_pos = vec3(cam_pos.x, (*ly).max(cam_pos.y),
+                       cam_pos.z);
     let hour = clock_hour(g.world.clock);
     let nf = night_factor(hour);
     // langit cuaca: kelabu biru-abu ikut intensitas (berawan
@@ -6562,7 +6633,11 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
     for cy in fcy - 3..=fcy + 3 {
         for cx in fcx - 3..=fcx + 3 {
             if !chunk_visible(cx, cy, cam_pos, focus.y,
-                              cam_yaw, cam_pitch, fr.aspect,
+                              cam_yaw,
+                              (cam_pos.y - (focus.y + 0.7))
+                                  .atan2((cam_pos.x - focus.x)
+                                      .hypot(cam_pos.z - focus.z)),
+                              fr.aspect,
                               fog_far) {
                 continue;
             }

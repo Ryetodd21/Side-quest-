@@ -1013,7 +1013,7 @@ pub(crate) fn text_fit_scale(need_w: f32, avail_w: f32) -> f32 {
 // Panel HP: lebar mengikuti teks terukur (dulu tetap 330 +
 // HP/XP di x tetap = "Lv8P 11/11" tumpang tindih screenshot
 // user). HP/XP rata kanan panel; XP turun ke bar bila
-// inventaris panjang. Lebar input px terskala, hasil px
+// inventaris panjang (XP naik ke y73). Lebar input px terskala, hasil px
 // terskala: (lebar panel, x HP relatif, x XP relatif,
 // XP di bar, faktor font nama).
 pub(crate) fn hud_panel_layout(view_w: f32, s: f32, name_w: f32,
