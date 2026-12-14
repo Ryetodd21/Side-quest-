@@ -3,7 +3,8 @@
 Dokumen ini mengadaptasi rancangan *data-oriented, chunk-based, hybrid
 procedural game engine* ke keadaan nyata Muse N One: **Rust edition 2024 +
 macroquad/miniquad, Android arm64 landscape + Linux x86_64, satu basis kode**.
-Tidak ada rewrite ke C++/Vulkan. Tekniknya diambil, bahasanya tetap Rust.
+Tidak ada rewrite ke C++. Tekniknya diambil, bahasanya tetap Rust.
+wgpu dibuktikan lewat spike terpisah (§13), belum mengganti renderer utama.
 
 Status tiap bagian ditandai jujur:
 
@@ -92,7 +93,7 @@ tidak ada alasan terukur untuk melakukannya sekarang (§11).
 |---|---|---|
 | C++20/23 | **Rust edition 2024** | keputusan user; keamanan memori tanpa GC, satu toolchain Android+Linux |
 | CMake | Cargo + `tools/build-apk.sh` | APK dibangun cargo cdylib + aapt2/d8/apksigner resmi; `cargo-quad-apk` menolak edition 2024 (teruji) |
-| Vulkan + fallback GLES | macroquad/miniquad (OpenGL ES di Android, GL di Linux) | satu-satunya dependensi; Vulkan = rewrite renderer tanpa bukti bottleneck GPU (§11) |
+| Vulkan + fallback GLES | game utama macroquad/miniquad (GLES Android, GL Linux); spike `spike-wgpu/` wgpu 31 Vulkan→GLES | keputusan user 2026-12-14: ukuran APK naik boleh, pakai wgpu; migrasi bertahap bergate (§13), bukan rewrite sekali jalan |
 | GLSL/SPIR-V | shader GLSL kecil untuk fog/alpha-test di `render3d.rs` | cukup untuk kebutuhan; material gagal = tanpa fog, cull 160 m |
 | Jolt/custom physics | fisika custom tile/slope di `world.rs`+`combat.rs` (kapsul hanya hitbox Terjang) | dunia voxel tile; rigid body umum tidak dibutuhkan |
 | miniaudio | audio macroquad + sintesis/rekaman CC0/CC-BY ter-embed | 190 suara, bus Master/Musik/Efek/Warga; 39 rekaman OGG sebagai base64 teks di `sfx_data.rs` |
@@ -414,7 +415,7 @@ perangkat untuk default yang belum dirancang.
 | Ditunda | Alasan | Syarat membuka |
 |---|---|---|
 | Rewrite C++ | keputusan user tetap Rust; membuang tes/fitur teruji | hanya keputusan produk baru |
-| Vulkan / renderer custom | belum terbukti GPU-bound; macroquad cukup | profil HP membuktikan bottleneck di GL submit/fill yang tidak bisa difix di macroquad |
+| Renderer wgpu penuh | spike terbukti jalan (§13); gameplay/HUD/audio/input belum pindah | gate fase §13 lulus berurutan, verdict HP tiap fase |
 | HLOD / impostor | fog + skirt menutup jarak pandang | jarak pandang naik jauh (dunia lebih besar / fog lebih jauh) |
 | Floating origin | dunia 1 km, presisi float aman | dunia orde 8–16 km atau jitter terukur |
 | Region/sector streaming 16 km | dunia muat digenerate utuh | dunia melewati ukuran generate-sekali yang wajar |
@@ -469,7 +470,81 @@ review akurasi dokumen terhadap kode.
   delta per chunk, versi generator + migrasi save. Perubahan produk:
   keputusan user ukuran dunia + nasib save lama sebelum kode.
 
-## 13. Aturan kerja yang mengikat dokumen ini
+## 13. Keputusan wgpu: spike terbukti, migrasi bergate
+
+Keputusan user (2026-12-14): ukuran APK naik boleh, pakai wgpu.
+Yang sudah dikerjakan fase spike saja — renderer utama macroquad,
+`pixel.apk`, dan save tidak disentuh:
+
+- `spike-wgpu/` crate terpisah (di luar build utama): chunk voxel
+  sampel 24×24 ber-atlas prosedural nearest-neighbor (8.430 vertex,
+  2 draw call: chunk + HUD), HUD quad + teks blok placeholder, kamera
+  orbit, FPS di HUD + log per detik, mode headless offscreen.
+- Backend dicoba berurutan **Vulkan, lalu GLES**; instance+surface
+  dibuat ulang per backend (surface tidak dipakai lintas instance).
+  Batas limit `downlevel_defaults` supaya jalur GLES tetap mungkin.
+- Linux: binary release 6.817.984 byte (game utama 3.924.976 byte).
+  Headless 1280×720 di VM ini hanya punya rasterizer perangkat lunak
+  llvmpipe (Vulkan): 300 frame ×3 run, rata-rata 7,1–7,9 ms/frame
+  submit+selesai, p95 ~51–55 ms (stall berkala llvmpipe). Ini bukti
+  pipeline jalan, **bukan** FPS GPU/HP dan bukan perbandingan performa.
+- Android: APK spike terpisah `muse-n-one-wgpu-spike.apk`
+  2.232.814 byte vs APK utama 1.876.627 byte (+356.187 byte, +19%),
+  padahal spike belum memuat gameplay/audio/aset — .so-nya saja
+  5.152.440 byte vs `libpixel.so` 3.460.032 byte. Angka migrasi final
+  akan lebih besar dari selisih ini; user sudah menyetujui kenaikan.
+- **minSdk naik 18 → 24** untuk jalur wgpu (Vulkan Android mulai
+  API 24). Spike memakai NativeActivity (winit
+  `android-native-activity` + `android-activity`), tanpa Java,
+  package terpisah `rust.spike_wgpu`, targetSdk 29 sama seperti utama.
+  HP API 18–23 tidak bisa memasang build wgpu; itu konsekuensi
+  keputusan, dicatat sebelum migrasi, bukan sesudah.
+- Dependensi: wgpu 31.0.1 + winit 0.30.13 + bytemuck + pollster
+  (+ android-activity di Android) = 142 crate unik di pohon Linux,
+  127 di Android (244 entri lockfile semua platform), vs 49 game
+  utama. Vendor offline utama belum memuatnya; spike mengambil crate
+  dari jaringan dan harus dibangun dari luar folder proyek supaya
+  `.cargo/config.toml` vendor macroquad tidak ikut.
+
+### Bentuk migrasi (trait, bukan rewrite)
+
+Renderer di belakang satu trait sempit; gameplay/PCG/save tidak tahu
+backend. Sketsa bentuknya (nama final saat fase 1 migrasi):
+
+```rust
+trait Renderer {
+    fn upload_chunk(&mut self, id: ChunkId, mesh: &MeshData);
+    fn drop_chunk(&mut self, id: ChunkId);
+    fn draw_frame(&mut self, scene: &SceneView, hud: &HudView);
+    fn resize(&mut self, w: u32, h: u32);
+    fn backend_name(&self) -> &str; // "Vulkan …" / "Gl …" untuk overlay
+}
+```
+
+`MeshData` yang sudah murni (§6) adalah batasnya: worker/main thread
+menghasilkan mesh, renderer mengunggah. HUD 2D, teks, sprite, dan
+audio adalah pekerjaan terpisah yang tidak otomatis ikut wgpu —
+audio/input/sentuh/gamepad tetap butuh rumah baru bila macroquad
+dilepas, dan itu biaya terbesar migrasi, bukan shader chunk.
+
+### Fase dan gate (tiap fase PR terpisah, verdict HP user)
+
+1. **Spike (selesai)**: bukti di atas. Gate keluar: APK spike
+   terpasang dan jalan di HP user (chunk+HUD terlihat, FPS terbaca,
+   backend tercatat), Linux windowed jalan. Belum terverifikasi HP.
+2. **Chunk wgpu di dalam game, macroquad tetap untuk sisanya** —
+   hanya bila permukaan/konteks bisa berbagi tanpa hack; bila tidak,
+   fase ini dilewati dan keputusan diambil di fase 3. Gate: scene
+   terburuk sama, frame time sebelum/sesudah, tidak ada regresi save.
+3. **Shell wgpu/winit penuh**: window, input sentuh/keyboard/gamepad,
+   HUD/teks/sprite, audio pengganti macroquad. Gate: checklist HP
+   kumulatif lulus, minSdk 24 diterima, ukuran APK final diukur.
+4. **Hapus macroquad** hanya sesudah fase 3 stabil di HP; vendor dan
+   patch miniquad ikut pensiun di PR yang sama.
+
+Sampai gate fase 1 lulus, tidak ada kode gameplay yang dipindah.
+
+## 14. Aturan kerja yang mengikat dokumen ini
 
 - Ponytail: perubahan terkecil yang lengkap; dokumen ini tidak
   mengizinkan rewrite, dependensi baru, atau abstraksi spekulatif.
