@@ -274,6 +274,10 @@ impl PcgWorld {
     }
     #[cfg(test)]
     pub(crate) fn test_finish(&mut self) { compute_water_dist(self); }
+    #[cfg(test)]
+    pub(crate) fn test_reachable_all(&mut self) {
+        for b in self.reachable.iter_mut() { *b = u64::MAX; }
+    }
     // permukaan air tile: laut tetap 0 (perahu/pantai), air darat
     // mengikuti dasar saluran +0,32 (sungai turun mengikuti lembah)
     pub(crate) fn water_y(&self, tx: i32, ty: i32) -> f32 {

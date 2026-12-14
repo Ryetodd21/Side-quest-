@@ -140,16 +140,28 @@ struct Player {
     follower_speed: f32,
     follower_vel: Vec2,
     cam: Vec2,
+    // orbit kamera: target yaw/pitch dari seret + nilai
+    // terhalus yang digambar + jarak spring-arm terhalus
+    cam_yaw: f32, cam_pitch: f32,
+    cam_yaw_s: f32, cam_pitch_s: f32, cam_dist_s: f32,
+    // view_w HUD frame terakhir (begin_frame): snap fokus
+    // di luar begin_frame (teleport/load/keluar pintu)
+    // memakai lebar nyata ini, bukan VIEW_W tetap 800 --
+    // fokus hasil snap = pos - view/2 persis target_cam
+    last_view_w: f32,
+    orbit_id: Option<u64>, // sentuhan seret kamera aktif
+    orbit_last: Vec2,
+    // jari kedua di zona orbit saat jari pertama aktif:
+    // dipromosikan jadi orbit begitu jari pertama lepas
+    orbit2_id: Option<u64>,
+    orbit2_last: Vec2,
+    mouse_orbit: Option<Vec2>, // posisi mouse awal seret
+    mouse_last: Vec2,
+    mouse_dragging: bool, // melewati ambang seret mouse
     joy_id: Option<u64>,
     joy_origin: Vec2,
     joy_pos: Vec2,
-    lean: [f32; 2],
-    squash: [f32; 2],
-    squash_v: [f32; 2],
     anim_speed: [f32; 2], // blend amplitudo jalan (start/stop halus)
-    sway: [f32; 2],       // pegas secondary motion rambut/kain
-    sway_v: [f32; 2],
-    face_x: [f32; 2],     // cermin hadap terhaluskan (belok tanpa snap)
     hurt_t: [f32; 2],     // timer pose hurt (visual saja)
     hurt: [Vec2; 2],      // x recoil layar x amplitudo, y amplitudo
     jump_z: [f32; 2], jump_v: [f32; 2], jump_buf: f32, // lompat m
@@ -289,7 +301,7 @@ struct Guard {
     dash_buf: f32,
     dash_dir: Vec2,
     dash_ghost_t: f32,
-    dash_ghosts: Vec<(Vec2, usize, usize, f32, Vec2, f32)>,
+    dash_ghosts: Vec<(Vec2, usize, Vec2, f32)>, // pos, hero, arah, umur
 }
 
 // cache teks HUD: string + lebar ukur hanya dibangun ulang saat
@@ -307,6 +319,8 @@ struct HudCache {
 struct Settings {
     mirror: bool,
     btn_scale: f32,
+    cam_sens: f32, // sensitivitas orbit 0,3..2,0 (save)
+    cam_invert: bool, // balik Y orbit (save)
     sounds: Vec<Option<Sound>>,
     sprites: SpriteAtlas, // atlas pixel-data karakter/NPC (startup)
     tex: TexAtlas, // atlas tekstur tanah/bangunan Fase 2 (siap mesh 3D)
@@ -395,6 +409,10 @@ struct Frame {
     time: f32,
     s: f32,
     view_w: f32,
+    // aspect layar NYATA (w/h): FOV horizontal 3D/chunk
+    // cull/bintang/cam_on_screen; view_w HUD di-clamp
+    // min 640 di jendela sempit dan melebihkan FOV itu
+    aspect: f32,
     oy: f32,
     btns: [(f32, f32); 11],
     btn_r: [f32; 11],
@@ -402,6 +420,7 @@ struct Frame {
     joy_r: f32,
     labels: [&'static str; 11],
     top_btns: [(f32, f32, f32, f32); 2], // [Peta, Pengaturan]
+    compass: (f32, f32, f32, f32), // tombol kompas reset kamera
     held: [bool; 11],
     pressed: [bool; 11],
     joy: Vec2,
@@ -707,7 +726,14 @@ impl Game {
         let vel = vec2(0.0, 0.0);
         let trail: VecDeque<Vec2> = VecDeque::new();
         let follower_speed = 0.0f32;
-        let cam = hero_pos[0] - vec2(VIEW_W, VIEW_H) / 2.0;
+        // view_w nyata layar awal (rumus begin_frame):
+        // snap fokus pertama tidak memakai VIEW_W tetap
+        let last_view_w = {
+            let sc = (screen_height() / VIEW_H)
+                .min(screen_width() / 640.0);
+            if sc > 0.0 { screen_width() / sc } else { VIEW_W }
+        };
+        let cam = hero_pos[0] - vec2(last_view_w, VIEW_H) / 2.0;
         let joy_id: Option<u64> = None;
         let (joy_origin, joy_pos) = (vec2(0.0, 0.0), vec2(0.0, 0.0));
 
@@ -739,13 +765,11 @@ impl Game {
         let comp_dash_dir = vec2(0.0, 1.0);
         // layout kidal + ukuran tombol: ditimpa save bila ada
         let (mirror, btn_scale) = (false, 1.0f32); // ditimpa save di bawah
-        // karakter: lean/squash per hero + pegas squash; parry + counter; skill
-        let (lean, squash, squash_v) = ([0.0f32; 2], [0.0f32; 2], [0.0f32; 2]);
+        let (cam_sens, cam_invert) = (1.0f32, false);
+        // parry + counter; skill
         let follower_vel = vec2(0.0, 0.0);
-        // state animasi: blend jalan, pegas sway kain/rambut, cermin hadap
-        let (anim_speed, sway, sway_v) = ([0.0f32; 2], [0.0f32; 2], [0.0f32; 2]);
+        let anim_speed = [0.0f32; 2];
         let (hurt_t, hurt) = ([0.0f32; 2], [vec2(0.0, 0.0); 2]);
-        let face_x = [1.0f32, 1.0];
         let (parry_t, parry_cd, counter_t) = (0.0f32, 0.0f32, 0.0f32);
         let (parry_fx_t, counter_swing) = (0.0f32, false);
         // block semua kombinasi (tahan Parry) + combo pedang 3 hit;
@@ -768,7 +792,7 @@ impl Game {
         let bow_draw_t = 0.0f32; // tarikan tali panah (tahan Serang, lepas tembak)
         let (dash_t, dash_cd, dash_buf, dash_ghost_t) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
         let dash_dir = vec2(0.0, 1.0);
-        let dash_ghosts: Vec<(Vec2, usize, usize, f32, Vec2, f32)> = Vec::new();
+        let dash_ghosts: Vec<(Vec2, usize, Vec2, f32)> = Vec::new();
         let sounds = load_sfx().await;
         let sprites = SpriteAtlas::new();
         let tex = TexAtlas::new();
@@ -818,14 +842,16 @@ impl Game {
         let n_nodes = with_world(|w| w.nodes.len());
         let rep = vec![0i32; n_nodes + 1];
         let villagers = make_villagers(seed, &shops, &pois, clock, &rep);
-        let (mirror, btn_scale, perf_on) = match &saved {
-            Some(d) => (d.mirror, d.btn_scale, d.perf_on),
-            None => (mirror, btn_scale, false),
+        let (mirror, btn_scale, perf_on, cam_sens, cam_invert) =
+            match &saved {
+            Some(d) => (d.mirror, d.btn_scale, d.perf_on,
+                        d.cam_sens, d.cam_invert),
+            None => (mirror, btn_scale, false, cam_sens, cam_invert),
         };
-        Game { world: TileWorld { edits, seed, visited, interior: None, shops, stocks, restock_t, escort: None, resident: None, resident_up: None, door_grace: 0.0, villagers, pois, clock, rep, boat }, player: Player { hero_pos, hero_dir, hero_walk, leader, vel, trail, follower_speed, follower_vel, cam, joy_id, joy_origin, joy_pos, lean, squash, squash_v, anim_speed, sway, sway_v, face_x, hurt_t, hurt, jump_z: [0.0; 2], jump_v: [0.0; 2], jump_buf: 0.0 }, progress: Progress { state, weapon, hp, invuln, kills, level: 1, xp: 0, inti: 0, weapon_up: [0; 4], boss_cd: 0.0, ponggo_cd: 0.0, golem_kills: 0, ponggo_kills: 0, save_t: 0.0, fear_t: 0.0, saved, title_confirm: false, popups: Vec::new(), bahan, ikan, koin, fish_state, fish_t, bobber, talk_npc, talk_line, talk_text: Vec::new(), talk_name: String::new(), quest, quest_cds, loot_claimed: Vec::new(), talk_action: TalkAction::None, outfit_sel, outfit_owned, tool_owned: tool_owned_m, tool_equipped, title_seed: seed, keypad: None, splash_t: 0.0, splash_sting: 0 }, entities: Entities { world: World::new(), spawn_timer }, combat: Combat { cooldown, slash, slash_dur, atk_buf, banner, banner_timer, banner_prio, banner_queue, trauma, hit_stop, atk_gate, cue_cd, contact_cue_cd }, companion: Companion { comp_cd, cmd_cd, comp_atk, volley, volley_t, callout, callout_t, callout_cd, low_hp_warned, dash_t: comp_dash_t, dash_cd: comp_dash_cd, dash_dir: comp_dash_dir, dash_ghost_t: comp_dash_ghost_t, target_id: u64::MAX }, guard: Guard { parry_t, parry_cd, counter_t, parry_fx_t, counter_swing, block_armed, blocking, block_hit, prev_parry_held, block_held_t, block_recover, stamina, stamina_idle, guard_break_t, combo_step, swing_step, combo_t, skill_cd, sword_buff_t, sword_skill_cd, rage_t, rage_cd, spear_dash: false, spear_dash_dmg: 0, spear_dash_hit: Vec::new(), spear_dash_npc: Vec::new(), skill_buf, skill2_buf, skill_t, bow_draw_t, bow_fire_t: 0.0, bow_gap_t: 0.0, bow_gap_max: 1.0, bow_volley_seq: 0, mage_element: 0, mage_switch_cd: 0.0,
+        Game { world: TileWorld { edits, seed, visited, interior: None, shops, stocks, restock_t, escort: None, resident: None, resident_up: None, door_grace: 0.0, villagers, pois, clock, rep, boat }, player: Player { hero_pos, hero_dir, hero_walk, leader, vel, trail, follower_speed, follower_vel, cam, cam_yaw: 0.0, cam_pitch: CAM_PITCH_DEFAULT, cam_yaw_s: 0.0, cam_pitch_s: CAM_PITCH_DEFAULT, cam_dist_s: CAM_DIST, last_view_w, orbit_id: None, orbit_last: vec2(0.0, 0.0), orbit2_id: None, orbit2_last: vec2(0.0, 0.0), mouse_orbit: None, mouse_last: vec2(0.0, 0.0), mouse_dragging: false, joy_id, joy_origin, joy_pos, anim_speed, hurt_t, hurt, jump_z: [0.0; 2], jump_v: [0.0; 2], jump_buf: 0.0 }, progress: Progress { state, weapon, hp, invuln, kills, level: 1, xp: 0, inti: 0, weapon_up: [0; 4], boss_cd: 0.0, ponggo_cd: 0.0, golem_kills: 0, ponggo_kills: 0, save_t: 0.0, fear_t: 0.0, saved, title_confirm: false, popups: Vec::new(), bahan, ikan, koin, fish_state, fish_t, bobber, talk_npc, talk_line, talk_text: Vec::new(), talk_name: String::new(), quest, quest_cds, loot_claimed: Vec::new(), talk_action: TalkAction::None, outfit_sel, outfit_owned, tool_owned: tool_owned_m, tool_equipped, title_seed: seed, keypad: None, splash_t: 0.0, splash_sting: 0 }, entities: Entities { world: World::new(), spawn_timer }, combat: Combat { cooldown, slash, slash_dur, atk_buf, banner, banner_timer, banner_prio, banner_queue, trauma, hit_stop, atk_gate, cue_cd, contact_cue_cd }, companion: Companion { comp_cd, cmd_cd, comp_atk, volley, volley_t, callout, callout_t, callout_cd, low_hp_warned, dash_t: comp_dash_t, dash_cd: comp_dash_cd, dash_dir: comp_dash_dir, dash_ghost_t: comp_dash_ghost_t, target_id: u64::MAX }, guard: Guard { parry_t, parry_cd, counter_t, parry_fx_t, counter_swing, block_armed, blocking, block_hit, prev_parry_held, block_held_t, block_recover, stamina, stamina_idle, guard_break_t, combo_step, swing_step, combo_t, skill_cd, sword_buff_t, sword_skill_cd, rage_t, rage_cd, spear_dash: false, spear_dash_dmg: 0, spear_dash_hit: Vec::new(), spear_dash_npc: Vec::new(), skill_buf, skill2_buf, skill_t, bow_draw_t, bow_fire_t: 0.0, bow_gap_t: 0.0, bow_gap_max: 1.0, bow_volley_seq: 0, mage_element: 0, mage_switch_cd: 0.0,
             mage_heal_cd: 0.0, mage_skill_cd: [0.0; 5],
             rel_popup_cd: 0.0,
-            cahaya_heal_cd: 0.0, tanah_volley: 0, heal_buf: 0.0, dash_t, dash_cd, dash_buf, dash_dir, dash_ghost_t, dash_ghosts }, settings: Settings { mirror, btn_scale, sounds, sprites, tex, wrap_cache, hud_cache: None, chip_cache: None, panic_note, map_open: false, map_just_opened: false, map_confirm: None, map_confirm_tile: None, map_msg: String::new(), shop_open: false, shop_confirm: None, shop_msg: String::new(), social_open: None, social_msg: String::new(), social_lines: Vec::new(), minimap_tex: None, render3d: Render3d::new(),
+            cahaya_heal_cd: 0.0, tanah_volley: 0, heal_buf: 0.0, dash_t, dash_cd, dash_buf, dash_dir, dash_ghost_t, dash_ghosts }, settings: Settings { mirror, btn_scale, cam_sens, cam_invert, sounds, sprites, tex, wrap_cache, hud_cache: None, chip_cache: None, panic_note, map_open: false, map_just_opened: false, map_confirm: None, map_confirm_tile: None, map_msg: String::new(), shop_open: false, shop_confirm: None, shop_msg: String::new(), social_open: None, social_msg: String::new(), social_lines: Vec::new(), minimap_tex: None, render3d: Render3d::new(),
             perf_on, perf_ms: 16.7, perf_t: 0.0,
             perf_samples: VecDeque::new(),
             vol, muted, sound_open: false, settings_open: false,
@@ -871,8 +897,12 @@ impl Game {
                    vol * self.bus_level(sfx_bus(i)), rel);
     }
     fn play_voice(&self, kind: usize, variant: usize, vol: f32, rel: Vec2) {
+                // pan dari kanan kamera orbit (rel.dot(
+                // cam_right2(cam_yaw_s))), bukan timur dunia:
+                // menatap selatan membalik kiri/kanan suara
                 play_voice(&self.settings.sounds, kind, variant,
-                   vol * self.bus_level(BUS_VOICE), rel);
+                   vol * self.bus_level(BUS_VOICE),
+                   cam_rel(rel, self.player.cam_yaw_s));
     }
     // generasi suara tertunda: 1 per frame sesudah judul
     // tampil, startup tidak menunggu 36 suara warga + 4 lapisan.
@@ -1012,6 +1042,46 @@ impl Game {
         self.settings.thunder_t = 0.0;
     }
 
+    // reset pandangan: target yaw ke utara lewat busur
+    // terpendek + pitch bawaan, terhalus (bukan snap) supaya
+    // tidak pusing; kompas HUD + tombol Home memanggil ini
+    fn reset_camera(&mut self) {
+        self.player.cam_yaw = self.player.cam_yaw_s
+            + cam_wrap_yaw(-self.player.cam_yaw_s);
+        self.player.cam_pitch = CAM_PITCH_DEFAULT;
+    }
+    // lompatan posisi (teleport/respawn/masuk-keluar/lantai):
+    // yaw/pitch dipertahankan, jarak spring-arm di-snap ke
+    // jarak penuh konteks baru supaya tidak ada slingshot
+    // zoom; pull-in mengoreksi lagi frame berikutnya
+    // snap fokus kamera ke posisi: lebar nyata frame
+    // terakhir (last_view_w), bukan VIEW_W tetap -- hasil
+    // persis target_cam update (termasuk clamp batas dunia
+    // di luar ruangan), tanpa geser menyusul sesudah
+    // teleport/load/respawn/keluar pintu di tepi dunia
+    fn snap_cam_focus(&mut self, pos: Vec2) {
+        let mut cam = pos
+            - vec2(self.player.last_view_w, VIEW_H) / 2.0;
+        if self.world.interior.is_none() {
+            cam.x = cam.x.clamp(-WORLD_HALF as f32 * T,
+                WORLD_HALF as f32 * T - self.player.last_view_w);
+            cam.y = cam.y.clamp(-WORLD_HALF as f32 * T,
+                WORLD_HALF as f32 * T - VIEW_H);
+        }
+        self.player.cam = cam;
+    }
+    fn snap_camera_dist(&mut self) {
+        self.player.cam_dist_s = if self.world.interior.is_some() {
+            CAM_INT_DIST } else { CAM_DIST };
+        // elevasi fokus ikut snap: teleport ke elevasi beda
+        // tidak menyeret cam_y lama melintasi lereng (frame
+        // berikut draw_world mengisi dari tanah tujuan)
+        self.settings.render3d.cam_y = f32::NAN;
+        self.player.orbit_id = None;
+        self.player.orbit2_id = None;
+        self.player.mouse_orbit = None;
+        self.player.mouse_dragging = false;
+    }
     // mulai grinding dari seed pilihan judul: progres segar Lv1
     // langsung main (tanpa cerita); autosave menimpa save lama
     // hanya sesudah konfirmasi di judul bila save ada
@@ -1068,7 +1138,13 @@ impl Game {
         self.player.vel = vec2(0.0, 0.0);
         self.player.follower_vel = vec2(0.0, 0.0);
         self.player.trail.clear();
-        self.player.cam = self.player.hero_pos[0] - vec2(VIEW_W, VIEW_H) / 2.0;
+        self.snap_cam_focus(self.player.hero_pos[0]);
+        // run baru/Lanjut: kamera mulai utara pitch bawaan
+        self.player.cam_yaw = 0.0;
+        self.player.cam_yaw_s = 0.0;
+        self.player.cam_pitch = CAM_PITCH_DEFAULT;
+        self.player.cam_pitch_s = CAM_PITCH_DEFAULT;
+        self.snap_camera_dist();
         self.snap_weather(); // spawn kampus, jam awal
         self.progress.weapon = 0;
         self.guard.mage_element = 0; // run baru: Api
@@ -1148,6 +1224,8 @@ impl Game {
                 .map(|v| (v.greet_day, v.help_day)).collect(),
             mirror: self.settings.mirror,
             btn_scale: self.settings.btn_scale,
+            cam_sens: self.settings.cam_sens,
+            cam_invert: self.settings.cam_invert,
             vol: self.settings.vol, muted: self.settings.muted,
             perf_on: self.settings.perf_on,
         }
@@ -1227,6 +1305,8 @@ impl Game {
         }
         self.settings.mirror = d.mirror;
         self.settings.btn_scale = d.btn_scale;
+        self.settings.cam_sens = d.cam_sens;
+        self.settings.cam_invert = d.cam_invert;
         self.settings.vol = d.vol;
         self.settings.muted = d.muted;
         self.settings.perf_on = d.perf_on;
@@ -1240,7 +1320,7 @@ impl Game {
         let mate = leader_pos - vec2(42.0, 0.0);
         self.player.hero_pos[1 - d.leader] =
             if blocked(mate) { leader_pos } else { mate };
-        self.player.cam = leader_pos - vec2(VIEW_W, VIEW_H) / 2.0;
+        self.snap_cam_focus(leader_pos);
         // perahu: posisi tersimpan hanya bila masih di air
         let bp = vec2(d.boat.0, d.boat.1);
         let boat_water = is_water((bp.x / T).floor() as i32,
@@ -1263,7 +1343,7 @@ impl Game {
             if self.world.boat.aboard {
                 self.player.hero_pos[d.leader] = bp;
                 self.player.hero_pos[1 - d.leader] = bp;
-                self.player.cam = bp - vec2(VIEW_W, VIEW_H) / 2.0;
+                self.snap_cam_focus(bp);
             }
         }
         // cuaca di-snap dari biome posisi tersimpan (bukan desa):
@@ -1331,6 +1411,23 @@ impl Game {
         self.world.resident = resident;
         set_interior(Some(interior.clone()));
         self.world.interior = Some(interior);
+        // masuk: yaw/pitch di-clamp ke batas interior (keluar
+        // mempertahankan yaw hasil clamp), jarak snap interior
+        let (iy, ip, _) = cam_effective(self.player.cam_yaw_s,
+                                        self.player.cam_pitch_s,
+                                        true);
+        self.player.cam_yaw = iy;
+        self.player.cam_yaw_s = iy;
+        self.player.cam_pitch = ip;
+        self.player.cam_pitch_s = ip;
+        // fokus snap ke tengah ruangan (target_cam interior)
+        // dengan view_w nyata, bukan meluncur dari fokus luar
+        if let Some(i) = &self.world.interior {
+            let center = vec2(i.w as f32 * T / 2.0,
+                              i.h as f32 * T / 2.0);
+            self.snap_cam_focus(center);
+        }
+        self.snap_camera_dist();
     }
 
     fn exit_building(&mut self) {
@@ -1371,7 +1468,8 @@ impl Game {
         self.player.vel = vec2(0.0, 0.0);
         self.player.follower_vel = vec2(0.0, 0.0);
         self.player.trail.clear();
-        self.player.cam = out - vec2(VIEW_W, VIEW_H) / 2.0;
+        self.snap_cam_focus(out);
+        self.snap_camera_dist(); // yaw dipertahankan, zoom snap
         self.combat.atk_gate = true;
         // quest escort dari rumah ini: penghuni keluar mengikuti;
         // timeout mulai sekarang, quest tetap aktif bila ia pulang
@@ -1441,6 +1539,12 @@ impl Game {
         self.player.vel = vec2(0.0, 0.0);
         self.player.follower_vel = vec2(0.0, 0.0);
         self.player.trail.clear();
+        if let Some(i) = &self.world.interior {
+            let center = vec2(i.w as f32 * T / 2.0,
+                              i.h as f32 * T / 2.0);
+            self.snap_cam_focus(center);
+        }
+        self.snap_camera_dist(); // ganti lantai: yaw tetap
         self.play_sfx(SND_BLIP, 0.7);
         self.show_banner(if floor == 1 && kind == TK_LANDMARK {
             "Lantai dua masjid: balkon, ruang baca, ruang selatan. Tangga untuk turun.".into()
@@ -1489,7 +1593,8 @@ impl Game {
         self.player.vel = vec2(0.0, 0.0);
         self.player.follower_vel = vec2(0.0, 0.0);
         self.player.trail.clear();
-        self.player.cam = pos - vec2(VIEW_W, VIEW_H) / 2.0;
+        self.snap_cam_focus(pos);
+        self.snap_camera_dist(); // fast travel: yaw tetap
         self.snap_weather(); // cuaca biome tujuan, bukan asal
         self.entities.world.clear_projs();
         self.entities.world.clear_fx(); // FX asal tidak ikut teleport
@@ -1753,9 +1858,23 @@ impl Game {
             draw_line(p.x, p.y - 7.0 * fr.s, p.x, p.y + 7.0 * fr.s,
                 3.0 * fr.s, Color::new(1.0, 0.45, 0.35, 1.0));
         }
+        // peta selalu utara-di-atas; label U + baji arah kamera
+        draw_text("U", mx + size / 2.0 - 6.0 * fr.s,
+                  my + 20.0 * fr.s, 18.0 * fr.s,
+                  Color::new(1.0, 0.92, 0.55, 1.0));
         // pemain: titik putih berdenyut + cincin
         let pp = to_map(self.player.hero_pos[self.player.leader].x / T,
                         self.player.hero_pos[self.player.leader].y / T);
+        {
+            // baji pandangan kamera (utara peta = -y layar)
+            let fwd = cam_forward2(self.player.cam_yaw_s);
+            let side = vec2(-fwd.y, fwd.x);
+            let tip = pp + fwd * 30.0 * fr.s;
+            draw_triangle(tip,
+                pp + side * 11.0 * fr.s - fwd * 4.0 * fr.s,
+                pp - side * 11.0 * fr.s - fwd * 4.0 * fr.s,
+                Color::new(1.0, 0.92, 0.55, 0.55));
+        }
         let pulse = 7.0 + (fr.time * 5.0).sin() * 2.0;
         draw_circle(pp.x, pp.y, 6.0 * fr.s, WHITE);
         draw_circle_lines(pp.x, pp.y, pulse * fr.s, 3.0 * fr.s,
@@ -2836,6 +2955,7 @@ impl Game {
             // Tombol, Suara, info grinding
             if !self.settings.settings_open {
                 self.cancel_bow_draw();
+                self.settings.menu_sel = 0;
             }
             else {
                 self.combat.atk_gate = true;
@@ -3087,20 +3207,20 @@ impl Game {
             return;
         }
         if self.settings.settings_open && self.progress.state == State::Play {
-            // panel Pengaturan = pause lembut: Kidal/FPS/Tombol/
-            // Suara + info grinding (revisi user), tanpa bocor input
+            // panel Pengaturan = pause lembut: Kidal/Tombol/FPS/
+            // kamera/Suara/simpan/hapus + grinding, tanpa bocor
             let lay = settings_layout(fr.view_w, fr.s, fr.oy);
             let mut close = is_key_pressed(KeyCode::Escape);
             if is_key_pressed(KeyCode::Up) {
-                self.settings.menu_sel = (self.settings.menu_sel + 5) % 6;
+                self.settings.menu_sel = (self.settings.menu_sel + 7) % 8;
             }
             if is_key_pressed(KeyCode::Down) {
-                self.settings.menu_sel = (self.settings.menu_sel + 1) % 6;
+                self.settings.menu_sel = (self.settings.menu_sel + 1) % 8;
             }
             // Enter/Space = ketuk baris terpilih (satu jalur aksi)
             let mut taps: Vec<Vec2> = fr.taps.iter().take(1).copied().collect();
             if enter_pressed() || is_key_pressed(KeyCode::Space) {
-                let r = lay.rows[self.settings.menu_sel % 6];
+                let r = lay.rows[self.settings.menu_sel % 8];
                 taps = vec![vec2(r.0 + r.2 / 2.0, r.1 + r.3 / 2.0)];
             }
             for &tap in taps.iter() {
@@ -3127,19 +3247,35 @@ impl Game {
                     self.play_sfx(SND_BLIP, 0.6);
                 }
                 else if rect_hit(lay.rows[3], tap) {
+                    // sensitivitas orbit siklus Rendah/Sedang/
+                    // Tinggi, langsung autosave (janji panel)
+                    self.settings.cam_sens =
+                        if self.settings.cam_sens < 0.8 { 1.0 }
+                        else if self.settings.cam_sens > 1.2 { 0.6 }
+                        else { 1.4 };
+                    self.autosave();
+                    self.play_sfx(SND_BLIP, 0.6);
+                }
+                else if rect_hit(lay.rows[4], tap) {
+                    self.settings.cam_invert =
+                        !self.settings.cam_invert;
+                    self.autosave();
+                    self.play_sfx(SND_BLIP, 0.6);
+                }
+                else if rect_hit(lay.rows[5], tap) {
                     self.settings.settings_open = false;
                     self.settings.sound_open = true;
                     self.settings.sound_sel = 0;
                     self.player.joy_id = None;
                 }
-                else if rect_hit(lay.rows[4], tap) {
+                else if rect_hit(lay.rows[6], tap) {
                     // simpan sekarang (di luar autosave 15 dtk)
                     self.settings.delete_confirm = false;
                     if self.autosave() {
                         self.show_banner("Progres tersimpan.".into(), 2.0, BANNER_NORMAL);
                         self.play_sfx(SND_COIN, 0.7);
                     } // gagal: banner gagal dari autosave tetap
-                } else if rect_hit(lay.rows[5], tap) {
+                } else if rect_hit(lay.rows[7], tap) {
                     if self.settings.delete_confirm {
                         // hapus save + cadangan; progres sesi jalan
                         // terus, autosave berikutnya menulis baru
@@ -3422,6 +3558,8 @@ impl Game {
         let time = get_time() as f32;
         let s = (screen_height() / VIEW_H).min(screen_width() / 640.0);
         let view_w = screen_width() / s;
+        let aspect = screen_width() / screen_height().max(1.0);
+        self.player.last_view_w = view_w;
         let oy = (screen_height() - VIEW_H * s) / 2.0;
 
         // kontrol sentuh multi-touch: joystick analog kiri + tombol kanan,
@@ -3611,25 +3749,127 @@ impl Game {
         // panel Pengaturan (revisi user)
         let top_btns = top_corner_layout(view_w, s, oy,
                                          self.settings.mirror);
+        let compass = compass_layout(view_w, s, oy,
+                                     self.settings.mirror);
+        // orbit hanya saat Play tanpa panel/dialog/judul
+        let orbit_ok = self.progress.state == State::Play
+            && !self.settings.map_open && !self.settings.shop_open
+            && !self.settings.sound_open
+            && !self.settings.settings_open
+            && !self.settings.bag_open && !self.settings.help_open
+            && self.settings.social_open.is_none();
+        if !orbit_ok {
+            self.player.orbit_id = None;
+            self.player.orbit2_id = None;
+            self.player.mouse_orbit = None;
+            self.player.mouse_dragging = false;
+        }
+        // Home: reset kamera ke utara (tidak ada konflik tombol
+        // lain; panel/dialog tidak menerima reset)
+        if orbit_ok && is_key_pressed(KeyCode::Home) {
+            self.reset_camera();
+        }
         let top_at = |p: Vec2| -> Option<usize> {
             (0..2).find(|&i| self.progress.state == State::Play
                 && !self.settings.map_open && !self.settings.shop_open
                 && !self.settings.sound_open
                 && !self.settings.settings_open
-                && !self.settings.bag_open
+                && !self.settings.bag_open && !self.settings.help_open
                 && self.settings.social_open.is_none()
                 && rect_hit(top_btns[i], p))
         };
         let in_btn = |i: usize, p: Vec2| (p - vec2(btns[i].0, btns[i].1)).length() < btn_r[i] * s * 1.15;
+        // tombol yang benar-benar tampil (konteks kosong + Heal
+        // non-mage disembunyikan: area itu dunia kosong)
+        let in_visible_btn = |p: Vec2| (0..11).any(|i|
+            !(i == 1 && labels[1].is_empty())
+            && !(i == 10 && self.progress.weapon != 3)
+            && in_btn(i, p));
+        // area dunia kosong untuk mulai seret orbit: bukan
+        // joystick/tombol/pojok/kompas/HUD atas (panel HP, chip
+        // jam/quest, bilah petunjuk bawah desktop)
+        let mirror = self.settings.mirror;
+        let orbit_zone = |p: Vec2| -> bool {
+            // tombol sentuh/joystick tidak digambar di desktop:
+            // area itu dunia kosong untuk seret mouse
+            if !orbit_ok || top_at(p).is_some()
+                || rect_hit(compass, p)
+                || (!DESKTOP && in_visible_btn(p)) {
+                return false;
+            }
+            if p.y < oy + 58.0 * s { return false; }
+            // panel HP maks 460 + margin 28 = 488 dari tepi
+            // sisi HP (hud_panel_layout): seret di panel
+            // selebar apa pun bukan orbit, kedua cermin
+            let hp_side = if mirror {
+                p.x > view_w * s - 488.0 * s
+            } else { p.x < 488.0 * s };
+            if hp_side && p.y < oy + 114.0 * s { return false; }
+            let chip_side = if mirror {
+                p.x < 372.0 * s
+            } else { p.x > view_w * s - 372.0 * s };
+            if chip_side && p.y < oy + 150.0 * s { return false; }
+            if !DESKTOP && (p - joy_home).length() < joy_r * 1.2 {
+                return false;
+            }
+            if DESKTOP && p.y > oy + VIEW_H * s - 58.0 * s {
+                return false;
+            }
+            true
+        };
         let (mut held, mut pressed) = ([false; 11], [false; 11]);
         let mut tap = false;
         let mut tap_pos: Option<Vec2> = None;
         let mut taps: Vec<Vec2> = Vec::new();
         let mut top_tap: Option<usize> = None;
+        let mut compass_tap = false;
         if is_mouse_button_pressed(MouseButton::Left) {
-            tap_pos = Some(vec2(mouse_position().0, mouse_position().1));
-            taps.push(vec2(mouse_position().0, mouse_position().1));
-            top_tap = top_at(vec2(mouse_position().0, mouse_position().1));
+            let mp = vec2(mouse_position().0, mouse_position().1);
+            tap_pos = Some(mp);
+            taps.push(mp);
+            top_tap = top_at(mp);
+            if orbit_ok && rect_hit(compass, mp) {
+                compass_tap = true;
+            } else if DESKTOP && orbit_zone(mp) {
+                // mouse-orbit DESKTOP saja: di Android sentuhan
+                // disimulasikan jadi mouse, seret yang sama
+                // sudah ditangani touch orbit di bawah --
+                // tanpa gate ini yaw/pitch berputar dua kali
+                // calon seret mouse: rotasi baru sesudah ambang
+                // 6 unit, klik menu/dunia biasa tidak berubah
+                self.player.mouse_orbit = Some(mp);
+                self.player.mouse_last = mp;
+                self.player.mouse_dragging = false;
+            }
+        }
+        if DESKTOP && self.player.mouse_orbit.is_some() {
+            if !is_mouse_button_down(MouseButton::Left) {
+                self.player.mouse_orbit = None;
+                self.player.mouse_dragging = false;
+            } else {
+                let mp = vec2(mouse_position().0,
+                              mouse_position().1);
+                let start = self.player.mouse_orbit.unwrap();
+                if !self.player.mouse_dragging
+                    && (mp - start).length() > 6.0 * s {
+                    self.player.mouse_dragging = true;
+                    // ambang terlewati: titik acuan = posisi
+                    // sekarang, bukan start -- delta frame ini
+                    // nol, kamera tidak melompat sejauh ambang
+                    self.player.mouse_last = mp;
+                }
+                if self.player.mouse_dragging {
+                    let d = (mp - self.player.mouse_last) / s;
+                    let (y, pi) = cam_drag(self.player.cam_yaw,
+                        self.player.cam_pitch, d,
+                        self.settings.cam_sens,
+                        self.settings.cam_invert,
+                        self.world.interior.is_some());
+                    self.player.cam_yaw = y;
+                    self.player.cam_pitch = pi;
+                    self.player.mouse_last = mp;
+                }
+            }
         }
         for t in touches() {
             let p = t.position;
@@ -3642,6 +3882,9 @@ impl Game {
                 // walau jari lain mengetuk di atasnya di frame sama
                 if tap_pos.map_or(true, |q| p.y > q.y) { tap_pos = Some(p); }
                 if let Some(i) = top_at(p) { top_tap = Some(i); }
+                if orbit_ok && rect_hit(compass, p) {
+                    compass_tap = true;
+                }
                 let joy_zone = if self.settings.mirror {
                     p.x > view_w * s * 0.55
                 } else {
@@ -3653,7 +3896,7 @@ impl Game {
                     && !self.settings.map_open && !self.settings.shop_open
                     && !self.settings.sound_open
                     && !self.settings.settings_open
-                    && !self.settings.bag_open
+                    && !self.settings.bag_open && !self.settings.help_open
                     && self.settings.social_open.is_none()
                     && top_at(p).is_none()
                     && joy_zone && p.y > oy + VIEW_H * s * 0.28
@@ -3664,9 +3907,57 @@ impl Game {
                     self.player.joy_origin = p;
                     self.player.joy_pos = p;
                 }
+                // jari kedua/ketiga di dunia kosong = seret
+                // kamera, bersamaan joystick + tombol aksi;
+                // jari orbit kedua disimpan sebagai cadangan
+                // dan dipromosikan saat jari pertama lepas
+                // (dulu kamera mati sampai jari diangkat ulang)
+                if Some(t.id) != self.player.joy_id
+                    && orbit_zone(p) {
+                    if self.player.orbit_id.is_none() {
+                        self.player.orbit_id = Some(t.id);
+                        self.player.orbit_last = p;
+                    } else if self.player.orbit2_id.is_none()
+                        && Some(t.id) != self.player.orbit_id {
+                        self.player.orbit2_id = Some(t.id);
+                        self.player.orbit2_last = p;
+                    }
+                }
             }
             if Some(t.id) == self.player.joy_id {
                 if ended { self.player.joy_id = None; } else { self.player.joy_pos = p; }
+            } else if Some(t.id) == self.player.orbit2_id {
+                // cadangan: catat posisi terakhir saja, promosi
+                // memakai posisi ini supaya yaw tidak melompat
+                if ended {
+                    self.player.orbit2_id = None;
+                } else {
+                    self.player.orbit2_last = p;
+                }
+            } else if Some(t.id) == self.player.orbit_id {
+                if ended {
+                    let (active, spare) = orbit_release(
+                        self.player.orbit_id
+                            .map(|id| (id, self.player.orbit_last)),
+                        self.player.orbit2_id
+                            .map(|id| (id, self.player.orbit2_last)),
+                        t.id);
+                    self.player.orbit_id = active.map(|a| a.0);
+                    if let Some(a) = active {
+                        self.player.orbit_last = a.1;
+                    }
+                    self.player.orbit2_id = spare.map(|a| a.0);
+                } else if t.phase != TouchPhase::Started {
+                    let d = (p - self.player.orbit_last) / s;
+                    let (y, pi) = cam_drag(self.player.cam_yaw,
+                        self.player.cam_pitch, d,
+                        self.settings.cam_sens,
+                        self.settings.cam_invert,
+                        self.world.interior.is_some());
+                    self.player.cam_yaw = y;
+                    self.player.cam_pitch = pi;
+                    self.player.orbit_last = p;
+                }
             } else {
                 for i in 0..11 {
                     // Heal hanya mage; skill kedua semua senjata
@@ -3771,8 +4062,8 @@ impl Game {
             sword_timer_step(self.guard.rel_popup_cd, dt);
         self.guard.dash_cd = (self.guard.dash_cd - dt).max(0.0);
         self.guard.dash_buf = (self.guard.dash_buf - dt).max(0.0);
-        for g in self.guard.dash_ghosts.iter_mut() { g.5 += raw_dt; }
-        self.guard.dash_ghosts.retain(|g| g.5 < 0.24);
+        for g in self.guard.dash_ghosts.iter_mut() { g.3 += raw_dt; }
+        self.guard.dash_ghosts.retain(|g| g.3 < 0.24);
         // cincin membeku di overlay seperti partikel (fr.dt=0),
         // tapi tetap waktu nyata saat hit-stop (ring_dt)
         ring_system(&mut self.entities.world,
@@ -3793,15 +4084,32 @@ impl Game {
             }
             Some(_) => { // Pengaturan: Kidal/FPS/Tombol/Suara/grinding
                 self.settings.settings_open = true;
+                self.settings.menu_sel = 0;
                 self.settings.delete_confirm = false;
                 self.player.joy_id = None;
             }
             None => {}
         }
 
+        if compass_tap {
+            self.reset_camera();
+            self.play_sfx(SND_BLIP, 0.6);
+        }
+        // yaw/pitch terhalus bebas frame-rate (rate 16: responsif
+        // tanpa jitter); jalan juga saat dialog supaya reset
+        // sebelum dialog selesai, berhenti di judul/splash
+        if self.progress.state == State::Play
+            || self.progress.state == State::Talk {
+            self.player.cam_yaw_s = cam_smooth_yaw(
+                self.player.cam_yaw_s, self.player.cam_yaw,
+                raw_dt, 16.0);
+            self.player.cam_pitch_s = cam_smooth(
+                self.player.cam_pitch_s, self.player.cam_pitch,
+                raw_dt, 16.0);
+        }
         self.world.door_grace = (self.world.door_grace - dt).max(0.0);
-        Frame { dt, raw_dt, time, s, view_w, oy, btns, btn_r, joy_home,
-            joy_r, labels, top_btns, held, pressed, joy,
+        Frame { dt, raw_dt, time, s, view_w, aspect, oy, btns, btn_r, joy_home,
+            joy_r, labels, top_btns, compass, held, pressed, joy,
             advance, tap_pos, taps, near_door, parry_edge, near_npc,
             near_villager, near_resident, near_upper, near_stair,
             near_wardrobe,
@@ -5189,7 +5497,6 @@ impl Game {
                 self.guard.block_armed = true;
                 self.guard.block_held_t = 0.0;
                 self.guard.block_hit = false;
-                self.player.squash_v[self.player.leader] -= 1.8; // badan merendah siap menangkis
                 self.play_sfx(SND_SWING, 0.45);
             }
             let blocking_now = !aboard && self.guard.dash_t <= 0.0
@@ -5224,6 +5531,14 @@ impl Game {
             if is_key_down(KeyCode::Up) || is_key_down(KeyCode::W) { input.y = -1.0; }
             if is_key_down(KeyCode::Down) || is_key_down(KeyCode::S) { input.y = 1.0; }
             if input.length() > 1.0 { input = input.normalize(); }
+            // gerak relatif kamera orbit: atas joystick/W selalu
+            // menjauhi kamera, kanan selalu kanan layar. Dash,
+            // block-turn, dan kemudi perahu membaca input dunia
+            // ini; auto-aim tetap ruang dunia apa adanya.
+            let cam_yaw_eff = cam_effective(self.player.cam_yaw_s,
+                self.player.cam_pitch_s,
+                self.world.interior.is_some()).0;
+            let input = cam_move_input(input, cam_yaw_eff);
             // dash/dodge: buffer singkat, arah joystick atau hadap;
             // membatalkan recovery serangan/skill, tidak bisa saat block
             // ditahan atau guard break stagger. Cooldown saja, tanpa stamina.
@@ -5253,11 +5568,8 @@ impl Game {
                 self.progress.fish_state = FishState::Idle;
                 self.player.hero_dir[self.player.leader] = self.guard.dash_dir;
                 self.player.vel = self.guard.dash_dir * dash_speed(DASH_TIME);
-                self.player.squash_v[self.player.leader] += 2.4;
-                self.player.sway_v[self.player.leader] -= self.guard.dash_dir.x * 10.0;
                 let hp0 = self.player.hero_pos[self.player.leader];
                 self.guard.dash_ghosts.push((hp0, self.player.leader,
-                    self.progress.weapon, self.player.face_x[self.player.leader],
                     self.guard.dash_dir, 0.0));
                 dash_dust(&mut self.entities.world, hp0, self.guard.dash_dir,
                     Color::new(0.88, 0.84, 0.74, 0.75));
@@ -5281,7 +5593,6 @@ impl Game {
                 self.player.jump_buf = 0.0;
                 self.player.jump_v[ld0] = JUMP_V;
                 self.player.jump_z[ld0] = 0.01;
-                self.player.squash_v[ld0] += 3.0;
                 self.play_sfx(SND_DASH, 0.35);
                 let f0 = 1 - ld0;
                 if self.player.jump_z[f0] <= 0.0 {
@@ -5314,7 +5625,6 @@ impl Game {
                             }
                         }
                     }
-                    self.player.squash_v[f] -= 3.4;
                     // bunyi mendarat ikut permukaan titik darat
                     // akhir (sesudah geser bebas), bukan rumput
                     // selalu: batu/sawah/air/jalan/interior kayu
@@ -5380,31 +5690,12 @@ impl Game {
             } else if self.player.vel.length() > 12.0 {
                 self.player.hero_dir[self.player.leader] = turn_toward(self.player.hero_dir[self.player.leader], self.player.vel.normalize(), fr.dt);
             }
-            // self.player.lean ke arah gerak + ekstra saat belok; self.player.squash pegas ke target
-            // regang lari, impuls dari serangan/parry/kena pukul
-            let lean_target = (self.player.vel.x / SPRINT_SPEED).clamp(-1.0, 1.0) * 5.5
-                + ((scaled.x * MOVE_SPEED - self.player.vel.x) / SPRINT_SPEED).clamp(-1.0, 1.0) * 2.5;
-            self.player.lean[self.player.leader] += (lean_target - self.player.lean[self.player.leader]) * (1.0 - (-fr.dt * 10.0).exp());
-            let squash_target = if self.guard.dash_t > 0.0 { 0.17 }
-                else { (self.player.vel.length() / SPRINT_SPEED).clamp(0.0, 1.0) * 0.07 };
-            self.player.squash_v[self.player.leader] += ((squash_target - self.player.squash[self.player.leader]) * 180.0
-                - self.player.squash_v[self.player.leader] * 14.0) * fr.dt;
-            self.player.squash[self.player.leader] = (self.player.squash[self.player.leader] + self.player.squash_v[self.player.leader] * fr.dt).clamp(-0.22, 0.22);
-            // state animasi pemimpin: blend amplitudo jalan, pegas sway
-            // kain/rambut tertinggal kecepatan, cermin hadap terhaluskan
+            // state animasi pemimpin: blend amplitudo jalan
+            // (lean/sway/squash/face_x lama mati: renderer
+            // voxel tidak pernah membacanya, dihapus)
             let ld = self.player.leader;
             self.player.anim_speed[ld] = anim_blend(self.player.anim_speed[ld],
                 (self.player.vel.length() / SPRINT_SPEED).clamp(0.0, 1.0).sqrt(), fr.dt);
-            let sway_target = if self.guard.dash_t > 0.0 { -self.guard.dash_dir.x * 8.0 }
-                else { (-self.player.vel.x / SPRINT_SPEED).clamp(-1.0, 1.0) * 6.0 };
-            let (sw, swv) = sway_step(self.player.sway[ld], self.player.sway_v[ld],
-                sway_target, fr.dt);
-            self.player.sway[ld] = sw; self.player.sway_v[ld] = swv;
-            let face_target = if self.player.hero_dir[ld].x < -0.2 { -1.0 }
-                else if self.player.hero_dir[ld].x > 0.2 { 1.0 }
-                else { self.player.face_x[ld] };
-            self.player.face_x[ld] += (face_target - self.player.face_x[ld])
-                * (1.0 - (-fr.dt * 16.0).exp());
             // gerak per sumbu supaya bisa meluncur di dinding; dash memakai
             // substep yang sama (musuh ditembus saat i-frame, dunia tidak)
             if aboard {
@@ -5496,9 +5787,8 @@ impl Game {
                 if self.guard.dash_ghost_t <= 0.0 {
                     self.guard.dash_ghost_t = 0.032;
                     self.guard.dash_ghosts.push((
-                        self.player.hero_pos[self.player.leader], self.player.leader,
-                        self.progress.weapon, self.player.face_x[self.player.leader],
-                        self.guard.dash_dir, 0.0));
+                        self.player.hero_pos[self.player.leader],
+                        self.player.leader, self.guard.dash_dir, 0.0));
                     if self.guard.dash_ghosts.len() > 16 { // cukup untuk dash pemain+pendamping bersamaan
                         self.guard.dash_ghosts.remove(0);
                     }
@@ -5721,11 +6011,9 @@ impl Game {
                     self.companion.dash_cd = COMP_DASH_COOLDOWN;
                     self.companion.dash_ghost_t = 0.0;
                     self.player.hero_dir[follower] = dir;
-                    self.player.squash_v[follower] += 2.4;
-                    self.player.sway_v[follower] -= dir.x * 10.0;
-                    self.guard.dash_ghosts.push((self.player.hero_pos[follower],
-                        follower, if follower == 0 { 2 } else { 3 },
-                        self.player.face_x[follower], dir, 0.0));
+                    self.guard.dash_ghosts.push((
+                        self.player.hero_pos[follower], follower,
+                        dir, 0.0));
                     // debu dash pendamping: bahasa sama dengan pemain,
                     // ditint halus biru Muse / merah muda Hana
                     dash_dust(&mut self.entities.world,
@@ -5760,8 +6048,6 @@ impl Game {
                         self.companion.dash_ghost_t = 0.032;
                         self.guard.dash_ghosts.push((
                             self.player.hero_pos[follower], follower,
-                            if follower == 0 { 2 } else { 3 },
-                            self.player.face_x[follower],
                             self.companion.dash_dir, 0.0));
                         if self.guard.dash_ghosts.len() > 16 {
                             self.guard.dash_ghosts.remove(0);
@@ -5802,19 +6088,6 @@ impl Game {
                 self.player.follower_speed = (moved / fr.dt.max(0.001) / SPRINT_SPEED).clamp(0.0, 1.0);
                 self.player.anim_speed[follower] = anim_blend(
                     self.player.anim_speed[follower], self.player.follower_speed.sqrt(), fr.dt);
-                let sway_target_f = if comp_dashing {
-                    -self.companion.dash_dir.x * 8.0
-                } else {
-                    (-self.player.follower_vel.x / SPRINT_SPEED).clamp(-1.0, 1.0) * 6.0
-                };
-                let (swf, swvf) = sway_step(self.player.sway[follower],
-                    self.player.sway_v[follower], sway_target_f, fr.dt);
-                self.player.sway[follower] = swf; self.player.sway_v[follower] = swvf;
-                let face_target_f = if self.player.hero_dir[follower].x < -0.2 { -1.0 }
-                    else if self.player.hero_dir[follower].x > 0.2 { 1.0 }
-                    else { self.player.face_x[follower] };
-                self.player.face_x[follower] += (face_target_f - self.player.face_x[follower])
-                    * (1.0 - (-fr.dt * 16.0).exp());
                 // fase jalan hanya maju kalau benar-benar bergerak
                 // (tidak jalan di tempat saat terhalang); wrap TAU supaya
                 // presisi sin f32 awet di sesi sangat panjang
@@ -5833,15 +6106,6 @@ impl Game {
                     self.player.hero_dir[follower] = turn_toward(self.player.hero_dir[follower],
                         self.player.follower_vel.normalize(), fr.dt);
                 }
-                let lean_target = (self.player.follower_vel.x / SPRINT_SPEED).clamp(-1.0, 1.0) * 5.5;
-                self.player.lean[follower] += (lean_target - self.player.lean[follower])
-                    * (1.0 - (-fr.dt * 10.0).exp());
-                let squash_target = if comp_dashing { 0.17 }
-                    else { self.player.follower_speed * 0.07 };
-                self.player.squash_v[follower] += ((squash_target - self.player.squash[follower]) * 180.0
-                    - self.player.squash_v[follower] * 14.0) * fr.dt;
-                self.player.squash[follower] = (self.player.squash[follower] + self.player.squash_v[follower] * fr.dt)
-                    .clamp(-0.22, 0.22);
             }
             if let Some(e) = enemy_e {
                 // hadap musuh terdekat saat tempur (siap menembak), berputar
@@ -5910,7 +6174,6 @@ impl Game {
                 self.companion.target_id = tid;
                 self.companion.comp_cd = 1.7;
                 self.companion.comp_atk = 0.16;
-                self.player.sway_v[follower] -= self.player.hero_dir[follower].x * 4.0;
                 self.play_sfx(if comp_magic { SND_ORB } else { SND_VOLLEY }, 0.30);
             } else if self.companion.comp_cd <= 0.0 {
                 // pendamping membantu melawan NPC yang menyerang
@@ -5984,7 +6247,6 @@ impl Game {
                             self.companion.target_id) {
                         self.companion.target_id = tid;
                         self.companion.comp_atk = 0.16;
-                        self.player.sway_v[follower] -= self.player.hero_dir[follower].x * 4.0;
                         self.play_sfx(if comp_magic { SND_ORB } else { SND_VOLLEY }, 0.55);
                     }
                     self.companion.volley -= 1;
@@ -6260,11 +6522,8 @@ impl Game {
                     self.combat.cooldown = self.combat.cooldown
                         .max(MAGE_CAST_ATTACK_CD);
                 }
-                self.player.sway_v[self.player.leader] -=
-                    self.player.hero_dir[self.player.leader].x * 7.0;
                 self.guard.swing_step = 0;
                 self.guard.combo_step = 0; self.guard.combo_t = 0.0; // skill memutus combo
-                self.player.squash_v[self.player.leader] -= 3.2;
                 // mage: suara elemen sendiri di cabang skill,
                 // tanpa lapisan generik di atasnya; tombak
                 // Terjang suara skill khasnya sendiri
@@ -6300,9 +6559,7 @@ impl Game {
                         self.guard.skill_t = DASH_TIME;
                         let hp0 = self.player.hero_pos[self.player.leader];
                         self.guard.dash_ghosts.push((hp0,
-                            self.player.leader, self.progress.weapon,
-                            self.player.face_x[self.player.leader],
-                            ddir, 0.0));
+                            self.player.leader, ddir, 0.0));
                         dash_dust(&mut self.entities.world, hp0, ddir,
                             Color::new(1.0, 0.62, 0.38, 0.8));
                         self.play_sfx(SND_DASH, 0.9);
@@ -6659,8 +6916,6 @@ impl Game {
                         self.player.hero_dir[self.player.leader], speed, BOW_AIM_RANGE, BOW_AIM_DOT);
                     self.player.hero_dir[self.player.leader] = dir;
                     self.player.vel += dir * 35.0;
-                    self.player.squash_v[self.player.leader] -= 2.6;
-                    self.player.sway_v[self.player.leader] -= dir.x * 5.0;
                     // timbre per langkah combo (pitch ladder
                     // varian), bukan lepas tali yang sama
                     self.play_sfx(combo_sound(2, step),
@@ -6871,8 +7126,6 @@ impl Game {
                         self.entities.world.spawn_ring(c, col);
                     }
                 }
-                self.player.squash_v[self.player.leader] -= 2.6;
-                self.player.sway_v[self.player.leader] -= dir.x * 5.0;
                 match self.progress.weapon {
                     0 | 1 => {
                         let dmg = if self.progress.weapon == 0 {
@@ -7047,8 +7300,8 @@ impl Game {
                                 spawn_pos() - vec2(42.0, 0.0)];
                             self.player.trail.clear();
                             self.player.vel = vec2(0.0, 0.0);
-                            self.player.cam = spawn_pos()
-                                - vec2(fr.view_w, VIEW_H) / 2.0;
+                            self.snap_cam_focus(spawn_pos());
+                            self.snap_camera_dist();
                             self.death_cleanup();
                             self.show_banner("Tumbang! Respawn di Kampus Hikari, level/XP sesi ini tetap.".into(), 3.0, BANNER_IMPORTANT);
                         }
@@ -7717,10 +7970,12 @@ impl Game {
                     let fb0 = w.feedback.get_or_default(e);
                     let eta = slow_eta(eta, fb0.slow,
                                        fb0.root_t);
-                    let on_screen = pos.x > self.player.cam.x - 80.0
-                        && pos.x < self.player.cam.x + fr.view_w + 80.0
-                        && pos.y > self.player.cam.y - 80.0
-                        && pos.y < self.player.cam.y + VIEW_H + 80.0;
+                    let on_screen = cam_on_screen(pos,
+                        self.player.cam
+                            + vec2(fr.view_w, VIEW_H) / 2.0,
+                        self.player.cam_yaw_s,
+                        self.player.cam_pitch_s,
+                        self.player.cam_dist_s, cam_view_w(fr.aspect));
                     // self.progress.invuln harus sudah habis saat mendarat, kalau tidak
                     // parry memang tidak bisa dan cue cuma menyesatkan.
                     // Terjangan yang sudah melewati pemain juga tidak:
@@ -7909,8 +8164,12 @@ impl Game {
                             // luar layar (dithrottle supaya tidak spam)
                             let behind = to_player.normalize_or_zero()
                                 .dot(self.player.hero_dir[self.player.leader]) < -0.15;
-                            let off_screen = pos.x < self.player.cam.x || pos.x > self.player.cam.x + fr.view_w
-                                || pos.y < self.player.cam.y || pos.y > self.player.cam.y + VIEW_H;
+                            let off_screen = !cam_on_screen(pos,
+                                self.player.cam
+                                    + vec2(fr.view_w, VIEW_H) / 2.0,
+                                self.player.cam_yaw_s,
+                                self.player.cam_pitch_s,
+                                self.player.cam_dist_s, cam_view_w(fr.aspect));
                             if self.companion.callout_cd <= 0.0 && (behind || off_screen) {
                                 self.companion.callout = if behind { "Di belakangmu!".into() }
                                     else { "Awas, musuh mendekat!".into() };
@@ -8145,7 +8404,6 @@ impl Game {
                     self.progress.invuln = 0.6;
                     self.combat.hit_stop = self.combat.hit_stop.max(0.14);
                     self.combat.trauma = (self.combat.trauma + 0.35).min(1.0);
-                    self.player.squash_v[self.player.leader] += 4.0;
                     self.play_sfx(SND_PARRY, 1.0);
                     let away = (pos - self.player.hero_pos[self.player.leader]).normalize_or_zero();
                     vel += away * if brute { 130.0 } else { 280.0 };
@@ -8198,7 +8456,6 @@ impl Game {
                         self.guard.block_hit = true;
                         self.play_sfx(SND_BLOCK, 0.9);
                         self.progress.invuln = 0.7;
-                        self.player.squash_v[self.player.leader] -= 2.0;
                         self.player.hurt_t[self.player.leader] = 0.22;
                         self.player.hurt[self.player.leader] = vec2(away.x * 0.35, 0.35);
                         self.combat.hit_stop = self.combat.hit_stop.max(0.03);
@@ -8225,7 +8482,6 @@ impl Game {
                             self.guard.parry_t = 0.0;
                             self.play_sfx(SND_GUARD_BREAK, 1.0);
                             self.combat.trauma = (self.combat.trauma + 0.45).min(1.0);
-                            self.player.squash_v[self.player.leader] -= 4.0;
                             self.player.hurt_t[self.player.leader] = 0.55;
                             self.player.hurt[self.player.leader] = vec2(away.x * 0.9, 0.9);
                             self.show_banner("GUARD BREAK! Stamina habis, guard pecah!".into(), 1.6, BANNER_NORMAL);
@@ -8241,11 +8497,9 @@ impl Game {
                             self.guard.sword_buff_t[1], false);
                         self.play_sfx(SND_HURT, 0.8);
                         self.progress.invuln = 1.0;
-                        self.player.squash_v[self.player.leader] -= 4.0;
                         let amp = if raw >= 2 { 1.25 } else { 1.0 };
                         self.player.hurt_t[self.player.leader] = 0.38;
                         self.player.hurt[self.player.leader] = vec2(away.x * amp, amp);
-                        self.player.sway_v[self.player.leader] += away.x * 7.0;
                         self.combat.hit_stop = self.combat.hit_stop.max(0.04);
                         self.combat.trauma = (self.combat.trauma + 0.55).min(1.0);
                         self.player.hero_pos[self.player.leader] += away * 26.0;
@@ -8260,7 +8514,8 @@ impl Game {
                         self.player.vel = vec2(0.0, 0.0);
                         self.player.hero_pos = [spawn_pos(), spawn_pos() - vec2(42.0, 0.0)];
                         self.player.trail.clear();
-                        self.player.cam = self.player.hero_pos[self.player.leader] - vec2(fr.view_w, VIEW_H) / 2.0;
+                        self.snap_cam_focus(self.player.hero_pos[self.player.leader]);
+                        self.snap_camera_dist(); // respawn: yaw tetap
                         self.show_banner("Tumbang! Respawn di Kampus Hikari, level/XP sesi ini tetap.".into(), 3.0, BANNER_IMPORTANT);
                     }
                 }
@@ -8769,6 +9024,9 @@ impl Game {
         // per tombol (KEY_HELP_* di draw.rs, dites)
         let left = KEY_HELP_LEFT;
         let right = KEY_HELP_RIGHT;
+        draw_text("Seret mouse di dunia kosong: orbit kamera - Pengaturan: sensitivitas + balik Y",
+                  x + 20.0 * fr.s, y + h - 16.0 * fr.s,
+                  16.0 * fr.s, Color::new(0.85, 0.95, 0.85, 0.95));
         for (col, rows) in [left, right].iter().enumerate() {
             let cx = x + (20.0 + col as f32 * 380.0) * fr.s;
             for (i, (key, what)) in rows.iter().enumerate() {
@@ -8794,13 +9052,13 @@ impl Game {
         draw_text("X", x + w - 34.0 * fr.s, y + 38.0 * fr.s,
                   26.0 * fr.s, Color::new(1.0, 0.75, 0.65, 1.0));
         draw_text(&self.grind_line(), x + 20.0 * fr.s,
-                  y + 68.0 * fr.s, 20.0 * fr.s,
+                  y + 60.0 * fr.s, 19.0 * fr.s,
                   Color::new(1.0, 0.92, 0.55, 1.0));
         draw_text(&format!("Seed {} - Koin {} - HP {}/{} - autosave 15 dtk",
                            self.world.seed, self.progress.koin,
                            self.progress.hp,
                            max_hp(self.progress.level)),
-                  x + 20.0 * fr.s, y + 92.0 * fr.s, 17.0 * fr.s,
+                  x + 20.0 * fr.s, y + 80.0 * fr.s, 16.0 * fr.s,
                   Color::new(0.85, 0.90, 1.0, 0.95));
         let rows = [
             format!("Kidal (joystick kanan): {}",
@@ -8811,6 +9069,13 @@ impl Game {
                     else { "Sedang" }),
             format!("FPS / performa: {}",
                     if self.settings.perf_on { "Nyala" } else { "Mati" }),
+            format!("Sensitivitas kamera orbit: {}",
+                    if self.settings.cam_sens < 0.8 { "Rendah" }
+                    else if self.settings.cam_sens > 1.2 { "Tinggi" }
+                    else { "Sedang" }),
+            format!("Balik Y kamera: {}",
+                    if self.settings.cam_invert { "Nyala" }
+                    else { "Mati" }),
             "Suara (volume + mute) >".to_string(),
             "Simpan progres sekarang".to_string(),
             if self.settings.delete_confirm {
@@ -8820,14 +9085,30 @@ impl Game {
         for (i, label) in rows.iter().enumerate() {
             let r = lay.rows[i];
             let active = (i == 0 && self.settings.mirror)
-                || (i == 2 && self.settings.perf_on);
+                || (i == 2 && self.settings.perf_on)
+                || (i == 4 && self.settings.cam_invert);
             draw_rectangle(r.0, r.1, r.2, r.3,
                 if active { Color::new(0.14, 0.42, 0.26, 0.98) }
                 else { Color::new(0.10, 0.30, 0.55, 0.95) });
             draw_rectangle_lines(r.0, r.1, r.2, r.3, 2.5 * fr.s,
                 Color::new(1.0, 0.92, 0.55, 1.0));
+            // bingkai pilihan keyboard (sama Tas/Toko): tanpa
+            // ini Up/Down+Enter di Pengaturan buta
+            if DESKTOP && self.settings.menu_sel % 8 == i {
+                draw_rectangle_lines(r.0 - 3.0 * fr.s,
+                    r.1 - 3.0 * fr.s, r.2 + 6.0 * fr.s,
+                    r.3 + 6.0 * fr.s, 3.0 * fr.s, WHITE);
+            }
             draw_text(label, r.0 + 16.0 * fr.s,
-                      r.1 + r.3 / 2.0 + 7.0 * fr.s, 21.0 * fr.s, WHITE);
+                      r.1 + r.3 / 2.0 + 7.0 * fr.s, 20.0 * fr.s, WHITE);
+        }
+        // Android tanpa F1: cara orbit + reset kompas harus
+        // terbaca di Pengaturan, bukan hanya bantuan desktop
+        if !DESKTOP {
+            draw_text("Seret dunia kosong: orbit kamera - ketuk kompas: reset utara",
+                      lay.hint.0, lay.hint.1 + 14.0 * fr.s,
+                      15.0 * fr.s,
+                      Color::new(0.85, 0.95, 0.85, 0.95));
         }
     }
     // panel Tas/equipment: senjata + alat gali + pakaian
@@ -9389,26 +9670,31 @@ impl Game {
         // berlawanan panel HP (kidal: kiri)
         // satu chip jam/reputasi saja di bawah pojok; seed
         // pindah Pengaturan (kurang clutter kanan atas)
-        let ix = |w: f32| if self.settings.mirror { SAFE_MARGIN * fr.s }
-            else { fr.view_w * fr.s - w - SAFE_MARGIN * fr.s };
+        // chip dibatasi tepi kompas +8, teks menyusut muat:
+        // teks terpanjang tidak lagi menutup kompas
         {
             let (line, lw) = &hud_clock;
-            let lw = *lw;
-            draw_rectangle(ix(lw + 16.0 * fr.s), fr.oy + 62.0 * fr.s,
-                lw + 16.0 * fr.s, 22.0 * fr.s,
+            let (cx, cw, fs) = hud_chip_layout(fr.view_w, fr.s,
+                self.settings.mirror, fr.compass, *lw,
+                16.0 * fr.s);
+            draw_rectangle(cx, fr.oy + 62.0 * fr.s,
+                cw, 22.0 * fr.s,
                 Color::new(0.05, 0.08, 0.3, 0.82));
-            draw_rectangle(ix(lw + 16.0 * fr.s), fr.oy + 62.0 * fr.s,
+            draw_rectangle(cx, fr.oy + 62.0 * fr.s,
                 4.0 * fr.s, 22.0 * fr.s,
                 Color::new(0.45, 0.90, 0.60, 1.0));
-            draw_text(line, ix(lw + 16.0 * fr.s) + 8.0 * fr.s,
-                fr.oy + 78.0 * fr.s, 15.0 * fr.s,
+            draw_text(line, cx + 8.0 * fr.s,
+                fr.oy + 78.0 * fr.s, 15.0 * fr.s * fs,
                 Color::new(0.85, 0.95, 0.85, 0.95));
         }
         if let Some((obj, ow, ready)) = &hud.obj {
-            ff_panel(ix(ow + 30.0 * fr.s), fr.oy + 110.0 * fr.s,
-                ow + 30.0 * fr.s, 34.0 * fr.s, fr.s);
-            draw_text(obj, ix(ow + 30.0 * fr.s) + 15.0 * fr.s,
-                fr.oy + 133.0 * fr.s, 17.0 * fr.s,
+            let (cx, cw, fs) = hud_chip_layout(fr.view_w, fr.s,
+                self.settings.mirror, fr.compass, *ow,
+                30.0 * fr.s);
+            ff_panel(cx, fr.oy + 110.0 * fr.s,
+                cw, 34.0 * fr.s, fr.s);
+            draw_text(obj, cx + 15.0 * fr.s,
+                fr.oy + 133.0 * fr.s, 17.0 * fr.s * fs,
                 if *ready { Color::new(0.91, 0.71, 0.30, 1.0) }
                 else { Color::new(0.88, 0.82, 1.0, 1.0) });
         }
@@ -9454,6 +9740,37 @@ impl Game {
                 }
                 let tx = r.0 + if i == 1 { 34.0 } else { 14.0 } * fr.s;
                 draw_text(label, tx, r.1 + r.3 * 0.68, 18.0 * fr.s, WHITE);
+            }
+            {
+                // kompas: ketuk = reset kamera ke utara; jarum
+                // merah menunjuk utara dunia relatif yaw kamera,
+                // label U tetap terbaca (bukan warna saja)
+                let r = fr.compass;
+                let c = vec2(r.0 + r.2 / 2.0, r.1 + r.3 / 2.0);
+                let rad = r.2 / 2.0;
+                draw_circle(c.x + 2.0 * fr.s, c.y + 3.0 * fr.s,
+                    rad, Color::new(0.02, 0.03, 0.10, 0.40));
+                draw_circle(c.x, c.y, rad,
+                    Color::new(0.06, 0.11, 0.38, 0.82));
+                draw_circle_lines(c.x, c.y, rad, 2.0 * fr.s,
+                    Color::new(1.0, 1.0, 1.0, 0.65));
+                let n = cam_north_screen(self.player.cam_yaw_s);
+                let tip = c + n * rad * 0.78;
+                let side = vec2(-n.y, n.x);
+                draw_triangle(tip,
+                    c + side * rad * 0.30,
+                    c - side * rad * 0.30,
+                    Color::new(0.92, 0.30, 0.28, 0.95));
+                draw_triangle(c - n * rad * 0.62,
+                    c + side * rad * 0.22,
+                    c - side * rad * 0.22,
+                    Color::new(0.92, 0.95, 1.0, 0.85));
+                draw_circle(c.x, c.y, 3.5 * fr.s,
+                    Color::new(0.91, 0.71, 0.30, 1.0));
+                let ul = compass_u_pos(r, n);
+                draw_text("U", ul.x - 5.0 * fr.s,
+                          ul.y + 5.0 * fr.s, 15.0 * fr.s,
+                          Color::new(1.0, 0.92, 0.55, 1.0));
             }
             if self.settings.perf_on {
                 // overlay performa untuk laporan angka HP asli user:

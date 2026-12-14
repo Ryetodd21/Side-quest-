@@ -1195,7 +1195,8 @@ pub(crate) struct TexAtlas {
 }
 
 impl TexAtlas {
-    // tekstur untuk mesh chunk (satu atlas, satu draw call)
+    // tekstur bersama mesh chunk/entitas (satu atlas untuk
+    // semua draw call dunia, bukan satu draw call total)
     pub(crate) fn texture(&self) -> Texture2D { self.tex.clone() }
     pub(crate) fn new() -> TexAtlas {
         let bytes = build_atlas_bytes();

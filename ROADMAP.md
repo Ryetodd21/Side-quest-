@@ -3,6 +3,86 @@
 Game pixel 2D RPG (JRPG) berbahasa Rust + macroquad, untuk Android (landscape).
 Tema: grinding monster pixel open-world. Judul: **Muse N One** (Muse, bukan Miss).
 
+## Kamera orbit (2026-12-14, belum build/cek HP)
+- **Orbit bebas**: seret jari di dunia kosong (multi-touch
+  bersamaan joystick + tombol) / seret mouse Linux (ambang
+  6 unit, klik menu utuh). Yaw 360 derajat, pitch 22-62
+  derajat (pilihan agent), bawaan tampilan lama 39,4 derajat
+  jarak 21,74 m, smoothing eksponensial bebas frame-rate.
+- **Gerak relatif kamera**: joystick/WASD/panah, dash,
+  block-turn, kemudi perahu; auto-aim + preview panah/mage
+  tetap ruang dunia. Kompas HUD (ketuk = reset utara
+  terhalus) + Home; peta tetap utara-di-atas dengan baji
+  arah kamera. Pengaturan: sensitivitas Rendah/Sedang/Tinggi
+  (0,6/1,0/1,4) + Balik Y, tersimpan di save (save lama
+  bawaan, nilai di-clamp).
+- **Oklusi spring-arm pull-in** (material chunk tidak
+  mendukung fade per-objek): sinar fokus->kamera terhadap
+  tanah/tebing/bangunan/pohon/prop, lantai 0,55 m di atas
+  z_near 0,5 (hero bisa terpotong di lantai, diterima),
+  masuk cepat keluar lambat. Chunk gambar 7x7 simetris +
+  cull frustum/fog, prefetch/cache 7x7 yang sama. Interior orbit terbatas
+  yaw +-70/pitch 30-58/jarak 10,93 m + pull-in dinding
+  (lantai dua sama); masuk meng-clamp yaw, keluar/teleport/
+  respawn/fast-travel mempertahankan yaw, jarak di-snap
+  anti-slingshot. Preview: art-preview/orbit-kamera.png.
+- Review kamera orbit r2 difix (4 item): kanopi pohon
+  diuji kotak 5x5 |dx|<=r && |dz|<=r (beringin +2,0 dan
+  sudut jati kena); sinar pull-in luar+interior dari focus
+  jalur kamera sungguhan, bukan target tatap +0,7/+0,5
+  (pita atas penghalang tidak terlewat); tinggi masjid
+  dari lookup bangunan (menara sudut wall+4,96 dan kubah
+  tengah saja yang tinggi, atap biasa slab wall+0,32);
+  cam_on_screen ikut pitch+jarak spring-arm (musuh 440 di
+  depan di luar layar pitch 62, di dalam pitch 39) untuk
+  cue parry + callout pendamping. 129 tes lulus
+  (2 ignored), 0 warning, cargo test/build --release
+  --offline. Belum build APK/cek HP.
+- Review kamera orbit r5 difix (7 item): mouse-orbit hanya
+  DESKTOP (sentuhan Android tersimulasi mouse tidak lagi
+  memutar dua kali); lantai pull-in 0,55 luar+interior;
+  prefilter per sinar bbox segmen bangunan/gerbang/rumpun/
+  spanduk pasar + arrival/lighthouse sekali, uji titik
+  daftar kecil saja (ekuivalen brute-force di spawn, 240
+  sinar perf sanity); spanduk desa/pasar masuk prop_top
+  band/top satu sumber mesh/FX, tiang+layar perahu dari
+  pos/dir diteruskan ke sinar; snap fokus semua situs
+  memakai last_view_w nyata; gambar chunk -3..=3 dengan
+  fog cull FOG_FAR+6; aspect sempit FOV horizontal nyata
+  (fr.aspect/cam_view_w) di chunk cull/cam_on_screen/
+  bintang, bukan view_w HUD min 640. 132 tes lulus
+  (2 ignored), 0 warning, cargo test/build --release
+  --offline. Belum build APK/cek HP.
+- Review kamera orbit r6-r7 difix: tiang/kain tipis
+  (gerbang/pasar/desa/pintu interior) diperlebar +-0,2
+  supaya tidak jatuh di antara sampel sinar 0,4; prop
+  rendah papan arah 1,5/rak jemur 1,38/batu kuil 2,1/
+  formasi batu 1,5/tenda kemah 1,5 masuk obstacle dari
+  predikat+posisi mesh yang sama; panel bantuan (F1)
+  menggerbangi tombol pojok + joystick seperti panel
+  lain; label U kompas radius 0,80 di dalam lingkaran
+  (tidak menimpa Tas kecil di yaw/aspek/cermin mana pun).
+- Review kamera orbit r8 difix (6 item): puncak rumah/
+  kampus per bangunan dari wall/roof + varian aslinya
+  (kampus kecil 5,3 bukan rata 8,4; rumah datar
+  wall+0,30 overhang 0,22, pelana wall+roof+0,12;
+  cap HOUSE_TOP/CAMPUS_TOP tetap); cam_pos interior di
+  dalam persegi dinding selatan cutaway y<0,85 diangkat
+  ke 0,9 (sudut tenggara pull-in lantai, keset jarak
+  penuh utuh); petunjuk orbit Android di Pengaturan
+  (seret dunia kosong + ketuk kompas reset utara, baris
+  hint layout sendiri); papan tanda halaman rumah 1,42
+  masuk obstacle dari predikat hash yang sama dengan
+  mesh (house_yard_sign); ambang seret mouse
+  mouse_last=mp (tanpa lompatan sejauh ambang);
+  preview orbit-kamera.png diperbarui + dicek visual
+  (lantai pull-in 0,55 m, U di dalam kompas). 134 tes
+  lulus (2 ignored), 0 warning, cargo test/build
+  --release --offline. Belum build APK/cek HP.
+- PERLU CEK HP: rasa seret bersamaan joystick+serang,
+  pull-in di desa/hutan/tebing, interior lantai dua,
+  kompas, FPS/panas chunk simetris.
+
 ## Keadaan sekarang (2026-12-13, fokus mage spek user)
 Mage 5 elemen + combo orb + skill elemen + Heal (tanpa Rage;
 pedang/tombak/panah selesai sebelumnya). Belum build APK/cek

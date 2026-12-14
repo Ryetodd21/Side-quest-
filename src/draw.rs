@@ -10,7 +10,7 @@ pub(crate) const SAFE_MARGIN: f32 = 28.0;
 // eksplisit R/U = skill elemen, T = ganti elemen, H = Heal
 // (bukan "Skill 1/2" generik yang terbaca T juga skill).
 pub(crate) const KEY_HELP_LEFT: [(&str, &str); 10] = [
-    ("WASD / Panah", "Gerak / kemudi perahu"),
+    ("WASD / Panah", "Gerak relatif kamera"),
     ("Shift", "Sprint"),
     ("F / J", "Serang (tahan: tarik panah)"),
     ("R / U", "Skill (mage: skill elemen)"),
@@ -30,18 +30,18 @@ pub(crate) const KEY_HELP_RIGHT: [(&str, &str); 10] = [
     ("1-4 / 1-8", "Pilihan sosial / baris Tas"),
     ("Panah+Enter", "Navigasi panel"),
     ("Y / N", "Ya / tidak (quest/toko/peta)"),
-    ("F3", "Overlay FPS"),
-    ("F11 / Alt+Enter", "Layar penuh"),
+    ("Home", "Reset kamera ke utara"),
+    ("F3 / F11", "FPS / layar penuh"),
 ];
 // bilah petunjuk desktop per senjata: mage menyebut R/U
 // skill, T ganti elemen, H heal, DAN M peta seperti senjata
 // lain (dulu mage satu-satunya tanpa petunjuk peta).
 pub(crate) fn desktop_hint(weapon: usize) -> &'static str {
     match weapon {
-        0 => "WASD gerak - F serang - R/U Tameng - T Anti-Sihir - L parry - I dash - B tas - M peta - F1 bantuan",
-        1 => "WASD gerak - F serang - R/U Terjang - T Rage - L parry - I dash - B tas - M peta - F1 bantuan",
-        2 => "WASD gerak - F tahan/lepas panah - R/U Api - T Rage - L parry - I dash - B tas - M peta - F1 bantuan",
-        _ => "WASD gerak - F orb - R/U skill elemen - T ganti elemen - H heal - L parry - I dash - B tas - M peta - F1 bantuan",
+        0 => "WASD gerak - F serang - R/U Tameng - T Anti-Sihir - L parry - I dash - B tas - M peta - seret: kamera - Home utara - F1",
+        1 => "WASD gerak - F serang - R/U Terjang - T Rage - L parry - I dash - B tas - M peta - seret: kamera - Home utara - F1",
+        2 => "WASD gerak - F tahan/lepas panah - R/U Api - T Rage - L parry - I dash - B tas - M peta - seret: kamera - Home utara - F1",
+        _ => "WASD gerak - F orb - R/U skill elemen - T ganti elemen - H heal - L parry - I dash - B tas - M peta - seret: kamera - Home utara - F1",
     }
 }
 
@@ -401,10 +401,6 @@ pub(crate) fn swing_curve(p: f32) -> (f32, f32) {
 // 0,38 (mati/respawn) menahan pose merendah dulu lalu bangkit.
 pub(crate) fn hurt_curve(t: f32) -> f32 {
     (t / 0.38).clamp(0.0, 1.0).powf(0.55)
-}
-pub(crate) fn sway_step(sway: f32, sway_v: f32, target: f32, dt: f32) -> (f32, f32) {
-    let v = sway_v + ((target - sway) * 110.0 - sway_v * 11.0) * dt;
-    ((sway + v * dt).clamp(-9.0, 9.0), v)
 }
 // Blend amplitudo animasi jalan: start/stop/belok tidak snap pose.
 pub(crate) fn anim_blend(cur: f32, target: f32, dt: f32) -> f32 {
@@ -1032,27 +1028,87 @@ pub(crate) fn top_corner_layout(view_w: f32, s: f32, oy: f32,
     }
 }
 
+// Tombol kompas HUD: lingkaran 48 di bawah Tas kecil (sisi
+// pojok atas), ketuk = reset kamera ke utara, jarum U berputar
+// ikut yaw. Di bawah baris pojok, di atas chip quest, tidak
+// menimpa panel HP/chip jam di aspek tersempit (dites).
+pub(crate) fn compass_layout(view_w: f32, s: f32, oy: f32,
+                             mirror: bool)
+    -> (f32, f32, f32, f32) {
+    let tas_cx = if mirror {
+        (SAFE_MARGIN + 228.0 + 8.0 + 21.0) * s
+    } else {
+        view_w * s - (SAFE_MARGIN + 228.0 + 8.0 + 21.0) * s
+    };
+    (tas_cx - 24.0 * s, oy + 60.0 * s, 48.0 * s, 48.0 * s)
+}
+// pusat label U kompas: 0,80 radius dari pusat (dulu
+// 1,02 = glyph utara menimpa Tas kecil tepat di atasnya)
+pub(crate) const COMPASS_U_R: f32 = 0.80;
+pub(crate) fn compass_u_pos(compass: (f32, f32, f32, f32),
+                            north: Vec2) -> Vec2 {
+    vec2(compass.0 + compass.2 / 2.0,
+         compass.1 + compass.3 / 2.0)
+        + north * (compass.2 / 2.0) * COMPASS_U_R
+}
+
+// Chip HUD sisi pojok (jam y62, quest y110): lebar dibatasi
+// supaya TIDAK menimpa kompas -- tepi chip menghadap kompas
+// berhenti 8 unit sesudah kompas, teks menyusut (skala font)
+// sampai muat di dalam chip. Dulu chip rata tepi layar
+// selebar teks terpanjang (~430 unit jam) menutup kompas.
+// Kembalikan (x, lebar chip, skala font). Murni, dites teks
+// terpanjang kedua cermin. pad = total bantalan horizontal.
+pub(crate) fn hud_chip_layout(view_w: f32, s: f32, mirror: bool,
+                              compass: (f32, f32, f32, f32),
+                              text_w: f32, pad: f32)
+    -> (f32, f32, f32) {
+    let (edge, limit) = if mirror {
+        // kidal: chip rata kiri, tepi kanan berhenti 8
+        // sebelum kompas (kompas di kanan chip)
+        (SAFE_MARGIN * s, compass.0 - 8.0 * s)
+    } else {
+        (view_w * s - SAFE_MARGIN * s,
+         compass.0 + compass.2 + 8.0 * s)
+    };
+    let avail = (edge - limit).abs().max(60.0 * s);
+    let w = (text_w + pad).min(avail);
+    let inner = (w - pad).max(10.0 * s);
+    let scale = if text_w > inner && text_w > 0.0 {
+        (inner / text_w).clamp(0.35, 1.0)
+    } else { 1.0 };
+    let x = if mirror { edge } else { edge - w };
+    (x, w, scale)
+}
+
 // Panel Pengaturan (modal pause lembut): info grinding di kepala
-// panel + 4 baris Kidal/Tombol/FPS/Suara. Murni, dites layout.
+// panel + 8 baris Kidal/Tombol/FPS/kamera/Suara/simpan/hapus.
+// Murni, dites layout.
 pub(crate) struct SettingsLayout {
     pub(crate) panel: (f32, f32, f32, f32),
-    pub(crate) rows: [(f32, f32, f32, f32); 6],
+    pub(crate) rows: [(f32, f32, f32, f32); 8],
     pub(crate) close: (f32, f32, f32, f32),
+    // baris petunjuk orbit Android di bawah baris terakhir
+    pub(crate) hint: (f32, f32, f32, f32),
 }
 pub(crate) fn settings_layout(view_w: f32, s: f32, oy: f32)
     -> SettingsLayout {
     let w = (560.0 * s).min(view_w * s - 24.0 * s);
     let x = (view_w * s - w) / 2.0;
-    let y = oy + 56.0 * s;
-    // 6 baris ringkas (46 tinggi, langkah 50): panel muat 640
-    let h = (100.0 + 6.0 * 50.0 + 12.0) * s;
-    let mut rows = [(0.0, 0.0, 0.0, 0.0); 6];
-    for i in 0..6 {
-        rows[i] = (x + 16.0 * s, y + (100.0 + i as f32 * 50.0) * s,
-                   w - 32.0 * s, 46.0 * s);
+    let y = oy + 8.0 * s;
+    // 8 baris ringkas (42 tinggi, langkah 44) + kepala 88
+    // + petunjuk orbit 18 di bawahnya: panel 464 muat
+    // VIEW_H 480 di semua aspek, target sentuh tetap 42
+    let h = 464.0 * s;
+    let mut rows = [(0.0, 0.0, 0.0, 0.0); 8];
+    for i in 0..8 {
+        rows[i] = (x + 16.0 * s, y + (88.0 + i as f32 * 44.0) * s,
+                   w - 32.0 * s, 42.0 * s);
     }
     SettingsLayout { panel: (x, y, w, h), rows,
-        close: (x + w - 52.0 * s, y, 52.0 * s, 52.0 * s) }
+        close: (x + w - 52.0 * s, y, 52.0 * s, 52.0 * s),
+        hint: (x + 16.0 * s, y + 442.0 * s, w - 32.0 * s,
+               18.0 * s) }
 }
 
 // Panel Tas/Equipment (modal pause lembut): 4 senjata +

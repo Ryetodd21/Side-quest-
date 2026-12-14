@@ -41,7 +41,9 @@ muncul di mangrove/hutan jati/bambu/dekat masjid.
 
 | Tombol | Aksi |
 |---|---|
-| WASD / Panah | Gerak / kemudi perahu |
+| WASD / Panah | Gerak relatif kamera / kemudi perahu |
+| Seret mouse (dunia kosong) | Orbit kamera (yaw 360, pitch 22-62 derajat) |
+| Home / ketuk kompas HUD | Reset kamera ke utara (terhalus) |
 | Shift | Sprint |
 | F / J | Serang (tahan: tarik panah) |
 | R / U | Skill 1 (Pedang Tameng, Tombak Terjang) |
@@ -54,7 +56,7 @@ muncul di mangrove/hutan jati/bambu/dekat masjid.
 | C | Ganti karakter |
 | B / Q / Tab | Tas / equipment (ganti senjata hanya di sini) |
 | M | Peta (Tab pilih tujuan, Enter jalan, Y/N konfirmasi) |
-| P | Pengaturan |
+| P | Pengaturan (termasuk sensitivitas + balik Y kamera) |
 | V | Suara / volume |
 | O | Ganti pakaian |
 | 1–4 / 1–8 | Pilihan sosial / baris Tas |
