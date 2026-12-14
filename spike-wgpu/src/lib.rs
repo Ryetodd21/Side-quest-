@@ -1,13 +1,44 @@
-//! Spike wgpu Muse N One — BUKAN renderer game utama.
-//! Bukti jalur: chunk voxel ber-atlas + HUD quad/teks blok + kamera
-//! orbit + FPS, di Linux (window/headless) dan Android (NativeActivity).
+//! Spike wgpu Muse N One — BUKAN renderer game utama (gate HP
+//! spike awal belum lulus; macroquad tetap default, tidak dihapus).
+//! Chunk renderer: grid 7x7 chunk, mesh di-generate per frame
+//! secukup budget lalu di-upload berbudget byte (bukan 49 mesh
+//! di muka), buffer GPU per-chunk di HashMap<ChunkId>, prioritas
+//! jarak/pandang/kecepatan (optim.rs bersama; kecepatan spike
+//! selalu 0, jadi lead hanya terbukti unit test), tanpa
+//! frustum/fog culling (semua chunk resident digambar -- FPS
+//! spike tidak sebanding renderer utama yang men-cull),
+//! pohon instanced, HUD quad/teks blok, kamera orbit yaw/pitch,
+//! FPS, Linux (window/headless) + Android (NativeActivity).
+//! Batching jujur: 1 draw indexed per chunk (+1 draw instanced
+//! pohon per chunk berpohon) — bukan 1 draw untuk semua chunk.
 //! Backend: Vulkan dulu, GLES fallback (lihat `init_gpu`).
+// File bersama game utama: bagian sim LOD dipakai main,
+// spike memakai prioritas/upload/mesh — dead_code di sini
+// bukan kode mati, melainkan sisi lain batas bersama.
+#[allow(dead_code)]
+#[path = "../../src/optim.rs"]
+mod optim;
+use optim::{chunk_priority_score, upload_take, SharedMesh,
+            SharedVertex};
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Instant;
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-struct Vertex { pos: [f32; 3], uv: [f32; 2], col: [f32; 4] } // col.a: 1 = HUD (NDC)
+struct Vertex { pos: [f32; 3], uv: [f32; 2], col: [f32; 4] } // col.a: 0 = mesh dunia, 1 = HUD (NDC); seam optim.rs
+impl From<SharedVertex> for Vertex {
+    fn from(v: SharedVertex) -> Self {
+        Vertex { pos: v.pos, uv: v.uv, col: v.color }
+    }
+}
+/// Instance pohon/prop: offset xyz + skala seragam.
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct Instance { off: [f32; 3], scale: f32 }
+type ChunkId = (i32, i32);
+const CHUNK_TILES: i32 = 16; // meter per sisi chunk spike
+const UPLOAD_BUDGET: usize = 192 * 1024; // byte/frame, pilihan agent
 
 const SHADER: &str = r#"
 struct U { mvp: mat4x4<f32> }
@@ -15,9 +46,11 @@ struct U { mvp: mat4x4<f32> }
 @group(0) @binding(1) var atlas: texture_2d<f32>;
 @group(0) @binding(2) var samp: sampler;
 struct Vs { @builtin(position) p: vec4<f32>, @location(0) uv: vec2<f32>, @location(1) col: vec4<f32> }
-@vertex fn vs(@location(0) pos: vec3<f32>, @location(1) uv: vec2<f32>, @location(2) col: vec4<f32>) -> Vs {
+@vertex fn vs(@location(0) pos: vec3<f32>, @location(1) uv: vec2<f32>, @location(2) col: vec4<f32>,
+               @location(3) inst: vec4<f32>) -> Vs {
     var o: Vs;
-    o.p = select(u.mvp * vec4<f32>(pos, 1.0), vec4<f32>(pos.xy, 0.0, 1.0), col.a > 0.5);
+    let world = pos * inst.w + inst.xyz;
+    o.p = select(u.mvp * vec4<f32>(world, 1.0), vec4<f32>(pos.xy, 0.0, 1.0), col.a > 0.5);
     o.uv = uv; o.col = col; return o;
 }
 @fragment fn fs(v: Vs) -> @location(0) vec4<f32> {
@@ -40,34 +73,61 @@ fn atlas_rgba() -> Vec<u8> {
 }
 fn tile_uv(tile: usize) -> (f32, f32) { (tile as f32 / 5.0, (tile as f32 + 1.0) / 5.0) }
 
-fn quad(v: &mut Vec<Vertex>, p: [[f32; 3]; 4], tile: usize, shade: f32) {
+/// Quad indexed ke SharedMesh (format bersama optim.rs):
+/// 4 vertex + 6 indeks, bukan 6 vertex duplikat.
+fn quad(m: &mut SharedMesh, p: [[f32; 3]; 4], tile: usize,
+        shade: f32) {
     let (u0, u1) = tile_uv(tile);
     let uv = [[u0, 1.0], [u1, 1.0], [u1, 0.0], [u0, 0.0]];
-    for i in [0, 1, 2, 0, 2, 3] {
-        v.push(Vertex { pos: p[i], uv: uv[i], col: [shade, shade, shade, 0.0] });
+    let base = m.vertices.len() as u32;
+    for i in 0..4 {
+        m.vertices.push(SharedVertex { pos: p[i], uv: uv[i],
+            color: [shade, shade, shade, 0.0] });
     }
+    m.indices.extend_from_slice(
+        &[base, base + 1, base + 2, base, base + 2, base + 3]);
 }
 fn height(x: i32, z: i32) -> i32 {
     2 + ((x as f32 * 0.35).sin() * 1.6 + (z as f32 * 0.28).cos() * 1.6 + 2.0) as i32
 }
-/// Kubus penuh 6 muka (pohon terlihat dari semua arah orbit).
-fn cube(v: &mut Vec<Vertex>, x: f32, y: f32, z: f32, tile: usize) {
-    quad(v, [[x, y + 1.0, z], [x + 1.0, y + 1.0, z], [x + 1.0, y + 1.0, z + 1.0], [x, y + 1.0, z + 1.0]], tile, 1.0); // atas
-    quad(v, [[x, y, z + 1.0], [x + 1.0, y, z + 1.0], [x + 1.0, y, z], [x, y, z]], tile, 0.45); // bawah
-    quad(v, [[x, y, z + 1.0], [x + 1.0, y, z + 1.0], [x + 1.0, y + 1.0, z + 1.0], [x, y + 1.0, z + 1.0]], tile, 0.70); // selatan
-    quad(v, [[x + 1.0, y, z], [x, y, z], [x, y + 1.0, z], [x + 1.0, y + 1.0, z]], tile, 0.86); // utara
-    quad(v, [[x + 1.0, y, z], [x + 1.0, y, z + 1.0], [x + 1.0, y + 1.0, z + 1.0], [x + 1.0, y + 1.0, z]], tile, 0.78); // timur
-    quad(v, [[x, y, z + 1.0], [x, y, z], [x, y + 1.0, z], [x, y + 1.0, z + 1.0]], tile, 0.62); // barat
+/// Kubus penuh 6 muka di (x,y,z) ukuran s (geometri pohon).
+fn cube(m: &mut SharedMesh, x: f32, y: f32, z: f32, s: f32,
+        tile: usize) {
+    quad(m, [[x, y + s, z], [x + s, y + s, z], [x + s, y + s, z + s], [x, y + s, z + s]], tile, 1.0);
+    quad(m, [[x, y, z + s], [x + s, y, z + s], [x + s, y, z], [x, y, z]], tile, 0.45);
+    quad(m, [[x, y, z + s], [x + s, y, z + s], [x + s, y + s, z + s], [x, y + s, z + s]], tile, 0.70);
+    quad(m, [[x + s, y, z], [x, y, z], [x, y + s, z], [x + s, y + s, z]], tile, 0.86);
+    quad(m, [[x + s, y, z], [x + s, y, z + s], [x + s, y + s, z + s], [x + s, y + s, z]], tile, 0.78);
+    quad(m, [[x, y, z + s], [x, y, z], [x, y + s, z], [x, y + s, z + s]], tile, 0.62);
 }
-/// Chunk sampel 24x24: hanya muka atas + sisi yang terekspos tetangga.
-fn chunk_vertices() -> Vec<Vertex> {
-    let mut v = Vec::new();
-    for z in 0..24 { for x in 0..24 {
+/// Geometri pohon sekali: batang tanah + kanopi daun; digambar
+/// instanced per chunk (1 draw untuk semua pohon chunk itu).
+fn tree_mesh() -> SharedMesh {
+    let mut m = SharedMesh::default();
+    cube(&mut m, 0.35, 0.0, 0.35, 0.3, 1); // batang
+    cube(&mut m, -0.4, 0.3, -0.4, 1.8, 3); // kanopi
+    m
+}
+fn hash2(x: i32, z: i32) -> u32 {
+    let mut h = (x as u32).wrapping_mul(374761393)
+        ^ (z as u32).wrapping_mul(668265263);
+    h = (h ^ (h >> 13)).wrapping_mul(1274126177);
+    h ^ (h >> 16)
+}
+/// Satu chunk 16x16 dari koordinat dunia deterministik (seed =
+/// posisi: chunk sama selalu mesh sama, sambungan antar-chunk
+/// mulus karena tinggi tetangga dibaca dari dunia, bukan lokal).
+/// Pohon dikembalikan sebagai instance, bukan dibakar ke mesh.
+fn generate_chunk(id: ChunkId) -> (SharedMesh, Vec<Instance>) {
+    let mut m = SharedMesh::default();
+    let mut trees = Vec::new();
+    let (ox, oz) = (id.0 * CHUNK_TILES, id.1 * CHUNK_TILES);
+    for z in oz..oz + CHUNK_TILES { for x in ox..ox + CHUNK_TILES {
         let h = height(x, z);
         let (xf, zf, hf) = (x as f32, z as f32, h as f32);
-        quad(&mut v, [[xf, hf, zf], [xf + 1.0, hf, zf], [xf + 1.0, hf, zf + 1.0], [xf, hf, zf + 1.0]], 0, 1.0);
+        quad(&mut m, [[xf, hf, zf], [xf + 1.0, hf, zf], [xf + 1.0, hf, zf + 1.0], [xf, hf, zf + 1.0]], 0, 1.0);
         for (dx, dz, shade) in [(1, 0, 0.78f32), (-1, 0, 0.62), (0, 1, 0.70), (0, -1, 0.86)] {
-            let nh = if (0..24).contains(&(x + dx)) && (0..24).contains(&(z + dz)) { height(x + dx, z + dz) } else { 0 };
+            let nh = height(x + dx, z + dz);
             for y in nh.max(0)..h {
                 let yf = y as f32;
                 let p = match (dx, dz) {
@@ -76,15 +136,16 @@ fn chunk_vertices() -> Vec<Vertex> {
                     (0, 1) => [[xf + 1.0, yf, zf + 1.0], [xf, yf, zf + 1.0], [xf, yf + 1.0, zf + 1.0], [xf + 1.0, yf + 1.0, zf + 1.0]],
                     _ => [[xf, yf, zf], [xf + 1.0, yf, zf], [xf + 1.0, yf + 1.0, zf], [xf, yf + 1.0, zf]],
                 };
-                quad(&mut v, p, if y < h - 2 { 2 } else { 1 }, shade);
+                quad(&mut m, p, if y < h - 2 { 2 } else { 1 }, shade);
             }
         }
-        // Pohon deterministik: 1 kubus daun penuh di atas tanah.
-        if (x * 7 + z * 13) % 61 == 0 && x > 1 && z > 1 {
-            cube(&mut v, xf, hf, zf, 3);
+        let hh = hash2(x, z);
+        if hh % 61 == 0 {
+            trees.push(Instance { off: [xf, hf, zf],
+                scale: 0.85 + (hh % 5) as f32 * 0.12 });
         }
     }}
-    v
+    (m, trees)
 }
 
 fn glyph(c: char) -> [&'static str; 5] {
@@ -169,15 +230,24 @@ fn parse_frames(s: &str) -> Result<u32, String> {
         _ => Err(format!("frame harus bilangan > 0, dapat '{s}'")) }
 }
 
-// Mat4 kolom-mayor minimal: perspektif * look-at orbit.
-fn mvp(angle: f32, aspect: f32) -> [f32; 16] {
-    let eye = [12.0 + angle.cos() * 26.0, 19.0, 12.0 + angle.sin() * 26.0];
-    let f = norm([12.0 - eye[0], 1.5 - eye[1], 12.0 - eye[2]]);
+// Mat4 kolom-mayor: perspektif * look-at orbit yaw/pitch di
+// sekitar center (konvensi sama cam_offset game utama: yaw 0 =
+// kamera di selatan fokus menatap utara, pitch = elevasi).
+fn mvp(yaw: f32, pitch: f32, aspect: f32, center: [f32; 3])
+    -> [f32; 16] {
+    let dist = 130.0f32;
+    let (sy, cy) = yaw.sin_cos();
+    let (sp, cp) = pitch.sin_cos();
+    let eye = [center[0] + sy * cp * dist,
+               center[1] + sp * dist,
+               center[2] + cy * cp * dist];
+    let f = norm([center[0] - eye[0], center[1] - eye[1],
+                  center[2] - eye[2]]);
     let r = norm(cross(f, [0.0, 1.0, 0.0]));
     let u = cross(r, f);
     let view = [r[0], u[0], -f[0], 0.0, r[1], u[1], -f[1], 0.0, r[2], u[2], -f[2], 0.0,
         -dot(r, eye), -dot(u, eye), dot(f, eye), 1.0];
-    let (t, near, far) = (1.0 / (30f32.to_radians()).tan(), 0.1f32, 120.0f32);
+    let (t, near, far) = (1.0 / (30f32.to_radians()).tan(), 0.5f32, 400.0f32);
     let proj = [t / aspect, 0.0, 0.0, 0.0, 0.0, t, 0.0, 0.0,
         0.0, 0.0, far / (near - far), -1.0, 0.0, 0.0, near * far / (near - far), 0.0];
     let mut o = [0f32; 16];
@@ -189,16 +259,37 @@ fn mvp(angle: f32, aspect: f32) -> [f32; 16] {
 fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] { [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]] }
 fn dot(a: [f32; 3], b: [f32; 3]) -> f32 { a[0]*b[0] + a[1]*b[1] + a[2]*b[2] }
 fn norm(a: [f32; 3]) -> [f32; 3] { let l = dot(a, a).sqrt(); [a[0]/l, a[1]/l, a[2]/l] }
+/// Arah pandang bidang tanah dari yaw (x timur, y selatan).
+fn view_dir(yaw: f32) -> (f32, f32) { (-yaw.sin(), -yaw.cos()) }
 
+struct GpuChunk {
+    vertex: wgpu::Buffer, index: wgpu::Buffer, index_n: u32,
+    inst: wgpu::Buffer, inst_n: u32, bytes: usize,
+}
+struct Pending { id: ChunkId, mesh: SharedMesh,
+                 trees: Vec<Instance> }
+impl Pending {
+    fn bytes(&self) -> usize {
+        self.mesh.byte_len() + self.trees.len() * 16
+    }
+}
 struct Gpu {
     device: wgpu::Device, queue: wgpu::Queue, pipeline: wgpu::RenderPipeline,
     bind: wgpu::BindGroup, uniform: wgpu::Buffer,
-    chunk: wgpu::Buffer, chunk_n: u32, hud: wgpu::Buffer, hud_n: u32,
+    chunks: HashMap<ChunkId, GpuChunk>, pending: Vec<Pending>,
+    to_generate: Vec<ChunkId>, // id belum di-generate (per frame)
+    tree_vertex: wgpu::Buffer, tree_index: wgpu::Buffer,
+    tree_index_n: u32, dummy_inst: wgpu::Buffer,
+    hud: wgpu::Buffer, hud_n: u32,
     depth: Option<(u32, u32, wgpu::TextureView)>, backend: String,
+    // statistik terukur (headless + log): byte ter-upload,
+    // frame upload, draw/vertex frame terakhir.
+    uploaded_bytes: usize, upload_frames: u32,
+    last_draws: u32, last_vertices: u32,
 }
 fn buffer(device: &wgpu::Device, queue: &wgpu::Queue, data: &[u8], usage: wgpu::BufferUsages) -> wgpu::Buffer {
     let b = device.create_buffer(&wgpu::BufferDescriptor {
-        label: None, size: data.len() as u64, usage: usage | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        label: None, size: (data.len() as u64).max(16), usage: usage | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
     queue.write_buffer(&b, 0, data); b
 }
 async fn init_gpu(adapter: wgpu::Adapter, format: wgpu::TextureFormat) -> Result<Gpu, String> {
@@ -250,6 +341,9 @@ fn build_gpu(device: wgpu::Device, queue: wgpu::Queue, format: wgpu::TextureForm
                 wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: 0, shader_location: 0 },
                 wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x2, offset: 12, shader_location: 1 },
                 wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 20, shader_location: 2 },
+            ]}), Some(wgpu::VertexBufferLayout { array_stride: 16,
+                step_mode: wgpu::VertexStepMode::Instance, attributes: &[
+                wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 0, shader_location: 3 },
             ]})] },
         fragment: Some(wgpu::FragmentState { module: &shader, entry_point: Some("fs"),
             compilation_options: Default::default(),
@@ -259,13 +353,35 @@ fn build_gpu(device: wgpu::Device, queue: wgpu::Queue, format: wgpu::TextureForm
             depth_write_enabled: Some(true), depth_compare: Some(wgpu::CompareFunction::LessEqual),
             stencil: Default::default(), bias: Default::default() }),
         multisample: Default::default(), multiview_mask: None, cache: None });
-    let cv = chunk_vertices();
-    let chunk = buffer(&device, &queue, bytemuck::cast_slice(&cv), wgpu::BufferUsages::VERTEX);
+    let tm = tree_mesh();
+    let tv: Vec<Vertex> = tm.vertices.iter().copied()
+        .map(Vertex::from).collect();
+    let tree_vertex = buffer(&device, &queue,
+        bytemuck::cast_slice(&tv), wgpu::BufferUsages::VERTEX);
+    let tree_index = buffer(&device, &queue,
+        bytemuck::cast_slice(&tm.indices),
+        wgpu::BufferUsages::INDEX);
+    let dummy_inst = buffer(&device, &queue,
+        bytemuck::bytes_of(&Instance { off: [0.0; 3], scale: 1.0 }),
+        wgpu::BufferUsages::VERTEX);
     let hv = hud_vertices(&format!("FPS 0 {}", backend_letter(&backend)));
     let hud = buffer(&device, &queue, bytemuck::cast_slice(&vec![<Vertex as bytemuck::Zeroable>::zeroed(); 4096]), wgpu::BufferUsages::VERTEX);
     queue.write_buffer(&hud, 0, bytemuck::cast_slice(&hv));
-    Gpu { device, queue, pipeline, bind, uniform, chunk, chunk_n: cv.len() as u32,
-        hud, hud_n: hv.len() as u32, depth: None, backend }
+    let mut gpu = Gpu { device, queue, pipeline, bind, uniform,
+        chunks: HashMap::new(), pending: Vec::new(),
+        to_generate: Vec::new(),
+        tree_vertex, tree_index,
+        tree_index_n: tm.indices.len() as u32, dummy_inst,
+        hud, hud_n: hv.len() as u32, depth: None, backend,
+        uploaded_bytes: 0, upload_frames: 0,
+        last_draws: 0, last_vertices: 0 };
+    // Grid 7x7 chunk di sekitar fokus (0,0): hanya id diantre;
+    // mesh di-generate + di-upload berbudget per frame urut
+    // prioritas (process_uploads), bukan 49 mesh di muka.
+    for cy in -3..=3 { for cx in -3..=3 {
+        gpu.enqueue_chunk_id((cx, cy));
+    }}
+    gpu
 }
 impl Gpu {
     fn set_hud(&mut self, text: &str) {
@@ -273,7 +389,115 @@ impl Gpu {
         self.hud_n = hud_fit(hv.len()) as u32;
         self.queue.write_buffer(&self.hud, 0, bytemuck::cast_slice(&hv[..self.hud_n as usize]));
     }
-    fn render(&mut self, view: &wgpu::TextureView, w: u32, h: u32, angle: f32) {
+    /// Antre generate+upload chunk id (mesh dibuat per frame di
+    /// process_uploads, bukan sekarang).
+    fn enqueue_chunk_id(&mut self, id: ChunkId) {
+        self.pending.retain(|p| p.id != id);
+        if !self.to_generate.contains(&id) {
+            self.to_generate.push(id);
+        }
+    }
+    /// Antre upload chunk bermesh (mengganti antrean lama id
+    /// yang sama; buffer GPU lama tetap digambar sampai upload
+    /// baru jalan). Alpha vertex wajib 0 = mesh dunia (seam
+    /// optim.rs), bukan penanda HUD.
+    fn enqueue_chunk(&mut self, id: ChunkId, mesh: SharedMesh,
+                     trees: Vec<Instance>) {
+        debug_assert!(mesh.is_valid(),
+            "enqueue_chunk mesh tidak valid {id:?}");
+        debug_assert!(mesh.vertices.iter()
+            .all(|v| v.color[3] == 0.0),
+            "enqueue_chunk alpha dunia harus 0 {id:?}");
+        self.to_generate.retain(|&x| x != id);
+        self.pending.retain(|p| p.id != id);
+        self.pending.push(Pending { id, mesh, trees });
+    }
+    /// Buang chunk dari GPU + antrean. true bila ada yang dibuang.
+    fn drop_chunk(&mut self, id: ChunkId) -> bool {
+        let had = self.chunks.remove(&id).is_some();
+        let before = self.pending.len() + self.to_generate.len();
+        self.pending.retain(|p| p.id != id);
+        self.to_generate.retain(|&x| x != id);
+        had || self.pending.len() + self.to_generate.len() != before
+    }
+    /// Generate mesh secukup budget lalu upload sampai budget
+    /// byte frame ini, urut skor prioritas optim.rs (3x3 dekat,
+    /// jarak, pandang, lead kecepatan; chunk spike 16 m).
+    /// Budget lunak: generate/upload satu chunk tidak bisa
+    /// dipotong, item pertama selalu maju walau lewat budget.
+    /// Mengembalikan byte ter-upload frame ini.
+    fn process_uploads(&mut self, budget: usize,
+        focus: ChunkId, view: (f32, f32), vel_mps: (f32, f32))
+        -> usize {
+        // Generate per frame: urut prioritas, berhenti saat
+        // antrean upload sudah >= budget (satu chunk terakhir
+        // boleh melewatinya); antrean kosong = generate satu
+        // supaya budget 0 pun tetap maju.
+        self.to_generate.sort_by(|a, b| {
+            chunk_priority_score(a.0 - focus.0, a.1 - focus.1,
+                                 view, vel_mps,
+                                 CHUNK_TILES as f32)
+                .total_cmp(&chunk_priority_score(
+                    b.0 - focus.0, b.1 - focus.1, view, vel_mps,
+                    CHUNK_TILES as f32))
+                .then(a.1.cmp(&b.1)).then(a.0.cmp(&b.0))
+        });
+        let mut queued: usize =
+            self.pending.iter().map(|p| p.bytes()).sum();
+        while !self.to_generate.is_empty()
+            && (self.pending.is_empty() || queued < budget) {
+            let id = self.to_generate.remove(0);
+            let (mesh, trees) = generate_chunk(id);
+            queued += mesh.byte_len() + trees.len() * 16;
+            self.enqueue_chunk(id, mesh, trees);
+        }
+        if self.pending.is_empty() { return 0; }
+        let mut items: Vec<(ChunkId, usize, f32)> = self.pending
+            .iter().map(|p| (p.id, p.bytes(),
+                chunk_priority_score(p.id.0 - focus.0,
+                    p.id.1 - focus.1, view, vel_mps,
+                    CHUNK_TILES as f32))).collect();
+        let take = upload_take(&mut items, budget);
+        let mut bytes = 0usize;
+        for id in take {
+            let Some(i) = self.pending.iter()
+                .position(|p| p.id == id) else { continue };
+            let p = self.pending.remove(i);
+            bytes += p.bytes();
+            if p.mesh.indices.is_empty() {
+                self.chunks.remove(&id);
+                continue;
+            }
+            let verts: Vec<Vertex> = p.mesh.vertices.iter()
+                .copied().map(Vertex::from).collect();
+            let chunk = GpuChunk {
+                vertex: buffer(&self.device, &self.queue,
+                    bytemuck::cast_slice(&verts),
+                    wgpu::BufferUsages::VERTEX),
+                index: buffer(&self.device, &self.queue,
+                    bytemuck::cast_slice(&p.mesh.indices),
+                    wgpu::BufferUsages::INDEX),
+                index_n: p.mesh.indices.len() as u32,
+                inst: buffer(&self.device, &self.queue,
+                    bytemuck::cast_slice(&p.trees),
+                    wgpu::BufferUsages::VERTEX),
+                inst_n: p.trees.len() as u32,
+                bytes: p.bytes(),
+            };
+            self.chunks.insert(id, chunk);
+        }
+        self.uploaded_bytes += bytes;
+        self.upload_frames += 1;
+        bytes
+    }
+    fn resident_bytes(&self) -> usize {
+        self.chunks.values().map(|c| c.bytes).sum()
+    }
+    fn render(&mut self, view: &wgpu::TextureView, w: u32, h: u32, yaw: f32) {
+        // Upload berbudget dulu: grid terisi dalam beberapa
+        // frame, bukan satu hitch (prioritas dekat/pandang).
+        self.process_uploads(UPLOAD_BUDGET, (0, 0),
+                             view_dir(yaw), (0.0, 0.0));
         if self.depth.as_ref().map(|d| (d.0, d.1)) != Some((w, h)) {
             let t = self.device.create_texture(&wgpu::TextureDescriptor { label: Some("depth"),
                 size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
@@ -281,8 +505,12 @@ impl Gpu {
                 format: wgpu::TextureFormat::Depth24Plus, usage: wgpu::TextureUsages::RENDER_ATTACHMENT, view_formats: &[], texture_binding_view_dimension: None });
             self.depth = Some((w, h, t.create_view(&Default::default())));
         }
-        self.queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&mvp(angle, w as f32 / h as f32)));
+        let center = [0.0, 2.0, 0.0];
+        self.queue.write_buffer(&self.uniform, 0,
+            bytemuck::bytes_of(&mvp(yaw, 0.75, w as f32 / h as f32,
+                                    center)));
         let mut enc = self.device.create_command_encoder(&Default::default());
+        let (mut draws, mut verts) = (0u32, 0u32);
         {
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: None,
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment { view, depth_slice: None,
@@ -296,11 +524,40 @@ impl Gpu {
                 timestamp_writes: None, occlusion_query_set: None, multiview_mask: None });
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &self.bind, &[]);
-            pass.set_vertex_buffer(0, self.chunk.slice(..));
-            pass.draw(0..self.chunk_n, 0..1);
+            // Urut id deterministik (HashMap tidak berurutan):
+            // 1 draw indexed per chunk + 1 draw instanced pohon
+            // per chunk berpohon. Itu batching-nya, dinyatakan.
+            let mut ids: Vec<ChunkId> =
+                self.chunks.keys().copied().collect();
+            ids.sort();
+            for id in ids {
+                let c = &self.chunks[&id];
+                pass.set_vertex_buffer(0, c.vertex.slice(..));
+                pass.set_vertex_buffer(1, self.dummy_inst.slice(..));
+                pass.set_index_buffer(c.index.slice(..),
+                                      wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..c.index_n, 0, 0..1);
+                draws += 1; verts += c.index_n;
+                if c.inst_n > 0 {
+                    pass.set_vertex_buffer(0,
+                        self.tree_vertex.slice(..));
+                    pass.set_vertex_buffer(1, c.inst.slice(..));
+                    pass.set_index_buffer(
+                        self.tree_index.slice(..),
+                        wgpu::IndexFormat::Uint32);
+                    pass.draw_indexed(0..self.tree_index_n, 0,
+                                      0..c.inst_n);
+                    draws += 1;
+                    verts += self.tree_index_n * c.inst_n;
+                }
+            }
             pass.set_vertex_buffer(0, self.hud.slice(..));
+            pass.set_vertex_buffer(1, self.dummy_inst.slice(..));
             pass.draw(0..self.hud_n, 0..1);
+            draws += 1; verts += self.hud_n;
         }
+        self.last_draws = draws;
+        self.last_vertices = verts;
         self.queue.submit([enc.finish()]);
     }
 }
@@ -333,7 +590,23 @@ pub fn headless(frames: u32, ppm: &str) -> Result<String, String> {
         format: wgpu::TextureFormat::Rgba8UnormSrgb,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC, view_formats: &[], texture_binding_view_dimension: None });
     let view = target.create_view(&Default::default());
-    // Frame pemanasan (kompilasi pipeline/upload pertama) tidak dihitung.
+    // Isi grid lewat antrean berbudget yang sama seperti
+    // windowed; hitung frame upload sampai 49 chunk resident.
+    let mut fill_frames = 0u32;
+    while (!gpu.pending.is_empty()
+        || !gpu.to_generate.is_empty()) && fill_frames < 600 {
+        gpu.process_uploads(UPLOAD_BUDGET, (0, 0),
+                            view_dir(0.7), (0.0, 0.0));
+        fill_frames += 1;
+    }
+    // Bukti drop+re-upload satu chunk tepi (API streaming):
+    // sesudah ini resident kembali 49 sebelum pengukuran.
+    let dropped = gpu.drop_chunk((3, 3));
+    let (mesh, trees) = generate_chunk((3, 3));
+    gpu.enqueue_chunk((3, 3), mesh, trees);
+    gpu.process_uploads(UPLOAD_BUDGET, (0, 0), view_dir(0.7),
+                        (0.0, 0.0));
+    // Frame pemanasan (kompilasi pipeline) tidak dihitung.
     gpu.render(&view, w, h, 0.7);
     gpu.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None })
         .map_err(|e| e.to_string())?;
@@ -370,8 +643,12 @@ pub fn headless(frames: u32, ppm: &str) -> Result<String, String> {
     drop(data); readback.unmap();
     std::fs::write(ppm, out).map_err(|e| e.to_string())?;
     let (avg, p95) = frame_stats(times);
-    Ok(format!("backend={} chunk_vertex={} frames={} avg_ms={:.3} p95_ms={:.3} ppm={}",
-        gpu.backend, gpu.chunk_n, frames, avg, p95, ppm))
+    Ok(format!("backend={} chunks={} pending={} draws={} vertices={} resident_bytes={} uploaded_bytes={} fill_frames={} dropped={} frames={} avg_ms={:.3} p95_ms={:.3} ppm={}",
+        gpu.backend, gpu.chunks.len(),
+        gpu.pending.len() + gpu.to_generate.len(),
+        gpu.last_draws, gpu.last_vertices, gpu.resident_bytes(),
+        gpu.uploaded_bytes, fill_frames, dropped, frames, avg,
+        p95, ppm))
 }
 
 // ---- Windowed (Linux + Android) ----
@@ -544,15 +821,65 @@ mod tests {
     use super::*;
     #[test]
     fn chunk_dan_hud_valid() {
-        let c = chunk_vertices();
-        assert!(c.len() > 1000 && c.len() % 3 == 0, "chunk {} vertex", c.len());
-        assert!(c.iter().all(|v| v.pos.iter().all(|x| x.is_finite())));
-        // Flag alpha: chunk 0 (world), HUD 1 (NDC) — shader memilih dari sini.
-        assert!(c.iter().all(|v| v.col[3] == 0.0));
+        // 7x7 chunk: semua mesh valid, deterministik, pohon
+        // instance di dalam batas chunk-nya.
+        let mut total_trees = 0;
+        for cy in -3..=3 { for cx in -3..=3 {
+            let (m, trees) = generate_chunk((cx, cy));
+            assert!(m.is_valid(), "chunk {cx},{cy}");
+            assert!(m.vertices.len() > 256);
+            assert!(m.vertices.iter()
+                .all(|v| v.color[3] == 0.0));
+            total_trees += trees.len();
+            for t in &trees {
+                assert!((cx * 16..cx * 16 + 16)
+                    .contains(&(t.off[0] as i32)));
+                assert!((0.8..=1.4).contains(&t.scale));
+            }
+        }}
+        assert!(total_trees > 20, "pohon {total_trees}");
+        let (a, ta) = generate_chunk((2, -1));
+        let (b, tb) = generate_chunk((2, -1));
+        assert_eq!(a.vertices, b.vertices);
+        assert_eq!(a.indices, b.indices);
+        assert_eq!(ta.len(), tb.len());
+        // converter SharedVertex -> Vertex GPU persis.
+        let v = Vertex::from(a.vertices[0]);
+        assert_eq!(v.pos, a.vertices[0].pos);
+        assert_eq!(v.uv, a.vertices[0].uv);
+        assert_eq!(v.col, a.vertices[0].color);
+        assert_eq!(std::mem::size_of::<Vertex>(), 36);
+        assert_eq!(std::mem::size_of::<Instance>(), 16);
         let hud = hud_vertices("FPS 60 V");
         assert!(hud.len() > 50 && hud.iter().all(|v| v.col[3] == 1.0));
         assert_eq!(atlas_rgba().len(), 160 * 32 * 4);
-        assert!((0..24).all(|x| (0..24).all(|z| (0..=8).contains(&height(x, z)))));
+        assert!((-56..56).all(|x| (-56..56)
+            .all(|z| (0..=8).contains(&height(x, z)))));
+    }
+    #[test]
+    fn antrean_upload_prioritas_dan_budget() {
+        // Skor sama optim.rs: dekat/pandang dulu; budget kecil
+        // tetap maju; sisa antrean tidak hilang.
+        let mut items: Vec<(ChunkId, usize, f32)> =
+            [(-3, 3), (0, -3), (0, 0), (3, 3)].iter()
+                .map(|&id| (id, 1000usize,
+                    chunk_priority_score(id.0, id.1,
+                        view_dir(0.0), (0.0, 0.0),
+                        CHUNK_TILES as f32))).collect();
+        assert_eq!(upload_take(&mut items, 1000), vec![(0, 0)]);
+        assert_eq!(upload_take(&mut items, 1000), vec![(0, -3)],
+            "utara searah pandang sebelum sudut jauh");
+        assert_eq!(items.len(), 2);
+        assert_eq!(upload_take(&mut items, 0).len(), 1);
+        // chunk spike 16 m: skor jarak meter nyata (bukan 32
+        // utama), bonus pandang 12 m; lead vel x2 clamp 32 --
+        // runtime spike vel selalu 0, ini bukti unit-nya saja
+        assert_eq!(chunk_priority_score(0, -1, view_dir(0.0),
+            (0.0, 0.0), CHUNK_TILES as f32), 4.0);
+        assert_eq!(chunk_priority_score(0, 1, view_dir(0.0),
+            (0.0, 0.0), CHUNK_TILES as f32), 28.0);
+        assert_eq!(chunk_priority_score(1, 0, (0.0, 0.0),
+            (100.0, 0.0), CHUNK_TILES as f32), -16.0);
     }
     #[test]
     fn backend_huruf_dan_glyph() {
@@ -576,20 +903,29 @@ mod tests {
     }
     #[test]
     fn kubus_pohon_enam_muka() {
-        let mut v = Vec::new();
-        cube(&mut v, 3.0, 5.0, 7.0, 3);
-        assert_eq!(v.len(), 36);
-        // Keenam bidang muka terwakili.
+        let mut m = SharedMesh::default();
+        cube(&mut m, 3.0, 5.0, 7.0, 1.0, 3);
+        assert_eq!(m.vertices.len(), 24);
+        assert_eq!(m.indices.len(), 36);
+        assert!(m.is_valid());
         for (axis, val) in [(1, 6.0), (1, 5.0), (2, 8.0), (2, 7.0), (0, 4.0), (0, 3.0)] {
-            assert!(v.chunks(6).any(|f| f.iter().all(|p| p.pos[axis] == val)),
+            assert!(m.vertices.chunks(4)
+                .any(|f| f.iter().all(|p| p.pos[axis] == val)),
                 "muka sumbu {axis}={val} hilang");
         }
+        let t = tree_mesh();
+        assert_eq!(t.indices.len(), 72); // batang + kanopi
+        assert!(t.is_valid());
     }
     #[test]
     fn mvp_pusat_chunk_di_tengah_layar() {
-        let m = mvp(0.7, 16.0 / 9.0);
-        assert!(m.iter().all(|x| x.is_finite()));
-        let p = [12.0f32, 1.5, 12.0, 1.0]; // target look-at
+        for (yaw, pitch) in [(0.0, 0.75), (0.7, 0.4),
+                             (3.1, 1.0), (-2.0, 0.75)] {
+            let m = mvp(yaw, pitch, 16.0 / 9.0, [0.0, 2.0, 0.0]);
+            assert!(m.iter().all(|x| x.is_finite()));
+        }
+        let m = mvp(0.7, 0.75, 16.0 / 9.0, [0.0, 2.0, 0.0]);
+        let p = [0.0f32, 2.0, 0.0, 1.0]; // target look-at
         let clip: Vec<f32> = (0..4).map(|r| (0..4).map(|c| m[c * 4 + r] * p[c]).sum()).collect();
         assert!(clip[3] > 0.0, "w={}", clip[3]);
         let (nx, ny, nz) = (clip[0] / clip[3], clip[1] / clip[3], clip[2] / clip[3]);

@@ -1368,6 +1368,26 @@ pub(crate) struct MeshData {
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) dropped_quads: usize,
 }
+/// Konversi ke format mesh bersama renderer (optim.rs §13):
+/// posisi/uv sama, warna u8 -> 0..1, indeks u16 -> u32,
+/// alpha DIPAKSA 0 (seam mesh dunia optim.rs: alpha >0,5 =
+/// penanda HUD di shader spike, tint macroquad alpha 1 akan
+/// salah jadi HUD; cutout dari alpha tekstur, bukan vertex).
+/// macroquad tetap renderer utama; ini batas yang akan
+/// dikonsumsi wgpu tanpa gameplay/PCG tahu backend.
+#[allow(dead_code)] // batas wgpu: dipakai tes, runtime macroquad
+pub(crate) fn shared_mesh(m: &MeshData) -> SharedMesh {
+    SharedMesh {
+        vertices: m.vertices.iter().map(|v| SharedVertex {
+            pos: [v.position.x, v.position.y, v.position.z],
+            uv: [v.uv.x, v.uv.y],
+            color: [v.color[0] as f32 / 255.0,
+                    v.color[1] as f32 / 255.0,
+                    v.color[2] as f32 / 255.0, 0.0],
+        }).collect(),
+        indices: m.indices.iter().map(|&i| i as u32).collect(),
+    }
+}
 
 struct B {
     v: Vec<Vertex>,
@@ -3300,59 +3320,20 @@ fn terrain_sides(b: &mut B, w: &PcgWorld, tx: i32, ty: i32) {
         }
     }
 }
-// Urutan bangun chunk 7x7: terdekat dari fokus dulu,
-// deterministik. Dipakai budget bangun per frame supaya
-// teleport/fast-travel (sampai 49 chunk basi sekaligus) tidak jadi
-// satu hitch besar; chunk tepi menyusul frame berikutnya,
-// chunk basi bermesh lama tetap digambar apa adanya.
-// offset urutan bangun 7x7 KONSTAN (dulu Vec + sort tiap
-// frame): 25 chunk 5x5 simetris dulu (kamera orbit menatap
-// segala arah; gambarnya tetap di-cull frustum/fog), lalu
-// 24 cincin luar prefetch supaya chunk yang masuk radius
-// gambar sudah ter-cache (anti pop-in).
-// Kunci urut sama persis versi sort lama: (di luar 5x5,
-// jarak kuadrat, dy, dx) -- dihitung const, dites urutannya.
-const CHUNK_ORDER: [(i32, i32); 49] = {
-    let mut v = [(0i32, 0i32); 49];
-    let mut i = 0;
-    let mut dy = -3;
-    while dy <= 3 {
-        let mut dx = -3;
-        while dx <= 3 {
-            v[i] = (dx, dy);
-            i += 1;
-            dx += 1;
-        }
-        dy += 1;
-    }
-    // bubble sort const: kunci (luar5x5, dx*dx+dy*dy, dy, dx)
-    const fn key(o: (i32, i32)) -> (i32, i32, i32, i32) {
-        let outer = if o.0.abs() <= 2 && o.1.abs() <= 2 {
-            0 } else { 1 };
-        (outer, o.0 * o.0 + o.1 * o.1, o.1, o.0)
-    }
-    let mut a = 0;
-    while a < 49 {
-        let mut b = 0;
-        while b + 1 < 49 - a {
-            let (k0, k1) = (key(v[b]), key(v[b + 1]));
-            if k0.0 > k1.0 || (k0.0 == k1.0
-                && (k0.1 > k1.1 || (k0.1 == k1.1
-                    && (k0.2 > k1.2
-                        || (k0.2 == k1.2 && k0.3 > k1.3))))) {
-                let t = v[b];
-                v[b] = v[b + 1];
-                v[b + 1] = t;
-            }
-            b += 1;
-        }
-        a += 1;
-    }
-    v
-};
-pub(crate) fn chunk_build_order(fcx: i32, fcy: i32)
-    -> [(i32, i32); 49] {
-    CHUNK_ORDER.map(|(dx, dy)| (fcx + dx, fcy + dy))
+// Urutan bangun chunk 7x7 menurut prioritas §5 (optim.rs):
+// 3x3 dekat fokus dulu, lalu jarak dikurangi bonus arah
+// pandang + lead kecepatan. Dipakai budget bangun 4 ms/frame
+// supaya teleport/fast-travel (49 chunk basi sekaligus) tidak
+// jadi satu hitch; chunk tepi menyusul, mesh lama tetap
+// digambar. Sort 49 elemen per frame: terukur kecil vs bangun
+// mesh; bila overlay perf bilang sebaliknya, cache urutannya.
+pub(crate) fn chunk_build_order(fcx: i32, fcy: i32,
+    view: Vec2, vel_mps: Vec2) -> [(i32, i32); 49] {
+    // prioritas §5 (optim.rs): 3x3 dekat dulu, lalu jarak
+    // dikurangi bonus arah pandang + lead kecepatan; budget
+    // 4 ms + pengecualian near_missing di pemanggil tetap.
+    chunk_priority_order(fcx, fcy, (view.x, view.y),
+                         (vel_mps.x, vel_mps.y), CHUNK as f32)
 }
 // chunk terlihat frustum kamera orbit? Uji 8 sudut AABB
 // chunk diperluas +-14 x / +-8 z: bangunan terbesar 28x16
@@ -6536,9 +6517,14 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
     // budget bangun 4 ms/frame (gamedev-performance: time-slice;
     // chunk radius 1 yang belum bermesh selalu dibangun supaya
     // dekat fokus tidak berlubang, sisanya terdekat dulu
-    // menyusul frame berikut)
+    // menyusul frame berikut). Deadline ini LUNAK (soft):
+    // dicek sebelum tiap chunk, bangun satu chunk tidak bisa
+    // dipotong di tengah, dan near_missing melewatinya --
+    // frame bisa lewat 4 ms sebesar satu chunk padat (atau
+    // beberapa near_missing sesudah teleport).
     let build_deadline = get_time() + 0.004;
-    for (cx, cy) in chunk_build_order(fcx, fcy) {
+    for (cx, cy) in chunk_build_order(fcx, fcy,
+            cam_forward2(cam_yaw), g.player.vel / T) {
         let fp = fps[((cy - fcy + 3) * 7 + cx - fcx + 3) as usize];
         let cached = g.settings.render3d.chunks.get(&(cx, cy));
         let stale = cached.map_or(true, |(f, _)| *f != fp);

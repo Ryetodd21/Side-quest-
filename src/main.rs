@@ -22,6 +22,7 @@ mod input;
 mod ecs;
 mod pcg;
 mod render3d;
+mod optim;
 mod panic;
 mod save;
 mod sfx_data;
@@ -38,6 +39,7 @@ pub(crate) use input::*;
 pub(crate) use ecs::*;
 pub(crate) use pcg::*;
 pub(crate) use render3d::*;
+pub(crate) use optim::*;
 pub(crate) use panic::*;
 pub(crate) use save::*;
 pub(crate) use sprites::*;
@@ -96,6 +98,7 @@ struct TileWorld {
     clock: f32, // jam dunia detik
     rep: Vec<i32>, // reputasi per desa: 0 hub, i+1 node i
     boat: Boat, // perahu desa gratis: posisi + naik
+    sim_frame: u64, // penghitung frame sim LOD (stagger warga)
 }
 
 // warga aktif ala RDR2 versi RPG (game-ai FSM kecil): jalan ke
@@ -125,6 +128,7 @@ struct Villager {
     yield_t: f32, // jeda/menyamping saat pemain menghalangi
     retreat_used: bool, retreat_pending: bool,
     // bandit HP rendah: mundur sekali lalu melawan lagi
+    lod_acc: f32, // dt terakumulasi sim LOD Mid/Far (optim.rs)
 }
 
 // penghuni escort: mengikuti pemain di dunia luar, tidak bisa mati
@@ -706,7 +710,7 @@ fn make_villagers(seed: u64, shops: &[Building], pois: &[Poi],
             best_dist: f32::INFINITY, stuck_t: 0.0, aggro_cd: 0.0,
             sheltering: false, shelter_t: 0.0, shelter_cd: 0.0,
             yield_t: 0.0, retreat_used: false,
-            retreat_pending: false,
+            retreat_pending: false, lod_acc: 0.0,
         }
         }).collect();
     // bandit/pencuri di alam liar: satu per node desa, ~55-80 m
@@ -742,7 +746,7 @@ fn make_villagers(seed: u64, shops: &[Building], pois: &[Poi],
                 best_dist: f32::INFINITY, stuck_t: 0.0,
                 aggro_cd: 0.0, sheltering: false, shelter_t: 0.0,
                 shelter_cd: 0.0, yield_t: 0.0,
-                retreat_used: false, retreat_pending: false,
+                retreat_used: false, retreat_pending: false, lod_acc: 0.0,
             });
         }
     }
@@ -884,7 +888,7 @@ impl Game {
                         d.cam_sens, d.cam_invert),
             None => (mirror, btn_scale, false, cam_sens, cam_invert),
         };
-        Game { world: TileWorld { edits, seed, visited, interior: None, shops, stocks, restock_t, escort: None, resident: None, resident_up: None, door_grace: 0.0, villagers, pois, clock, rep, boat }, player: Player { hero_pos, hero_dir, hero_walk, leader, vel, trail, follower_speed, follower_vel, cam, cam_yaw: 0.0, cam_pitch: CAM_PITCH_DEFAULT, cam_yaw_s: 0.0, cam_pitch_s: CAM_PITCH_DEFAULT, cam_dist_s: CAM_DIST, last_view_w, orbit_id: None, orbit_last: vec2(0.0, 0.0), orbit2_id: None, orbit2_last: vec2(0.0, 0.0), mouse_orbit: None, mouse_last: vec2(0.0, 0.0), mouse_dragging: false, joy_id, joy_origin, joy_pos, anim_speed, hurt_t, hurt, jump_z: [0.0; 2], jump_v: [0.0; 2], jump_buf: 0.0 }, progress: Progress { state, weapon, hp, invuln, kills, level: 1, xp: 0, inti: 0, weapon_up: [0; 4], boss_cd: 0.0, ponggo_cd: 0.0, golem_kills: 0, ponggo_kills: 0, save_t: 0.0, fear_t: 0.0, saved, title_confirm: false, popups: Vec::new(), bahan, ikan, koin, fish_state, fish_t, bobber, talk_npc, talk_line, talk_text: Vec::new(), talk_name: String::new(), quest, quest_cds, loot_claimed: Vec::new(), talk_action: TalkAction::None, outfit_sel, outfit_owned, tool_owned: tool_owned_m, tool_equipped, title_seed: seed, keypad: None, splash_t: 0.0, splash_sting: 0 }, entities: Entities { world: World::new(), spawn_timer }, combat: Combat { cooldown, slash, slash_dur, atk_buf, banner, banner_timer, banner_prio, banner_queue, trauma, hit_stop, atk_gate, cue_cd, contact_cue_cd }, companion: Companion { comp_cd, cmd_cd, comp_atk, volley, volley_t, callout, callout_t, callout_cd, low_hp_warned, dash_t: comp_dash_t, dash_cd: comp_dash_cd, dash_dir: comp_dash_dir, dash_ghost_t: comp_dash_ghost_t, target_id: u64::MAX }, guard: Guard { parry_t, parry_cd, counter_t, parry_fx_t, counter_swing, block_armed, blocking, block_hit, prev_parry_held, block_held_t, block_recover, stamina, stamina_idle, guard_break_t, combo_step, swing_step, combo_t, skill_cd, sword_buff_t, sword_skill_cd, rage_t, rage_cd, spear_dash: false, spear_dash_dmg: 0, spear_dash_hit: Vec::new(), spear_dash_npc: Vec::new(), skill_buf, skill2_buf, skill_t, bow_draw_t, bow_fire_t: 0.0, bow_gap_t: 0.0, bow_gap_max: 1.0, bow_volley_seq: 0, mage_element: 0, mage_switch_cd: 0.0,
+        Game { world: TileWorld { edits, seed, visited, interior: None, shops, stocks, restock_t, escort: None, resident: None, resident_up: None, door_grace: 0.0, villagers, pois, clock, rep, boat, sim_frame: 0 }, player: Player { hero_pos, hero_dir, hero_walk, leader, vel, trail, follower_speed, follower_vel, cam, cam_yaw: 0.0, cam_pitch: CAM_PITCH_DEFAULT, cam_yaw_s: 0.0, cam_pitch_s: CAM_PITCH_DEFAULT, cam_dist_s: CAM_DIST, last_view_w, orbit_id: None, orbit_last: vec2(0.0, 0.0), orbit2_id: None, orbit2_last: vec2(0.0, 0.0), mouse_orbit: None, mouse_last: vec2(0.0, 0.0), mouse_dragging: false, joy_id, joy_origin, joy_pos, anim_speed, hurt_t, hurt, jump_z: [0.0; 2], jump_v: [0.0; 2], jump_buf: 0.0 }, progress: Progress { state, weapon, hp, invuln, kills, level: 1, xp: 0, inti: 0, weapon_up: [0; 4], boss_cd: 0.0, ponggo_cd: 0.0, golem_kills: 0, ponggo_kills: 0, save_t: 0.0, fear_t: 0.0, saved, title_confirm: false, popups: Vec::new(), bahan, ikan, koin, fish_state, fish_t, bobber, talk_npc, talk_line, talk_text: Vec::new(), talk_name: String::new(), quest, quest_cds, loot_claimed: Vec::new(), talk_action: TalkAction::None, outfit_sel, outfit_owned, tool_owned: tool_owned_m, tool_equipped, title_seed: seed, keypad: None, splash_t: 0.0, splash_sting: 0 }, entities: Entities { world: World::new(), spawn_timer }, combat: Combat { cooldown, slash, slash_dur, atk_buf, banner, banner_timer, banner_prio, banner_queue, trauma, hit_stop, atk_gate, cue_cd, contact_cue_cd }, companion: Companion { comp_cd, cmd_cd, comp_atk, volley, volley_t, callout, callout_t, callout_cd, low_hp_warned, dash_t: comp_dash_t, dash_cd: comp_dash_cd, dash_dir: comp_dash_dir, dash_ghost_t: comp_dash_ghost_t, target_id: u64::MAX }, guard: Guard { parry_t, parry_cd, counter_t, parry_fx_t, counter_swing, block_armed, blocking, block_hit, prev_parry_held, block_held_t, block_recover, stamina, stamina_idle, guard_break_t, combo_step, swing_step, combo_t, skill_cd, sword_buff_t, sword_skill_cd, rage_t, rage_cd, spear_dash: false, spear_dash_dmg: 0, spear_dash_hit: Vec::new(), spear_dash_npc: Vec::new(), skill_buf, skill2_buf, skill_t, bow_draw_t, bow_fire_t: 0.0, bow_gap_t: 0.0, bow_gap_max: 1.0, bow_volley_seq: 0, mage_element: 0, mage_switch_cd: 0.0,
             mage_heal_cd: 0.0, mage_skill_cd: [0.0; 5],
             rel_popup_cd: 0.0,
             cahaya_heal_cd: 0.0, tanah_volley: 0, heal_buf: 0.0, dash_t, dash_cd, dash_buf, dash_dir, dash_ghost_t, dash_ghosts }, settings: Settings { mirror, btn_scale, cam_sens, cam_invert, sounds, sprites, tex, wrap_cache, hud_cache: None, chip_cache: None, panic_note, map_open: false, panel_guard: false, map_confirm: None, map_confirm_tile: None, map_msg: String::new(), shop_open: false, shop_confirm: None, shop_msg: String::new(), social_open: None, social_msg: String::new(), social_lines: Vec::new(), minimap_tex: None, render3d: Render3d::new(),
@@ -5235,6 +5239,14 @@ impl Game {
                 // suara pukulan NPC diantre: loop meminjam
                 // villagers, wrapper bus/mute dipanggil sesudahnya
                 let mut npc_sfx: Vec<(usize, f32)> = Vec::new();
+                // sim LOD (optim.rs): frame penghitung stagger +
+                // warga panel sosial Near di <=95 m (Dormant
+                // >95 m menang untuk semua). Escort/quest
+                // penghuni bukan Villager (jalur sendiri, penuh).
+                self.world.sim_frame =
+                    self.world.sim_frame.wrapping_add(1);
+                let sim_frame = self.world.sim_frame;
+                let social_open = self.settings.social_open;
                 for (vi, v) in self.world.villagers.iter_mut()
                         .enumerate() {
                     let dist = (v.pos - leader_pos).length();
@@ -5274,29 +5286,63 @@ impl Game {
                         }
                     }
                     if npc_far_lod_step(v, dist, &pois) {
+                        v.lod_acc = 0.0; // Dormant: tanpa catch-up
                         continue;
                     }
-                    v.flash = (v.flash - fr.dt).max(0.0);
-                    v.aggro_cd = (v.aggro_cd - fr.dt).max(0.0);
-                    v.slow = slow_tick(v.slow, fr.dt);
-                    v.root_t = slow_step(v.root_t, fr.dt);
+                    // Mid/Far hanya warga damai state 0/1 tanpa
+                    // status/dialog: bandit, tempur/kabur/kesal
+                    // (2..=7), talk, panel sosial, burn/bara/
+                    // slow/root Near tiap frame -- tapi hanya
+                    // di <=95 m; gerbang Dormant di atas menang
+                    // di jarak lebih jauh untuk semua. Reset
+                    // fase jadwal + far-LOD di atas tetap jalan
+                    // tiap frame, jadi jadwal tidak tertunda;
+                    // langkah yang jalan memakai dt terakumulasi
+                    // (kecepatan/timer kira-kira sama, jalur
+                    // bisa drift dari Near karena steering/
+                    // separasi disampel lebih jarang).
+                    let force_near = v.bandit || v.state > 1
+                        || v.talk || social_open == Some(vi)
+                        || v.burn_t > 0.0 || v.ember_t > 0.0
+                        || v.root_t > 0.0 || v.slow != SLOW_NONE;
+                    let lod = sim_lod(dist / T, force_near);
+                    // overlay dt=0: warga throttled membeku
+                    // utuh, akumulasi tidak dikonsumsi saat pause
+                    if lod != SimLod::Near && fr.dt <= 0.0 {
+                        continue;
+                    }
+                    if !sim_step_due(sim_frame, vi, lod) {
+                        v.lod_acc += fr.dt;
+                        continue;
+                    }
+                    // dt=0 (overlay): langkah Near jalan
+                    // dengan vdt 0 seperti dulu, akumulasi
+                    // Mid/Far yang pending tidak dikonsumsi
+                    let vdt = if fr.dt > 0.0 {
+                        let d = sim_acc_dt(v.lod_acc, fr.dt);
+                        v.lod_acc = 0.0; d
+                    } else { 0.0 };
+                    v.flash = (v.flash - vdt).max(0.0);
+                    v.aggro_cd = (v.aggro_cd - vdt).max(0.0);
+                    v.slow = slow_tick(v.slow, vdt);
+                    v.root_t = slow_step(v.root_t, vdt);
                     v.root_immune_t =
-                        slow_step(v.root_immune_t, fr.dt);
+                        slow_step(v.root_immune_t, vdt);
                     v.root_chain_t =
-                        slow_step(v.root_chain_t, fr.dt);
+                        slow_step(v.root_chain_t, vdt);
                     let ef = aim_speed_factor(v.slow,
                                               v.root_t);
                     // burn panah + bara mage jalan sendiri-sendiri
                     let mut dot_dmg = 0;
                     if v.burn_t > 0.0 {
                         let (bt, acc, dmg) = burn_step(
-                            v.burn_t, v.burn_acc, fr.dt, BURN_TICK);
+                            v.burn_t, v.burn_acc, vdt, BURN_TICK);
                         v.burn_t = bt; v.burn_acc = acc;
                         dot_dmg += dmg;
                     }
                     if v.ember_t > 0.0 {
                         let (bt, acc, dmg) = burn_step(
-                            v.ember_t, v.ember_acc, fr.dt,
+                            v.ember_t, v.ember_acc, vdt,
                             MAGE_BURN_TICK);
                         v.ember_t = bt; v.ember_acc = acc;
                         dot_dmg += dmg;
@@ -5320,7 +5366,7 @@ impl Game {
                     // pemicu jarak tidak menembus dinding:
                     // bandit/warga di balik rumah tidak
                     // memperingatkan pemain yang tak terlihat
-                    if fr.dt > 0.0 && v.state <= 1
+                    if vdt > 0.0 && v.state <= 1
                         && npc_warning_trigger(v.bandit, dist,
                             npc_should_defend(v.provoke,
                                 rep_all.get(v.node).copied()
@@ -5336,7 +5382,7 @@ impl Game {
                     // warga tetap state 0/1 = bisa disapa di
                     // titik berteduh luar ruangan, tidak pernah
                     // masuk bangunan/interior FSM).
-                    v.shelter_cd = (v.shelter_cd - fr.dt).max(0.0);
+                    v.shelter_cd = (v.shelter_cd - vdt).max(0.0);
                     if v.state >= 2 && v.sheltering {
                         npc_restore_schedule(v, &pois);
                     }
@@ -5347,7 +5393,7 @@ impl Game {
                     // mulai/timeout/selesai); di luar gerbang
                     // (jauh >=1600/teleport/mati/state tempur)
                     // berteduh basi dibersihkan, cd dipertahankan
-                    if !v.bandit && v.state <= 1 && dist < 1600.0 && fr.dt > 0.0 {
+                    if !v.bandit && v.state <= 1 && dist < 1600.0 && vdt > 0.0 {
                         let active = storm_shelter_active(
                             v.sheltering, storm_i);
                         if active && v.shelter_cd <= 0.0 {
@@ -5385,7 +5431,7 @@ impl Game {
                                 v.best_dist = f32::INFINITY;
                                 v.stuck_t = 0.0;
                             } else if v.state == 0 {
-                                v.shelter_t -= fr.dt;
+                                v.shelter_t -= vdt;
                                 if v.shelter_t <= 0.0 {
                                     // tidak sampai: lanjut jadwal,
                                     // coba lagi sesudah jeda
@@ -5422,7 +5468,7 @@ impl Game {
                     // di tengah reaksi.
                     if !matches!(v.state, 4..=7)
                         && react.is_none() {
-                        v.timer -= fr.dt * ef;
+                        v.timer -= vdt * ef;
                     }
                     if let Some((hpos, safe, speed)) = react {
                         // anak kabur lebih jauh, dewasa/lansia
@@ -5436,19 +5482,17 @@ impl Game {
                                 vec2(1.0, 0.0) } else { away };
                             v.dir = companion_dash_steer(
                                 v.pos, v.dir, away * 200.0,
-                                fr.dt);
+                                vdt);
                             let old = v.pos;
-                            v.pos.x += v.dir.x * speed * ef
-                                * fr.dt;
-                            if blocked(v.pos) { v.pos.x = old.x; }
-                            v.pos.y += v.dir.y * speed * ef
-                                * fr.dt;
-                            if blocked(v.pos) { v.pos.y = old.y; }
+                            // substep <=8 unit: vdt besar
+                            // tidak melompati dinding 1 tile
+                            v.pos = npc_move_step(v.pos,
+                                v.dir * speed * ef * vdt);
                             v.moving = v.pos != old;
                             if v.moving {
                                 v.walk = (v.walk
                                     + walk_phase_rate(speed)
-                                        * ef * fr.dt)
+                                        * ef * vdt)
                                     % std::f32::consts::TAU;
                             }
                         } else {
@@ -5456,14 +5500,14 @@ impl Game {
                             v.work = 6;
                             v.dir = turn_toward(v.dir,
                                 (hpos - v.pos)
-                                    .normalize_or_zero(), fr.dt);
+                                    .normalize_or_zero(), vdt);
                         }
                     } else { match v.state {
                         4..=7 => { // tempur NPC (game-ai FSM)
                             let prev_state = v.state;
                             let (mut ns, nt, strike) =
                                 npc_combat_step(
-                                v.state, v.timer, fr.dt * ef, dist,
+                                v.state, v.timer, vdt * ef, dist,
                                 v.hp, v.max_hp,
                                 shot_blocked(v.pos,
                                     leader_pos - vec2(0.0, 10.0)));
@@ -5488,7 +5532,7 @@ impl Game {
                                 .normalize_or_zero();
                             if to_p != Vec2::ZERO {
                                 v.dir = turn_toward(v.dir, to_p,
-                                    fr.dt);
+                                    vdt);
                             }
                             v.moving = ns == 5;
                             if ns == 5 { // kejar 2,4 m/dtk
@@ -5505,14 +5549,14 @@ impl Game {
                                 } else { (v.dir, 76.0) };
                                 let old = v.pos;
                                 v.pos.x += move_dir.x * speed
-                                    * ef * fr.dt;
+                                    * ef * vdt;
                                 if blocked(v.pos) { v.pos.x = old.x; }
                                 v.pos.y += move_dir.y * speed
-                                    * ef * fr.dt;
+                                    * ef * vdt;
                                 if blocked(v.pos) { v.pos.y = old.y; }
                                 v.moving = v.pos != old;
                                 v.walk = (v.walk
-                                    + walk_phase_rate(speed) * ef * fr.dt)
+                                    + walk_phase_rate(speed) * ef * vdt)
                                     % std::f32::consts::TAU;
                                 v.hop = (v.walk * 2.0).sin().abs()
                                     * 0.16; // lompatan kecil mengejar
@@ -5534,7 +5578,7 @@ impl Game {
                                         v.stuck_t,
                                         (leader_pos - v.pos)
                                             .length(),
-                                        fr.dt * ef);
+                                        vdt * ef);
                                 v.best_dist = best;
                                 v.stuck_t = stuck;
                                 if give_up {
@@ -5651,15 +5695,14 @@ impl Game {
                                     leader_pos, vi)
                             } else { away };
                             v.dir = companion_dash_steer(
-                                v.pos, v.dir, away * 200.0, fr.dt);
-                            let old = v.pos;
-                            v.pos.x += v.dir.x * 86.0 * ef * fr.dt;
-                            if blocked(v.pos) { v.pos.x = old.x; }
-                            v.pos.y += v.dir.y * 86.0 * ef * fr.dt;
-                            if blocked(v.pos) { v.pos.y = old.y; }
+                                v.pos, v.dir, away * 200.0, vdt);
+                            // substep <=8 unit: 86*0,45=38,7
+                            // unit > tile 32 tidak menembus
+                            v.pos = npc_move_step(v.pos,
+                                v.dir * 86.0 * ef * vdt);
                             v.moving = true;
                             v.walk = (v.walk + walk_phase_rate(86.0)
-                                * ef * fr.dt) % std::f32::consts::TAU;
+                                * ef * vdt) % std::f32::consts::TAU;
                             if v.timer <= 0.0 {
                                 if v.bandit && v.retreat_pending {
                                     // mundur selesai: melawan
@@ -5689,7 +5732,7 @@ impl Game {
                         3 => { // kesal: menghadap pemain, diam
                             v.dir = turn_toward(v.dir,
                                 (leader_pos - v.pos).normalize_or_zero(),
-                                fr.dt);
+                                vdt);
                             v.moving = false;
                             v.work = 7;
                             if v.timer <= 0.0 {
@@ -5713,7 +5756,7 @@ impl Game {
                                 v.dir = turn_toward(v.dir,
                                     (leader_pos - v.pos)
                                         .normalize_or_zero(),
-                                    fr.dt);
+                                    vdt);
                                 if v.timer <= 0.0 {
                                     v.work = if v.bandit { 7 }
                                         else if v.sheltering { 6 }
@@ -5761,7 +5804,7 @@ impl Game {
                                     else { work_for(v.activity) };
                             } else {
                                 v.dir = companion_dash_steer(
-                                    v.pos, v.dir, to, fr.dt);
+                                    v.pos, v.dir, to, vdt);
                                 // pemain menghalangi jalur: jeda
                                 // singkat lalu menyamping lewat,
                                 // bukan mendorong/menembus pemain
@@ -5770,7 +5813,7 @@ impl Game {
                                         v.dir, v.target,
                                         leader_pos);
                                 let (yt, ymode) = npc_yield_step(
-                                    v.yield_t, blocking, fr.dt);
+                                    v.yield_t, blocking, vdt);
                                 v.yield_t = yt;
                                 let move_dir = if ymode == 2 {
                                     let sign = if v.pick % 2 == 0 {
@@ -5784,15 +5827,15 @@ impl Game {
                                 // 1,25 m/dtk santai x slow
                                 let old = v.pos;
                                 v.pos.x += move_dir.x * speed
-                                    * fr.dt;
+                                    * vdt;
                                 if blocked(v.pos) { v.pos.x = old.x; }
                                 v.pos.y += move_dir.y * speed
-                                    * fr.dt;
+                                    * vdt;
                                 if blocked(v.pos) { v.pos.y = old.y; }
                                 v.moving = v.pos != old;
                                 if v.moving {
                                     v.walk = (v.walk
-                                        + walk_phase_rate(speed) * fr.dt)
+                                        + walk_phase_rate(speed) * vdt)
                                         % std::f32::consts::TAU;
                                 }
                                 // anti-stuck progres: meluncur di
@@ -5802,7 +5845,7 @@ impl Game {
                                 // jadwal + jeda coba lagi
                                 let (best, stuck, give_up) =
                                     stuck_step(v.best_dist, v.stuck_t,
-                                               to.length(), fr.dt);
+                                               to.length(), vdt);
                                 v.best_dist = best; v.stuck_t = stuck;
                                 if give_up && v.sheltering {
                                     v.shelter_cd = 25.0;
@@ -5823,10 +5866,12 @@ impl Game {
                     if !v.bandit && v.state <= 1
                         && v.root_t <= 0.0 {
                         let push = npc_separation(v.pos, vi,
-                            &near_pos, fr.dt);
-                        if push != Vec2::ZERO
-                            && !blocked(v.pos + push) {
-                            v.pos += push;
+                            &near_pos, vdt);
+                        // substep per sumbu: push Far vdt
+                        // besar meluncur di dinding, bukan
+                        // ditolak utuh / menembus titik akhir
+                        if push != Vec2::ZERO {
+                            v.pos = npc_move_step(v.pos, push);
                         }
                     }
                 }

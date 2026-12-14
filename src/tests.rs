@@ -4586,25 +4586,20 @@ fn koin_awal_100_dan_urutan_chunk_terdekat_dulu() {
     assert!(OUTFIT_PRICES[3] >= KOIN_AWAL);
     assert!(upgrade_cost(0).is_some_and(|(koin, inti)|
         koin <= KOIN_AWAL && inti > 0));
-    // urutan bangun chunk: 25 chunk 5x5 simetris dulu (kamera
-    // orbit segala arah; fokus pertama, jarak tidak menurun;
-    // gambarnya tetap di-cull frustum/fog), lalu 24 cincin
-    // luar prefetch supaya chunk yang masuk radius gambar
-    // sudah ter-cache (anti pop-in platform berubah)
-    let order = chunk_build_order(3, -2);
+    // urutan bangun chunk prioritas §5: fokus pertama, 3x3
+    // dekat sebelum cincin luar, 49 unik (detail skor/batas
+    // di tes optim_batas_lod_prioritas_budget_mesh)
+    let order = chunk_build_order(3, -2, vec2(0.0, -1.0),
+                                  Vec2::ZERO);
     assert_eq!(order.len(), 49);
     assert_eq!(order[0], (3, -2));
     let mut uniq = order;
     uniq.sort();
     assert!(uniq.windows(2).all(|w| w[0] != w[1]),
-        "49 offset unik tanpa alokasi");
-    let dist: Vec<i32> = order[..25].iter()
-        .map(|&(cx, cy)| (cx - 3).pow(2) + (cy + 2).pow(2)).collect();
-    assert!(dist.windows(2).all(|w| w[0] <= w[1]));
-    assert!(order[..25].contains(&(1, -4))
-        && order[..25].contains(&(5, 0)));
-    assert!(order[25..].contains(&(0, -5))
-        && order[25..].contains(&(6, 1)));
+        "49 offset unik");
+    assert!(order[..9].iter().all(|&(cx, cy)|
+        (cx - 3).abs() <= 1 && (cy + 2).abs() <= 1),
+        "9 pertama = 3x3 dekat");
     // fingerprint galian komutatif: set sama urutan bangun
     // beda = fp sama (dulu urutan HashSet mengubah fp =
     // chunk dibangun ulang tanpa galian berubah)
@@ -7680,7 +7675,28 @@ fn ai_warga_separasi_yield_reaksi_lambai() {
     assert!(push.x < 0.0 && push.y == 0.0);
     let same = npc_separation(vec2(0.0, 0.0), 3,
         &[(7, vec2(0.0, 0.0))], 1.0);
-    assert!(same.length() > 0.0 && same.length() <= 1.91);
+    // cap dt 0,45 (= sim_acc_dt): 38*0,45 = 17,1 maks
+    assert!(same.length() > 0.0 && same.length() <= 17.11);
+    // push/detik sama Near vs Far: tetangga tetap, 8 dtk
+    // simulasi -- Near 480 langkah dt 1/60, Far 60 langkah
+    // vdt 8/60 (cap lama 0,05 membuat Far hanya ~3/8-nya)
+    let near_push: f32 = (0..480).map(|_|
+        npc_separation(vec2(0.0, 0.0), 0,
+            &[(1, vec2(0.0, 0.0))], 1.0 / 60.0).length()).sum();
+    let far_push: f32 = (0..60).map(|_|
+        npc_separation(vec2(0.0, 0.0), 0,
+            &[(1, vec2(0.0, 0.0))], 8.0 / 60.0).length()).sum();
+    assert!((near_push - far_push).abs() < 0.01,
+        "push/dtk Near {near_push} vs Far {far_push}");
+    // substep gerak kabur: langkah vdt maks 86*0,45 = 38,7
+    // unit dipecah jadi substep <=8 unit (< tile 32)
+    assert_eq!(npc_move_substeps(0.0), 1);
+    assert_eq!(npc_move_substeps(8.0), 1);
+    assert_eq!(npc_move_substeps(8.01), 2);
+    let flee_step = 86.0 * 0.45;
+    assert!(flee_step / npc_move_substeps(flee_step) as f32
+        <= 8.0 && flee_step > 32.0);
+    assert_eq!(npc_move_substeps(f32::NAN), 1);
     assert_eq!(same, npc_separation(vec2(0.0, 0.0), 3,
         &[(7, vec2(0.0, 0.0))], 1.0));
     assert_eq!(npc_separation(vec2(f32::NAN, 0.0), 0,
@@ -7938,7 +7954,10 @@ fn review_ai_mundur_dinding_overlay_berteduh() {
         "a.last_known = self.player.hero_pos["));
     assert!(main_src.contains(
         "a.search_t = brain.search;\n                    a.last_known ="));
-    assert!(main_src.contains("dist < 1600.0 && fr.dt > 0.0"));
+    assert!(main_src.contains("dist < 1600.0 && vdt > 0.0"));
+    // sim LOD: overlay dt=0 tidak mengonsumsi akumulasi
+    assert!(main_src.contains(
+        "lod != SimLod::Near && fr.dt <= 0.0"));
     assert!(main_src.contains("|| dist >= 1600.0 {"));
     assert!(main_src.contains("npc_restore_schedule(v, &pois)"));
     assert!(main_src.contains(
@@ -8160,13 +8179,13 @@ fn review_ai_round4_aggro_cd_dan_lunge_dinding() {
     assert!(npc_far_lod_step(v, NPC_FAR_RESET_DIST + 1.0, &[]));
     assert_eq!(v.aggro_cd, 0.0);
     assert_eq!(v.shelter_cd, 7.0);
-    // wiring main: tick fr.dt, clear reset jadwal/far,
+    // wiring main: tick vdt (dt terakumulasi sim LOD),
     // set 12 dtk hanya di give-up kejar stuck, gerbang
     // pemicu peringatan; hurt_npc tidak digerbangi cd
     // (dipukul tetap langsung kejar state 5)
     let main_src = include_str!("main.rs");
     assert!(main_src.contains(
-        "v.aggro_cd = (v.aggro_cd - fr.dt).max(0.0);"));
+        "v.aggro_cd = (v.aggro_cd - vdt).max(0.0);"));
     assert!(main_src.contains(
         "v.sheltering = false; v.yield_t = 0.0;\n                        v.aggro_cd = 0.0;"));
     assert_eq!(main_src.matches(
@@ -10348,4 +10367,124 @@ fn review17_input_batas_semua_temuan() {
     assert!(keycodes.contains("0x60 => KeyCode::F13"));
     assert!(keycodes.contains("0x61 => KeyCode::F14"));
     assert!(!keycodes.contains("BUTTON_A = Lompat"));
+}
+
+#[test]
+fn optim_batas_lod_prioritas_budget_mesh() {
+    // Sim LOD: tepat di batas = tingkat lebih dekat; sedikit
+    // di atasnya turun tingkat; force_near menang di mana pun;
+    // NaN tidak pernah men-throttle (Near).
+    assert_eq!(sim_lod(40.0, false), SimLod::Near);
+    assert_eq!(sim_lod(40.01, false), SimLod::Mid);
+    assert_eq!(sim_lod(64.0, false), SimLod::Mid);
+    assert_eq!(sim_lod(64.01, false), SimLod::Far);
+    assert_eq!(sim_lod(95.0, false), SimLod::Far);
+    assert_eq!(sim_lod(95.01, false), SimLod::Dormant);
+    assert_eq!(sim_lod(500.0, true), SimLod::Near);
+    assert_eq!(sim_lod(f32::NAN, false), SimLod::Near);
+    assert_eq!(sim_lod(-1.0, false), SimLod::Near);
+    // stagger deterministik: dalam satu periode tiap indeks
+    // tepat sekali giliran; Near selalu giliran.
+    for lod in [SimLod::Mid, SimLod::Far] {
+        let p = sim_period(lod);
+        for idx in 0..16 {
+            let n = (0..p).filter(|&f|
+                sim_step_due(f, idx, lod)).count();
+            assert_eq!(n, 1, "{lod:?} idx {idx}");
+        }
+    }
+    assert!((0..8).all(|f| sim_step_due(f, 3, SimLod::Near)));
+    // dt akumulasi: 3 frame dilewati + 1 jalan = 4x dt (jarak
+    // tempuh sama seperti tanpa LOD), dibatasi anti-hitch.
+    assert!((sim_acc_dt(3.0 / 60.0, 1.0 / 60.0)
+        - 4.0 / 60.0).abs() < 1e-6);
+    assert_eq!(sim_acc_dt(10.0, 1.0), 0.45);
+    assert_eq!(sim_acc_dt(-1.0, -1.0), 0.0);
+    // prioritas: pandang utara (0,-1) -> chunk utara jauh
+    // sebelum chunk selatan sama jauh; kecepatan ke timur
+    // mengangkat chunk timur; 3x3 selalu sebelum cincin luar
+    // walau pandang/kecepatan melawan.
+    let north = chunk_priority_order(0, 0, (0.0, -1.0),
+                                     (0.0, 0.0), 32.0);
+    let pos = |o: &[(i32, i32); 49], c: (i32, i32)|
+        o.iter().position(|&x| x == c).unwrap();
+    assert!(pos(&north, (0, -3)) < pos(&north, (0, 3)));
+    assert!(pos(&north, (0, -2)) < pos(&north, (0, 2)));
+    let east = chunk_priority_order(0, 0, (0.0, -1.0),
+                                    (8.0, 0.0), 32.0);
+    assert!(pos(&east, (3, 0)) < pos(&north, (3, 0))
+        || pos(&east, (2, 0)) < pos(&north, (2, 0)));
+    assert!(north[..9].iter().all(|&(x, y)|
+        x.abs() <= 1 && y.abs() <= 1));
+    assert_eq!(north, chunk_priority_order(0, 0, (0.0, -1.0),
+                                           (0.0, 0.0), 32.0),
+        "deterministik");
+    // skor batas: pusat 0; bonus pandang tepat searah 12 m
+    // (<=12: chunk jauh searah pandang tidak menyalip chunk
+    // dekat luar pandang yang masih di dalam fog).
+    assert_eq!(chunk_priority_score(0, 0, (0.0, -1.0),
+                                    (0.0, 0.0), 32.0), 0.0);
+    assert!((chunk_priority_score(0, -1, (0.0, -1.0),
+        (0.0, 0.0), 32.0) - 20.0).abs() < 1e-4);
+    assert!((chunk_priority_score(0, 1, (0.0, -1.0),
+        (0.0, 0.0), 32.0) - 44.0).abs() < 1e-4);
+    // chunk_m parameter: spike 16 m skor jaraknya separuh
+    // utama 32 m untuk offset sama; chunk_m rusak -> 32.
+    assert!((chunk_priority_score(0, -1, (0.0, -1.0),
+        (0.0, 0.0), 16.0) - 4.0).abs() < 1e-4);
+    assert!((chunk_priority_score(0, 1, (0.0, -1.0),
+        (0.0, 0.0), 16.0) - 28.0).abs() < 1e-4);
+    assert_eq!(chunk_priority_score(0, -2, (0.0, 0.0),
+        (0.0, 0.0), f32::NAN),
+        chunk_priority_score(0, -2, (0.0, 0.0), (0.0, 0.0),
+                             32.0));
+    // lead: proyeksi vel x2 dtk, clamp +-32 (dash saja yang
+    // mencapainya; sprint 3,5 m/dtk lead-nya 7 m)
+    assert!((chunk_priority_score(1, 0, (0.0, 0.0),
+        (3.5, 0.0), 32.0) - 25.0).abs() < 1e-4);
+    assert!((chunk_priority_score(1, 0, (0.0, 0.0),
+        (100.0, 0.0), 32.0) - 0.0).abs() < 1e-4);
+    assert!((chunk_priority_score(-1, 0, (0.0, 0.0),
+        (100.0, 0.0), 32.0) - 64.0).abs() < 1e-4);
+    // budget upload: urut skor, tepat pas muat, lebih 1 byte
+    // tertunda, budget 0 / item raksasa tetap maju satu.
+    let mut q = vec![("c", 100usize, 3.0f32),
+                     ("a", 100, 1.0), ("b", 100, 2.0)];
+    assert_eq!(upload_take(&mut q, 200), vec!["a", "b"]);
+    assert_eq!(q.len(), 1);
+    assert_eq!(upload_take(&mut q, 99), vec!["c"],
+        "pertama selalu diambil walau > budget");
+    let mut q2 = vec![("x", 10usize, 0.0f32), ("y", 10, 1.0)];
+    assert_eq!(upload_take(&mut q2, 0), vec!["x"]);
+    assert_eq!(upload_take(&mut q2, 10), vec!["y"]);
+    assert!(upload_take::<&str>(&mut Vec::new(), 100).is_empty());
+    // converter MeshData -> SharedMesh: pos/uv sama, warna
+    // u8/255, indeks diperlebar, byte_len 36/vertex + 4/indeks.
+    let m = MeshData {
+        vertices: vec![
+            Vertex::new2(vec3(1.0, 2.0, 3.0), vec2(0.25, 0.5),
+                         Color::new(1.0, 0.5, 0.0, 1.0)),
+            Vertex::new2(vec3(4.0, 5.0, 6.0), vec2(0.0, 1.0),
+                         WHITE),
+            Vertex::new2(vec3(7.0, 8.0, 9.0), vec2(1.0, 0.0),
+                         Color::new(0.0, 0.0, 0.0, 0.55))],
+        indices: vec![0, 1, 2], dropped_quads: 0 };
+    let sh = shared_mesh(&m);
+    assert!(sh.is_valid());
+    assert_eq!(sh.vertices[0].pos, [1.0, 2.0, 3.0]);
+    assert_eq!(sh.vertices[0].uv, [0.25, 0.5]);
+    assert_eq!(sh.vertices[0].color[0], 1.0);
+    assert!((sh.vertices[0].color[1] - 127.0 / 255.0).abs()
+        < 0.01);
+    // seam alpha: alpha vertex dunia SELALU 0 (penanda HUD
+    // spike >0,5), apa pun alpha tint macroquad masukannya
+    assert!(sh.vertices.iter().all(|v| v.color[3] == 0.0),
+        "alpha shared_mesh harus 0: {:?}",
+        sh.vertices.iter().map(|v| v.color[3])
+            .collect::<Vec<_>>());
+    assert_eq!(sh.indices, vec![0, 1, 2]);
+    assert_eq!(sh.byte_len(), 3 * 36 + 3 * 4);
+    let bad = SharedMesh { vertices: sh.vertices.clone(),
+                           indices: vec![0, 1, 99] };
+    assert!(!bad.is_valid());
 }

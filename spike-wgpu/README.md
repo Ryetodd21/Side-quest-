@@ -1,14 +1,29 @@
 # Spike wgpu Muse N One (bukan game utama)
 
-Bukti jalur wgpu terpisah dari renderer macroquad: chunk voxel 24x24
-ber-atlas prosedural (8.592 vertex, 2 draw call), HUD quad + teks blok
-placeholder yang menampilkan `FPS <n> V` (Vulkan) atau `FPS <n> G`
-(GLES), kamera orbit, FPS di HUD + log per detik. Backend dicoba
+Chunk renderer wgpu terpisah dari renderer macroquad (tetap
+default, gate HP belum lulus): grid 7x7 chunk 16 m, mesh
+ter-generate deterministik per frame secukup budget (bukan 49
+mesh di muka), buffer GPU per-chunk `HashMap<ChunkId>`, antrean
+upload 192 KiB/frame (budget lunak: satu chunk tidak bisa
+dipotong, item pertama selalu maju) urut prioritas
+`../src/optim.rs` (file bersama game utama:
+prioritas/upload/format `SharedMesh`; `chunk_m` spike 16 vs
+utama 32, kecepatan spike selalu 0 jadi lead kecepatan hanya
+terbukti unit test, alpha vertex dunia selalu 0 = bukan HUD),
+pohon instanced (1 draw/chunk + 1 draw pohon/chunk berpohon +
+HUD — bukan 1 draw global), atlas prosedural nearest + depth,
+kamera orbit yaw/pitch, HUD `FPS <n> V` (Vulkan) / `FPS <n> G`
+(GLES), FPS di HUD + log per detik, headless mencetak statistik
+chunks/draws/vertices/resident+uploaded byte/fill_frames.
+Backend dicoba
 berurutan: **Vulkan, lalu GLES** (instance+surface dibuat ulang per
 backend, satu request adapter per backend; semua error backend
 terkumpul di pesan gagal). **Fallback GLES baru terbukti di level
 request adapter/device — belum terbukti render di perangkat GLES.**
-Renderer utama, `pixel.apk`, dan save tidak disentuh.
+Renderer utama, `pixel.apk`, dan save tidak disentuh. Spike
+menggambar semua chunk resident tanpa frustum/fog culling,
+jadi FPS/angka headless-nya tidak sebanding dengan renderer
+utama yang men-cull chunk di luar pandang/fog.
 
 ## Linux
 
