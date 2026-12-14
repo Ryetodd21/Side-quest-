@@ -490,3 +490,85 @@ gen_world_revisi.js (pixel.js), diinspeksi 2 ronde.
   pool cahaya hangat pemain/pendamping/perahu/lampu/
   jendela/api, interior hangat. Preview: art-preview/
   malam.png (gen_malam.js), siang/senja/malam desa sama.
+
+## Cuaca hujan/badai (2026-12-13, Codixel)
+- Preview art-preview/cuaca.png (gen_cuaca.js): adegan tepi
+  air sama cerah/berawan/hujan/badai. Ramp kelabu-biru
+  hue-shift, band datar, awan alas datar makin rendah/
+  gelap, garis hujan miring angin, cipratan tanah + riak
+  air, tanah basah gelap kebiruan, kanopi condong angin,
+  perahu bob/miring + ombak pecah, kilat petir.
+- Di game: garis hujan 2D deterministik cap 240 sesudah
+  tint malam sebelum label/HUD, cincin cipratan pipih per
+  tile (4 quad, sub-cap cipratan 140 sendiri), overlay tanah
+  basah alpha maks 0,17, flash petir maks 0,34.
+
+## Pedang: combo tier + buff (2026-12-13, Codixel)
+- Preview art-preview/pedang.png (gen_pedang.js): 9 langkah
+  combo + ikon Tameng/Anti-Sihir. Busur slash tebal warna
+  tier + inti putih + ghost arc gelap + partikel ujung;
+  warna naik cyan -> hijau bayu -> kuning silang -> hijau
+  putaran -> ungu bintang -> biru danau -> emas fajar.
+- Di game (render3d): 4 ghost arc voxel, bentuk khas per
+  langkah (silang X busur cermin, putaran cincin penuh,
+  jatuhan garis vertikal, gelombang cincin tanah rendah,
+  mahkota cincin tanah+kepala emas), pose katana mengikuti
+  arah/lebar/tinggi ayun tabel combo, aura buff cincin
+  pinggang cyan (Tameng) / kepala ungu (Anti-Sihir).
+
+## Tombak: combo tier + Terjang/Rage (2026-12-13, Codixel)
+- Preview lokal art-preview/tombak.png (di-generate gen_tombak.js; PNG tidak ikut repo): 9 langkah
+  combo tusuk + Terjang + Rage. Garis tusuk warna tier +
+  inti putih + garis tepi selebar hitbox, poros kayu dan
+  mata daun tetap terbaca di atas efek.
+- Di game (render3d): pose poros per langkah (balik
+  diagonal, silang, putaran penuh, jatuhan dari atas, arus
+  rendah, naga bertanduk emas), bentuk khas (angin ganda,
+  X, cincin putaran, balok vertikal, busur tanah, kepala
+  naga), aura Rage cincin api + lidah api mengelilingi
+  badan, garis ujung tombak Terjang sepanjang kapsul.
+
+## Platform + hierarki jalan (2026-12-13, Codixel)
+- Preview art-preview/platform-jalan.png (gen_platform_jalan.js):
+  sebelum/sesudah pesisir-air, daratan tinggi lereng/tebing,
+  hierarki jalan berskala orang 0,6x1,7 m + rumah 8 m.
+- Audit transek 5 seed (miss dihitung 0, lantai p10 + cap flare
+  p99 dites; angka = p10/p50/p90/maks footprint, visual tanah =
+  footprint-0,6 konektor/utama, -0,4 gang): spine aspal
+  3,9/4,1/4,7/5,1 m > sekunder 3,2/3,2/3,2/4,2 > konektor
+  tanah 2,8/3,1/4,1/4,1 (visual median 2,5) = utama desa
+  3,1/3,1/4,1/7,6 (maks = transek menyeberang persimpangan
+  konektor) > gang 2,1/2,1/3,1/5,2 (visual median 1,7).
+  Footprint tile bulat tidak konstan untuk semua offset walker;
+  yang dijanjikan lantai p10, bukan lebar persis. Aspal bergaris
+  tepi pucat + satu marka tengah dash 2 nyala 2 mati (blob
+  lebar >=6 dan junction tanpa marka menyilang); tanah satu
+  strip aus di garis tengah, digelapkan di pasir/savana. Tanah
+  tidak menimpa aspal/plaza; alun-alun desa menimpa strip
+  konektor yang membelahnya.
+- Bahasa platform: band hipsometrik elevasi dari tabel tunggal
+  pcg::elev_band (rendah hangat -> tengah netral -> tinggi
+  sejuk -> gunung biru-abu -> puncak pucat, hue bergeser) di
+  tanah + minimap (level tile terpilih piksel, kontur 1 px
+  hanya sisi lebih tinggi yang menyeberang kelipatan 4 level,
+  tanpa gerbang level: batas 3/4 dataran rendah juga bergaris;
+  kontur level <8 terukur hanya 1,2-2,3% piksel layak di
+  5 seed, bukan noise berlebihan).
+  Kelas muka per pasangan tile (bukan persis aturan gerak kotak
+  kaki; drop di-ceil dari permukaan nyata, air darat dasar+0,32
+  tidak menggeser kelas): lereng 3-5 level scree terang hangat
+  termasuk jatuh ke air, tebing >5 strata gelap + lis pucat di
+  bibir (termasuk jatuh ke air), teras <=2 tanah. Aspal yang
+  run tegak lurusnya berakhir air dua sisi (run ≤8 tile) = dek
+  jembatan kayu (lebar berapa pun; run 9+ ruas darat biasa),
+  lampu aspal satu sisi mengikuti sumbu dominan kontinuitas
+  (EW>=NS: utara, fase tx kelipatan 24; selain itu: barat,
+  fase ty kelipatan 24) irama ~24 m termasuk diagonal NE
+  (jarak antar lampu 10-32 m dites sintetis + spine nyata),
+  tiang gang/plaza/aspal/dermaga/jembatan tepat di posisi
+  pijar malam (lamp_pos tunggal), perahu ambient hanya di air
+  3x3 penuh supaya lambung tidak menembus dermaga/pulau.
+  Air laut 4 pita jarak ke darat alami (BFS cap 55 m, tepi
+  pulau dangkal, sisi dermaga/jembatan tidak dangkal palsu) +
+  buih hanya sisi darat alami; air darat tepi terang. Semua
+  dibakar ke mesh chunk/minimap, tanpa alokasi per frame.

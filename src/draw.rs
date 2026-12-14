@@ -6,6 +6,45 @@ use crate::*;
 // saat immersive fullscreen; dunia/dekorasi tetap bleed penuh.
 pub(crate) const SAFE_MARGIN: f32 = 28.0;
 
+// bantuan keyboard F1 (dua kolom 10 baris): pemetaan mage
+// eksplisit R/U = skill elemen, T = ganti elemen, H = Heal
+// (bukan "Skill 1/2" generik yang terbaca T juga skill).
+pub(crate) const KEY_HELP_LEFT: [(&str, &str); 10] = [
+    ("WASD / Panah", "Gerak relatif kamera"),
+    ("Shift", "Sprint"),
+    ("F / J", "Serang (tahan: tarik panah)"),
+    ("R / U", "Skill (mage: skill elemen)"),
+    ("T", "Skill 2 (mage: ganti elemen)"),
+    ("Space", "Lompat (lewati pagar rendah)"),
+    ("L / I", "Parry/block / Dash"),
+    ("E / K", "Bantu (volley pendamping)"),
+    ("G", "Konteks: bicara/masuk/pancing/gali"),
+    ("C", "Ganti karakter"),
+];
+pub(crate) const KEY_HELP_RIGHT: [(&str, &str); 10] = [
+    ("B / Q / Tab", "Tas / equipment"),
+    ("M", "Peta (Tab pilih, Enter jalan)"),
+    ("P", "Pengaturan"),
+    ("V / O", "Suara / ganti pakaian"),
+    ("H", "Heal mage"),
+    ("1-4 / 1-8", "Pilihan sosial / baris Tas"),
+    ("Panah+Enter", "Navigasi panel"),
+    ("Y / N", "Ya / tidak (quest/toko/peta)"),
+    ("Home", "Reset kamera ke utara"),
+    ("F3 / F11", "FPS / layar penuh"),
+];
+// bilah petunjuk desktop per senjata: mage menyebut R/U
+// skill, T ganti elemen, H heal, DAN M peta seperti senjata
+// lain (dulu mage satu-satunya tanpa petunjuk peta).
+pub(crate) fn desktop_hint(weapon: usize) -> &'static str {
+    match weapon {
+        0 => "WASD gerak - F serang - R/U Tameng - T Anti-Sihir - L parry - I dash - B tas - M peta - seret: kamera - Home utara - F1",
+        1 => "WASD gerak - F serang - R/U Terjang - T Rage - L parry - I dash - B tas - M peta - seret: kamera - Home utara - F1",
+        2 => "WASD gerak - F tahan/lepas panah - R/U Api - T Rage - L parry - I dash - B tas - M peta - seret: kamera - Home utara - F1",
+        _ => "WASD gerak - F orb - R/U skill elemen - T ganti elemen - H heal - L parry - I dash - B tas - M peta - seret: kamera - Home utara - F1",
+    }
+}
+
 pub(crate) fn shadow(cx: f32, gy: f32, rx: f32, s: f32, a: f32) {
     draw_ellipse(cx, gy, rx * s, rx * 0.28 * s, 0.0, Color::new(0.05, 0.1, 0.05, a));
 }
@@ -34,6 +73,8 @@ pub(crate) fn ff_panel(x: f32, y: f32, w: f32, h: f32, s: f32) {
 // ikon pixel kecil untuk tombol/HUD (rect cluster, satu bahasa
 // dengan preview Codixel): 0 katana 1 tombak 2 busur 3 tongkat
 // 4 parry 5 skill 6 dash 7 bantu 8 gali 9 karakter 10 tas 11 gigi
+// 12 lompat 13 tameng 14 anti-sihir 15 Terjang 16 Rage 17 Api
+// panah 18 heal (salib hijau) 19 ganti elemen (5 titik siklus)
 pub(crate) fn pixel_icon(kind: usize, cx: f32, cy: f32, s: f32,
                          col: Color) {
     let r = |dx: f32, dy: f32, w: f32, h: f32, c: Color| {
@@ -89,6 +130,61 @@ pub(crate) fn pixel_icon(kind: usize, cx: f32, cy: f32, s: f32,
                                 r(6.0 - i as f32 * 3.0,
                                  2.0 - i as f32 * 3.0, 3.6, 3.6, col); }
                 r(-11.0, 10.0, 22.0, 3.0, gold); } // lompat: chevron naik
+        13 => { // tameng: perisai baja + salib emas
+                r(-9.0, -12.0, 18.0, 14.0, col);
+                r(-6.0, 2.0, 12.0, 5.0, col);
+                r(-3.0, 7.0, 6.0, 5.0, col);
+                r(-2.0, -10.0, 4.0, 18.0, gold);
+                r(-7.0, -5.0, 14.0, 4.0, gold); }
+        14 => { // anti-sihir: orb ungu dicoret garis putih
+                r(-8.0, -10.0, 16.0, 16.0,
+                  Color::new(0.62, 0.40, 0.98, 1.0));
+                r(-5.0, -7.0, 5.0, 5.0, WHITE);
+                for i in 0..6 { r(-11.0 + i as f32 * 3.6,
+                                  8.0 - i as f32 * 3.6, 4.2, 4.2,
+                                  WHITE); } }
+        15 => { // terjang: tombak + garis kecepatan
+                for i in 0..3 { r(-14.0, -8.0 + i as f32 * 7.0,
+                                  12.0, 3.0, col); }
+                r(-4.0, -2.0, 13.0, 4.0,
+                  Color::new(0.72, 0.52, 0.32, 1.0));
+                r(8.0, -5.0, 7.0, 10.0, WHITE);
+                r(3.0, 4.0, 5.0, 5.0,
+                  Color::new(0.88, 0.28, 0.30, 1.0)); }
+        16 => { // rage: lidah api merah-oranye-kuning
+                r(-8.0, 2.0, 16.0, 10.0,
+                  Color::new(0.85, 0.22, 0.16, 1.0));
+                r(-6.0, -6.0, 12.0, 10.0,
+                  Color::new(0.96, 0.45, 0.18, 1.0));
+                r(-3.0, -13.0, 7.0, 9.0,
+                  Color::new(1.0, 0.72, 0.28, 1.0));
+                r(-2.0, 0.0, 5.0, 9.0,
+                  Color::new(1.0, 0.92, 0.55, 1.0)); }
+        17 => { // panah api: poros oranye + lidah api + ujung
+                r(-13.0, -2.0, 22.0, 4.0,
+                  Color::new(0.96, 0.45, 0.18, 1.0));
+                r(9.0, -4.0, 7.0, 8.0, WHITE);
+                r(-8.0, -10.0, 6.0, 8.0,
+                  Color::new(1.0, 0.72, 0.28, 1.0));
+                r(0.0, -9.0, 5.0, 7.0,
+                  Color::new(1.0, 0.92, 0.55, 1.0));
+                r(-14.0, -7.0, 5.0, 5.0,
+                  Color::new(0.88, 0.28, 0.30, 1.0));
+                r(-14.0, 3.0, 5.0, 5.0,
+                  Color::new(0.88, 0.28, 0.30, 1.0)); }
+        18 => { // heal: salib hijau di lingkaran emas
+                r(-3.0, -12.0, 6.0, 24.0,
+                  Color::new(0.35, 0.95, 0.50, 1.0));
+                r(-12.0, -3.0, 24.0, 6.0,
+                  Color::new(0.35, 0.95, 0.50, 1.0));
+                r(-3.0, -3.0, 6.0, 6.0, WHITE); }
+        19 => { // ganti elemen: 5 titik warna siklus + panah
+                for k in 0..5 { let a = k as f32
+                        * std::f32::consts::TAU / 5.0 - 1.57;
+                    let c = element_col(k as u8);
+                    r(a.cos() * 10.0 - 3.5, a.sin() * 10.0 - 3.5,
+                      7.0, 7.0, Color::new(c.0, c.1, c.2, 1.0)); }
+                r(-2.5, -2.5, 5.0, 5.0, WHITE); }
         _ => { for k in 0..8 { let a = k as f32
                     * std::f32::consts::FRAC_PI_4;
                     r(a.cos() * 10.0 - 3.0, a.sin() * 10.0 - 3.0,
@@ -306,10 +402,6 @@ pub(crate) fn swing_curve(p: f32) -> (f32, f32) {
 pub(crate) fn hurt_curve(t: f32) -> f32 {
     (t / 0.38).clamp(0.0, 1.0).powf(0.55)
 }
-pub(crate) fn sway_step(sway: f32, sway_v: f32, target: f32, dt: f32) -> (f32, f32) {
-    let v = sway_v + ((target - sway) * 110.0 - sway_v * 11.0) * dt;
-    ((sway + v * dt).clamp(-9.0, 9.0), v)
-}
 // Blend amplitudo animasi jalan: start/stop/belok tidak snap pose.
 pub(crate) fn anim_blend(cur: f32, target: f32, dt: f32) -> f32 {
     cur + (target - cur) * (1.0 - (-dt * 11.0).exp())
@@ -326,7 +418,7 @@ pub(crate) fn anim_blend(cur: f32, target: f32, dt: f32) -> f32 {
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_hero(atlas: &SpriteAtlas, kind: usize, cx: f32, feet_y: f32, s: f32, dir: Vec2, walk: f32,
              speed_f: f32, atk: f32, weapon: usize, time: f32,
-             lean: f32, squash: f32, guard: bool, shield: bool, combo: u8,
+             lean: f32, squash: f32, guard: bool, shield: bool,
              face_x: f32, skill: f32, dash: f32, sway: f32, hurt: Vec2, reel: f32) {
     // proporsi meter: hero 54,5 unit = 1,7 m, pintu 64 unit = 2 m,
     // katana 25,5 unit = 0,8 m; cahaya konsisten dari kiri-atas
@@ -355,7 +447,7 @@ pub(crate) fn draw_hero(atlas: &SpriteAtlas, kind: usize, cx: f32, feet_y: f32, 
         ease_out(q / 0.15) * (1.0 - ease_in_out((q - 0.65) / 0.35))
     } else { 0.0 };
     let antic = (-amt / 0.22).clamp(0.0, 1.0) * env; // ancang serangan biasa
-    let combo_sign = if combo == 1 { -1.0 } else { 1.0 };
+    let combo_sign = 1.0; // fallback judul/splash: langkah 0
     // pose hurt: hurt.x recoil layar (menjauhi penyerang) x amplitudo,
     // hurt.y envelope x amplitudo; reel = envelope stagger guard break.
     // Murni visual: tidak mengunci input, dilemahkan saat serangan/skill.
@@ -388,10 +480,10 @@ pub(crate) fn draw_hero(atlas: &SpriteAtlas, kind: usize, cx: f32, feet_y: f32, 
     lean2 += hside * he * 7.0 + reel * (time * 9.0).sin() * 3.0; // recoil / goyah
     twist -= hloc * he * 2.6;
     match (skilling, weapon) {
-        (true, 0) => { // spin pedang: twist berputar, hakama mengembang, hop
-            twist += (q * std::f32::consts::TAU).sin() * 3.2 * senv;
-            flare += (q * std::f32::consts::PI).sin() * 4.5;
-            bob += (q * std::f32::consts::PI).sin() * 2.6 - ease_out(q / 0.2) * (1.0 - q) * 1.5;
+        (true, 0) => { // cast Tameng/Anti-Sihir: angkat bilah, brace
+            twist += 1.8 * senv;
+            flare += (q * std::f32::consts::PI).sin() * 2.2;
+            bob -= ease_out(q / 0.2) * (1.0 - q) * 1.8;
         }
         (true, 1) => { // terjangan tombak: badan condong jauh ke depan
             let lunge = ease_out((q - 0.18) / 0.3) * (1.0 - ease_in_out((q - 0.7) / 0.3));
@@ -485,10 +577,19 @@ pub(crate) fn draw_hero(atlas: &SpriteAtlas, kind: usize, cx: f32, feet_y: f32, 
         } else { POSE_IDLE };
     let spr_w = (40.0 + flare * 0.55) * s * (1.0 - squash * 0.35);
     let spr_h = 54.5 * s * (1.0 + squash);
-    draw_sprite(atlas, hero_frame(kind, back, pose),
-        cx + (lean2 * 0.35 + sway_x + head_x * 0.35 + hside * he * 4.0) * s,
-        feet_y - (bob * 0.45 + head_bob * 0.3) * s, spr_w, spr_h, flip < 0.0, WHITE,
-        lean2 * 0.004 + twist * 0.002);
+    // judul/splash: idle depan grid dense 96x128 (Codixel);
+    // pose lain tetap frame gameplay 48x64
+    let (dcx, dfy) = (cx + (lean2 * 0.35 + sway_x + head_x * 0.35
+                            + hside * he * 4.0) * s,
+                      feet_y - (bob * 0.45 + head_bob * 0.3) * s);
+    if pose == POSE_IDLE && !back {
+        draw_title_sprite(atlas, kind, dcx, dfy, spr_w, spr_h,
+                          flip < 0.0, lean2 * 0.004 + twist * 0.002);
+    } else {
+        draw_sprite(atlas, hero_frame(kind, back, pose),
+            dcx, dfy, spr_w, spr_h, flip < 0.0, WHITE,
+            lean2 * 0.004 + twist * 0.002);
+    }
     // jangkar tangan/bahu untuk overlay senjata + tameng prosedural
     let sh_tilt = walk.sin() * 1.8 * sp * (1.0 - env);
     let sh_r = (7.0 + twist, 27.0 + bob - sh_tilt);
@@ -513,8 +614,8 @@ pub(crate) fn draw_hero(atlas: &SpriteAtlas, kind: usize, cx: f32, feet_y: f32, 
     match weapon {
         0 => { // KATANA
             if skilling {
-                // spin: bilah mengelilingi badan satu putaran penuh + smear
-                let ang = 0.8 - ease_in_out(q) * std::f32::consts::TAU;
+                // cast buff: bilah terangkat tegak + smear busur naik
+                let ang = 0.8 + ease_in_out(q) * 1.9;
                 let (pcx, pcy) = (2.0 + hip_shift, 23.0 + bob);
                 hx = pcx + ang.cos() * 9.0;
                 hy2 = pcy - ang.sin() * 9.0;
@@ -530,7 +631,9 @@ pub(crate) fn draw_hero(atlas: &SpriteAtlas, kind: usize, cx: f32, feet_y: f32, 
                 ln(hx, hy2, hx + dx * 25.5, hy2 + dy * 25.5, 1.15, white);
                 ell(hx + dx * 2.5, hy2 + dy * 2.5, 2.7, 2.7, gold);
             } else {
-                let (a0, a1) = match combo { 1 => (0.8, -2.1), 2 => (-2.7, 0.4), _ => (-2.1, 0.8) };
+                // fallback 2D judul/splash saja (gameplay voxel):
+                // satu pasangan sudut ayun, combo tidak dipakai di sini
+                let (a0, a1) = (-2.1, 0.8);
                 let t = ((amt + 0.22) / 1.34).clamp(0.0, 1.0);
                 let idle_ang = 0.7 + swing * 0.10 + idle_sway * 0.05
                     + he * 0.85 + reel * 0.7; // ujung katana terkulai
@@ -540,7 +643,7 @@ pub(crate) fn draw_hero(atlas: &SpriteAtlas, kind: usize, cx: f32, feet_y: f32, 
                     else { idle_ang };
                 if guard { hx = 10.0; hy2 = 21.0 + bob; }
                 if attacking {
-                    let orbit = if combo == 2 { 9.5 } else { 8.0 };
+                    let orbit = 8.0;
                     blend_hand(8.0 + ang.cos() * orbit, 24.0 + bob - ang.sin() * orbit,
                         env, &mut hx, &mut hy2);
                     // smear + ghost bilah di sudut tertinggal
@@ -548,8 +651,13 @@ pub(crate) fn draw_hero(atlas: &SpriteAtlas, kind: usize, cx: f32, feet_y: f32, 
                     let t_old = ((amt_old + 0.22) / 1.34).clamp(0.0, 1.0);
                     let ang_old = a0 + (a1 - a0) * t_old;
                     if (ang - ang_old).abs() > 0.05 {
-                        smear(8.0, 24.0 + bob, 32.0, ang_old, ang,
-                            Color::new(0.55, 0.90, 1.0, 0.32 * env));
+                        let cc = (0.55, 0.90, 1.0);
+                        smear(8.0, 24.0 + bob, 30.0,
+                            ang_old, ang,
+                            Color::new(cc.0, cc.1, cc.2, 0.42 * env));
+                        smear(8.0, 24.0 + bob, 24.0,
+                            ang_old, ang,
+                            Color::new(1.0, 1.0, 1.0, 0.38 * env));
                         let (gdx, gdy) = (ang_old.cos(), -ang_old.sin());
                         ln(hx, hy2, hx + gdx * 24.0, hy2 + gdy * 24.0, 2.4,
                             Color::new(0.85, 0.95, 1.0, 0.45 * env));
@@ -799,27 +907,36 @@ pub(crate) fn draw_hero(atlas: &SpriteAtlas, kind: usize, cx: f32, feet_y: f32, 
 // geser tanpa cek perangkat). Kidal mencerminkan sumbu x.
 pub(crate) fn button_layout(view_w: f32, s: f32, oy: f32, btn_scale: f32,
                             mirror: bool)
-    -> ([(f32, f32); 9], [f32; 9], Vec2, f32) {
+    -> ([(f32, f32); 11], [f32; 11], Vec2, f32) {
     // Revisi HUD user: tiga kolom jempol aksi; Tas menggantikan
     // tombol Senjata (ganti senjata hanya dari Tas/equipment),
     // konteks (indeks 1) hanya tampil bila ada konteks/alat gali,
     // switch Karakter pindah ke bawah panel HP (kiri; kidal:
     // panel HP cermin ke kanan, switch ikut di bawahnya).
     // Indeks tetap: 0 Tas 1 Konteks/Gali 2 Serang 3 Karakter
-    // 4 Bantu 5 Parry 6 Skill 7 Dash 8 Lompat (kolom tengah
-    // baris atas, di atas Tas; Bantu tetap kanan atas).
+    // 4 Bantu 5 Parry 6 Skill/Tameng 7 Dash 8 Lompat
+    // 9 skill kedua (Anti-Sihir/Rage/Elemen mage), 10 Heal
+    // mage saja di kolom kiri bawah Karakter (baris atas grid
+    // kanan nabrak panel HP/pojok/quest di aspek sempit;
+    // kolom ini bebas ketiganya, dites semua aspek/kidal).
     // Layout grid 3 kolom jarak tetap (124 x 108): tidak ada
     // lingkaran bersinggungan bahkan di ukuran Besar 1,18x
     // (dulu kolom 116-122 + radius besar = tombol menempel).
-    // Baris bawah Serang/Skill/Konteks, tengah Parry/Tas/Dash,
-    // atas Bantu saja: tengah layar lebih terbuka.
-    let mut btn_r = [38.0f32, 38.0, 50.0, 38.0, 36.0, 40.0, 40.0, 36.0, 36.0]
+    // Baris bawah Serang/Skill/Konteks, tengah Parry/Dash,
+    // atas Bantu saja: tengah layar lebih terbuka. Tas pindah
+    // kecil di baris pojok atas sebelah Peta/Pengaturan
+    // (permintaan user): radius tetap 21 (diameter = tinggi
+    // tombol pojok 42), tidak ikut btn_scale supaya tidak
+    // menabrak Peta di ukuran Besar.
+    let mut btn_r = [21.0f32, 38.0, 50.0, 38.0, 36.0, 40.0, 40.0, 36.0, 36.0, 36.0, 36.0]
         .map(|r| r * btn_scale);
+    btn_r[0] = 21.0; // Tas kecil tetap di semua ukuran tombol
     btn_r[3] = 38.0; // switch karakter tetap: tidak menabrak panel HP
     let (a, b, c) = (view_w * s - 88.0 * s, view_w * s - 212.0 * s,
                      view_w * s - 336.0 * s);
     let mut btns = [
-        (b, oy + VIEW_H * s - 188.0 * s), // Tas
+        (view_w * s - (SAFE_MARGIN + 228.0 + 8.0 + 21.0) * s,
+         oy + 33.0 * s), // Tas kecil kiri Peta, dekat Pengaturan
         (c, oy + VIEW_H * s - 80.0 * s),  // Konteks/Gali
         (a, oy + VIEW_H * s - 80.0 * s),  // Serang
         (66.0 * s, oy + 148.0 * s),       // Karakter di bawah HP
@@ -828,6 +945,8 @@ pub(crate) fn button_layout(view_w: f32, s: f32, oy: f32, btn_scale: f32,
         (b, oy + VIEW_H * s - 80.0 * s),  // Skill
         (c, oy + VIEW_H * s - 188.0 * s), // Dash
         (b, oy + VIEW_H * s - 296.0 * s), // Lompat
+        (c, oy + VIEW_H * s - 296.0 * s), // skill kedua
+        (74.0 * s, oy + 248.0 * s),       // Heal (mage saja)
     ];
     let mut joy_home = vec2(116.0 * s, oy + VIEW_H * s - 112.0 * s);
     if mirror { // layout kidal: joystick kanan, tombol kiri,
@@ -842,6 +961,28 @@ pub(crate) fn button_layout(view_w: f32, s: f32, oy: f32, btn_scale: f32,
     (btns, btn_r, joy_home, joy_r)
 }
 
+// Chip pedang HUD: di kanan tombol Karakter (kidal cermin),
+// lebar dibatasi setengah layar supaya tidak menyentuh chip
+// quest di sisi berlawanan; banner digeser turun 62 saat chip
+// tampil supaya tidak tumpang tindih. Kembalikan (rect,
+// geser banner). Murni: dites semua aspek + kidal.
+pub(crate) fn sword_chip_layout(view_w: f32, s: f32, oy: f32,
+                                mirror: bool, need_w: f32)
+    -> ((f32, f32, f32, f32), f32) {
+    let max_w = ((view_w / 2.0 - 120.0) * s).max(150.0 * s);
+    let w = need_w.min(max_w);
+    let x = if mirror { view_w * s - 112.0 * s - w }
+            else { 112.0 * s };
+    // y 146: di bawah chip quest (110..144), di atas panel
+    // perf (196); banner digeser ke 210
+    ((x, oy + 146.0 * s, w, 48.0 * s), 62.0 * s)
+}
+// faktor font supaya teks muat lebar tersedia (tidak pernah
+// membesar, lantai 0,55 supaya tetap terbaca)
+pub(crate) fn text_fit_scale(need_w: f32, avail_w: f32) -> f32 {
+    if need_w <= avail_w || need_w <= 0.0 { 1.0 }
+    else { (avail_w / need_w).clamp(0.55, 1.0) }
+}
 // Panel HP: lebar mengikuti teks terukur (dulu tetap 330 +
 // HP/XP di x tetap = "Lv8P 11/11" tumpang tindih screenshot
 // user). HP/XP rata kanan panel; XP turun ke bar bila
@@ -853,8 +994,9 @@ pub(crate) fn hud_panel_layout(view_w: f32, s: f32, name_w: f32,
     -> (f32, f32, f32, bool, f32) {
     let want = (330.0 * s).max(name_w + hp_w + 44.0 * s)
         .max(inv_w + 60.0 * s);
-    // cap juga menjauhi tombol pojok seberang (240 + margin)
-    let panel_w = want.min((view_w * s - 268.0 * s).max(300.0 * s))
+    // cap menjauhi Tas kecil + Peta + Pengaturan seberang:
+    // 306 dari tepi + gap 8 + margin 28 = 342
+    let panel_w = want.min((view_w * s - 342.0 * s).max(260.0 * s))
         .min(460.0 * s);
     // nama menyusut hanya bila panel mentok lebar layar
     let avail = (panel_w - hp_w - 44.0 * s).max(60.0 * s);
@@ -886,27 +1028,87 @@ pub(crate) fn top_corner_layout(view_w: f32, s: f32, oy: f32,
     }
 }
 
+// Tombol kompas HUD: lingkaran 48 di bawah Tas kecil (sisi
+// pojok atas), ketuk = reset kamera ke utara, jarum U berputar
+// ikut yaw. Di bawah baris pojok, di atas chip quest, tidak
+// menimpa panel HP/chip jam di aspek tersempit (dites).
+pub(crate) fn compass_layout(view_w: f32, s: f32, oy: f32,
+                             mirror: bool)
+    -> (f32, f32, f32, f32) {
+    let tas_cx = if mirror {
+        (SAFE_MARGIN + 228.0 + 8.0 + 21.0) * s
+    } else {
+        view_w * s - (SAFE_MARGIN + 228.0 + 8.0 + 21.0) * s
+    };
+    (tas_cx - 24.0 * s, oy + 60.0 * s, 48.0 * s, 48.0 * s)
+}
+// pusat label U kompas: 0,80 radius dari pusat (dulu
+// 1,02 = glyph utara menimpa Tas kecil tepat di atasnya)
+pub(crate) const COMPASS_U_R: f32 = 0.80;
+pub(crate) fn compass_u_pos(compass: (f32, f32, f32, f32),
+                            north: Vec2) -> Vec2 {
+    vec2(compass.0 + compass.2 / 2.0,
+         compass.1 + compass.3 / 2.0)
+        + north * (compass.2 / 2.0) * COMPASS_U_R
+}
+
+// Chip HUD sisi pojok (jam y62, quest y110): lebar dibatasi
+// supaya TIDAK menimpa kompas -- tepi chip menghadap kompas
+// berhenti 8 unit sesudah kompas, teks menyusut (skala font)
+// sampai muat di dalam chip. Dulu chip rata tepi layar
+// selebar teks terpanjang (~430 unit jam) menutup kompas.
+// Kembalikan (x, lebar chip, skala font). Murni, dites teks
+// terpanjang kedua cermin. pad = total bantalan horizontal.
+pub(crate) fn hud_chip_layout(view_w: f32, s: f32, mirror: bool,
+                              compass: (f32, f32, f32, f32),
+                              text_w: f32, pad: f32)
+    -> (f32, f32, f32) {
+    let (edge, limit) = if mirror {
+        // kidal: chip rata kiri, tepi kanan berhenti 8
+        // sebelum kompas (kompas di kanan chip)
+        (SAFE_MARGIN * s, compass.0 - 8.0 * s)
+    } else {
+        (view_w * s - SAFE_MARGIN * s,
+         compass.0 + compass.2 + 8.0 * s)
+    };
+    let avail = (edge - limit).abs().max(60.0 * s);
+    let w = (text_w + pad).min(avail);
+    let inner = (w - pad).max(10.0 * s);
+    let scale = if text_w > inner && text_w > 0.0 {
+        (inner / text_w).clamp(0.35, 1.0)
+    } else { 1.0 };
+    let x = if mirror { edge } else { edge - w };
+    (x, w, scale)
+}
+
 // Panel Pengaturan (modal pause lembut): info grinding di kepala
-// panel + 4 baris Kidal/Tombol/FPS/Suara. Murni, dites layout.
+// panel + 8 baris Kidal/Tombol/FPS/kamera/Suara/simpan/hapus.
+// Murni, dites layout.
 pub(crate) struct SettingsLayout {
     pub(crate) panel: (f32, f32, f32, f32),
-    pub(crate) rows: [(f32, f32, f32, f32); 6],
+    pub(crate) rows: [(f32, f32, f32, f32); 8],
     pub(crate) close: (f32, f32, f32, f32),
+    // baris petunjuk orbit Android di bawah baris terakhir
+    pub(crate) hint: (f32, f32, f32, f32),
 }
 pub(crate) fn settings_layout(view_w: f32, s: f32, oy: f32)
     -> SettingsLayout {
     let w = (560.0 * s).min(view_w * s - 24.0 * s);
     let x = (view_w * s - w) / 2.0;
-    let y = oy + 56.0 * s;
-    // 6 baris ringkas (46 tinggi, langkah 50): panel muat 640
-    let h = (100.0 + 6.0 * 50.0 + 12.0) * s;
-    let mut rows = [(0.0, 0.0, 0.0, 0.0); 6];
-    for i in 0..6 {
-        rows[i] = (x + 16.0 * s, y + (100.0 + i as f32 * 50.0) * s,
-                   w - 32.0 * s, 46.0 * s);
+    let y = oy + 8.0 * s;
+    // 8 baris ringkas (42 tinggi, langkah 44) + kepala 88
+    // + petunjuk orbit 18 di bawahnya: panel 464 muat
+    // VIEW_H 480 di semua aspek, target sentuh tetap 42
+    let h = 464.0 * s;
+    let mut rows = [(0.0, 0.0, 0.0, 0.0); 8];
+    for i in 0..8 {
+        rows[i] = (x + 16.0 * s, y + (88.0 + i as f32 * 44.0) * s,
+                   w - 32.0 * s, 42.0 * s);
     }
     SettingsLayout { panel: (x, y, w, h), rows,
-        close: (x + w - 52.0 * s, y, 52.0 * s, 52.0 * s) }
+        close: (x + w - 52.0 * s, y, 52.0 * s, 52.0 * s),
+        hint: (x + 16.0 * s, y + 442.0 * s, w - 32.0 * s,
+               18.0 * s) }
 }
 
 // Panel Tas/Equipment (modal pause lembut): 4 senjata +
@@ -1068,10 +1270,10 @@ pub(crate) fn draw_title(atlas: &SpriteAtlas, s: f32, time: f32,
     draw_house(screen_width() * 0.74, screen_height() * 0.86, s * 1.5, 2, time);
     draw_tree(screen_width() * 0.30, screen_height() * 0.86, s * 1.4, 0, 7, time);
     draw_hero(atlas, 0, screen_width() * 0.46, screen_height() * 0.92, s * 2.0,
-        vec2(0.0, 1.0), 0.0, 0.0, -1.0, 0, time, 0.0, 0.0, false, false, 0, 1.0, -1.0, -1.0, 0.0,
+        vec2(0.0, 1.0), 0.0, 0.0, -1.0, 0, time, 0.0, 0.0, false, false, 1.0, -1.0, -1.0, 0.0,
         vec2(0.0, 0.0), 0.0);
     draw_hero(atlas, 1, screen_width() * 0.56, screen_height() * 0.92, s * 2.0,
-        vec2(0.0, 1.0), 0.0, 0.0, -1.0, 3, time, 0.0, 0.0, false, false, 0, 1.0, -1.0, -1.0, 0.0,
+        vec2(0.0, 1.0), 0.0, 0.0, -1.0, 3, time, 0.0, 0.0, false, false, 1.0, -1.0, -1.0, 0.0,
         vec2(0.0, 0.0), 0.0);
     let title = "Muse N One";
     let tw = measure_text(title, None, (76.0 * s) as u16, 1.0).width;
@@ -1371,11 +1573,11 @@ pub(crate) fn draw_splash(atlas: &SpriteAtlas, s: f32, t: f32) {
     if pop > 0.05 {
         draw_hero(atlas, 0, w * 0.46, h * 0.92, s * 2.0 * pop,
             vec2(0.0, 1.0), 0.0, 0.0, -1.0, 0, t, 0.0, 0.0,
-            false, false, 0, 1.0, -1.0, -1.0, 0.0,
+            false, false, 1.0, -1.0, -1.0, 0.0,
             vec2(0.0, 0.0), 0.0);
         draw_hero(atlas, 1, w * 0.56, h * 0.92, s * 2.0 * pop,
             vec2(0.0, 1.0), 0.0, 0.0, -1.0, 3, t, 0.0, 0.0,
-            false, false, 0, 1.0, -1.0, -1.0, 0.0,
+            false, false, 1.0, -1.0, -1.0, 0.0,
             vec2(0.0, 0.0), 0.0);
     }
     // siluet Ponggo tease pojok kiri atas: kepala gelap, mata
