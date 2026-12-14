@@ -1834,9 +1834,12 @@ fn pcg_deterministik_dan_statistik_masuk_akal() {
     assert_eq!(a.grid_hash(), b.grid_hash(), "seed sama = dunia sama");
     // pin hash seed bawaan: perubahan generator harus disengaja
     // (save/seed berbagi tidak bergeser diam-diam). Berubah
-    // 2026-12-13: pengecualian ngarai di sekitar desa/hub kini
-    // nyata (dulu cek biome mati), elevasi pinggir desa bergeser
-    assert_eq!(a.grid_hash(), 14012964232580893764, "grid_hash bawaan berubah");
+    // 2026-12-13 review platform: radius spine r2,0/sekunder
+    // r1,5/konektor r1,4 (lantai p10), band utama desa 3,3/gang
+    // 2,2, tanah tidak menimpa aspal/plaza, alun-alun menimpa
+    // strip konektor.
+    assert_eq!(a.grid_hash(), 10254246466430539934,
+        "grid_hash bawaan berubah");
     assert_ne!(a.grid_hash(), generate(DEFAULT_SEED + 1).grid_hash());
     assert!(a.reachable_ok, "semua node desa terjangkau dari spawn");
     let st = a.stats;
@@ -2241,8 +2244,25 @@ fn minimap_raster_terbaca() {
     // ada jalan aspal gelap + air biru + bangunan di raster
     let has = |rgb: [u8; 3]| px.chunks(4).any(|c| c[..3] == rgb);
     assert!(has([70, 70, 80]), "jalan utama di minimap");
-    assert!(has([50, 110, 200]), "sungai di minimap");
+    assert!(has([52, 128, 205]), "sungai di minimap");
+    assert!(has([26, 72, 160]), "laut dalam di minimap");
     assert!(has([240, 220, 150]), "kampus di minimap");
+    // piksel spesifik (regresi offset +500 lama membuat semua
+    // air terbaca dalam): pantai dangkal blok tile (0..3,
+    // 316..319) tile terpilih (3,319) jarak darat 2 = dangkal;
+    // kolam hub blok (48..51,36..39) = biru air darat, bukan
+    // pita laut; laut jauh selatan = pita dalam cap 55
+    let pixel = |x: usize, y: usize| {
+        let i = (y * 250 + x) * 4;
+        [px[i], px[i + 1], px[i + 2]]
+    };
+    assert_eq!(w.tile(3, 319), TK_WATER);
+    assert_eq!(w.water_dist(3, 319), 2, "jarak pantai dangkal");
+    assert_eq!(pixel(125, 204), [86, 178, 225], "pantai dangkal");
+    assert_eq!(w.tile(48, 37), TK_WATER);
+    assert_eq!(pixel(137, 134), [52, 128, 205], "kolam hub air darat");
+    assert_eq!(w.water_dist(3, 475), 55, "cap jarak laut dalam");
+    assert_eq!(pixel(125, 243), [26, 72, 160], "laut dalam");
 }
 #[test]
 fn toko_ekonomi_tanpa_arbitrase_dan_cap() {
@@ -3022,15 +3042,29 @@ fn cakupan_chunk_fog_dan_kapasitas_batch() {
             "offset indeks u16 tidak wrap dalam satu batch");
     assert!(BATCH_INDEX_CAP >= BATCH_VERT_CAP * 3 / 2,
             "indeks cukup untuk rasio quad 6/4");
-    // chunk terpadat sampel hub/desa/hutan/kolam di bawah cap
+    // chunk sampel hub/desa/hutan/kolam + pantai dermaga/pulau,
+    // tebing danau/puncak, junction Kasmat-spine, desa: semua
+    // di bawah cap DAN tanpa quad terbuang cap (dropped=0)
     let w = generate(DEFAULT_SEED);
     let shops = shop_buildings(&w);
     let edits = HashSet::new();
     let mut worst_v = 0usize;
     let mut worst_i = 0usize;
     let t0 = std::time::Instant::now();
-    for (cx, cy) in [(0, 0), (-2, -2), (3, 3), (1, 0), (-6, -4),
-                     (8, 0), (0, 8), (-10, 2)] {
+    let pier = pier_x(DEFAULT_SEED);
+    let coast = sea_coast_y(DEFAULT_SEED, pier);
+    let (ix, iy, _) = sea_islands(DEFAULT_SEED)[0];
+    let (sx, sy, _) = w.summits[0];
+    let (nx, ny, _) = w.nodes[0];
+    let chunks = [(0, 0), (-2, -2), (3, 3), (1, 0), (-6, -4),
+        (8, 0), (0, 8), (-10, 2),
+        (pier.div_euclid(CHUNK), coast.div_euclid(CHUNK)),
+        (ix.div_euclid(CHUNK), iy.div_euclid(CHUNK)),
+        (12, 6), // tebing utara danau tenggara
+        (sx.div_euclid(CHUNK), sy.div_euclid(CHUNK)),
+        (-6, 1), // junction Kasmat-spine (-165,50)
+        (nx.div_euclid(CHUNK), ny.div_euclid(CHUNK))];
+    for (cx, cy) in chunks {
         let m = build_chunk(&w, &edits, &shops, &[], cx, cy);
         worst_v = worst_v.max(m.vertices.len());
         worst_i = worst_i.max(m.indices.len());
@@ -3038,12 +3072,14 @@ fn cakupan_chunk_fog_dan_kapasitas_batch() {
                 "chunk ({cx},{cy}) {} vertex < cap", m.vertices.len());
         assert!(m.indices.len() < BATCH_INDEX_CAP,
                 "chunk ({cx},{cy}) {} indeks < cap", m.indices.len());
+        assert_eq!(m.dropped_quads, 0,
+            "chunk ({cx},{cy}) quad terbuang cap");
         assert!(m.indices.iter()
             .all(|&i| (i as usize) < m.vertices.len()));
     }
     eprintln!("chunk terpadat sampel: {worst_v} vertex {worst_i} indeks \
                (cap {BATCH_VERT_CAP}/{BATCH_INDEX_CAP}), \
-               bangun 8 chunk {:.2} ms",
+               bangun {} chunk {:.2} ms", chunks.len(),
               t0.elapsed().as_secs_f32() * 1000.0);
     // 9 chunk terlihat muat beberapa batch, bukan terpotong
     assert!(worst_v * 9 < BATCH_VERT_CAP * 3);
@@ -3558,8 +3594,8 @@ fn profil_frame_host() {
     let shops: Vec<Building> = Vec::new();
     // pindai semua chunk: terpadat vertex + kategori scene terburuk
     let (mut dense, mut forest, mut mountain) = ((0, 0, 0usize), (0, 0, 0usize), (0, 0, 0usize));
-    for cy in -15..15 {
-        for cx in -15..15 {
+    for cy in -16..16 {
+        for cx in -16..16 {
             let (mut trees, mut rocks) = (0usize, 0usize);
             for dy in 0..CHUNK { for dx in 0..CHUNK {
                 match w.tile(cx * CHUNK + dx, cy * CHUNK + dy) {
@@ -3602,7 +3638,10 @@ fn profil_frame_host() {
     eprintln!("9 chunk terpadat: {total} vertex, bangun semua {:.2} ms \
                (hanya saat pindah chunk; steady-state 0)",
               t.elapsed().as_secs_f32() * 1e3 / 100.0);
-    assert!(dv < 60_000, "chunk terpadat di bawah cap batch vertex");
+    assert!(dv < BATCH_VERT_CAP,
+        "chunk terpadat di bawah cap batch vertex");
+    assert_eq!(build_chunk(&w, &edits, &shops, &[], dense.0, dense.1)
+        .dropped_quads, 0, "chunk terpadat tanpa quad terbuang");
     assert!(total < 9 * 60_000, "9 chunk dalam cap batch x9");
     // mesh entitas tempur per frame: orang + senjata + slash
     let t = std::time::Instant::now();
@@ -3743,7 +3782,8 @@ fn bangunan_gunung_codixel_punggungan_dan_band_tebing() {
     assert_eq!(cliff_cell(12.0, false), TX_PEAK);
     assert_eq!(cliff_cell(8.0, false), TX_CLIFF);
     assert_eq!(cliff_cell(5.0, false), TX_CLIFF_VEG);
-    assert_eq!(cliff_cell(1.2, true), TX_SCREE);
+    assert_eq!(cliff_cell(1.2, true), TX_CLIFF,
+        "tebing rendah strata gelap, bukan scree lereng");
     assert_eq!(cliff_cell(1.2, false), TX_CLIFF_VEG);
     // punggungan kontinu: tile batu bertetangga tidak melompat
     // acak (hash per tile lama = AI slop), tapi puncak-pelana
@@ -6313,4 +6353,764 @@ fn mage_review_round10_counter_kipas_banner_popup_save_chip() {
                Some("Rage (senjata lain) 5d"));
     assert_eq!(mage_rage_chip(0.1).as_deref(),
                Some("Rage (senjata lain) 1d"));
+}
+
+// ---- lebar jalan + bahasa platform (2026-12-13) ----
+// Audit transek tegak lurus arah ruas lewat PUSAT tile kelas itu
+// terdekat titik sampel sepanjang ruas (sampel 0,1 m, run yang
+// memuat pusat). Bukan run terdekat di garis transek (bias memilih
+// jalan paralel/blob junction) dan miss (tidak ada tile kelas
+// dalam jarak cari) dihitung 0, tidak dibuang. Titik sampel
+// dipilih jauh dari persimpangan/alun-alun/cabang lain. Lebar
+// visual tanah = footprint - 2*inset render: footprint 3 -> 2,4 m,
+// 2 -> 1,6 m (aproksimasi -0,6/-0,4 di assert hierarki).
+fn transek_tile(w: &PcgWorld, tx: i32, ty: i32, ang: f32,
+                kind: u8) -> f32 {
+    let (cx, cy) = (tx as f32 + 0.5, ty as f32 + 0.5);
+    let (px, py) = (-ang.sin(), ang.cos());
+    let on = |t: f32| w.tile((cx + px * t).floor() as i32,
+                             (cy + py * t).floor() as i32) == kind;
+    if !on(0.0) { return 0.0; }
+    let mut width = 0.1;
+    for sgn in [1.0f32, -1.0] {
+        let mut t = 0.1;
+        while t <= 6.0 && on(sgn * t) { width += 0.1; t += 0.1; }
+    }
+    width
+}
+fn tile_terdekat(w: &PcgWorld, cx: f32, cy: f32, kind: u8,
+                 radius: i32) -> Option<(i32, i32)> {
+    let (mut best, mut bd) = (None, f32::MAX);
+    for ty in cy as i32 - radius..=cy as i32 + radius {
+        for tx in cx as i32 - radius..=cx as i32 + radius {
+            if w.tile(tx, ty) != kind { continue; }
+            let d = (tx as f32 + 0.5 - cx).powi(2)
+                + (ty as f32 + 0.5 - cy).powi(2);
+            if d < bd { bd = d; best = Some((tx, ty)); }
+        }
+    }
+    best
+}
+fn transek_titik(w: &PcgWorld, cx: f32, cy: f32, ang: f32,
+                 kind: u8, radius: i32) -> f32 {
+    tile_terdekat(w, cx, cy, kind, radius)
+        .map_or(0.0, |(tx, ty)| transek_tile(w, tx, ty, ang, kind))
+}
+fn pct_f32(v: &[f32], p: f32) -> f32 {
+    v[((v.len() - 1) as f32 * p) as usize]
+}
+#[test]
+fn lebar_jalan_hierarki_terukur() {
+    // Lantai p10 (bukan hanya median): footprint tile bulat tidak
+    // konstan untuk semua offset walker, tapi kelas tidak boleh
+    // runtuh di ekor bawah. Target median: spine aspal ~4,0 >
+    // sekunder ~3,2 > konektor/utama desa tanah ~2,5 visual >
+    // gang ~1,7 visual.
+    let spine: [(f32, f32); 8] = [(-495.0, 10.0), (-240.0, 28.0),
+        (-110.0, 43.0), (-20.0, 50.0), (85.0, 50.0), (170.0, 75.0),
+        (290.0, 5.0), (495.0, -90.0)];
+    let (mut sp, mut sec, mut kon, mut main_v, mut alley) =
+        (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    for seed in [DEFAULT_SEED, 42, 777, 2026, 91888241] {
+        let w = generate(seed);
+        // spine: sampel tiap ~20 m sepanjang poliline, jauh dari
+        // junction Kasmat (-165,50) dan gerbang hub (0,50)
+        for seg in spine.windows(2) {
+            let ang = (seg[1].1 - seg[0].1).atan2(seg[1].0 - seg[0].0);
+            let len = ((seg[1].0 - seg[0].0).powi(2)
+                + (seg[1].1 - seg[0].1).powi(2)).sqrt();
+            let mut d = 14.0;
+            while d < len - 10.0 {
+                let (x, y) = (seg[0].0 + (seg[1].0 - seg[0].0) * d / len,
+                              seg[0].1 + (seg[1].1 - seg[0].1) * d / len);
+                if (x + 165.0).powi(2) + (y - 50.0).powi(2) > 30.0f32.powi(2)
+                    && x * x + (y - 50.0).powi(2) > 18.0f32.powi(2) {
+                    sp.push(transek_titik(&w, x, y, ang, TK_ROAD, 7));
+                }
+                d += 20.0;
+            }
+        }
+        // sekunder Kasmat ruas utara f<0,55: menghindari junction
+        // jalan utara (y~-275) + spine; walker melenceng dari
+        // garis lurus, jarak cari tile 20 m
+        let (a, b) = ((-335.0f32, -495.0f32), (-235.0f32, -180.0f32));
+        let ang = (b.1 - a.1).atan2(b.0 - a.0);
+        for f in [0.12, 0.24, 0.36, 0.48] {
+            sec.push(transek_titik(&w, a.0 + (b.0 - a.0) * f,
+                a.1 + (b.1 - a.1) * f, ang, TK_ROAD, 20));
+        }
+        // ruas Kasmat kedua menuju spine, f<=0,6 jauh junction
+        let (a, b) = ((-235.0f32, -180.0f32), (-165.0f32, 50.0f32));
+        let ang = (b.1 - a.1).atan2(b.0 - a.0);
+        for f in [0.15, 0.3, 0.45] {
+            sec.push(transek_titik(&w, a.0 + (b.0 - a.0) * f,
+                a.1 + (b.1 - a.1) * f, ang, TK_ROAD, 20));
+        }
+        // konektor: tile tanah di luar desa (node+6), bukan
+        // hub/dermaga/jalur minat/puncak, jauh dari aspal/plaza
+        // (junction), sampel hash 1/4. Arah ruas dari PCA tile
+        // tanah radius 6 m; blob seimbang (rasio eigen <1,5)
+        // dilewati sebagai junction.
+        for ty in -480..480 {
+            for tx in -480..480 {
+                if w.tile(tx, ty) != TK_PATH
+                    || hash2(tx, ty) % 4 != 0
+                    || w.nodes.iter().any(|&(nx, ny, r)|
+                        (tx - nx).pow(2) + (ty - ny).pow(2)
+                            <= (r + 6) * (r + 6))
+                    || (-95..95).contains(&tx) && (-75..65).contains(&ty)
+                    || is_sea(seed, tx, ty)
+                    || w.biome_at(tx, ty) == BI_PUNCAK as usize
+                    || w.interest.iter().any(|&(ix, iy, _)| {
+                        (tx - ix).pow(2) + (ty - iy).pow(2) < 24 * 24 })
+                    || w.summits.iter().any(|&(sx, sy, _)| {
+                        (tx - sx).pow(2) + (ty - sy).pow(2) < 32 * 32 })
+                    || (-6..=6).any(|dy| (-6..=6).any(|dx|
+                        matches!(w.tile(tx + dx, ty + dy),
+                            TK_ROAD | TK_PLAZA))) {
+                    continue;
+                }
+                let (mut n, mut mx, mut my) = (0.0f32, 0.0f32, 0.0f32);
+                for dy in -6..=6 { for dx in -6..=6 {
+                    if w.tile(tx + dx, ty + dy) == TK_PATH {
+                        n += 1.0; mx += dx as f32; my += dy as f32;
+                    }
+                }}
+                if n < 8.0 { continue; }
+                mx /= n; my /= n;
+                let (mut sxx, mut syy, mut sxy) = (0.0f32, 0.0f32, 0.0f32);
+                for dy in -6..=6 { for dx in -6..=6 {
+                    if w.tile(tx + dx, ty + dy) == TK_PATH {
+                        let (ex, ey) = (dx as f32 - mx, dy as f32 - my);
+                        sxx += ex * ex; syy += ey * ey; sxy += ex * ey;
+                    }
+                }}
+                let tr = sxx + syy;
+                let disc = ((sxx - syy).powi(2) + 4.0 * sxy * sxy)
+                    .sqrt();
+                if tr - disc <= 0.0
+                    || (tr + disc) / (tr - disc) < 1.5 { continue; }
+                let ang = 0.5 * (2.0 * sxy).atan2(sxx - syy);
+                kon.push(transek_tile(&w, tx, ty, ang, TK_PATH));
+            }
+        }
+        for &(nx, ny, r) in &w.nodes {
+            if r < 45 { continue; }
+            let (x, y) = (nx as f32, ny as f32);
+            let tilt = 0.2618f32;
+            // utama desa: sampel u tiap 6 m di ruas yang memang
+            // distempel (|u| 14..0,62r: di luar masjid pusat dan
+            // di dalam batas desa tak beraturan r_eff>=0,64r),
+            // jauh dari gang vertikal. Tile terdekat wajib di
+            // band utama |v|<=2,5, kalau tidak miss=0.
+            let band_transek = |sx: f32, sy: f32, v_want: f32| {
+                tile_terdekat(&w, sx, sy, TK_PATH, 3)
+                    .filter(|&(tx, ty)| {
+                        let (dx, dy) = (tx as f32 + 0.5 - x,
+                                        ty as f32 + 0.5 - y);
+                        let v = -dx * tilt.sin() + dy * tilt.cos();
+                        (v - v_want).abs() <= 2.5
+                    })
+                    .map_or(0.0, |(tx, ty)|
+                        transek_tile(&w, tx, ty, tilt, TK_PATH))
+            };
+            let mut u = -0.62 * r as f32;
+            while u <= 0.62 * r as f32 {
+                if u.abs() >= 14.0
+                    && [18.0f32, -18.0, 36.0, -36.0]
+                        .iter().all(|&c| (u - c).abs() >= 6.0) {
+                    main_v.push(band_transek(
+                        x + u * tilt.cos(), y + u * tilt.sin(), 0.0));
+                }
+                u += 6.0;
+            }
+            // gang v=18: sampel di dalam rentang cabang gang itu
+            // (hash sama PCG) dan batas desa, jauh dari gang
+            // vertikal/silang, tile wajib di band gang
+            let h = hash2(nx + 37, ny - 17);
+            let lo = (-(r as f32) * (0.45 + (h % 40) as f32 / 100.0))
+                .max(-0.55 * r as f32);
+            let hi = ((r as f32) * (0.45 + ((h >> 8) % 40) as f32 / 100.0))
+                .min(0.55 * r as f32);
+            let mut u = lo + 4.0;
+            while u <= hi - 4.0 {
+                if [0.0f32, 18.0, -18.0, 36.0, -36.0]
+                    .iter().all(|&c| (u - c).abs() >= 6.0) {
+                    alley.push(band_transek(
+                        x + u * tilt.cos() - 18.0 * tilt.sin(),
+                        y + u * tilt.sin() + 18.0 * tilt.cos(), 18.0));
+                }
+                u += 6.0;
+            }
+        }
+    }
+    // statistik utuh: miss (0) ikut, p10/p50/p90/p99/maks
+    let stat = |nama: &str, mut v: Vec<f32>| {
+        v.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        let miss = v.iter().filter(|&&x| x <= 0.5).count();
+        let out = (pct_f32(&v, 0.1), pct_f32(&v, 0.5),
+                   pct_f32(&v, 0.9), pct_f32(&v, 0.99), v[v.len() - 1]);
+        println!("lebar {nama}: n={} miss={miss} p10={:.1} p50={:.1} \
+            p90={:.1} p99={:.1} maks={:.1}",
+            v.len(), out.0, out.1, out.2, out.3, out.4);
+        out
+    };
+    let (sp10, sp50, sp90, sp99, spmax) = stat("spine aspal", sp);
+    let (sec10, sec50, sec90, sec99, secmax) = stat("sekunder aspal", sec);
+    let (kon10, kon50, kon90, kon99, konmax) = stat("konektor footprint", kon);
+    let (main10, main50, main90, main99, mainmax) =
+        stat("utama desa footprint", main_v);
+    let (alley10, alley50, alley90, alley99, alleymax) =
+        stat("gang footprint", alley);
+    // lantai p10 per kelas + rentang median + cap flare p99
+    // (maks tunggal utama/gang bisa transek menyeberang
+    // persimpangan konektor, bukan flare kelasnya)
+    assert!(sp10 >= 3.4 && (3.8..=4.4).contains(&sp50)
+        && sp90 <= 4.7 && sp99 <= 5.2 && spmax <= 5.5,
+        "spine p10 {sp10} p50 {sp50} p90 {sp90} maks {spmax}");
+    assert!(sec10 >= 2.7 && (2.9..=3.6).contains(&sec50)
+        && sec90 <= 4.0 && sec99 <= 4.5 && secmax <= 4.8,
+        "sekunder p10 {sec10} p50 {sec50} p90 {sec90} maks {secmax}");
+    assert!(kon10 >= 2.5 && (2.8..=3.5).contains(&kon50)
+        && kon90 <= 4.1 && kon99 <= 4.5 && konmax <= 4.8,
+        "konektor p10 {kon10} p50 {kon50} p90 {kon90} maks {konmax}");
+    assert!(main10 >= 2.7 && (2.9..=3.5).contains(&main50)
+        && main90 <= 4.1 && main99 <= 4.4 && mainmax <= 8.0,
+        "utama desa p10 {main10} p50 {main50} p90 {main90} maks {mainmax}");
+    assert!(alley10 >= 1.8 && (1.9..=2.6).contains(&alley50)
+        && alley90 <= 3.2 && alley99 <= 3.5 && alleymax <= 5.5,
+        "gang p10 {alley10} p50 {alley50} p90 {alley90} maks {alleymax}");
+    // hierarki visual di p10 dan median: aspal spine > aspal
+    // sekunder > tanah konektor/utama (footprint-0,6) > gang
+    // (footprint-0,4)
+    assert!(sp10 > sec10 && sec10 > kon10 - 0.6
+        && main10 - 0.6 > alley10 - 0.4,
+        "hierarki p10 {sp10} {sec10} {kon10} {main10} {alley10}");
+    assert!(sp50 > sec50 && sec50 > kon50 - 0.6
+        && kon50 - 0.6 > alley50 - 0.4,
+        "hierarki p50 {sp50} {sec50} {kon50} {alley50}");
+}
+#[test]
+fn platform_band_kelas_muka_dan_air() {
+    // kelas muka per pasangan tile: 2 teras, 3-5 lereng, 6 tebing
+    // (nilai tepat di bawah/di atas tiap limit)
+    assert_eq!(face_class(2), FaceClass::Terrace);
+    assert_eq!(face_class(3), FaceClass::Slope);
+    assert_eq!(face_class(5), FaceClass::Slope);
+    assert_eq!(face_class(6), FaceClass::Cliff);
+    // band hipsometrik: batas tepat 5/6, 12/13, 19/20, 26/27
+    // dari tabel tunggal pcg::elev_band
+    for (lo, hi) in [(5, 6), (12, 13), (19, 20), (26, 27)] {
+        assert_ne!(elev_band(lo), elev_band(hi),
+            "band {lo}/{hi} harus beda");
+        assert_eq!(elev_band_tint(lo).r, elev_band(lo)[0]);
+    }
+    assert_eq!(elev_band(5), [1.08, 1.04, 0.84]);
+    assert_eq!(elev_band(27), [0.90, 1.02, 1.20]);
+    // suhu warna hangat -> sejuk monoton (r-b turun)
+    let bands: Vec<Color> = [0, 9, 16, 23, 30].iter()
+        .map(|&lv| elev_band_tint(lv)).collect();
+    for pair in bands.windows(2) {
+        assert!(pair[0].r - pair[0].b > pair[1].r - pair[1].b,
+            "band tidak mendingin {pair:?}");
+    }
+    // pita air batas tepat 5/6, 19/20, 54/55 + luminansi turun
+    let lum = |c: Color| 0.3 * c.r + 0.59 * c.g + 0.11 * c.b;
+    for (lo, hi) in [(5, 6), (19, 20), (54, 55)] {
+        assert!(lum(water_tint(Some(lo), true))
+            > lum(water_tint(Some(hi), true)),
+            "pita air {lo}/{hi}");
+    }
+    assert!(lum(water_tint(None, true)) > lum(water_tint(None, false)));
+    // inset sintetis: footprint 3/2/1 + junction menyatu
+    let inset_world = |rows: &[i32]| {
+        let mut w = PcgWorld::test_blank();
+        for &ty in rows { for tx in 0..32 {
+            w.test_set(tx, ty, TK_PATH, 0, 0);
+        }}
+        w
+    };
+    let w3 = inset_world(&[10, 11, 12]);
+    assert_eq!(path_insets(&w3, 16, 10).2, 0.3, "fp3 tepi utara");
+    assert_eq!(path_insets(&w3, 16, 11), (0.0, 0.0, 0.0, 0.0),
+        "fp3 tengah menyatu");
+    assert_eq!(path_insets(&w3, 16, 12).3, 0.3, "fp3 tepi selatan");
+    let w2 = inset_world(&[10, 11]);
+    assert_eq!(path_insets(&w2, 16, 10).2, 0.2, "fp2 gang utara");
+    assert_eq!(path_insets(&w2, 16, 11).3, 0.2, "fp2 gang selatan");
+    let w1 = inset_world(&[10]);
+    assert_eq!(path_insets(&w1, 16, 10).2, 0.1, "fp1 jalur utara");
+    assert_eq!(path_insets(&w1, 16, 10).3, 0.1, "fp1 jalur selatan");
+    let mut wj = inset_world(&[14, 15, 16]);
+    for ty in 0..32 { for tx in 14..=16 {
+        wj.test_set(tx, ty, TK_PATH, 0, 0);
+    }}
+    assert_eq!(path_insets(&wj, 15, 15), (0.0, 0.0, 0.0, 0.0),
+        "junction tanpa inset");
+    // dunia nyata: inset hanya nilai tabel, 0,3 + 0,2 muncul;
+    // offset lampu mengikuti sisi tepi bukan-rute; alun-alun
+    // desa tidak terbelah strip tanah; junction aspal tetap aspal
+    let w = generate(DEFAULT_SEED);
+    let (mut has03, mut has02, mut lamps) = (false, false, 0);
+    for ty in -480..480 { for tx in -480..480 {
+        if w.tile(tx, ty) == TK_PATH {
+            for v in [path_insets(&w, tx, ty).0, path_insets(&w, tx, ty).2] {
+                assert!([0.0, 0.1, 0.2, 0.3].iter()
+                    .any(|&t| (v - t).abs() < 0.001), "inset {v}");
+                has03 |= (v - 0.3).abs() < 0.001;
+                has02 |= (v - 0.2).abs() < 0.001;
+            }
+        }
+        if let Some((ox, oz)) = lamp_at(&w, tx, ty) {
+            lamps += 1;
+            let kind = w.tile(tx, ty);
+            let same = |x: i32, y: i32| match kind {
+                TK_PATH => matches!(w.tile(x, y), TK_PATH | TK_PLAZA),
+                TK_PLAZA => w.tile(x, y) == TK_PLAZA,
+                _ => w.tile(x, y) == TK_ROAD,
+            };
+            if ox < 0.3 { assert!(!same(tx - 1, ty), "lampu barat"); }
+            if ox > 0.6 { assert!(!same(tx + 1, ty), "lampu timur"); }
+            if oz < 0.3 { assert!(!same(tx, ty - 1), "lampu utara"); }
+            if oz > 0.6 { assert!(!same(tx, ty + 1), "lampu selatan"); }
+        }
+    }}
+    assert!(has03 && has02, "inset 0,3/0,2 harus muncul");
+    assert!(lamps > 50, "lampu tepi {lamps}");
+    for &(nx, ny, _) in &w.nodes {
+        for dy in -5..=5 { for dx in -5..=5 {
+            if (dx * dx + dy * dy) as f32 <= 4.6 * 4.6 {
+                assert_ne!(w.tile(nx + dx, ny + dy), TK_PATH,
+                    "alun-alun node ({nx},{ny}) terbelah tanah");
+            }
+        }}
+    }
+    assert_eq!(w.tile(-165, 50), TK_ROAD,
+        "junction Kasmat-spine tetap aspal");
+    // jarak air: tepi pulau dangkal walau jauh dari garis pantai
+    // daratan; sisi dermaga tidak dangkal palsu
+    let (ix, iy, ir) = sea_islands(DEFAULT_SEED)[0];
+    let shore = (ix + ir + 6, iy);
+    assert_eq!(w.tile(shore.0, shore.1), TK_WATER);
+    assert!(shore.1 - sea_coast_y(DEFAULT_SEED, shore.0) > 55,
+        "pulau jauh di laut");
+    assert!(w.water_dist(shore.0, shore.1) < 6,
+        "tepi pulau dangkal {}", w.water_dist(shore.0, shore.1));
+    let px = pier_x(DEFAULT_SEED);
+    let cy = sea_coast_y(DEFAULT_SEED, px);
+    assert_eq!(w.tile(px, cy + 15), TK_PATH, "dermaga");
+    assert!(w.water_dist(px + 2, cy + 15) > 6,
+        "sisi dermaga bukan dangkal {}",
+        w.water_dist(px + 2, cy + 15));
+}
+#[test]
+fn platform_mesh_sintetis_marka_buih_lis_aus() {
+    // hitung quad mesh per sel+tint+y: (minx,maksx,minz,maksz)
+    let quads = |m: &MeshData, cell: usize, tint: Color, y: f32| {
+        let (u0, v0, u1, v1) = cell_uv(cell);
+        m.vertices.chunks(4).filter(|q| {
+            // warna vertex byte ter-clamp 0..255; y di dalam
+            // rentang vertikal quad (muka/lis tegak)
+            q.iter().map(|v| v.position.y).fold(f32::MAX, f32::min)
+                <= y + 0.01
+                && q.iter().map(|v| v.position.y)
+                    .fold(f32::MIN, f32::max) >= y - 0.01
+                && q.iter().all(|v| true
+                && (v.color[0] as f32
+                    - tint.r.clamp(0.0, 1.0) * 255.0).abs() < 2.0
+                && (v.color[1] as f32
+                    - tint.g.clamp(0.0, 1.0) * 255.0).abs() < 2.0
+                && (v.color[2] as f32
+                    - tint.b.clamp(0.0, 1.0) * 255.0).abs() < 2.0)
+                && q.iter().any(|v| (v.uv.x - u0).abs() < 0.001
+                    && (v.uv.y - v0).abs() < 0.001)
+                && q.iter().any(|v| (v.uv.x - u1).abs() < 0.001
+                    && (v.uv.y - v1).abs() < 0.001)
+        }).map(|q| {
+            let xs: Vec<f32> = q.iter().map(|v| v.position.x).collect();
+            let zs: Vec<f32> = q.iter().map(|v| v.position.z).collect();
+            (xs.iter().cloned().fold(f32::MAX, f32::min),
+             xs.iter().cloned().fold(f32::MIN, f32::max),
+             zs.iter().cloned().fold(f32::MAX, f32::min),
+             zs.iter().cloned().fold(f32::MIN, f32::max))
+        }).collect::<Vec<_>>()
+    };
+    let chunk = |w: &PcgWorld| build_chunk(
+        w, &HashSet::new(), &[], &[], 0, 0);
+    let marking = Color::new(1.35, 1.3, 1.1, 1.0);
+    // marka lebar 3: satu garis tengah, dash 2 nyala tanpa celah
+    // di batas tile nyala-nyala
+    let mut w = PcgWorld::test_blank();
+    for ty in 10..=12 { for tx in -4..36 {
+        w.test_set(tx, ty, TK_ROAD, 0, 0);
+    }}
+    w.test_finish();
+    let mut mq = quads(&chunk(&w), TX_WALL_WHITE, marking, 0.035);
+    mq.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
+    assert_eq!(mq.len(), 16, "marka lebar3 {mq:?}");
+    assert!(mq.iter().all(|q| (q.2 - 11.44).abs() < 0.01
+        && (q.3 - 11.56).abs() < 0.01), "marka di tengah {mq:?}");
+    assert!((mq[0].0 - 0.08).abs() < 0.01
+        && (mq[0].1 - mq[1].0).abs() < 0.01
+        && (mq[1].1 - 1.92).abs() < 0.01,
+        "dash tanpa celah batas tile {mq:?}");
+    // blob lebar 7: tanpa marka ganda/tunggal
+    let mut w = PcgWorld::test_blank();
+    for ty in 7..=13 { for tx in -4..36 {
+        w.test_set(tx, ty, TK_ROAD, 0, 0);
+    }}
+    w.test_finish();
+    assert_eq!(quads(&chunk(&w), TX_WALL_WHITE, marking, 0.035).len(),
+        0, "blob lebar7 tanpa marka");
+    // persimpangan salib lebar 3: marka lengan ada, tidak
+    // menyilang kotak junction 14..17
+    let mut w = PcgWorld::test_blank();
+    for ty in 14..=16 { for tx in -4..36 {
+        w.test_set(tx, ty, TK_ROAD, 0, 0);
+    }}
+    for ty in -4..36 { for tx in 14..=16 {
+        w.test_set(tx, ty, TK_ROAD, 0, 0);
+    }}
+    w.test_finish();
+    let mq = quads(&chunk(&w), TX_WALL_WHITE, marking, 0.035);
+    assert!(!mq.is_empty(), "marka lengan persimpangan");
+    assert!(mq.iter().all(|q| {
+        let (cx, cz) = ((q.0 + q.1) / 2.0, (q.2 + q.3) / 2.0);
+        !(14.0..17.0).contains(&cx) || !(14.0..17.0).contains(&cz)
+    }), "marka menyilang junction {mq:?}");
+    // strip aus: satu di tengah untuk lebar 3/2, vertikal lebar 3
+    for (rows, z0, z1) in [((10..=12), 11.28, 11.72),
+                           ((10..=11), 10.78, 11.22)] {
+        let mut w = PcgWorld::test_blank();
+        for ty in rows { for tx in -4..36 {
+            w.test_set(tx, ty, TK_PATH, 0, 0);
+        }}
+        w.test_finish();
+        let wq = quads(&chunk(&w), TX_WORN, WHITE, 0.025);
+        assert_eq!(wq.len(), 32, "strip aus satu baris {wq:?}");
+        assert!(wq.iter().all(|q| (q.2 - z0).abs() < 0.01
+            && (q.3 - z1).abs() < 0.01), "strip aus tengah {wq:?}");
+    }
+    let mut w = PcgWorld::test_blank();
+    for ty in -4..36 { for tx in 10..=12 {
+        w.test_set(tx, ty, TK_PATH, 0, 0);
+    }}
+    w.test_finish();
+    let wq = quads(&chunk(&w), TX_WORN, WHITE, 0.025);
+    assert_eq!(wq.len(), 32, "strip aus vertikal {wq:?}");
+    assert!(wq.iter().all(|q| (q.0 - 11.28).abs() < 0.01
+        && (q.1 - 11.72).abs() < 0.01), "strip aus vertikal tengah");
+    // buih: hanya sisi darat alami; dermaga/plaza/aspal/rumah
+    // di sekeliling air tidak berbusa
+    let mut w = PcgWorld::test_blank();
+    w.test_set(5, 5, TK_WATER, 0, BI_LAUT);
+    w.test_set(15, 5, TK_WATER, 0, BI_LAUT);
+    for (tx, ty, kind) in [(14, 5, TK_PATH), (16, 5, TK_PLAZA),
+                           (15, 4, TK_ROAD), (15, 6, TK_HOUSE)] {
+        w.test_set(tx, ty, kind, 0, 0);
+    }
+    w.test_finish();
+    let fq = quads(&chunk(&w), TX_WALL_WHITE,
+                   Color::new(1.22, 1.42, 1.52, 1.0), 0.012);
+    assert_eq!(fq.len(), 4, "buih hanya pantai alami {fq:?}");
+    // lis tebing: drop 6 ke rumput = lis 4 sisi + muka strata
+    // gelap (bukan scree); drop 5 lereng = scree tanpa lis
+    for (level, lip_n, face_cell) in
+        [(6, 4, TX_CLIFF), (5, 0, TX_SCREE)] {
+        let mut w = PcgWorld::test_blank();
+        w.test_set(10, 10, TK_GRASS, level, 0);
+        w.test_finish();
+        let m = chunk(&w);
+        let h = level as f32 * HEIGHT_STEP;
+        // tint lis selatan/timur ter-clamp putih byte yang sama:
+        // hitung putih sekali + utara + barat
+        let lips = quads(&m, TX_PEAK,
+                Color::new(2.0, 2.0, 2.0, 1.0), h - 0.07).len()
+            + [0.62f32, 0.70].iter()
+            .map(|&dir| quads(&m, TX_PEAK,
+                Color::new(dir * 1.30, dir * 1.30, dir * 1.30, 1.0), h - 0.07).len()).sum::<usize>();
+        assert_eq!(lips, lip_n, "lis level {level}");
+        let faces: usize = [0.94f32, 0.62, 0.78, 0.70].iter()
+            .map(|&dir| {
+                let tint = if level > 5 { Color::new(dir * 0.80, dir * 0.80, dir * 0.80, 1.0) }
+                    else { Color::new(1.06 * dir, 0.99 * dir,
+                                      0.86 * dir, 1.0) };
+                quads(&m, face_cell, tint, h / 2.0).len()
+            }).sum();
+        assert_eq!(faces, 4, "muka level {level} sel {face_cell}");
+    }
+    // tebing jatuh ke air: lis + tint muka gelap tetap ada
+    let mut w = PcgWorld::test_blank();
+    for ty in -4..36 { for tx in -4..36 {
+        w.test_set(tx, ty, TK_GRASS, 7, 0);
+    }}
+    w.test_set(10, 11, TK_WATER, 0, BI_DANAU);
+    w.test_finish();
+    let m = chunk(&w);
+    let h = 7.0 * HEIGHT_STEP;
+    // lis sisi utara air (tile 10,10 menghadap selatan):
+    // quad putih di z=11, x 10..11 (sisi lain tint beda)
+    let lips = quads(&m, TX_PEAK, Color::new(2.0, 2.0, 2.0, 1.0),
+                     h - 0.07);
+    assert_eq!(lips.iter().filter(|q| (q.2 - 11.0).abs() < 0.05
+        && (q.0 - 10.0).abs() < 0.05 && q.1 - q.0 > 0.9).count(), 1,
+        "lis tebing ke air {lips:?}");
+    assert_eq!(quads(&m, TX_DIRT, Color::new(0.94 * 0.80, 0.94 * 0.80, 0.94 * 0.80, 1.0),
+                     h / 2.0).len(), 1, "muka tebing ke air gelap");
+}
+#[test]
+fn platform_ronde2_3_lampu_jembatan_muka_kontur_perahu() {
+    // quad mesh per sel+tint+y (pola tes platform sebelumnya)
+    let quads = |m: &MeshData, cell: usize, tint: Color, y: f32| {
+        let (u0, v0, u1, v1) = cell_uv(cell);
+        m.vertices.chunks(4).filter(|q| {
+            q.iter().map(|v| v.position.y).fold(f32::MAX, f32::min)
+                <= y + 0.01
+                && q.iter().map(|v| v.position.y)
+                    .fold(f32::MIN, f32::max) >= y - 0.01
+                && q.iter().all(|v|
+                    (v.color[0] as f32
+                        - tint.r.clamp(0.0, 1.0) * 255.0).abs() < 2.0
+                    && (v.color[1] as f32
+                        - tint.g.clamp(0.0, 1.0) * 255.0).abs() < 2.0
+                    && (v.color[2] as f32
+                        - tint.b.clamp(0.0, 1.0) * 255.0).abs() < 2.0)
+                && q.iter().any(|v| (v.uv.x - u0).abs() < 0.001
+                    && (v.uv.y - v0).abs() < 0.001)
+                && q.iter().any(|v| (v.uv.x - u1).abs() < 0.001
+                    && (v.uv.y - v1).abs() < 0.001)
+        }).map(|q| {
+            let xs: Vec<f32> = q.iter().map(|v| v.position.x).collect();
+            let zs: Vec<f32> = q.iter().map(|v| v.position.z).collect();
+            (xs.iter().cloned().fold(f32::MAX, f32::min),
+             xs.iter().cloned().fold(f32::MIN, f32::max),
+             zs.iter().cloned().fold(f32::MAX, f32::min),
+             zs.iter().cloned().fold(f32::MIN, f32::max))
+        }).collect::<Vec<_>>()
+    };
+    // batas tiang lampu (kayu tint khas) di mesh chunk
+    let post = |m: &MeshData| {
+        // muka kubus diarsir per arah (bx_faces): kumpulkan
+        // semua varian arsiran tint tiang
+        let qs: Vec<_> = [0.94f32, 0.62, 0.78, 0.70].iter()
+            .flat_map(|&f| quads(m, TX_WOOD,
+                Color::new(0.45 * f, 0.36 * f, 0.30 * f, 1.0), 1.3))
+            .collect();
+        assert!(!qs.is_empty(), "tiang lampu tidak ada di mesh");
+        (qs.iter().map(|q| q.0).fold(f32::MAX, f32::min),
+         qs.iter().map(|q| q.2).fold(f32::MAX, f32::min))
+    };
+    let chunk_of = |w: &PcgWorld, tx: i32, ty: i32| build_chunk(
+        w, &HashSet::new(), &[], &[],
+        tx.div_euclid(CHUNK), ty.div_euclid(CHUNK));
+    // 1) tiang == posisi pijar (lamp_pos) untuk gang/plaza/aspal/
+    // dermaga laut: tidak ada geser ganda, tidak ada pijar
+    // melayang tanpa tiang di dermaga
+    let isolated = |pred: &dyn Fn(i32) -> bool| (0..1000)
+        .find(|&tx| pred(tx)
+            && (-8..=8).all(|d| d == 0 || !pred(tx + d)))
+        .expect("tile lampu terisolasi");
+    for (kind, ty, pred) in [
+        (TK_PATH, 10, &(|tx: i32|
+            hash2(tx * 7 + 3, 10 * 11 + 5) % 43 == 0) as &dyn Fn(i32) -> bool),
+        (TK_PLAZA, 20, &(|tx: i32|
+            hash2(tx * 13 + 1, 20 * 17 + 9) % 31 == 1) as &dyn Fn(i32) -> bool),
+        // dermaga: baris path di laut selatan (is_sea)
+        (TK_PATH, 400, &(|tx: i32|
+            hash2(tx * 7 + 3, 400 * 11 + 5) % 43 == 0) as &dyn Fn(i32) -> bool),
+    ] {
+        let tx = isolated(pred);
+        let mut w = PcgWorld::test_blank();
+        for x in tx - 4..=tx + 4 { w.test_set(x, ty, kind, 0, 0); }
+        w.test_finish();
+        let lp = lamp_pos(&w, tx, ty).expect("lampu menyala");
+        assert_eq!(post(&chunk_of(&w, tx, ty)), lp,
+            "tiang != pijar kind {kind} di ({tx},{ty})");
+    }
+    // 2+7) spine aspal lebar 3 menyeberang sungai: semua baris
+    // dek jembatan, lampu satu sisi utara fase tx kelipatan 24
+    // (sumbu EW dominan), tiang di atas dek tepat di lamp_pos
+    let mut w = PcgWorld::test_blank();
+    for ty in -4..36 { for tx in 23..=25 {
+        w.test_set(tx, ty, TK_WATER, 0, BI_SUNGAI);
+    }}
+    for ty in 10..=12 { for tx in 4..100 {
+        w.test_set(tx, ty, TK_ROAD, 0, 0);
+    }}
+    w.test_finish();
+    for ty in 10..=12 {
+        assert!(bridge_at(&w, 24, ty), "dek lebar3 baris {ty}");
+    }
+    assert!(!bridge_at(&w, 5, 11), "aspal darat bukan jembatan");
+    assert_eq!(lamp_pos(&w, 24, 10), Some((24.43, 10.08)));
+    assert_eq!(post(&chunk_of(&w, 24, 10)), (24.43, 10.08),
+        "tiang jembatan != pijar");
+    let lamps: Vec<(i32, i32)> = (0..96).flat_map(|tx|
+        (10..=12).map(move |ty| (tx, ty)))
+        .filter(|&(tx, ty)| lamp_at(&w, tx, ty).is_some()).collect();
+    assert_eq!(lamps, vec![(24, 10), (48, 10), (72, 10)],
+        "lampu aspal EW sisi utara fase tx: {lamps:?}");
+    // vertikal: sumbu NS dominan, satu sisi barat fase ty
+    let mut w = PcgWorld::test_blank();
+    for ty in 4..100 { for tx in 10..=12 {
+        w.test_set(tx, ty, TK_ROAD, 0, 0);
+    }}
+    w.test_finish();
+    let lamps: Vec<(i32, i32)> = (0..96).flat_map(|ty|
+        (10..=12).map(move |tx| (tx, ty)))
+        .filter(|&(tx, ty)| lamp_at(&w, tx, ty).is_some()).collect();
+    assert_eq!(lamps, vec![(10, 24), (10, 48), (10, 72)],
+        "lampu aspal NS sisi barat fase ty: {lamps:?}");
+    // diagonal lebar 4 (slope spine NE -1/2 dan curam Kasmat
+    // dx/dy 1/2): fase lama (tx+ty) berpasangan/bercelah
+    // 48-65 m; sumbu dominan memberi jarak ~26,8 m, tanpa
+    // pasangan sudut <10 m dan tanpa celah >32 m
+    let spacing = |lamps: &[(i32, i32)]| {
+        assert!(lamps.len() >= 4, "lampu diagonal {lamps:?}");
+        for pair in lamps.windows(2) {
+            let d = ((pair[1].0 - pair[0].0) as f32).hypot(
+                (pair[1].1 - pair[0].1) as f32);
+            assert!((10.0..=32.0).contains(&d),
+                "jarak lampu diagonal {d} {lamps:?}");
+        }
+    };
+    let mut w = PcgWorld::test_blank();
+    for tx in -8i32..104 {
+        let c = 60 - tx.div_euclid(2);
+        for ty in c - 1..=c + 2 {
+            w.test_set(tx, ty, TK_ROAD, 0, 0);
+        }
+    }
+    w.test_finish();
+    let lamps: Vec<(i32, i32)> = (0..104).flat_map(|tx|
+        (0..72).map(move |ty| (tx, ty)))
+        .filter(|&(tx, ty)| lamp_at(&w, tx, ty).is_some()).collect();
+    assert_eq!(lamps,
+        vec![(0, 59), (24, 47), (48, 35), (72, 23), (96, 11)],
+        "lampu diagonal NE sisi utara: {lamps:?}");
+    spacing(&lamps);
+    let mut w = PcgWorld::test_blank();
+    for ty in -8i32..104 {
+        let c = 10 + ty.div_euclid(2);
+        for tx in c - 1..=c + 2 {
+            w.test_set(tx, ty, TK_ROAD, 0, 0);
+        }
+    }
+    w.test_finish();
+    let lamps: Vec<(i32, i32)> = (0..104).flat_map(|ty|
+        (0..72).map(move |tx| (tx, ty)))
+        .filter(|&(tx, ty)| lamp_at(&w, tx, ty).is_some()).collect();
+    assert_eq!(lamps,
+        vec![(9, 0), (21, 24), (33, 48), (45, 72), (57, 96)],
+        "lampu diagonal curam sisi barat: {lamps:?}");
+    spacing(&lamps);
+    // spine NE nyata (seed bawaan, ruas 170,75 -> 495,-90):
+    // lampu aspal dekat garis spine berjarak 10-32 m berurutan
+    let w = generate(DEFAULT_SEED);
+    let lamps: Vec<(i32, i32)> = (192..=456).flat_map(|tx| {
+        let spine_y = if tx <= 290 {
+            75.0 - (tx - 170) as f32 * 70.0 / 120.0
+        } else {
+            5.0 - (tx - 290) as f32 * 95.0 / 205.0
+        };
+        (-80..=80).map(move |ty| (tx, ty))
+            .filter(move |&(_, ty)| (ty as f32 - spine_y).abs() <= 6.0)
+    }).filter(|&(tx, ty)| w.tile(tx, ty) == TK_ROAD
+        && lamp_at(&w, tx, ty).is_some()).collect();
+    spacing(&lamps);
+    // ruas memanjang di antara dua air bukan jembatan; batas
+    // cap persis: run 8 berakhir air dua ujung = dek semua
+    // barisnya, run 9 bukan dek
+    let mut w = PcgWorld::test_blank();
+    for ty in 10..30 { for tx in 10..=12 {
+        w.test_set(tx, ty, TK_ROAD, 0, 0);
+    }}
+    for tx in 10..=12 {
+        w.test_set(tx, 9, TK_WATER, 0, BI_DANAU);
+        w.test_set(tx, 30, TK_WATER, 0, BI_DANAU);
+    }
+    w.test_finish();
+    assert!(!bridge_at(&w, 11, 20), "ruas panjang bukan dek");
+    for run in [8, 9] {
+        let mut w = PcgWorld::test_blank();
+        for ty in 10..10 + run { for tx in 10..=12 {
+            w.test_set(tx, ty, TK_ROAD, 0, 0);
+        }}
+        for tx in 10..=12 {
+            w.test_set(tx, 9, TK_WATER, 0, BI_DANAU);
+            w.test_set(tx, 10 + run, TK_WATER, 0, BI_DANAU);
+        }
+        w.test_finish();
+        for ty in 10..10 + run {
+            assert_eq!(bridge_at(&w, 11, ty), run == 8,
+                "cap dek run {run} baris {ty}");
+        }
+    }
+    // 3) kelas muka ke air darat: permukaan air dasar+0,32,
+    // level 6 = tebing (lis + muka gelap), level 3 = lereng
+    // scree hangat seperti ke darat; batas darat persis utuh
+    assert_eq!(drop_levels(6.0 * HEIGHT_STEP, 0.32), 6);
+    assert_eq!(drop_levels(3.0 * HEIGHT_STEP, 0.32), 3);
+    assert_eq!(drop_levels(2.0 * HEIGHT_STEP, 0.32), 2);
+    assert_eq!(drop_levels(6.0 * HEIGHT_STEP, 0.0), 6);
+    assert_eq!(drop_levels(5.0 * HEIGHT_STEP, 0.0), 5);
+    for (level, lip_n, cell, tint) in [
+        (6, 1, TX_DIRT, Color::new(0.94 * 0.80, 0.94 * 0.80,
+                                   0.94 * 0.80, 1.0)),
+        (3, 0, TX_SCREE, Color::new(1.06 * 0.94, 0.99 * 0.94,
+                                    0.86 * 0.94, 1.0)),
+    ] {
+        let mut w = PcgWorld::test_blank();
+        for ty in -4..36 { for tx in -4..36 {
+            w.test_set(tx, ty, TK_GRASS, level, 0);
+        }}
+        w.test_set(10, 11, TK_WATER, 0, BI_DANAU);
+        w.test_finish();
+        let m = chunk_of(&w, 10, 10);
+        let h = level as f32 * HEIGHT_STEP;
+        let lips = quads(&m, TX_PEAK, Color::new(2.0, 2.0, 2.0, 1.0),
+                         h - 0.07);
+        assert_eq!(lips.iter().filter(|q| (q.2 - 11.0).abs() < 0.05
+            && (q.0 - 10.0).abs() < 0.05 && q.1 - q.0 > 0.9).count(),
+            lip_n, "lis level {level} ke air darat {lips:?}");
+        assert_eq!(quads(&m, cell, tint, h / 2.0).len(), 1,
+            "muka level {level} ke air darat sel {cell}");
+    }
+    // 4) perahu ambient: 3x3 air semua, dermaga/pulau sebelah
+    // menolak
+    let mut w = PcgWorld::test_blank();
+    for ty in 9..=11 { for tx in 9..=11 {
+        w.test_set(tx, ty, TK_WATER, 0, BI_LAUT);
+    }}
+    w.test_finish();
+    assert!(ambient_boat_clear(&w, 10, 10), "3x3 air lolos");
+    w.test_set(11, 10, TK_PATH, 0, 0);
+    assert!(!ambient_boat_clear(&w, 10, 10), "dermaga sebelah");
+    w.test_set(11, 10, TK_WATER, 0, BI_LAUT);
+    w.test_set(9, 9, TK_GRASS, 0, 0);
+    assert!(!ambient_boat_clear(&w, 10, 10), "pulau diagonal");
+    // 5) kontur minimap 1 px tanpa gerbang level: batas 3/4
+    // (dataran rendah) dan 11/12 sama-sama hanya sisi tinggi
+    // digelapkan, sisi rendah sama dengan interiornya
+    for (lo_lv, hi_lv) in [(3, 4), (11, 12)] {
+        let mut w = PcgWorld::test_blank();
+        for ty in -8..8 { for tx in -40..40 {
+            w.test_set(tx, ty, TK_GRASS,
+                if tx < 0 { lo_lv } else { hi_lv }, 0);
+        }}
+        w.test_finish();
+        let (mw, _mh, px) = minimap_rgba(&w);
+        let at = |x: usize, y: usize| {
+            let i = (y * mw as usize + x) * 4;
+            [px[i], px[i + 1], px[i + 2]]
+        };
+        // tx -4..-1 = piksel 124 (level rendah), tx 0..3 = 125
+        assert_eq!(at(124, 125), at(123, 125),
+            "sisi rendah kontur {lo_lv}/{hi_lv} tidak digelapkan");
+        let (hi, inner) = (at(125, 125), at(126, 125));
+        assert!(hi[0] as f32 > inner[0] as f32 * 0.70
+            && (hi[0] as f32) < inner[0] as f32 * 0.82,
+            "sisi tinggi kontur {lo_lv}/{hi_lv} digelapkan \
+             ~0,76: {hi:?} vs {inner:?}");
+    }
 }

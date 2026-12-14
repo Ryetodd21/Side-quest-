@@ -527,3 +527,48 @@ gen_world_revisi.js (pixel.js), diinspeksi 2 ronde.
   X, cincin putaran, balok vertikal, busur tanah, kepala
   naga), aura Rage cincin api + lidah api mengelilingi
   badan, garis ujung tombak Terjang sepanjang kapsul.
+
+## Platform + hierarki jalan (2026-12-13, Codixel)
+- Preview art-preview/platform-jalan.png (gen_platform_jalan.js):
+  sebelum/sesudah pesisir-air, daratan tinggi lereng/tebing,
+  hierarki jalan berskala orang 0,6x1,7 m + rumah 8 m.
+- Audit transek 5 seed (miss dihitung 0, lantai p10 + cap flare
+  p99 dites; angka = p10/p50/p90/maks footprint, visual tanah =
+  footprint-0,6 konektor/utama, -0,4 gang): spine aspal
+  3,9/4,1/4,7/5,1 m > sekunder 3,2/3,2/3,2/4,2 > konektor
+  tanah 2,8/3,1/4,1/4,1 (visual median 2,5) = utama desa
+  3,1/3,1/4,1/7,6 (maks = transek menyeberang persimpangan
+  konektor) > gang 2,1/2,1/3,1/5,2 (visual median 1,7).
+  Footprint tile bulat tidak konstan untuk semua offset walker;
+  yang dijanjikan lantai p10, bukan lebar persis. Aspal bergaris
+  tepi pucat + satu marka tengah dash 2 nyala 2 mati (blob
+  lebar >=6 dan junction tanpa marka menyilang); tanah satu
+  strip aus di garis tengah, digelapkan di pasir/savana. Tanah
+  tidak menimpa aspal/plaza; alun-alun desa menimpa strip
+  konektor yang membelahnya.
+- Bahasa platform: band hipsometrik elevasi dari tabel tunggal
+  pcg::elev_band (rendah hangat -> tengah netral -> tinggi
+  sejuk -> gunung biru-abu -> puncak pucat, hue bergeser) di
+  tanah + minimap (level tile terpilih piksel, kontur 1 px
+  hanya sisi lebih tinggi yang menyeberang kelipatan 4 level,
+  tanpa gerbang level: batas 3/4 dataran rendah juga bergaris;
+  kontur level <8 terukur hanya 1,2-2,3% piksel layak di
+  5 seed, bukan noise berlebihan).
+  Kelas muka per pasangan tile (bukan persis aturan gerak kotak
+  kaki; drop di-ceil dari permukaan nyata, air darat dasar+0,32
+  tidak menggeser kelas): lereng 3-5 level scree terang hangat
+  termasuk jatuh ke air, tebing >5 strata gelap + lis pucat di
+  bibir (termasuk jatuh ke air), teras <=2 tanah. Aspal yang
+  run tegak lurusnya berakhir air dua sisi (run ≤8 tile) = dek
+  jembatan kayu (lebar berapa pun; run 9+ ruas darat biasa),
+  lampu aspal satu sisi mengikuti sumbu dominan kontinuitas
+  (EW>=NS: utara, fase tx kelipatan 24; selain itu: barat,
+  fase ty kelipatan 24) irama ~24 m termasuk diagonal NE
+  (jarak antar lampu 10-32 m dites sintetis + spine nyata),
+  tiang gang/plaza/aspal/dermaga/jembatan tepat di posisi
+  pijar malam (lamp_pos tunggal), perahu ambient hanya di air
+  3x3 penuh supaya lambung tidak menembus dermaga/pulau.
+  Air laut 4 pita jarak ke darat alami (BFS cap 55 m, tepi
+  pulau dangkal, sisi dermaga/jembatan tidak dangkal palsu) +
+  buih hanya sisi darat alami; air darat tepi terang. Semua
+  dibakar ke mesh chunk/minimap, tanpa alokasi per frame.
