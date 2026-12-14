@@ -490,3 +490,15 @@ gen_world_revisi.js (pixel.js), diinspeksi 2 ronde.
   pool cahaya hangat pemain/pendamping/perahu/lampu/
   jendela/api, interior hangat. Preview: art-preview/
   malam.png (gen_malam.js), siang/senja/malam desa sama.
+
+## Cuaca hujan/badai (2026-12-13, Codixel)
+- Preview art-preview/cuaca.png (gen_cuaca.js): adegan tepi
+  air sama cerah/berawan/hujan/badai. Ramp kelabu-biru
+  hue-shift, band datar, awan alas datar makin rendah/
+  gelap, garis hujan miring angin, cipratan tanah + riak
+  air, tanah basah gelap kebiruan, kanopi condong angin,
+  perahu bob/miring + ombak pecah, kilat petir.
+- Di game: garis hujan 2D deterministik cap 240 sesudah
+  tint malam sebelum label/HUD, cincin cipratan pipih per
+  tile (4 quad, sub-cap cipratan 140 sendiri), overlay tanah
+  basah alpha maks 0,17, flash petir maks 0,34.

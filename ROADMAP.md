@@ -1747,3 +1747,29 @@ Proyek: `~/workspace/your_files/pixel/` — APK hasil build: `~/workspace/your_f
   SAFE_MARGIN 28 unit (tombol/joystick/panel HP/pojok/chip),
   dites aspek 4:3..20:9 kedua cermin. 85 tes lulus, APK +
   Linux dibangun ulang; Linux tetap windowed + F11.
+- Cuaca hujan/badai + debu gali + goyang kanopi
+  (2026-12-13, item environment dilewati sebelumnya):
+  jadwal deterministik murni seed+jam dunia (slot 180 dtk,
+  transisi smoothstep 30 dtk + penghalusan tau 8 dtk),
+  bobot biome (mangrove 1,6/pesisir-laut 1,45/tepi
+  air-bambu 1,35/jati-sawah 1,2 vs savana 0,4/puncak 0,5/
+  gunung 0,6; dasar badai 6% + hujan 18% x bobot, berawan
+  26%). Pita intensitas cerah <0,18, berawan <0,55, hujan
+  <0,88, badai >=0,88 di chip jam HUD. Garis hujan layar
+  miring angin (cap 240), cipratan tanah + riak air per
+  tile, tanah basah gelap, langit kelabu + fog pendek,
+  bintang/bulan tertutup, petir dobel-kedip + guntur
+  SND_THUNDER jeda 0,4-1,6 dtk (hanya badai), ombak/bob
+  perahu + pelampung menguat, kanopi/rumput/bambu goyang
+  ikut angin cuaca (kanopi +-0,24 m overlay, chunk utuh),
+  kupu-kupu berteduh, burung/jangkrik teredam hujan.
+  Interior berteduh: tanpa hujan, suara hujan 0,35x.
+  Lapisan hujan sintesis orisinal loop 6 dtk indeks 130
+  (131 suara, bus musik/ducking/mute sama). Debu gali
+  14 partikel radial tanah. Preview Codixel
+  art-preview/cuaca.png (gen_cuaca.js). Dilewati: warga
+  berteduh pulang saat badai (FSM jadwal berisiko
+  soft-lock quest; hewan/kupu-kupu saja yang berteduh).
+  88 tes release lulus (85 lama + 3 cuaca, sapuan 200
+  seed di tes cuaca), 0 warning bin. APK/Linux belum
+  dibangun (menunggu review).

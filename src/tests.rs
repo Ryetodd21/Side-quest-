@@ -2829,7 +2829,7 @@ fn nice_to_have_volume_startup_audio_dan_overlay() {
     seen.sort_unstable();
     seen.dedup();
     assert_eq!(seen.len(), deferred.len(), "tanpa duplikat");
-    assert_eq!(deferred.len(), 84); // 56 lama + 8 hewan + stem + 16 pitch + 3 echo
+    assert_eq!(deferred.len(), 85); // 56 lama + 8 hewan + stem + 16 pitch + 3 echo + hujan
     for i in [SND_MUS_TITLE, SND_LEVELUP, SND_JINGLE_WIN,
               SND_PONGGO_SHRIEK, SND_AMB_DAY, SND_BLIP, SND_SWING,
               SND_PARRY, SND_STEP_GRASS] {
@@ -3165,8 +3165,8 @@ fn environment_codixel_angin_air_daun_malam_dan_cap() {
     assert_ne!(water_phase(3.0, 5, 7), water_phase(4.0, 5, 7));
     assert!((0.0..1.0).contains(&water_phase(9.9, -3, 40)));
     // daun jatuh: mulai kanopi, berakhir tanah, drift angin
-    let (x0, y0, _) = leaf_fall(0.0, 42, 0.0);
-    let (x1, y1, _) = leaf_fall(1.0, 42, 1.0);
+    let (x0, y0, _) = leaf_fall(0.0, 42, 0.0, 5.35);
+    let (x1, y1, _) = leaf_fall(1.0, 42, 1.0, 5.35);
     assert!(y0 > 5.0 && y1 < 0.3, "turun {y0}->{y1}");
     assert!(x1 > x0 + 2.0, "drift gust {x0}->{x1}");
     // langit + gelap malam koheren jam
@@ -3926,4 +3926,365 @@ fn splash_timing_skip_dan_huruf_logo() {
     assert!(splash_letter(1.3, 0) > splash_letter(1.3, 9));
     assert_eq!(splash_letter(SPLASH_DUR, 9), 1.0);
     assert!((0.0..=1.0).contains(&splash_letter(1.2, 4)));
+}
+
+#[test]
+fn cuaca_jadwal_deterministik_batas_dan_biome() {
+    // deterministik: seed+jam+biome sama = target sama persis
+    for &(seed, clock, bi) in &[(7u64, 100.0f32, 1usize),
+        (0, 0.0, 13), (u64::MAX, 719.9, 8), (42, 12345.6, 15)] {
+        assert_eq!(weather_target(seed, clock, bi),
+                   weather_target(seed, clock, bi));
+        assert!((0.0..=1.0).contains(
+            &weather_target(seed, clock, bi)));
+    }
+    // jam rusak dari save: cerah, bukan NaN
+    assert_eq!(weather_target(1, f32::NAN, 0), WX_CLEAR);
+    assert_eq!(weather_target(1, f32::INFINITY, 0), WX_CLEAR);
+    // batas ambang roll (ponytail-review: tepat di bawah/atas
+    // tiap limit vs aturan roll < ambang = pita lebih berat)
+    let w = 1.0f32;
+    // ambang persis aritmetika kode (0,06+0,18 != 0,24 float)
+    let (ts, tr) = (0.06 * w, 0.06 * w + 0.18 * w);
+    let tc = tr + 0.26;
+    assert_eq!(slot_level(ts - 0.0001, w), WX_STORM);
+    assert_eq!(slot_level(ts, w), WX_RAIN); // tepat = hujan
+    assert_eq!(slot_level(tr - 0.0001, w), WX_RAIN);
+    assert_eq!(slot_level(tr, w), WX_CLOUDY);
+    assert_eq!(slot_level(tc - 0.0001, w), WX_CLOUDY);
+    assert_eq!(slot_level(tc, w), WX_CLEAR);
+    assert_eq!(slot_level(0.0, w), WX_STORM);
+    assert_eq!(slot_level(1.0, w), WX_CLEAR);
+    assert_eq!(slot_level(f32::NAN, w), WX_CLEAR);
+    // bobot biome menggeser ambang: roll sama, mangrove badai
+    // vs savana cerah; biome tak dikenal netral
+    assert!(biome_rain_weight(BI_MANGROVE as usize)
+            > biome_rain_weight(BI_PESISIR as usize));
+    assert!(biome_rain_weight(BI_JATI as usize) > 1.0);
+    assert!(biome_rain_weight(BI_SAVANA as usize)
+            < biome_rain_weight(BI_GUNUNG as usize));
+    assert_eq!(biome_rain_weight(999), 1.0);
+    assert_eq!(biome_rain_weight(269), 1.0); // 256+mangrove
+    assert_eq!(slot_level(0.08,
+        biome_rain_weight(BI_MANGROVE as usize)), WX_STORM);
+    assert_eq!(slot_level(0.08,
+        biome_rain_weight(BI_SAVANA as usize)), WX_RAIN);
+    // transisi slot: di tepi slot nilai = level slot lalu,
+    // sesudah 30 dtk = level slot ini, di tengah di antaranya;
+    // epsilon sebelum/sesudah tepi tidak melompat
+    for seed in [1u64, 5, 99] {
+        for slot in 1..12i64 {
+            let t0 = slot as f32 * WX_SLOT_SECS;
+            let prev = weather_slot_level(seed, slot - 1, 0);
+            let cur = weather_slot_level(seed, slot, 0);
+            assert!((weather_target(seed, t0, 0) - prev).abs()
+                    < 0.001);
+            assert!((weather_target(seed, t0 - 0.01, 0) - prev)
+                    .abs() < 0.01, "sebelum tepi slot");
+            assert_eq!(weather_target(
+                seed, t0 + WX_TRANS_SECS, 0), cur);
+            assert!((weather_target(
+                seed, t0 + WX_TRANS_SECS - 0.001, 0) - cur).abs()
+                < 0.001, "sebelum akhir transisi");
+            let mid = weather_target(
+                seed, t0 + WX_TRANS_SECS / 2.0, 0);
+            assert!(mid >= prev.min(cur) - 0.001
+                    && mid <= prev.max(cur) + 0.001);
+            // monoton selama transisi (tidak osilasi)
+            let steps: Vec<f32> = (0..=10).map(|i|
+                weather_target(seed,
+                    t0 + i as f32 * WX_TRANS_SECS / 10.0, 0))
+                .collect();
+            if cur >= prev {
+                assert!(steps.windows(2)
+                        .all(|s| s[1] >= s[0] - 0.0001));
+            } else {
+                assert!(steps.windows(2)
+                        .all(|s| s[1] <= s[0] + 0.0001));
+            }
+        }
+    }
+    // pita label tepat di batas bawah/atas tiap band
+    assert_eq!(weather_of(WX_BAND_CLOUDY - 0.0001), Weather::Cerah);
+    assert_eq!(weather_of(WX_BAND_CLOUDY), Weather::Berawan);
+    assert_eq!(weather_of(WX_BAND_RAIN - 0.0001), Weather::Berawan);
+    assert_eq!(weather_of(WX_BAND_RAIN), Weather::Hujan);
+    assert_eq!(weather_of(WX_BAND_STORM - 0.0001), Weather::Hujan);
+    assert_eq!(weather_of(WX_BAND_STORM), Weather::Badai);
+    assert_eq!(weather_of(f32::NAN), Weather::Cerah);
+    assert_eq!(Weather::Badai.label(), "badai");
+    // hujan slot biasa (0,75) tidak pernah jadi badai walau
+    // transisi dari badai turun melewatinya sesaat saja:
+    // target di luar jendela transisi selalu level slot
+    for seed in 0..50u64 {
+        for slot in 0..40i64 {
+            let lvl = weather_slot_level(seed, slot, 13);
+            let t = weather_target(seed,
+                slot as f32 * WX_SLOT_SECS + 90.0, 13);
+            assert_eq!(t, lvl);
+            if lvl == WX_RAIN {
+                assert_eq!(weather_of(t), Weather::Hujan);
+            }
+        }
+    }
+    // penghalusan: dt 0/negatif/NaN diam, dt besar mendekati
+    // target tanpa melewati, nilai selalu 0..1
+    assert_eq!(weather_smooth(0.2, 1.0, 0.0), 0.2);
+    assert_eq!(weather_smooth(0.2, 1.0, -1.0), 0.2);
+    assert_eq!(weather_smooth(0.2, 1.0, f32::NAN), 0.2);
+    let mut v = 0.0f32;
+    for _ in 0..3600 { v = weather_smooth(v, 1.0, 1.0 / 60.0); }
+    assert!(v > 0.99 && v <= 1.0, "halus ke badai {v}");
+    assert_eq!(weather_smooth(f32::NAN, 0.5, 0.1), 0.5);
+}
+
+#[test]
+fn cuaca_petir_angin_kanopi_debu_dan_cap() {
+    // petir hanya badai: di bawah pita badai selalu 0 walau
+    // jendela yang sama menyambar saat badai
+    let mut strikes = 0;
+    for seed in 0..30u64 {
+        for k in 0..200 {
+            let clock = k as f32 * 0.37;
+            assert_eq!(lightning_flash(seed, clock,
+                       WX_BAND_STORM - 0.0001), 0.0);
+            assert_eq!(lightning_flash(seed, clock, WX_RAIN), 0.0);
+            let f = lightning_flash(seed, clock, 1.0);
+            assert!((0.0..=1.0).contains(&f));
+            if f > 0.5 { strikes += 1; }
+        }
+    }
+    assert!(strikes > 20, "petir benar-benar menyambar {strikes}");
+    // jeda guntur dalam rentang, deterministik
+    for id in -5..50i64 {
+        let d = thunder_delay(9, id);
+        assert!((0.4..=1.6).contains(&d));
+        assert_eq!(d, thunder_delay(9, id));
+    }
+    // cuaca/kilat/guntur hanya maju saat jam maju:
+    // Play+dt>0 ya; pause dt=0, dialog/judul, NaN tidak
+    assert!(weather_advances(true, 0.016));
+    assert!(!weather_advances(true, 0.0));
+    assert!(!weather_advances(false, 0.016));
+    assert!(!weather_advances(true, f32::NAN));
+    assert!(!weather_advances(true, -0.1));
+    // vertex FX permukaan air di atas water_y untuk semua
+    // lift permukaan render (cipratan -0,10, crest min
+    // -0,13+0,35*0,06, shore -0,11, chevron/buih/arus/
+    // cincin -0,13, danau/buih -0,14, kilau -0,12);
+    // laut water_y=0 dan air darat bertingkat sama-sama
+    for wy in [0.0f32, 0.32, 2.32, -1.28] {
+        for lift in [-0.10f32, -0.13 + 0.35 * 0.06, -0.07,
+                     -0.11, -0.13, -0.14, -0.12] {
+            assert!(water_fx_y(wy, lift) > wy,
+                    "FX air wy{wy} lift{lift} tenggelam");
+        }
+    }
+    assert_eq!(lightning_id(-0.1), -1);
+    assert_eq!(lightning_id(0.0), 0);
+    assert_eq!(lightning_id(LIGHTNING_WINDOW), 1);
+    // angin: badai selalu kuat, cerah ikut gust, terbatas
+    assert!(weather_wind(1.0, 0.0) > 0.4);
+    assert!(weather_wind(1.0, 1.0) > weather_wind(0.0, 1.0));
+    assert_eq!(weather_wind(0.0, 0.0), 0.0);
+    assert!((0.0..=1.0).contains(&weather_wind(f32::NAN, 2.0)));
+    // garis hujan: 0 di bawah pita hujan, cap di badai,
+    // monoton naik terhadap intensitas
+    assert_eq!(rain_streak_count(WX_BAND_RAIN - 0.0001), 0);
+    assert_eq!(rain_streak_count(1.0), RAIN_STREAK_CAP);
+    assert!(RAIN_STREAK_CAP <= 300);
+    let counts: Vec<usize> = (0..=20).map(|i|
+        rain_streak_count(i as f32 / 20.0)).collect();
+    assert!(counts.windows(2).all(|c| c[1] >= c[0]));
+    assert_eq!(rain_amount(WX_BAND_RAIN), 0.0);
+    assert_eq!(rain_amount(1.0), 1.0);
+    // volume hujan: interior teredam persis 0,35x, cerah senyap
+    assert_eq!(rain_gain(0.3, false), 0.0);
+    assert!((rain_gain(1.0, true)
+             - rain_gain(1.0, false) * 0.35).abs() < 0.0001);
+    assert!(rain_gain(1.0, false) <= 0.52);
+    assert_eq!(sfx_bus(SND_AMB_RAIN), BUS_MUSIC);
+    assert_eq!(sound_rate(SND_AMB_RAIN), AMBIENT_RATE);
+    // goyang kanopi terbatas +-0,24 dan membesar ikut angin
+    let (mut lo_calm, mut hi_calm) = (9.0f32, -9.0f32);
+    let (mut lo_storm, mut hi_storm) = (9.0f32, -9.0f32);
+    for i in 0..2000 {
+        let t = i as f32 * 0.05;
+        let c = canopy_sway(t, 12345, 0.1);
+        let s = canopy_sway(t, 12345, 1.0);
+        assert!((-0.24..=0.24).contains(&c));
+        assert!((-0.24..=0.24).contains(&s));
+        lo_calm = lo_calm.min(c); hi_calm = hi_calm.max(c);
+        lo_storm = lo_storm.min(s); hi_storm = hi_storm.max(s);
+    }
+    assert!(hi_storm - lo_storm > (hi_calm - lo_calm) * 2.0,
+            "kanopi badai jauh lebih goyang");
+    assert_eq!(canopy_sway(f32::NAN, 1, 1.0), 0.0);
+    // alas overlay kanopi di dalam rentang daun tiap
+    // spesies (rentang tree() per variasi tinggi v), dan
+    // puncak overlay 1,1 m tidak jauh melewati kanopi
+    for h in 0..5u32 {
+        let v = (h % 5) as f32 * 0.22;
+        for (sp, lo, hi) in [
+            (SP_BAMBOO, 4.9 + v, 8.4 + v),
+            (SP_TEAK, 5.6 + v * 1.6, 9.1 + v * 1.6),
+            (SP_PINE, 2.6 + v, 7.5 + v),
+            (SP_MANGO, 2.0, 4.7),
+            (SP_BANYAN, 3.2, 6.0),
+            (SP_RAIN, 3.6, 5.2),
+            (SP_COCONUT, 5.85 + v, 6.65 + v),
+            (SP_GENERIC, 2.7 + v * 1.2, 6.1 + v * 1.2)] {
+            let y = canopy_y(sp, h);
+            assert!((lo..=hi).contains(&y),
+                    "kanopi sp{sp} h{h} y{y} luar {lo}..{hi}");
+            assert!(y + 1.1 <= hi + 0.35,
+                    "puncak overlay sp{sp} h{h} y{y}");
+            // daun jatuh mulai di kanopi spesies, mendarat tanah
+            let (_, ly0, _) = leaf_fall(0.0, h, 0.0, y);
+            let (_, ly1, _) = leaf_fall(1.0, h, 0.0, y);
+            assert!((lo..=hi).contains(&ly0) && ly1 < 0.3,
+                    "daun sp{sp} h{h} {ly0}->{ly1}");
+        }
+    }
+    assert_eq!(canopy_y(99, 3), canopy_y(SP_GENERIC, 3));
+    // cipratan: alpha di atas discard shader 0,45 sepanjang
+    // siklus, termasuk hujan baru mulai (rain_amt ~0, ph=0)
+    // dan badai di akhir siklus (ph->1); akhir siklus
+    // menyusut, bukan memudar tembus discard
+    assert!(splash_alpha(0.0, 0.0001) > 0.45);
+    // alpha riak danau/crest dalam di atas byte discard
+    assert!((0.55f32 * 255.0) as u32 >= 115);
+    assert!(((0.42f32 + 0.35 * 0.35) * 255.0) as u32 >= 115);
+    // gerbang cipratan bersarang di batas 0,6: set hujan
+    // subset set badai (tidak reshuffle saat menyeberang)
+    for h in 0..5000u32 {
+        if splash_gate(h, 0.6, 0) {
+            assert!(splash_gate(h, 0.6001, 0), "subset h{h}");
+        }
+    }
+    // tier baru ((h>>1)%36==2, mis. h=4) tidak pop di 0,6:
+    // skala 0 tepat di ambang, mungil di 0,6001, penuh 0,75;
+    // tier lama (h=0) selalu penuh, NaN tier baru = 0
+    assert_eq!(splash_tier_scale(4, 0.6), 0.0);
+    let just = splash_tier_scale(4, 0.6001);
+    assert!(just > 0.0 && just < 0.01, "tier baru {just}");
+    assert!(splash_tier_scale(4, 0.75) > 0.999);
+    assert_eq!(splash_tier_scale(4, 1.0), 1.0);
+    assert_eq!(splash_tier_scale(0, 0.6), 1.0);
+    assert_eq!(splash_tier_scale(4, f32::NAN), 0.0);
+    // onset hujan: radius 0 tepat di rain_amt 0, mungil
+    // sesaat sesudahnya, penuh di 0,15, NaN = 0 (tidak pop)
+    assert_eq!(splash_onset_scale(0.0), 0.0);
+    let onset = splash_onset_scale(0.0001);
+    assert!(onset > 0.0 && onset < 0.01, "onset {onset}");
+    assert_eq!(splash_onset_scale(0.15), 1.0);
+    assert_eq!(splash_onset_scale(1.0), 1.0);
+    assert_eq!(splash_onset_scale(f32::NAN), 0.0);
+    // sub-cap cipratan/kanopi sendiri: total pindai terbatas
+    assert!(ENV_PARTICLE_CAP + SPLASH_CAP
+            + CANOPY_OVERLAY_CAP <= 760);
+    assert!(splash_alpha(0.9999, 1.0) > 0.45);
+    for i in 0..=20 {
+        for j in 1..=10 {
+            let a = splash_alpha(i as f32 / 20.0,
+                                 j as f32 / 10.0);
+            assert!(a > 0.45 && a <= 1.0, "alpha cipratan {a}");
+        }
+    }
+    assert_eq!(splash_ring_scale(0.5), 1.0);
+    assert!(splash_ring_scale(1.0)
+            < splash_ring_scale(0.75) * 0.5);
+    // gerbang cipratan: kering/jauh tidak lolos; yang lolos
+    // di cakram pindai radius 30 (semua tile dianggap layak)
+    // di bawah sub-cap dan tersebar utara+selatan, jadi cap
+    // tidak habis di baris utara
+    assert!(!splash_gate(0, 0.0, 0));
+    assert!(!splash_gate(0, 1.0, SPLASH_RADIUS2 + 1));
+    for (cx, cy) in [(0i32, 0i32), (100, 50), (-200, 300),
+                     (37, -91)] {
+        for (amt, lo) in [(1.0f32, 50usize), (0.3, 25)] {
+            let (mut cnt, mut south) = (0usize, 0usize);
+            for ty in cy - 30..=cy + 30 {
+                for tx in cx - 30..=cx + 30 {
+                    let d2 = (tx - cx).pow(2) + (ty - cy).pow(2);
+                    if d2 <= 900
+                        && splash_gate(hash2(tx, ty), amt, d2) {
+                        cnt += 1;
+                        if ty > cy { south += 1; }
+                    }
+                }
+            }
+            assert!((lo..SPLASH_CAP).contains(&cnt),
+                    "cipratan ({cx},{cy}) amt{amt} cnt{cnt}");
+            assert!(south > 10,
+                    "cipratan selatan ({cx},{cy}) {south}");
+        }
+    }
+    // debu gali: jumlah tetap, kecepatan/umur terbatas,
+    // warna tanah; perpindahan bersih lewat particle_system
+    // ECS asli (gravitasi vel.y ikut) radial dalam 1 tile,
+    // ada partikel utara DAN selatan (bukan semua hanyut
+    // utara oleh vy negatif besar seperti dulu)
+    assert_eq!(DIG_DUST_COUNT, 14);
+    let (mut north, mut south) = (false, false);
+    for i in 0..DIG_DUST_COUNT {
+        let (vel, life, color) = dig_dust(i);
+        assert!(vel.length() < 190.0, "debu {i} {vel:?}");
+        assert!((0.37..=0.60).contains(&life));
+        assert!(color.r > color.b, "tanah cokelat {i}");
+        assert_eq!(dig_dust(i).0, vel); // deterministik
+        let mut w = World::new();
+        let e = w.spawn_particle(vec2(100.0, 100.0),
+                                 vel, life, color);
+        let mut last = vec2(100.0, 100.0);
+        for _ in 0..240 {
+            particle_system(&mut w, 1.0 / 240.0);
+            if !w.pos.contains(e) { break; }
+            last = w.pos_of(e);
+        }
+        let disp = last - vec2(100.0, 100.0);
+        assert!(disp.length() < 32.0,
+                "debu {i} pindah {disp:?} lewat 1 tile");
+        if disp.y < -2.0 { north = true; }
+        if disp.y > 2.0 { south = true; }
+    }
+    assert!(north && south, "debu radial utara+selatan");
+}
+
+#[test]
+fn cuaca_sapuan_200_seed_distribusi_biome() {
+    // sapuan 200 seed x 40 slot: biome basah jauh lebih
+    // sering hujan+badai daripada savana; badai minoritas
+    // di semua biome; tidak ada level di luar 4 keadaan
+    let (mut wet, mut dry, mut storm_wet, mut total) =
+        (0usize, 0usize, 0usize, 0usize);
+    for seed in 0..200u64 {
+        for slot in 0..40i64 {
+            total += 1;
+            let m = weather_slot_level(seed, slot,
+                                       BI_MANGROVE as usize);
+            let s = weather_slot_level(seed, slot,
+                                       BI_SAVANA as usize);
+            for lvl in [m, s] {
+                assert!([WX_CLEAR, WX_CLOUDY, WX_RAIN, WX_STORM]
+                        .contains(&lvl));
+            }
+            if m >= WX_RAIN { wet += 1; }
+            if s >= WX_RAIN { dry += 1; }
+            if m == WX_STORM { storm_wet += 1; }
+            // target tengah slot selalu level slot (200 seed)
+            assert_eq!(weather_target(seed,
+                slot as f32 * WX_SLOT_SECS + 100.0,
+                BI_MANGROVE as usize), m);
+        }
+    }
+    let (wet_p, dry_p) = (wet as f32 / total as f32,
+                          dry as f32 / total as f32);
+    assert!(wet_p > 0.28 && wet_p < 0.48,
+            "mangrove hujan+badai {wet_p:.2}");
+    assert!(dry_p > 0.04 && dry_p < 0.16,
+            "savana hujan+badai {dry_p:.2}");
+    assert!(wet_p > dry_p * 2.5);
+    assert!((storm_wet as f32 / total as f32) < 0.16,
+            "badai tetap minoritas");
 }
