@@ -2028,3 +2028,30 @@ Proyek: `~/workspace/your_files/pixel/` — APK hasil build: `~/workspace/your_f
   (v0.5.0 code 500, apksigner v1/v2/v3 terverifikasi) +
   tarball Linux 1.895.030 byte terbangun; menunggu cek HP
   (keterbacaan kontur rendah, malam/hujan, FPS chunk).
+- AI NPC (2026-12-14): warga separasi anti-menumpuk +
+  yield jeda/menyamping saat pemain menghalangi + reaksi
+  sosial ke NPC hostile bertarung (anak kabur lebih jauh,
+  dewasa/lansia menonton jarak aman) + melambai hanya
+  menghadap pemain. Berteduh badai AMAN: hanya badai
+  (hysteresis masuk >=0,88 keluar <0,80), jalan ke titik
+  luar ruangan terdekat (pintu rumah/plaza/pasar/masjid/
+  warung node sendiri, pedagang ke warung/pasar), idle di
+  sana tetap bisa disapa, tidak masuk bangunan, escort/
+  bandit/quest/toko interior tidak kena; badai selesai
+  kembali jadwal, timeout/stuck kembali jadwal + jeda
+  coba lagi 25 dtk (anti soft-lock). Bandit strafe/
+  mengelilingi pita menengah slot sudut indeks + fase
+  mendekat berkala, HP rendah mundur miring sekali lalu
+  melawan lagi lewat peringatan (kena lagi = menyerah),
+  telegraph/damage lama. Pendamping target utility
+  (dekat+ancang+HP rendah, inertia anti-thrash) untuk
+  stance/tembakan/volley/NPC hostile, posisi pita jarak +
+  garis pandang (cermin sisi bila tertutup) + hindari
+  garis terjangan. Monster persepsi LOS+radius aggro,
+  hilang = cari posisi terakhir terlihat 2,6 dtk, token
+  ancang maks 2 kawanan (1 sendirian), slot flank sudut+
+  radius beda per indeks. Helper murni combat.rs + 3 tes
+  batas baru. Preview Codixel art-preview/ai-npc.png
+  (gen_ai_npc.js). 122 tes release lulus, 2 ignored,
+  0 warning bin. Belum build APK/Linux, menunggu review
+  + cek HP (berteduh badai, strafe bandit, token kawanan).
