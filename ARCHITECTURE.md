@@ -14,7 +14,7 @@ Status tiap bagian ditandai jujur:
 - **Ditunda** — sengaja tidak dikerjakan pada skala sekarang, alasannya
   ditulis, syarat membukanya ditulis.
 
-Angka di dokumen ini diambil dari kode versi 0.5.0 saat dokumen ditulis (2026-12-14, di atas tumpukan PR #1–#15). Bila angka
+Angka di dokumen ini diambil dari kode versi 0.5.0 saat dokumen ditulis (2026-12-14, di atas tumpukan PR #1–#17). Bila angka
 berubah, kode adalah sumber kebenaran; perbarui dokumen ini dalam PR yang
 sama (satu fakta, satu rumah).
 
@@ -35,8 +35,9 @@ Sasaran rancangan, diterjemahkan ke game ini:
    8 turunan seed; sesudah itu dunia `reachable_ok=false` tetap dipakai
    dan seed aktual bisa beda dari seed diminta.
 3. CPU/GPU/RAM dikendalikan jarak dan prioritas. **Sebagian**: chunk
-   mesh, fog, culling, dan budget bangun sudah; prioritas arah pandang
-   dan simulation LOD belum (§5, §7).
+   mesh, fog, culling, budget bangun, prioritas arah pandang +
+   kecepatan, dan simulation LOD warga sudah (§5, §7); verdict
+   HP-nya belum.
 4. Satu basis engine, kualitas beda per platform. **Sebagian**: satu
    basis Android/Linux sudah; preset kualitas per perangkat **Belum** (§10).
 5. PCG tidak menyebabkan stutter saat menjelajah. **Sebagian**: PCG dunia
@@ -190,11 +191,24 @@ Keadaan sekarang (`render3d.rs`):
 
 - Chunk 32×32 m (`CHUNK = 32`), cache/build 7×7 chunk di sekitar fokus
   (span 224 m), simetris karena kamera orbit menatap segala arah.
-- Urutan bangun `CHUNK_ORDER` deterministik: 5×5 dalam dulu, cincin luar
-  sebagai prefetch supaya chunk yang masuk radius sudah bermesh.
-- Budget bangun **4 ms/frame**; pengecualian chunk radius 1 yang belum
-  punya mesh sama sekali selalu dibangun (lubang tanah dekat pemain
-  lebih buruk dari hitch). Chunk basi bermesh lama tetap digambar.
+- Urutan bangun prioritas `optim.rs::chunk_priority_order`:
+  3×3 dekat fokus selalu dulu, lalu jarak pusat chunk dikurangi
+  bonus arah pandang (maks 12 m, sengaja di bawah setengah chunk
+  supaya chunk jauh searah pandang tidak menyalip chunk dekat
+  luar pandang yang masih di dalam fog) dan lead kecepatan
+  pemain (proyeksi ×2 dtk, di-clamp ±32 m — clamp itu hanya
+  tercapai sesaat saat dash, lead nyata jalan/sprint/perahu
+  ≤~10 m; bobot pilihan agent). Ukuran chunk parameter skor
+  (`chunk_m`: utama 32, spike 16) supaya jaraknya meter nyata
+  di kedua renderer. Cincin luar tetap prefetch supaya chunk
+  yang masuk radius sudah bermesh.
+- Budget bangun **4 ms/frame, deadline lunak (soft)**: dicek
+  sebelum tiap chunk, bangun satu chunk tidak bisa dipotong di
+  tengah, dan pengecualian chunk radius 1 yang belum punya mesh
+  sama sekali selalu dibangun melewati deadline (lubang tanah
+  dekat pemain lebih buruk dari hitch) — frame bisa lewat 4 ms
+  sebesar satu chunk padat atau beberapa chunk dekat sesudah
+  teleport. Chunk basi bermesh lama tetap digambar.
 - Fingerprint per chunk (galian + peti loot terbuka) dihitung sekali per
   frame untuk 49 chunk; rebuild hanya chunk yang berubah.
 - Gambar di-cull frustum yaw/pitch + fog Euclidean nyata
@@ -211,22 +225,11 @@ Pemetaan ke rancangan:
 | Region 16 km / Sector 2 km / Chunk 256 m / Subchunk 32 m | Dunia 1 km = satu sector; chunk kita 32 m adalah subchunk rancangan. Hierarki di atasnya tidak ada karena tidak ada yang di-streaming pada skala itu. |
 | Loaded vs Active vs HLOD vs belum dimuat | Mesh ada/belum + terlihat ter-cull/tidak. HLOD **Ditunda**: fog + skirt sudah menutup jarak pandang maksimum; HLOD membuka lagi bila jarak pandang naik jauh. |
 | Pipeline IO → dekompresi → PCG worker → aktivasi main thread | Tidak ada IO/PCG per chunk; bangun mesh di main thread dengan time-slice 4 ms. Worker **Belum** (§6). |
-| Prioritas `P = w_d·D + w_v·V + w_m·M + w_g·G` | Urutan statis terdekat-dulu. Prioritas arah pandang + kecepatan **Belum**, fase 1 roadmap. |
+| Prioritas `P = w_d·D + w_v·V + w_m·M + w_g·G` | **Sudah** bentuk kecilnya: `chunk_priority_score(dx, dy, view, vel_mps, chunk_m)` murni di `optim.rs`, dites batas/seri; state chunk ditangani pemanggil (stale/fingerprint + pengecualian `near_missing`), bukan skor. |
 
-Prioritas streaming yang direncanakan (fase 1), bentuk Rust-nya fungsi
-murni yang dites:
-
-```rust
-// skor lebih kecil = dibangun lebih dulu
-fn chunk_priority(dist_m: f32, view_dot: f32, eta_s: f32) -> f32
-```
-
-dengan masukan jarak, dot arah kamera, ETA kecepatan, **plus state
-chunk** (hilang/basi, terlihat fog/frustum, interior, teleport,
-seed/fingerprint) — jarak/ETA tumpang tindih. Cache 49 chunk span
-224 m padahal fog normal lebih pendek: biaya prefetch tak terlihat
-wajib diukur. Definisi pop-in terhitung ditulis sebelum fase 1;
-bobot pilihan agent yang dinyatakan.
+Cache 49 chunk span 224 m padahal fog normal lebih pendek: biaya
+prefetch tak terlihat belum diukur di HP; definisi pop-in
+terhitung + verdict lari/berlayar user masih gerbang fase 1.
 
 ## 6. ECS dan job system
 
@@ -283,8 +286,11 @@ race di save/transisi.
 
 ## 7. Simulation LOD
 
-**Sebagian.** Fondasi jarak sudah ada di mana-mana, tapi belum ada
-tingkat simulasi formal near/mid/far/dormant.
+**Sebagian.** Tingkat formal warga sudah di `optim.rs`
+(`SimLod` + `sim_step_due` stagger deterministik per indeks +
+frame penghitung di `TileWorld`); hewan/monster belum di-throttle
+(hewannya sudah fungsi waktu, monster cap kecil + combat
+fairness — tidak disentuh).
 
 Yang sudah berjalan:
 
@@ -292,17 +298,33 @@ Yang sudah berjalan:
   boss/Ponggo jalur terpisah, boss tidak di-cull jauh.
 - Hewan ambient deterministik dari hash + waktu di radius render, cap
   sendiri 64, fade 26–30 m; tidak ada state hewan persisten.
-- Warga 138 damai + ≤14 bandit, jadwal jam absolut. Far LOD kasar
-  **sudah ada**: >95 m `npc_far_lod_step` melewati simulasi penuh,
-  ganti fase diteleport ke target. Fase 1 = formalisasi + Mid berkala
-  + hilangkan teleport terlihat, bukan Far dari nol.
+- Warga 138 damai + ≤14 bandit, jadwal jam absolut. Tingkat
+  (angka pilihan agent): Near ≤40 m tiap frame; Mid ≤64 m tiap
+  4 frame; Far ≤95 m tiap 8 frame — hanya warga damai state 0/1
+  tanpa status/dialog, memakai dt terakumulasi (dibatas 0,45 dtk)
+  sehingga kecepatan gerak dan timer jadwal kira-kira sama,
+  hanya lebih jarang; steering/separasi yang disampel lebih
+  jarang bisa membuat jalur/posisi drift dari hasil Near (bukan
+  identik — separasi kini push/detik sama di semua tingkat dan
+  gerak kabur di-substep ≤8 unit supaya tidak menembus dinding,
+  tetapi arah beloknya tetap disampel kasar). Bandit, state
+  tempur/kabur/kesal, talk, panel sosial, burn/bara/slow/root
+  Near tiap frame **hanya di ≤95 m**; escort/quest penghuni
+  jalur sendiri selalu penuh. Reset fase jadwal +
+  `npc_far_lod_step` Dormant >95 m tetap jalan tiap frame
+  sebelum gating dan menang atas force-near untuk semua warga
+  (status dibersihkan), jadi jadwal tidak tertunda dan tidak
+  ada catch-up sesudah Dormant.
+  Langkah Mid/Far terlihat sebagai gerak 15/7,5 Hz pada 60 FPS —
+  verdict HP (halus/tidak di 40–95 m) belum ada.
 - Suara hewan/monster berattenuasi jarak dengan cooldown anti-spam.
 - Partikel lingkungan cap 420 radius 30 m + splash 140 + canopy
   overlay 180 + overshoot cuaca.
 
-Rencana fase 1 (selain Far kasar di atas belum diimplementasikan):
-tingkat per kelompok, fungsi murni jarak kuadrat,
-dengan hysteresis supaya tidak berosilasi di batas:
+Bentuk rancangan awalnya (yang terimplementasi di atas menyimpang
+tercatat: batas Mid 64 bukan 90 supaya Far 64–95 nyata, tanpa
+hysteresis karena dt akumulasi membuat osilasi batas tidak
+mengubah hasil, hanya frekuensi):
 
 | Tingkat | Warga | Hewan | Monster |
 |---|---|---|---|
@@ -316,14 +338,19 @@ implementasi dan diukur sebelum/sesudah di scene terburuk yang sama.
 
 Aturan keras yang tidak boleh dilanggar simulation LOD:
 
-- Quest, toko, escort, sosial anti-farm, reputasi: hasil sama persis
-  seperti tanpa LOD. Warga yang sedang quest/escort/dialog selalu Near.
+- Quest, toko, escort, sosial anti-farm, reputasi: hasil
+  dimaksudkan sama seperti tanpa LOD (warga quest/escort/dialog
+  Near di ≤95 m), tetapi drift jalur Mid/Far di atas berarti
+  kesamaan persis tidak diklaim — yang dijaga adalah tidak ada
+  hadiah/quest yang berubah karena tingkat simulasi.
 - Combat fairness: monster yang terlibat pertarungan selalu Near;
   telegraph/parry cue tidak pernah di-throttle.
-- Determinisme: posisi warga Far yang diturunkan dari jadwal harus sama
-  dengan hasil integrasi Near pada jam yang sama, atau perbedaan itu
-  dinyatakan dan dites batasnya. Pemain tidak boleh melihat warga
-  teleport saat mendekat.
+- Determinisme: posisi warga Mid/Far hasil integrasi dt
+  terakumulasi bisa drift dari hasil Near pada jam yang sama;
+  perbedaan itu dinyatakan di sini, bukan diklaim nol. Pemain
+  tidak boleh melihat warga teleport saat mendekat (reset
+  Dormant >95 m adalah jalur lama yang disengaja, di luar
+  jangkauan pandang).
 - Transisi tingkat tidak mengubah save: yang disimpan tetap progres,
   bukan tingkat simulasi.
 
@@ -397,7 +424,8 @@ atau waktu muat terukur jadi masalah.
   targetSdk 29, GLES2 wajib; gamepad Android tombol saja; non-Android
   dianggap desktop.
 
-Yang **Ditunda** dari rancangan GPU: instancing GPU formal, impostor,
+Yang **Ditunda** dari rancangan GPU game utama: instancing GPU formal
+(instancing pohon baru ada di spike wgpu §13), impostor,
 HLOD, tessellation, Vulkan. Alasan sama: belum ada bukti GPU-bound di HP
 target; fill-rate dan draw call saat ini kecil (chunk ter-cull + satu
 atlas). Gerbangnya pengukuran: overlay perf + verdict FPS/panas user di
@@ -424,7 +452,7 @@ perangkat untuk default yang belum dirancang.
 | Physics engine umum | fisika tile/kapsul cukup dan adil | objek rigid body bebas masuk scope |
 | Save binary | teks kecil dan migrasi terbukti | ukuran/waktu muat save terukur bermasalah |
 | Networking | satu pemain | keputusan produk baru |
-| Job system, sim LOD formal, prioritas streaming, preset, profiler, instancing/tessellation | fondasi ada, bukti belum | gerbang fase 1–3 |
+| Job system, preset, profiler, instancing/tessellation game utama | fondasi ada, bukti belum (sim LOD + prioritas streaming sudah §5/§7, gate HP belum) | gerbang fase 1–3 |
 
 ## 12. Roadmap fase dan gerbang ukur
 
@@ -441,12 +469,13 @@ review akurasi dokumen terhadap kode.
 
 ### Fase 1 — simulation LOD + prioritas streaming
 
-- Simulation LOD warga/hewan sesuai tabel §7, fungsi murni + hysteresis,
-  dites batas radius dan kesamaan hasil quest/toko/sosial.
-- Prioritas chunk arah pandang + kecepatan menggantikan urutan statis,
-  budget 4 ms dan pengecualian radius 1 dipertahankan.
-- Ukur: waktu generate seed HP, update warga host, pop-in terdefinisi,
-  sebelum/sesudah scene sama; checklist HP desa ramai + lari/berlayar.
+- **Kode selesai, gate HP belum**: simulation LOD warga (§7) +
+  prioritas chunk arah pandang/kecepatan (§5) di `optim.rs`,
+  dites batas; budget 4 ms dan pengecualian radius 1 dipertahankan.
+  Hewan/monster tidak di-throttle (alasan §7).
+- Ukur yang masih utang: pop-in terdefinisi, sebelum/sesudah
+  scene sama di HP; checklist HP desa ramai + lari/berlayar +
+  kehalusan gerak warga Mid/Far.
 
 ### Fase 2 — preset kualitas + budget subsystem
 
@@ -473,14 +502,39 @@ review akurasi dokumen terhadap kode.
 ## 13. Keputusan wgpu: spike terbukti, migrasi bergate
 
 Keputusan user (2026-12-14): ukuran APK naik boleh, pakai wgpu.
-Yang sudah dikerjakan fase spike saja — renderer utama macroquad,
-`pixel.apk`, dan save tidak disentuh:
+Yang sudah dikerjakan: spike + chunk renderer di dalam spike —
+renderer utama macroquad tetap default dan tidak dihapus,
+`pixel.apk` dan save tidak disentuh, wgpu tidak masuk Cargo
+utama. **Gate HP spike belum lulus** (belum terpasang/terverifikasi
+di HP user), jadi belum ada kode gameplay yang dipindah:
 
-- `spike-wgpu/` crate terpisah (di luar build utama): chunk voxel
-  sampel 24×24 ber-atlas prosedural nearest-neighbor (8.592 vertex,
-  2 draw call: chunk + HUD), HUD quad + teks blok placeholder
-  (`FPS <n> V` Vulkan / `FPS <n> G` GLES), kamera orbit, FPS di HUD +
-  log per detik, mode headless offscreen.
+- `spike-wgpu/` crate terpisah (di luar build utama), kini chunk
+  renderer: grid 7×7 chunk 16 m ter-generate deterministik dari
+  koordinat dunia, buffer GPU per-chunk di `HashMap<ChunkId>`
+  (vertex+indeks u32+instance pohon), API `enqueue_chunk`/
+  `enqueue_chunk_id`/`drop_chunk`, mesh di-generate per frame
+  secukup budget lalu di-upload budget 192 KiB/frame (pilihan
+  agent; budget lunak, satu chunk tidak bisa dipotong dan item
+  pertama selalu maju) urut prioritas `optim.rs` yang sama
+  dengan game utama (`chunk_m` 16 di spike, 32 di utama;
+  kecepatan spike selalu 0 jadi lead kecepatan hanya terbukti
+  unit test, belum runtime spike),
+  atlas prosedural nearest-neighbor + depth, kamera orbit
+  yaw/pitch, HUD `FPS <n> V/G`, mode headless offscreen dengan
+  statistik upload/draw. Batching jujur: 1 draw indexed per
+  chunk + 1 draw instanced pohon per chunk berpohon + HUD
+  (terukur headless llvmpipe: 49 chunk, 98 draw, 134.070 vertex
+  ter-submit, resident 3.361.728 byte, grid terisi 25 frame
+  upload) — bukan 1 draw global, dan angka llvmpipe bukan FPS
+  GPU/HP. Format bersama: `optim.rs::SharedMesh/SharedVertex`
+  (pos/uv/color + indeks u32) di-include spike apa adanya;
+  `render3d::shared_mesh` mengonversi `MeshData` macroquad ke
+  bentuk itu, dites — termasuk seam alpha: alpha vertex mesh
+  dunia selalu 0 (shader spike memakai alpha >0,5 sebagai
+  penanda HUD; cutout dari alpha tekstur). Spike awalnya 1
+  chunk 24×24, 2 draw. Spike menggambar semua chunk resident
+  tanpa frustum/fog culling, jadi FPS/angka frame-nya tidak
+  sebanding dengan renderer utama yang men-cull.
 - Backend dicoba berurutan **Vulkan, lalu GLES**; instance+surface
   dibuat ulang per backend (surface tidak dipakai lintas instance),
   satu request adapter per backend (caps + device dari adapter yang
@@ -538,9 +592,12 @@ dilepas, dan itu biaya terbesar migrasi, bukan shader chunk.
 
 ### Fase dan gate (tiap fase PR terpisah, verdict HP user)
 
-1. **Spike (selesai)**: bukti di atas. Gate keluar: APK spike
-   terpasang dan jalan di HP user (chunk+HUD terlihat, FPS terbaca,
-   backend tercatat), Linux windowed jalan. Belum terverifikasi HP.
+1. **Spike + chunk renderer (kode selesai, gate belum lulus)**:
+   bukti di atas. Gate keluar: APK spike terpasang dan jalan di
+   HP user (grid chunk+HUD terlihat, FPS terbaca, backend
+   tercatat, isi grid berbudget tidak hitch), Linux windowed
+   jalan. Belum terverifikasi HP — jangan lanjut fase 2 sebelum
+   verdict ini.
 2. **Chunk wgpu di dalam game, macroquad tetap untuk sisanya** —
    hanya bila permukaan/konteks bisa berbagi tanpa hack; bila tidak,
    fase ini dilewati dan keputusan diambil di fase 3. Gate: scene

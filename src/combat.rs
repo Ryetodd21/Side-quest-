@@ -2257,7 +2257,12 @@ pub(crate) const NPC_SEP_R: f32 = 44.0;
 // separasi warga: dorongan posisi per frame menjauhi tetangga
 // <44 unit (plaza/kerja tidak menumpuk), maks 24 tetangga
 // dekat yang dihitung; berimpit persis dipecah sudut indeks
-// deterministik, bukan RNG. Hasil dibatasi 38 unit/dtk.
+// deterministik, bukan RNG. Hasil dibatasi 38 unit/dtk dan
+// dt di-cap 0,45 dtk = cap sim_acc_dt: cap lama 0,05 membuat
+// warga Far (langkah tiap 8 frame, vdt 0,133) hanya terdorong
+// ~14 unit/dtk vs Near 38 -- push/dtk kini sama di semua
+// tingkat (dites); langkah besar dipecah npc_move_step di
+// pemanggil supaya tidak menembus dinding.
 pub(crate) fn npc_separation(pos: Vec2, idx: usize,
         others: &[(usize, Vec2)], dt: f32) -> Vec2 {
     if !pos.is_finite() || !dt.is_finite() || dt <= 0.0 {
@@ -2282,7 +2287,31 @@ pub(crate) fn npc_separation(pos: Vec2, idx: usize,
     }
     let len = push.length();
     if len > 1.0 { push /= len; }
-    push * 38.0 * dt.min(0.05)
+    push * 38.0 * dt.min(0.45)
+}
+// jumlah substep gerak warga: tiap substep <=8 unit (seperempat
+// tile), jadi langkah kabur/separasi vdt besar (86*0,45=38,7
+// unit > tile 32) tidak melompati dinding satu tile -- tabrakan
+// dicek per substep per sumbu, bukan hanya titik akhir.
+pub(crate) fn npc_move_substeps(delta_len: f32) -> i32 {
+    if !delta_len.is_finite() || delta_len <= 0.0 { return 1; }
+    (delta_len / 8.0).ceil().max(1.0) as i32
+}
+// gerak warga per sumbu dengan substep di atas (meluncur di
+// dinding seperti gerak lama; posisi awal terhalang tetap
+// terhalang seperti dulu, bukan jalur keluar dash).
+pub(crate) fn npc_move_step(pos: Vec2, delta: Vec2) -> Vec2 {
+    if !pos.is_finite() || !delta.is_finite() { return pos; }
+    let steps = npc_move_substeps(delta.length());
+    let mut p = pos;
+    for _ in 0..steps {
+        let old = p;
+        p.x += delta.x / steps as f32;
+        if blocked(p) { p.x = old.x; }
+        p.y += delta.y / steps as f32;
+        if blocked(p) { p.y = old.y; }
+    }
+    p
 }
 // pemain menghalangi jalur jalan warga: di depan (<54 unit,
 // dot >0,55) dan tujuan masih di balik pemain. Tujuan yang
