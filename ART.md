@@ -502,3 +502,16 @@ gen_world_revisi.js (pixel.js), diinspeksi 2 ronde.
   tint malam sebelum label/HUD, cincin cipratan pipih per
   tile (4 quad, sub-cap cipratan 140 sendiri), overlay tanah
   basah alpha maks 0,17, flash petir maks 0,34.
+
+## Pedang: combo tier + buff (2026-12-13, Codixel)
+- Preview art-preview/pedang.png (gen_pedang.js): 9 langkah
+  combo + ikon Tameng/Anti-Sihir. Busur slash tebal warna
+  tier + inti putih + ghost arc gelap + partikel ujung;
+  warna naik cyan -> hijau bayu -> kuning silang -> hijau
+  putaran -> ungu bintang -> biru danau -> emas fajar.
+- Di game (render3d): 4 ghost arc voxel, bentuk khas per
+  langkah (silang X busur cermin, putaran cincin penuh,
+  jatuhan garis vertikal, gelombang cincin tanah rendah,
+  mahkota cincin tanah+kepala emas), pose katana mengikuti
+  arah/lebar/tinggi ayun tabel combo, aura buff cincin
+  pinggang cyan (Tameng) / kepala ungu (Anti-Sihir).

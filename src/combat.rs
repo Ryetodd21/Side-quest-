@@ -308,22 +308,191 @@ pub(crate) fn turn_capped(dir: Vec2, want: Vec2, max_rad_s: f32, dt: f32) -> Vec
     let na = a + d.clamp(-max_rad_s * dt, max_rad_s * dt);
     vec2(na.cos(), na.sin())
 }
-// combo pedang hack-and-slash ala Dead Cells: 3 tebasan berantai,
-// dua pertama cepat (chaining berirama), finisher lebih berat + jeda
-// pemulihan lebih lama. Jeda terlalu lama / ganti senjata = reset.
+// combo pedang hack-and-slash ala Dead Cells: basis 3 tebasan
+// (2/2/3, spek user), tiap 5 level membuka SATU langkah baru
+// dengan animasi/bentuk/warna/suara sendiri (Lv5..30 = langkah
+// 3..8, total 9). Langkah terakhir tier aktif = finisher
+// (knockback/hit-stop/trauma terbesar). Damage per langkah naik
+// pelan dan cooldown ikut naik, jadi DPS rantai penuh hanya naik
+// ~1/3 dari basis: monster normal setara level tetap mati 2-4
+// hit di semua tier (bonus level/upgrade yang menutup HP zona),
+// boss tetap puluhan hit. Jeda lama / ganti senjata = reset.
 pub(crate) const COMBO_WINDOW: f32 = 0.55;
-pub(crate) fn combo_step_for(next: u8, combo_t: f32) -> u8 {
-    if combo_t > 0.0 { next.min(2) } else { 0 }
+pub(crate) const COMBO_STEPS_MAX: u8 = 9;
+// bentuk busur slash per langkah (render3d): 0 busur, 1 busur
+// balik, 2 busur lebar rendah, 3 silang X, 4 putaran penuh,
+// 5 jatuhan vertikal, 6 gelombang rendah, 7 mahkota besar
+#[derive(Clone, Copy)]
+pub(crate) struct ComboStep {
+    pub(crate) name: &'static str, // nama langkah (Indonesia)
+    pub(crate) unlock: i32,        // level pembuka (1 = basis)
+    pub(crate) dmg: i32,
+    pub(crate) cd: f32,            // cooldown sesudah langkah ini
+    pub(crate) reach: f32,
+    pub(crate) sweep: f32,         // lebar busur (rad)
+    pub(crate) sign: f32,          // arah ayun (+1/-1)
+    pub(crate) shape: u8,
+    pub(crate) col: (f32, f32, f32), // warna jejak tier
+    pub(crate) step_in: f32,       // langkah badan ke depan
+    pub(crate) slash_dur: f32,     // lama pose ayun
+    pub(crate) snd_vol: f32,       // volume ayun (pitch lewat varian)
 }
-pub(crate) fn combo_damage(step: u8) -> i32 { [2, 2, 3][step.min(2) as usize] }
-pub(crate) fn combo_cooldown(step: u8) -> f32 { [0.27, 0.25, 0.44][step.min(2) as usize] }
-pub(crate) fn combo_reach(step: u8) -> f32 { [62.0, 66.0, 78.0][step.min(2) as usize] }
+pub(crate) const COMBO: [ComboStep; 9] = [
+    ComboStep { name: "Tebasan Pembuka", unlock: 1, dmg: 2, cd: 0.27,
+        reach: 62.0, sweep: 2.6, sign: 1.0, shape: 0,
+        col: (0.55, 0.90, 1.0), step_in: 85.0, slash_dur: 0.15, snd_vol: 0.70 },
+    ComboStep { name: "Tebasan Balik", unlock: 1, dmg: 2, cd: 0.25,
+        reach: 66.0, sweep: 2.6, sign: -1.0, shape: 1,
+        col: (0.65, 0.95, 0.85), step_in: 95.0, slash_dur: 0.15, snd_vol: 0.72 },
+    ComboStep { name: "Tebasan Penutup", unlock: 1, dmg: 3, cd: 0.44,
+        reach: 78.0, sweep: 3.2, sign: 1.0, shape: 0,
+        col: (0.85, 0.92, 1.0), step_in: 135.0, slash_dur: 0.20, snd_vol: 0.90 },
+    ComboStep { name: "Tebasan Bayu", unlock: 5, dmg: 3, cd: 0.30,
+        reach: 84.0, sweep: 3.6, sign: -1.0, shape: 2,
+        col: (0.45, 0.95, 0.55), step_in: 110.0, slash_dur: 0.17, snd_vol: 0.80 },
+    ComboStep { name: "Silang Cahaya", unlock: 10, dmg: 3, cd: 0.28,
+        reach: 88.0, sweep: 2.9, sign: 1.0, shape: 3,
+        col: (1.0, 0.95, 0.55), step_in: 105.0, slash_dur: 0.16, snd_vol: 0.84 },
+    ComboStep { name: "Putaran Daun", unlock: 15, dmg: 4, cd: 0.38,
+        reach: 92.0, sweep: 6.28, sign: 1.0, shape: 4,
+        col: (0.35, 0.90, 0.45), step_in: 80.0, slash_dur: 0.22, snd_vol: 0.88 },
+    ComboStep { name: "Jatuh Bintang", unlock: 20, dmg: 4, cd: 0.34,
+        reach: 96.0, sweep: 1.7, sign: 1.0, shape: 5,
+        col: (0.75, 0.65, 1.0), step_in: 150.0, slash_dur: 0.19, snd_vol: 0.92 },
+    ComboStep { name: "Gelombang Danau", unlock: 25, dmg: 4, cd: 0.32,
+        reach: 100.0, sweep: 3.9, sign: -1.0, shape: 6,
+        col: (0.35, 0.75, 1.0), step_in: 120.0, slash_dur: 0.18, snd_vol: 0.90 },
+    ComboStep { name: "Mahkota Fajar", unlock: 30, dmg: 5, cd: 0.48,
+        reach: 108.0, sweep: 4.4, sign: 1.0, shape: 7,
+        col: (1.0, 0.72, 0.30), step_in: 165.0, slash_dur: 0.24, snd_vol: 1.0 },
+];
+// tier combo dari level: 0 basis .. 6 (Lv30). Di bawah 5 tetap 0.
+pub(crate) fn combo_tier(level: i32) -> u8 {
+    ((level.clamp(1, 30) / 5) as u8).min(6)
+}
+// jumlah langkah terbuka di level ini: 3 + tier
+pub(crate) fn combo_steps(level: i32) -> u8 { 3 + combo_tier(level) }
+pub(crate) fn combo_step_data(step: u8) -> ComboStep {
+    COMBO[(step.min(COMBO_STEPS_MAX - 1)) as usize]
+}
+pub(crate) fn combo_step_for(next: u8, combo_t: f32, level: i32) -> u8 {
+    if combo_t > 0.0 { next.min(combo_steps(level) - 1) } else { 0 }
+}
+pub(crate) fn combo_damage(step: u8) -> i32 { combo_step_data(step).dmg }
+pub(crate) fn combo_cooldown(step: u8) -> f32 { combo_step_data(step).cd }
+pub(crate) fn combo_reach(step: u8) -> f32 { combo_step_data(step).reach }
+// finisher = langkah terakhir yang terbuka di level ini
+pub(crate) fn combo_is_finisher(step: u8, level: i32) -> bool {
+    step >= combo_steps(level) - 1
+}
+// ambang dot hitbox dari lebar sweep tabel: busur visual dan
+// hitbox satu sumber. Putaran Daun sweep 2pi = AoE penuh
+// (dot > -1), Jatuh Bintang sweep 1,7 = sempit (dot > 0,66),
+// basis 2,6 = dot > 0,27 (setara ambang lama 0,25).
+pub(crate) fn combo_hit_dot(step: u8) -> f32 {
+    let sweep = combo_step_data(step).sweep;
+    // sweep penuh: ambang di bawah -1 supaya dot -1 persis
+    // (musuh tepat di belakang) tetap kena
+    if sweep >= 6.28 { -2.0 }
+    else { (sweep / 2.0).cos() }
+}
+// kena tebasan combo: dalam reach + dalam busur sweep;
+// menempel di pusat selalu kena (arah tak terdefinisi)
+pub(crate) fn combo_hits(step: u8, dir: Vec2, to: Vec2) -> bool {
+    let dist = to.length();
+    dist < combo_reach(step)
+        && (dist < 30.0
+            || to.normalize_or_zero().dot(dir) > combo_hit_dot(step))
+}
+// label chip HUD ringkas (muat panel sempit): nama pendek =
+// kata terakhir nama langkah ("Bayu", "Fajar")
+pub(crate) fn combo_chip_label(level: i32) -> String {
+    let steps = combo_steps(level);
+    let short = |name: &'static str| {
+        name.rsplit(' ').next().unwrap_or(name)
+    };
+    if steps >= COMBO_STEPS_MAX {
+        format!("Combo {} maks {}", steps,
+                short(COMBO[(steps - 1) as usize].name))
+    } else {
+        let next = COMBO[steps as usize];
+        format!("Combo {} - Lv{} {}", steps, next.unlock,
+                short(next.name))
+    }
+}
+// ---- dua skill pedang (spek user): Tameng + Anti-Sihir.
+// Keduanya buff pemain saja (pendamping tidak punya HP sendiri,
+// NPC tidak ikut): aktif 10 dtk, cooldown 25 dtk sejak cast
+// (bukan sejak buff habis), independen satu sama lain. Hanya
+// bisa cast saat pedang terpasang; timer buff + cooldown TETAP
+// jalan saat ganti senjata/karakter. Tidak disimpan di save
+// (level tersimpan, jadi tier combo selalu pulih; buff sesaat).
+pub(crate) const SWORD_BUFF_TIME: f32 = 10.0;
+pub(crate) const SWORD_SKILL_CD: f32 = 25.0;
+pub(crate) const SHIELD_PCT: i32 = 50; // Tameng: -50% damage fisik
+pub(crate) const RESIST_PCT: i32 = 60; // Anti-Sihir: -60% damage sihir
+pub(crate) const SWORD_SKILLS: [(&str, &str); 2] = [
+    ("Tameng", "damage fisik -50%"),
+    ("Anti-Sihir", "damage sihir -60%"),
+];
+// jenis damage masuk ke pemain. Sihir = ludah racun monster
+// ranged + cambuk energi Ponggo (proyektil power 3) + jeritan
+// Ponggo (slow takut, bukan HP). Fisik = kontak/terjangan
+// monster, pukulan NPC/bandit. Petir/orb sihir pemain bukan
+// damage masuk. Parry/dash/i-frame membatalkan damage sebelum
+// buff dihitung; block chip 1 tidak bisa diturunkan buff lagi
+// (lantai chip 1 untuk semua hit > 0, buff tidak membuat kebal).
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum DmgKind { Fisik, Sihir }
+pub(crate) fn buffed_damage(raw: i32, kind: DmgKind,
+        shield_t: f32, resist_t: f32, blocking: bool) -> i32 {
+    if raw <= 0 { return 0; }
+    if blocking { return blocked_damage(raw); } // chip 1, buff tak menumpuk
+    let pct = match kind {
+        DmgKind::Fisik if shield_t > 0.0 => SHIELD_PCT,
+        DmgKind::Sihir if resist_t > 0.0 => RESIST_PCT,
+        _ => 0,
+    };
+    if pct == 0 { return raw; }
+    // bulat setengah ke atas, lantai chip 1
+    ((raw * (100 - pct) + 50) / 100).max(1)
+}
+// jeritan Ponggo: Anti-Sihir memotong slow takut 60%; block
+// (0,8 dtk) dan Anti-Sihir menumpuk multiplikatif.
+pub(crate) fn fear_duration(blocking: bool, resist_t: f32) -> f32 {
+    let base = if blocking { 0.8 } else { 2.2 };
+    if resist_t > 0.0 { base * (100 - RESIST_PCT) as f32 / 100.0 }
+    else { base }
+}
+// gerbang cast buff pedang (murni, dites): hanya pedang,
+// buffer hidup, cooldown siap, bukan block/dash/guard-break/
+// perahu. Ganti senjata/karakter/dash/perahu/interior mereset
+// kedua buffer supaya tekanan lama tidak menyala belakangan.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn sword_cast_ready(weapon: usize, buf: f32, cd: f32,
+        blocking: bool, recover: f32, dash_t: f32,
+        guard_break_t: f32, aboard: bool) -> bool {
+    weapon == 0 && buf > 0.0 && cd <= 0.0 && !blocking
+        && recover <= 0.0 && dash_t <= 0.0
+        && guard_break_t <= 0.0 && !aboard
+}
+pub(crate) fn reset_skill_buffers(a: &mut f32, b: &mut f32) {
+    *a = 0.0; *b = 0.0;
+}
+// label detik timer: sisa > 0 selalu tampil minimal 1
+pub(crate) fn timer_label(t: f32) -> i32 {
+    if t > 0.0 { (t.ceil() as i32).max(1) } else { 0 }
+}
+// timer buff/cooldown pedang: jalan terus apa pun senjata aktif
+pub(crate) fn sword_timer_step(t: f32, dt: f32) -> f32 {
+    (t - dt.max(0.0)).max(0.0)
+}
 // ---- hierarki senjata (spek user): Pedang = Tombak > Panah > Sihir.
 // Pedang combo 2/2/3 (finisher setara tombak), tombak tusuk jauh
 // damage 3 tapi lambat, panah full-draw 2, sihir 1 + slow. Pacing
 // rpg: monster normal mati 2-4 hit pedang setara level, berat tanky.
 pub(crate) const SPEAR_DAMAGE: i32 = 3;
-pub(crate) const SPEAR_REACH: f32 = 150.0; // jauh di atas reach pedang 62-78
+pub(crate) const SPEAR_REACH: f32 = 150.0; // jauh di atas reach pedang 62-108
 pub(crate) const SPEAR_COOLDOWN: f32 = 0.62; // lambat: komitmen menusuk
 // tusukan tombak: garis sempit ke depan, BUKAN ayunan busur. Kena kalau
 // target di sepanjang garis (0..reach) dan jarak tegak lurus < 26;
@@ -495,7 +664,11 @@ pub(crate) fn contact_cue_due(state: SlimeState, dist: f32, closing: f32, invuln
 // ---- skill senjata: satu per senjata, cooldown sendiri-sendiri supaya
 // ganti senjata bukan jalan pintas. Panah: auto-aim HANYA saat dilepas
 // (arah dikunci + lead target), sesudah itu terbang lurus, tanpa homing.
-pub(crate) fn skill_cooldown(weapon: usize) -> f32 { [6.0, 7.0, 5.0, 8.0][weapon] }
+// cooldown skill senjata lain; pedang memakai SWORD_SKILL_CD
+// per skill (Tameng/Anti-Sihir), indeks 0 di sini tidak dipakai
+pub(crate) fn skill_cooldown(weapon: usize) -> f32 {
+    [SWORD_SKILL_CD, 7.0, 5.0, 8.0][weapon]
+}
 // buffer input Skill (gamedev-input-systems, pola sama dengan atk_buf):
 // tekan sesaat sebelum lepas block tidak hilang -- skill menyala begitu
 // guard + recovery selesai. Jendela 0,35 dtk menutup recovery block

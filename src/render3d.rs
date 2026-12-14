@@ -2304,7 +2304,7 @@ fn bang_cubes(b: &mut B, x: f32, z: f32, base_y: f32, s: f32, tint: Color) {
 #[allow(clippy::too_many_arguments)]
 fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
             atk: f32, skill: f32, guard: bool, bow_draw: f32,
-            time: f32, jump: f32) {
+            time: f32, jump: f32, combo: u8) {
     bt.y_off = ground_y(pos);
     let d = dir.normalize_or_zero();
     let d = if d == Vec2::ZERO { vec2(0.0, 1.0) } else { d };
@@ -2318,15 +2318,26 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
     let steel = Color::new(1.35, 1.42, 1.55, 1.0);
     let dark = Color::new(0.35, 0.24, 0.30, 1.0);
     match weapon {
-        0 => { // katana: ayunan busur / spin skill / guard tegak
+        0 => { // katana: ayunan khas langkah combo / cast buff
+            let st = combo_step_data(combo);
             let ang = if skill >= 0.0 {
-                -skill * std::f32::consts::TAU
+                -0.45 + skill * 0.5 // bilah terangkat saat cast
             } else if atk >= 0.0 {
-                -1.55 + 3.1 * atk
+                // arah + lebar ayun dari tabel langkah (putaran
+                // penuh Lv15 = sweep 2pi, jatuhan Lv20 sempit)
+                st.sign * (-st.sweep / 2.0 + st.sweep * atk)
             } else if guard { -0.45 }
             else { 0.55 + (time * 2.4).sin() * 0.05 };
             let bd = rot2(d, ang);
-            let lift = if atk >= 0.0 || skill >= 0.0 { 0.10 } else { -0.30 };
+            let lift = if skill >= 0.0 { 0.48 }
+                else if atk >= 0.0 {
+                    match st.shape {
+                        5 => 0.65 - 0.85 * atk, // Jatuh Bintang turun
+                        6 => -0.18,             // Gelombang rendah
+                        7 => 0.30,              // Mahkota tinggi
+                        _ => 0.10,
+                    }
+                } else { -0.30 };
             let tip = hand + vec3(bd.x * 0.85, lift, bd.y * 0.85);
             // gagang lilitan berlian merah-hitam + tsuba silang emas
             beam_cubes(bt, hand - vec3(bd.x * 0.20, 0.0, bd.y * 0.20),
@@ -2462,7 +2473,7 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
 pub(crate) fn weapon_mesh(weapon: usize) -> MeshData {
     let mut b = B::new();
     weapon3d(&mut b, vec2(0.0, 0.0), vec2(1.0, 0.0), weapon,
-             0.5, -1.0, false, 0.55, 0.0, 0.0);
+             0.5, -1.0, false, 0.55, 0.0, 0.0, 8);
     let gy = ground_y(vec2(0.0, 0.0));
     for v in &mut b.v { v.position.y -= gy; }
     MeshData { vertices: b.v, indices: b.i }
@@ -4354,7 +4365,9 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
         } else if g.companion.comp_atk > 0.0 {
             (1.0 - g.companion.comp_atk / 0.16).clamp(0.0, 1.0)
         } else { -1.0 };
-        let skill = if is_leader && g.guard.skill_t > 0.0 {
+        // pose cast buff tidak menimpa ayunan slash yang jalan
+        let skill = if is_leader && g.guard.skill_t > 0.0
+            && g.combat.slash <= 0.0 {
             (1.0 - g.guard.skill_t / 0.20).clamp(0.0, 1.0)
         } else { -1.0 };
         let dashing = if is_leader { g.guard.dash_t > 0.0 }
@@ -4392,7 +4405,8 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
         weapon3d(&mut bt, g.player.hero_pos[f], dir, weapon, atk,
                  skill, guard,
                  if is_leader { g.guard.bow_draw_t } else { 0.0 },
-                 fr.time, g.player.jump_z[f]);
+                 fr.time, g.player.jump_z[f],
+                 if is_leader { g.guard.swing_step } else { 0 });
         }
     }
     // monster voxel per jenis (Codixel art-preview/monster.png):
@@ -4910,42 +4924,96 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                     }
                 }
             } else {
-                // busur slash mengikuti langkah combo + ghost arc
-                let (rad, sweep, sign) = match g.guard.swing_step {
-                    1 => (66.0, 2.6, -1.0),
-                    2 => (78.0, 3.2, 1.0),
-                    _ => (62.0, 2.6, 1.0),
+                // busur slash menonjol per langkah combo: warna
+                // tier, 4 ghost arc, inti putih, bentuk khas
+                // (silang/putaran/jatuhan/gelombang/mahkota)
+                let st = combo_step_data(g.guard.swing_step);
+                let glow = if g.guard.counter_swing {
+                    Color::new(2.0, 1.6, 0.55, 1.0)
+                } else {
+                    Color::new(st.col.0 * 1.9, st.col.1 * 1.9,
+                               st.col.2 * 1.9, 1.0)
                 };
-                for ghost in (0..3).rev() {
-                    let gp = (1.0 - a - ghost as f32 * 0.14).max(0.0);
+                let (rad, sweep, sign) = (st.reach, st.sweep, st.sign);
+                let y_arc = match st.shape {
+                    5 => 1.55 - 1.1 * (1.0 - a), // jatuhan menurun
+                    6 => 0.42,                   // gelombang rendah
+                    7 => 1.30,                   // mahkota tinggi
+                    _ => 1.05,
+                };
+                for ghost in (0..4).rev() {
+                    let gp = (1.0 - a - ghost as f32 * 0.13).max(0.0);
                     let (gamt, genv) = swing_curve(gp);
                     if genv <= 0.05 { continue; }
                     let ga = 1.0 - ((gamt + 0.22) / 1.34).clamp(0.0, 1.0);
-                    let mid = base_ang + sign * (-sweep / 2.0
-                        + (1.0 - ga) * sweep + sweep / 8.0);
-                    let fade = genv * (1.0 - ghost as f32 * 0.32);
-                    arc_cubes(&mut bt, lpos, 1.05, rad / T, mid,
-                              sweep / 8.0, 0.17, TX_ACCENT_TEAL,
+                    // segmen ghost diklamp di dalam kerucut
+                    // hitbox +-sweep/2 (visual tidak bohong)
+                    let off = (sign * (-sweep / 2.0
+                        + (1.0 - ga) * sweep + sweep / 8.0))
+                        .clamp(-(sweep / 2.0 - sweep / 7.0),
+                               sweep / 2.0 - sweep / 7.0);
+                    let mid = base_ang + off;
+                    let fade = genv * (1.0 - ghost as f32 * 0.26);
+                    let thick = 0.20 + g.guard.swing_step as f32 * 0.018;
+                    arc_cubes(&mut bt, lpos, y_arc, rad / T - thick / 2.0, mid,
+                              sweep / 7.0, thick, TX_ACCENT_TEAL,
                               Color::new(glow.r * fade, glow.g * fade,
-                                         glow.b * fade, 1.0), 10);
-                    arc_cubes(&mut bt, lpos, 1.05, rad / T * 0.92, mid,
-                              sweep / 10.0, 0.09, TX_WALL_WHITE,
-                              Color::new(2.0 * fade, 2.0 * fade,
-                                         2.0 * fade, 1.0), 8);
-                    if ghost == 0 { // spark emas di ujung tebasan
-                        for k in 0..3 {
-                            let sa = mid + sweep / 8.0
-                                + k as f32 * 0.16;
+                                         glow.b * fade, 1.0), 12);
+                    arc_cubes(&mut bt, lpos, y_arc + 0.10,
+                              rad / T * 0.90, mid,
+                              sweep / 9.0, thick * 0.55, TX_WALL_WHITE,
+                              Color::new(2.1 * fade, 2.1 * fade,
+                                         2.1 * fade, 1.0), 10);
+                    if st.shape == 3 && ghost == 0 {
+                        // Silang Cahaya: busur kedua cermin (X)
+                        arc_cubes(&mut bt, lpos, y_arc + 0.42,
+                                  rad / T * 0.94,
+                                  base_ang + (-sign * (-sweep / 2.0
+                                      + (1.0 - ga) * sweep))
+                                      .clamp(-(sweep / 2.0 - sweep / 8.0),
+                                             sweep / 2.0 - sweep / 8.0),
+                                  sweep / 8.0, thick * 0.8,
+                                  TX_WALL_WHITE,
+                                  Color::new(glow.r, glow.g, glow.b, 1.0),
+                                  10);
+                    }
+                    if ghost == 0 { // spark di ujung tebasan
+                        for k in 0..4 {
+                            let sa = base_ang + (off + sweep / 8.0
+                                + k as f32 * 0.15)
+                                .clamp(-sweep / 2.0, sweep / 2.0);
                             cube_at(&mut bt,
                                     vec3(lpos.x / T
-                                         + sa.cos() * rad / T * 1.08,
-                                         1.05 + k as f32 * 0.14,
+                                         + sa.cos() * rad / T * 0.94,
+                                         y_arc + k as f32 * 0.13,
                                          lpos.y / T
-                                         + sa.sin() * rad / T * 1.08),
-                                    0.09, TX_GOLDTRIM,
+                                         + sa.sin() * rad / T * 0.94),
+                                    0.10, TX_GOLDTRIM,
                                     Color::new(2.1, 1.8, 0.8, 1.0));
                         }
                     }
+                }
+                match st.shape {
+                    4 => ring_cubes(&mut bt, lpos, 0.95, rad / T * 0.92,
+                                    0.13, TX_ACCENT_TEAL, glow),
+                    5 => { // garis jatuhan vertikal di depan
+                        let p0 = vec3(lpos.x / T + ldir.x * (rad / T - 0.07),
+                                      2.3, lpos.y / T + ldir.y * (rad / T - 0.07));
+                        let p1 = vec3(p0.x, 0.25, p0.z);
+                        beam_cubes(&mut bt, p0, p1, 0.14,
+                                   TX_WALL_WHITE, glow);
+                    }
+                    6 => arc_cubes(&mut bt, lpos, 0.22, rad / T - 0.05,
+                                   base_ang, sweep / 2.0, 0.10,
+                                   TX_ACCENT_TEAL, glow, 20),
+                    7 => { // mahkota: busur tanah = hitbox + cincin kepala
+                        arc_cubes(&mut bt, lpos, 0.20, rad / T - 0.07,
+                                  base_ang, sweep / 2.0, 0.14,
+                                  TX_GOLDTRIM, glow, 24);
+                        ring_cubes(&mut bt, lpos, 1.95, 0.55,
+                                   0.09, TX_GOLDTRIM, glow);
+                    }
+                    _ => {}
                 }
             }
         }
@@ -4998,6 +5066,25 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                         TX_SHIELD, Color::new(1.15, 1.25, 1.6, 1.0));
                 cube_at(&mut bt, c, 0.20, TX_ACCENT_MAROON,
                         Color::new(1.7, 1.35, 0.5, 1.0));
+            }
+        }
+        // aura buff pedang: cincin Tameng di pinggang (cyan),
+        // cincin Anti-Sihir di kepala (ungu); jalan walau senjata
+        // diganti, hilang saat timer habis/tumbang
+        if g.progress.state == State::Play {
+            if g.guard.sword_buff_t[0] > 0.0 {
+                ring_cubes(&mut bt, lpos, 0.85, 0.78, 0.09,
+                           TX_SHIELD, Color::new(0.9, 1.6, 2.1, 0.95));
+                ring_cubes(&mut bt, lpos, 0.30, 0.92, 0.07,
+                           TX_ACCENT_TEAL,
+                           Color::new(0.7, 1.4, 1.9, 0.9));
+            }
+            if g.guard.sword_buff_t[1] > 0.0 {
+                ring_cubes(&mut bt, lpos, 1.92, 0.58, 0.09,
+                           TX_GEM, Color::new(1.5, 1.0, 2.1, 0.95));
+                ring_cubes(&mut bt, lpos, 1.45, 0.72, 0.06,
+                           TX_ACCENT_TEAL,
+                           Color::new(1.3, 0.9, 1.9, 0.85));
             }
         }
         if g.progress.state == State::Play && g.guard.guard_break_t > 0.0 {
@@ -5356,7 +5443,7 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
                      1.0, 1.0);
         weapon3d(&mut bt, g.player.hero_pos[f], dir, weapon,
                  -1.0, -1.0, false, 0.0, fr.time,
-                 g.player.jump_z[f]);
+                 g.player.jump_z[f], 0);
     }
     if !bt.v.is_empty() {
         let mesh = Mesh { vertices: std::mem::take(&mut bt.v),

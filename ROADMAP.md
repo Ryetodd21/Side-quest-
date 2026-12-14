@@ -3,7 +3,49 @@
 Game pixel 2D RPG (JRPG) berbahasa Rust + macroquad, untuk Android (landscape).
 Tema: grinding monster pixel open-world. Judul: **Muse N One** (Muse, bukan Miss).
 
-## Keadaan sekarang (2026-12-13, perintah user)
+## Keadaan sekarang (2026-12-13, fokus pedang spek user)
+Combo pedang tumbuh tiap 5 level + 2 skill buff; senjata lain
+tidak berubah (skill lama tombak/panah/sihir tetap):
+- **Combo 3 -> 9 tebasan**: basis Lv1 2/2/3 dipertahankan;
+  Lv5 Tebasan Bayu (3), Lv10 Silang Cahaya (3), Lv15 Putaran
+  Daun (4), Lv20 Jatuh Bintang (4), Lv25 Gelombang Danau (4),
+  Lv30 Mahkota Fajar (5). Tiap langkah: pose/sudut ayun,
+  bentuk busur (balik/lebar/silang X/putaran penuh/jatuhan
+  vertikal/gelombang rendah/mahkota), warna tier, reach
+  62->108, cooldown 0,25-0,48, step-in + volume suara naik.
+  Langkah terakhir tier aktif = finisher (knockback, hit-stop
+  0,085, trauma, cincin kilat). Slash dipertegas: 4 ghost arc
+  + inti putih + partikel warna tier + spark ujung. Pacing
+  dites: monster normal setara tier mati 2-4 hit semua tier.
+  HUD chip + Tas menampilkan tier + unlock berikut; banner
+  level-up khusus saat menyeberang tier.
+- **Skill pedang (menggantikan putaran lama)**: Tameng
+  damage fisik -50%, Anti-Sihir damage sihir -60%, masing-
+  masing aktif 10 dtk cooldown 25 dtk sejak cast, independen.
+  Sihir = ludah racun ranged + cambuk Ponggo + jeritan Ponggo
+  (slow takut 2,2->0,88 dtk); fisik = kontak/terjangan +
+  pukulan NPC/bandit. Lantai chip 1 (buff tidak membuat
+  kebal), block chip tidak menumpuk buff, parry/dash/i-frame
+  membatalkan sebelum buff. Buff pemain saja (pendamping
+  tanpa HP sendiri); cast hanya pedang terpasang, timer tetap
+  jalan saat ganti senjata/karakter, hilang saat tumbang,
+  tidak disimpan di save (level tersimpan = tier pulih).
+- **UI**: tombol Tameng menggantikan Skill saat pedang,
+  tombol Anti-Sihir baru di sel grid kosong (tidak menggeser
+  tombol lama, kidal cermin, dites 4 aspek x 3 ukuran tanpa
+  tumpang tindih); cooldown cakram+busur radial+detik, cincin
+  buff+detik, ikon pixel baru, aura cincin di badan. Keyboard
+  R/U Tameng, T Anti-Sihir (F1 + hint desktop diperbarui).
+- Preview Codixel art-preview/pedang.png (gen_pedang.js).
+- Review ronde 1 difix: hitbox combo dari sweep tabel
+  (Putaran Daun AoE penuh, Jatuh Bintang sempit), buffer
+  Anti-Sihir reset saat ganti senjata/karakter/dash/perahu/
+  interior, chip HUD layout murni anti-tabrak banner/quest/
+  switch/perf + tampil saat buff aktif senjata lain + cache
+  teks, teks Tas/F1/hint dipendekkan + font fit, pose cast
+  tidak menimpa slash, label timer minimal 1.
+
+## Sebelumnya (2026-12-13, perintah user)
 "Audit masih AI slop Upgrade ke audio ala game RPG dengan
 skill game dev" — dilaksanakan, **belum di-build**:
 - **Audit audio**: satu loop pad Am-F-C-G 8 dtk untuk semua

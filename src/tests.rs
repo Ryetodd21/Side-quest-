@@ -350,7 +350,7 @@ fn block_semua_kombinasi_stamina_arah_dan_combo() {
     let (mut next, mut t) = (0u8, 0.0f32);
     let mut steps = Vec::new();
     for _ in 0..4 {
-        let step = combo_step_for(next, t);
+        let step = combo_step_for(next, t, 1);
         steps.push(step);
         next = (step + 1) % 3;
         t = COMBO_WINDOW;
@@ -358,7 +358,7 @@ fn block_semua_kombinasi_stamina_arah_dan_combo() {
         assert!(t > 0.0, "cooldown combo harus di dalam jendela");
     }
     assert_eq!(steps, vec![0, 1, 2, 0]);
-    assert_eq!(combo_step_for(2, 0.0), 0); // jeda lama: reset
+    assert_eq!(combo_step_for(2, 0.0, 1), 0); // jeda lama: reset
     // finisher paling berat + jangkauan terluas, tapi jeda pemulihan
     // terlama; total combo tidak memangkas pacing 2-4 hit
     assert!(combo_damage(2) > combo_damage(0));
@@ -369,6 +369,179 @@ fn block_semua_kombinasi_stamina_arah_dan_combo() {
     let total: i32 = (0..3).map(combo_damage).sum();
     assert_eq!(total, 7);
     assert!(cycle > 0.85 && cycle < 1.05, "siklus combo {cycle}");
+}
+#[test]
+fn combo_pedang_tier_per_lima_level_dan_buff() {
+    // batas unlock persis: 4/5, 9/10, 14/15, 19/20, 24/25, 29/30
+    for (lo, hi, steps) in [(4, 5, 4u8), (9, 10, 5), (14, 15, 6),
+                             (19, 20, 7), (24, 25, 8), (29, 30, 9)] {
+        assert_eq!(combo_steps(lo), steps - 1, "Lv{lo} belum unlock");
+        assert_eq!(combo_steps(hi), steps, "Lv{hi} unlock");
+        assert_eq!(COMBO[(steps - 1) as usize].unlock, hi);
+        // langkah baru hanya terjangkau di level pembukanya
+        assert_eq!(combo_step_for(steps - 1, COMBO_WINDOW, lo),
+                   steps - 2);
+        assert_eq!(combo_step_for(steps - 1, COMBO_WINDOW, hi),
+                   steps - 1);
+        assert!(combo_is_finisher(steps - 1, hi));
+        assert!(!combo_is_finisher(steps - 2, hi));
+    }
+    assert_eq!(combo_steps(1), 3);
+    assert_eq!([combo_damage(0), combo_damage(1), combo_damage(2)],
+               [2, 2, 3], "basis 2/2/3 dipertahankan");
+    // rantai penuh tiap tier: cooldown semua di dalam jendela,
+    // nama/bentuk/warna langkah baru beda-beda
+    for lvl in [1, 5, 10, 15, 20, 25, 30] {
+        for step in 0..combo_steps(lvl) {
+            assert!(combo_cooldown(step) < COMBO_WINDOW);
+        }
+    }
+    let mut shapes: Vec<u8> = COMBO.iter().map(|c| c.shape).collect();
+    shapes.sort_unstable(); shapes.dedup();
+    assert_eq!(shapes.len(), 8, "bentuk slash beda per langkah");
+    // pacing: monster normal setara tier mati 2-4 hit pedang
+    // (HP normal zona = monster_hp slime di level zona pemain,
+    // damage langkah + bonus level, tanpa upgrade)
+    for lvl in [1, 5, 10, 15, 20, 25, 30] {
+        let hp = monster_hp(MON_SLIME, lvl.min(15), false);
+        let (mut left, mut hits) = (hp, 0i32);
+        while left > 0 {
+            left -= combo_damage((hits as u8) % combo_steps(lvl))
+                + level_damage_bonus(lvl);
+            hits += 1;
+        }
+        assert!((2..=4).contains(&hits),
+                "Lv{lvl} HP{hp} mati {hits} hit");
+    }
+    assert!(combo_chip_label(4).contains("Lv5"));
+    assert!(combo_chip_label(30).contains("maks"));
+    // buff: durasi/cooldown persis spek user
+    assert_eq!(SWORD_BUFF_TIME, 10.0);
+    assert_eq!(SWORD_SKILL_CD, 25.0);
+    assert_eq!(sword_timer_step(10.0, 10.0), 0.0);
+    assert_eq!(sword_timer_step(25.0, 24.9) > 0.0, true);
+    assert_eq!(sword_timer_step(0.1, 5.0), 0.0, "tidak negatif");
+    // math Tameng -50% fisik / Anti-Sihir -60% sihir, chip 1
+    use DmgKind::*;
+    assert_eq!(buffed_damage(0, Fisik, 10.0, 10.0, false), 0);
+    assert_eq!(buffed_damage(1, Fisik, 10.0, 0.0, false), 1, "chip");
+    assert_eq!(buffed_damage(2, Fisik, 10.0, 0.0, false), 1);
+    assert_eq!(buffed_damage(3, Fisik, 10.0, 0.0, false), 2);
+    assert_eq!(buffed_damage(4, Fisik, 10.0, 0.0, false), 2);
+    assert_eq!(buffed_damage(5, Sihir, 0.0, 10.0, false), 2);
+    assert_eq!(buffed_damage(3, Sihir, 0.0, 10.0, false), 1);
+    assert_eq!(buffed_damage(1, Sihir, 0.0, 10.0, false), 1, "chip");
+    // jenis salah tidak dipotong; buff habis tidak memotong
+    assert_eq!(buffed_damage(4, Sihir, 10.0, 0.0, false), 4);
+    assert_eq!(buffed_damage(4, Fisik, 0.0, 10.0, false), 4);
+    assert_eq!(buffed_damage(4, Fisik, 0.0, 0.0, false), 4);
+    // block chip tidak menumpuk dengan buff (tetap 1, bukan 0)
+    assert_eq!(buffed_damage(6, Fisik, 10.0, 10.0, true), 1);
+    assert_eq!(buffed_damage(6, Sihir, 10.0, 10.0, true), 1);
+    assert_eq!(buffed_damage(0, Sihir, 10.0, 10.0, true), 0);
+    // jeritan Ponggo: Anti-Sihir -60%, menumpuk dengan block
+    assert!((fear_duration(false, 0.0) - 2.2).abs() < 1e-6);
+    assert!((fear_duration(false, 10.0) - 0.88).abs() < 1e-6);
+    assert!((fear_duration(true, 10.0) - 0.32).abs() < 1e-6);
+    // skill senjata lain tidak berubah
+    assert_eq!(skill_cooldown(1), 7.0);
+    assert_eq!(skill_cooldown(2), 5.0);
+    assert_eq!(skill_cooldown(3), 8.0);
+}
+#[test]
+fn pedang_hitbox_sweep_layout_chip_dan_buffer() {
+    // hitbox dari sweep: Putaran Daun (langkah 5) AoE penuh,
+    // Jatuh Bintang (6) sempit, basis setara ambang lama
+    let dir = vec2(1.0, 0.0);
+    assert!(combo_hit_dot(5) < -0.99);
+    assert!(combo_hits(5, dir, vec2(-80.0, 0.0)), "belakang kena AoE");
+    assert!(combo_hits(5, dir, vec2(0.0, 85.0)), "samping kena AoE");
+    assert!(!combo_hits(5, dir, vec2(-95.0, 0.0)), "di luar reach");
+    assert!(combo_hit_dot(6) > 0.6);
+    assert!(combo_hits(6, dir, vec2(90.0, 10.0)), "depan sempit kena");
+    assert!(!combo_hits(6, dir, vec2(50.0, 70.0)), "diagonal miss");
+    assert!(!combo_hits(6, dir, vec2(-80.0, 0.0)), "belakang miss");
+    assert!((combo_hit_dot(0) - 0.27).abs() < 0.02);
+    assert!(combo_hits(0, dir, vec2(50.0, 20.0)));
+    assert!(!combo_hits(0, dir, vec2(-50.0, 0.0)));
+    assert!(combo_hits(6, dir, vec2(10.0, 0.0)), "menempel selalu");
+    // pacing AoE: damage/cooldown Putaran tidak melebihi
+    // finisher tier-nya; rantai penuh DPS terbatas
+    assert!(combo_damage(5) as f32 / combo_cooldown(5)
+            <= combo_damage(8) as f32 / combo_cooldown(8) * 1.05);
+    // buffer: tekan T lalu ganti senjata/karakter/dash =
+    // reset, tidak menyala belakangan; gerbang cast murni
+    let (mut a, mut b) = (0.0f32, 0.0f32);
+    b = skill_buffer_step(b, 0.0, true);
+    assert!(sword_cast_ready(0, b, 0.0, false, 0.0, 0.0, 0.0, false));
+    reset_skill_buffers(&mut a, &mut b);
+    assert_eq!((a, b), (0.0, 0.0));
+    assert!(!sword_cast_ready(0, b, 0.0, false, 0.0, 0.0, 0.0, false));
+    // senjata lain / cooldown / block / dash / perahu menolak
+    assert!(!sword_cast_ready(1, 0.3, 0.0, false, 0.0, 0.0, 0.0, false));
+    assert!(!sword_cast_ready(0, 0.3, 5.0, false, 0.0, 0.0, 0.0, false));
+    assert!(!sword_cast_ready(0, 0.3, 0.0, true, 0.0, 0.0, 0.0, false));
+    assert!(!sword_cast_ready(0, 0.3, 0.0, false, 0.0, 0.1, 0.0, false));
+    assert!(!sword_cast_ready(0, 0.3, 0.0, false, 0.0, 0.0, 0.0, true));
+    // recover + guard-break menolak cast (gerbang stagger)
+    assert!(!sword_cast_ready(0, 0.3, 0.0, false, 0.1, 0.0, 0.0, false));
+    assert!(!sword_cast_ready(0, 0.3, 0.0, false, 0.0, 0.0, 0.1, false));
+    // boundary hitbox/rounding persis di limit
+    assert!(!combo_hits(0, dir, vec2(combo_reach(0), 0.0)), "dist==reach miss");
+    assert!(combo_hits(0, dir, vec2(combo_reach(0) - 0.01, 0.0)));
+    assert_eq!(buffed_damage(5, DmgKind::Fisik, 1.0, 0.0, false), 3);
+    assert_eq!(buffed_damage(2, DmgKind::Sihir, 0.0, 1.0, false), 1);
+    // sudut persis sweep/2 miss, epsilon di dalam kena;
+    // menempel belakang 29,99 kena, 30,0 miss (langkah 0)
+    let half = combo_step_data(0).sweep / 2.0;
+    let at = |ang: f32, d: f32| vec2(ang.cos() * d, ang.sin() * d);
+    assert!(!combo_hits(0, dir, at(half, 50.0)), "sudut persis miss");
+    assert!(combo_hits(0, dir, at(half - 0.01, 50.0)));
+    assert!(combo_hits(0, dir, vec2(-29.99, 0.0)));
+    assert!(!combo_hits(0, dir, vec2(-30.0, 0.0)));
+    // label timer minimal 1 selama sisa > 0
+    assert_eq!(timer_label(0.01), 1);
+    assert_eq!(timer_label(9.2), 10);
+    assert_eq!(timer_label(0.0), 0);
+    // layout chip vs banner/quest/switch/perf, semua aspek+kidal
+    let overlap = |a: (f32, f32, f32, f32), b: (f32, f32, f32, f32)| {
+        a.0 < b.0 + b.2 && b.0 < a.0 + a.2
+            && a.1 < b.1 + b.3 && b.1 < a.1 + a.3
+    };
+    for view_w in [640.0f32, 853.0, 960.0, 1067.0] {
+        for mirror in [false, true] {
+            let (chip, dy) = sword_chip_layout(view_w, 1.0, 0.0,
+                                               mirror, 9999.0);
+            assert!(chip.0 >= 0.0 && chip.0 + chip.2 <= view_w);
+            // banner terlebar di tengah, digeser dy
+            let bw = (view_w - 64.0).min(560.0);
+            let banner = ((view_w - bw) / 2.0 - 16.0, 148.0 + dy,
+                          bw + 32.0, 42.0);
+            assert!(!overlap(chip, banner), "chip/banner {view_w} {mirror}");
+            // quest sisi berlawanan, lebar terburuk 350
+            let qw = 412.0f32.min(view_w - 32.0);
+            let qx = if mirror { SAFE_MARGIN }
+                     else { view_w - qw - SAFE_MARGIN };
+            assert!(!overlap(chip, (qx, 110.0, qw, 34.0)),
+                    "chip/quest {view_w} {mirror}");
+            // switch Karakter bbox + panel perf
+            let (btns, btn_r, _, _) =
+                button_layout(view_w, 1.0, 0.0, 1.18, mirror);
+            let sw = (btns[3].0 - btn_r[3], btns[3].1 - btn_r[3],
+                      btn_r[3] * 2.0, btn_r[3] * 2.0);
+            assert!(!overlap(chip, sw), "chip/switch {view_w} {mirror}");
+            assert!(!overlap(chip, perf_rect(view_w, 1.0, 0.0, mirror)),
+                    "chip/perf {view_w} {mirror}");
+        }
+    }
+    // fit teks: tidak membesar, menyusut secukupnya, ada lantai
+    assert_eq!(text_fit_scale(100.0, 200.0), 1.0);
+    assert!((text_fit_scale(400.0, 200.0) - 0.55).abs() < 1e-6);
+    assert!((text_fit_scale(250.0, 200.0) - 0.8).abs() < 1e-6);
+    // label chip ringkas semua level
+    for lvl in 1..=30 {
+        assert!(combo_chip_label(lvl).len() <= 22, "Lv{lvl}");
+    }
 }
 #[test]
 fn cue_parry_berbunyi_tetap_sebelum_mendarat() {
@@ -444,8 +617,10 @@ fn panah_skill_auto_aim_lalu_lurus_tanpa_homing() {
         assert!((step.normalize() - dir).length() < 0.001);
         prev = pos;
     }
-    // cooldown skill masuk akal: momen kekuatan sesekali, bukan spam
-    for w in 0..4 {
+    // cooldown skill masuk akal: momen kekuatan sesekali, bukan
+    // spam; pedang buff 25 dtk (spek user), lain 5-8 dtk
+    assert_eq!(skill_cooldown(0), SWORD_SKILL_CD);
+    for w in 1..4 {
         assert!(skill_cooldown(w) >= 5.0 && skill_cooldown(w) <= 8.0);
     }
 }
@@ -778,7 +953,7 @@ fn layout_tombol_remake_tidak_tumpang_tindih_dan_kidal_cermin() {
     assert_eq!(btns[3], (66.0 * 2.0, 10.0 + 148.0 * 2.0)); // Karakter bawah HP
     assert_eq!(btn_r[3], 38.0);
     let (mbtns, _, mjoy, _) = button_layout(900.0, 2.0, 10.0, 1.0, true);
-    for i in 0..8 { assert_eq!(mbtns[i].0, 900.0 * 2.0 - btns[i].0); assert_eq!(mbtns[i].1, btns[i].1); }
+    for i in 0..10 { if i != 3 { assert_eq!(mbtns[i].0, 900.0 * 2.0 - btns[i].0); } assert_eq!(mbtns[i].1, btns[i].1); }
     assert_eq!(mjoy.x, 900.0 * 2.0 - joy.x);
     // semua aspek 4:3..20:9, kedua cermin: tombol di layar,
     // tidak saling tumpang tindih, tidak menyentuh joystick;
@@ -800,7 +975,7 @@ fn layout_tombol_remake_tidak_tumpang_tindih_dan_kidal_cermin() {
             for scale in [0.85f32, 1.0, 1.18] {
                 let (b, r, j, jr) =
                     button_layout(view_w, 1.0, 0.0, scale, mirror);
-                for i in 0..8 {
+                for i in 0..10 {
                     assert!(b[i].0 - r[i] >= SAFE_MARGIN - 1.0
                             && b[i].0 + r[i] <= view_w - SAFE_MARGIN + 1.0,
                             "tombol {i} keluar layar {view_w} s={scale}");
@@ -812,7 +987,7 @@ fn layout_tombol_remake_tidak_tumpang_tindih_dan_kidal_cermin() {
                               + (b[i].1 - j.y).powi(2)).sqrt();
                     assert!(dj >= r[i] + jr,
                             "tombol {i} menabrak joystick s={scale}");
-                    for k in i + 1..8 {
+                    for k in i + 1..10 {
                         let dd = ((b[i].0 - b[k].0).powi(2)
                                   + (b[i].1 - b[k].1).powi(2)).sqrt();
                         assert!(dd >= r[i] + r[k],
@@ -3139,11 +3314,12 @@ fn tas_alat_gali_dan_batasan_ganti_senjata() {
     assert!(tool_owned(0b10, 2) && !tool_owned(0b10, 1));
     // Tas tidak bisa dibuka di tengah aksi tempur; panel pause
     // adalah satu-satunya jalur ganti senjata/alat
-    assert!(can_open_bag(0.0, 0.0, false, 0.0));
-    assert!(!can_open_bag(0.1, 0.0, false, 0.0), "tebasan");
-    assert!(!can_open_bag(0.0, 0.1, false, 0.0), "dash");
-    assert!(!can_open_bag(0.0, 0.0, true, 0.0), "block");
-    assert!(!can_open_bag(0.0, 0.0, false, 0.5), "guard break");
+    assert!(can_open_bag(0.0, 0.0, false, 0.0, 0.0));
+    assert!(!can_open_bag(0.1, 0.0, false, 0.0, 0.0), "tebasan");
+    assert!(!can_open_bag(0.0, 0.1, false, 0.0, 0.0), "dash");
+    assert!(!can_open_bag(0.0, 0.0, true, 0.0, 0.0), "block");
+    assert!(!can_open_bag(0.0, 0.0, false, 0.5, 0.0), "guard break");
+    assert!(!can_open_bag(0.0, 0.0, false, 0.0, 0.01), "pose skill");
     // warung menjual kedua alat + upgrade (11 baris), label terbaca
     assert_eq!(ShopAction::ALL.len(), 11);
     assert!(ShopAction::BeliPacul.label().contains("Pacul"));
