@@ -41,10 +41,13 @@ muncul di mangrove/hutan jati/bambu/dekat masjid.
 
 | Tombol | Aksi |
 |---|---|
-| WASD / Panah | Gerak / kemudi perahu |
+| WASD / Panah | Gerak relatif kamera / kemudi perahu |
+| Seret mouse (dunia kosong) | Orbit kamera (yaw 360, pitch 22-62 derajat) |
+| Home / ketuk kompas HUD | Reset kamera ke utara (terhalus) |
 | Shift | Sprint |
 | F / J | Serang (tahan: tarik panah) |
-| R / U | Skill senjata |
+| R / U | Skill 1 (Pedang Tameng, Tombak Terjang) |
+| T | Skill 2 (Pedang Anti-Sihir, Tombak Rage) |
 | Space | Lompat (lewati pagar/sumur rendah) |
 | L | Parry (tahan: block) |
 | I | Dash |
@@ -53,7 +56,7 @@ muncul di mangrove/hutan jati/bambu/dekat masjid.
 | C | Ganti karakter |
 | B / Q / Tab | Tas / equipment (ganti senjata hanya di sini) |
 | M | Peta (Tab pilih tujuan, Enter jalan, Y/N konfirmasi) |
-| P | Pengaturan |
+| P | Pengaturan (termasuk sensitivitas + balik Y kamera) |
 | V | Suara / volume |
 | O | Ganti pakaian |
 | 1–4 / 1–8 | Pilihan sosial / baris Tas |
@@ -71,3 +74,60 @@ ganti seed, ketik angka untuk seed.
 ## Kredit suara
 
 39 suara rekaman CC0/CC-BY, kredit lengkap di `SOUNDS.md`.
+
+## Pedang
+
+Combo tumbuh tiap 5 level: basis 3 tebasan (2/2/3), Lv5
+Tebasan Bayu, Lv10 Silang Cahaya, Lv15 Putaran Daun, Lv20
+Jatuh Bintang, Lv25 Gelombang Danau, Lv30 Mahkota Fajar
+(total 9 tebasan, animasi/warna beda per langkah). Dua skill
+buff: **Tameng** (R/U) damage fisik -50% dan **Anti-Sihir**
+(T) damage sihir -60% (ludah racun, cambuk + jeritan Ponggo),
+aktif 10 detik, cooldown 25 detik. Buff tetap jalan saat
+ganti senjata, hilang saat tumbang, tidak disimpan di save.
+
+## Tombak
+
+Combo tusuk tumbuh tiap 5 level: basis 3 tusukan (3/3/4,
+lebih sakit per tusukan dari pedang), Lv5 Angin Timur, Lv10
+Silang Bambu, Lv15 Putaran Lontar, Lv20 Jatuh Langit, Lv25
+Arus Danau, Lv30 Naga Petir (total 9, animasi/warna beda).
+**Terjang** (R/U) dash berdamage 5, cooldown 6 detik,
+i-frame seperti dash biasa. **Rage** (T) +1 damage,
+cooldown serangan -15%, gerak +12% selama 10 detik,
+cooldown 25 detik; hilang saat tumbang, tidak disimpan.
+
+## Rebinding + gamepad
+
+Pengaturan > **Kontrol / Rebinding**: klik/Enter/A pada aksi,
+lalu tekan tombol keyboard baru (Esc/Back/B/ketuk batal).
+Tombol gamepad tetap dan ditolak saat capture. Tombol yang
+bentrok **ditukar otomatis**; Esc/Enter/F1-F12/panah/
+angka/Alt/Super/keypad ditolak karena cadangan menu/sistem. Cadangan lama
+J/U/K/Q/Tab dan panah tetap hidup selama tidak dipakai
+binding utama, dan petunjuk hanya menyebut cadangan yang
+masih aktif. Binding tersimpan di save (`keys=`, save lama =
+bawaan) dan ada baris reset ke bawaan. Bilah petunjuk +
+panel F1 mengikuti binding nyata.
+
+Gamepad Linux (joydev `/dev/input/js*`, tata letak Xbox;
+semua js0-js3 yang terbaca digabung): stik kiri gerak
+(deadzone radial 0,18; mentok = sprint), stik kanan orbit
+kamera, X serang, RB skill, RT skill 2, LB parry/block,
+B dash, A lompat/konfirmasi menu, Y konteks, LT Bantu,
+Back Tas, Start Pengaturan, Dpad kanan Peta, Dpad atas
+Heal, Dpad kiri Suara, Dpad bawah pakaian, R3 ganti
+karakter, L3 reset kamera. Menu: dpad/stik kiri navigasi
+(tahan = repeat), A konfirmasi, B kembali. Bila gamepad
+tidak terbaca karena izin `/dev/input/js*`, panel Kontrol
+menyebutnya: tambahkan user ke grup `input`
+(`sudo usermod -aG input $USER`), login ulang, colok lagi.
+
+Android: tombol gamepad (A/B/X/Y/L1/R1/L2/R2/Start/Select/
+L3/R3) mengikuti pemetaan pad yang sama apa pun rebind
+keyboard-nya; B = dash di gameplay dan kembali di menu,
+Back Android = kembali/batal capture. Dpad Android =
+navigasi menu. Stik analog Android belum didukung, jadi
+gerak/sprint stik dan Dpad Heal/Peta/Suara/pakaian tidak
+dijanjikan di Android (sentuh tetap penuh).
+Tombol C/Z/Mode gamepad Android tidak dipakai.

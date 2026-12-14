@@ -20,6 +20,13 @@ pub(crate) struct SaveData {
     pub(crate) inti: i32,
     pub(crate) weapon: usize,
     pub(crate) weapon_up: [i32; 4],
+    pub(crate) mage_element: usize, // elemen mage 0..4 (save lama: Api)
+    // cooldown mage tersimpan (save lama: 0 = siap): relog
+    // tidak boleh jadi jalan pintas heal/skill/ganti elemen
+    pub(crate) mage_switch_cd: f32,
+    pub(crate) mage_heal_cd: f32,
+    pub(crate) mage_skill_cd: [f32; 5], // per elemen
+    pub(crate) cahaya_heal_cd: f32, // heal-per-kena Cahaya (token ke-8 mage_cd)
     pub(crate) leader: usize,
     pub(crate) pos: (f32, f32),
     pub(crate) outfit_sel: [usize; 2],
@@ -36,12 +43,16 @@ pub(crate) struct SaveData {
     pub(crate) clock: f32,
     pub(crate) mirror: bool,
     pub(crate) btn_scale: f32,
+    pub(crate) cam_sens: f32, // sensitivitas orbit (save lama: 1,0)
+    pub(crate) cam_invert: bool, // balik Y orbit (save lama: mati)
     pub(crate) vol: [f32; 4],
     pub(crate) muted: bool,
     pub(crate) perf_on: bool,
+    pub(crate) keys: Bindings, // rebind (save lama: bawaan)
     pub(crate) quest: Option<SideQuest>,
     pub(crate) quest_cds: Vec<((i32, i32), f32)>,
     pub(crate) social: Vec<(i32, i32)>, // greet/help day per warga
+    pub(crate) loot: Vec<(i32, i32)>, // tile cache POI sudah diambil
 }
 
 impl Default for SaveData {
@@ -49,15 +60,19 @@ impl Default for SaveData {
         SaveData {
             seed: DEFAULT_SEED, level: 1, xp: 0, hp: max_hp(1),
             kills: 0, koin: 0, bahan: 0, ikan: 0, inti: 0,
-            weapon: 0, weapon_up: [0; 4], leader: 0,
+            weapon: 0, weapon_up: [0; 4], mage_element: 0,
+            mage_switch_cd: 0.0, mage_heal_cd: 0.0,
+            mage_skill_cd: [0.0; 5], cahaya_heal_cd: 0.0, leader: 0,
             pos: (0.0, 0.0), outfit_sel: [0; 2],
             outfit_owned: [1; 2], tool_owned: 0, tool_equipped: 0,
             rep: Vec::new(), visited: 1, boat: (0.0, 0.0, false),
             boss_cd: 0.0, ponggo_cd: 0.0, golem_kills: 0,
             ponggo_kills: 0, clock: CLOCK_START, mirror: false,
-            btn_scale: 1.0, vol: [1.0; 4], muted: false,
-            perf_on: false, quest: None, quest_cds: Vec::new(),
-            social: Vec::new(),
+            btn_scale: 1.0, cam_sens: 1.0, cam_invert: false,
+            vol: [1.0; 4], muted: false,
+            perf_on: false, keys: Bindings::default(),
+            quest: None, quest_cds: Vec::new(),
+            social: Vec::new(), loot: Vec::new(),
         }
     }
 }
@@ -81,26 +96,36 @@ pub(crate) fn save_serialize(d: &SaveData) -> String {
     let social = d.social.iter()
         .map(|(g, h)| format!("{g},{h}"))
         .collect::<Vec<_>>().join(";");
+    let loot = d.loot.iter()
+        .map(|(x, y)| format!("{x},{y}"))
+        .collect::<Vec<_>>().join(";");
     format!(
         "version={}\nseed={}\nlevel={}\nxp={}\nhp={}\nkills={}\n\
          koin={}\nbahan={}\nikan={}\ninti={}\nweapon={}\n\
-         weapon_up={}\nleader={}\npos={:.1},{:.1}\n\
+         weapon_up={}\nmage_element={}\nmage_cd={}\nleader={}\npos={:.1},{:.1}\n\
          outfit_sel={},{}\noutfit_owned={},{}\ntool_owned={}\n\
          tool_equipped={}\nrep={}\nvisited={}\n\
          boat={:.1},{:.1},{}\nboss_cd={:.1}\nponggo_cd={:.1}\n\
          golem_kills={}\nponggo_kills={}\nclock={:.1}\n\
-         mirror={}\nbtn_scale={:.3}\nvol={}\nmuted={}\nperf={}\n\
-         quest={}\nquest_cds={}\nsocial={}\n",
+         mirror={}\nbtn_scale={:.3}\ncam_sens={:.3}\ncam_invert={}\nvol={}\nmuted={}\nperf={}\n\
+         quest={}\nquest_cds={}\nsocial={}\nloot={}\nkeys={}\n",
         SAVE_VERSION, d.seed, d.level, d.xp, d.hp, d.kills,
         d.koin, d.bahan, d.ikan, d.inti, d.weapon,
-        csv_i32(&d.weapon_up), d.leader, d.pos.0, d.pos.1,
+        csv_i32(&d.weapon_up), d.mage_element,
+        csv_f32(&[d.mage_switch_cd, d.mage_heal_cd,
+                  d.mage_skill_cd[0], d.mage_skill_cd[1],
+                  d.mage_skill_cd[2], d.mage_skill_cd[3],
+                  d.mage_skill_cd[4], d.cahaya_heal_cd]),
+        d.leader, d.pos.0, d.pos.1,
         d.outfit_sel[0], d.outfit_sel[1],
         d.outfit_owned[0], d.outfit_owned[1], d.tool_owned,
         d.tool_equipped, csv_i32(&d.rep), d.visited,
         d.boat.0, d.boat.1, d.boat.2 as i32, d.boss_cd,
         d.ponggo_cd, d.golem_kills, d.ponggo_kills, d.clock,
-        d.mirror as i32, d.btn_scale, csv_f32(&d.vol),
-        d.muted as i32, d.perf_on as i32, quest, quest_cds, social)
+        d.mirror as i32, d.btn_scale, cam_sens_clamp(d.cam_sens),
+        d.cam_invert as i32, csv_f32(&d.vol),
+        d.muted as i32, d.perf_on as i32, quest, quest_cds, social, loot,
+        d.keys.serialize())
 }
 
 // parse defensif: field hilang = default, nilai di luar rentang
@@ -142,6 +167,31 @@ pub(crate) fn save_parse(text: &str) -> Option<SaveData> {
                     d.weapon_up[j] = part.parse::<i32>().unwrap_or(0)
                         .clamp(0, UPGRADE_MAX);
                 }
+            }
+            "mage_element" => d.mage_element =
+                i(v).unwrap_or(0).clamp(0, 4) as usize,
+            // mage_cd=switch,heal,skill Api..Cahaya,cahaya_heal;
+            // token ke-8 baru: save lama 7 token = cahaya siap
+            // (0), build lama membaca save baru mengabaikan
+            // token ke-8 (take(7) lama). Tiap nilai
+            // di-clamp 0..cooldown penuhnya (save korup/edit
+            // tidak bisa mengunci mage selamanya / negatif),
+            // token rusak = 0 untuk posisi itu saja
+            "mage_cd" => {
+                let maxes = [ELEMENT_SWITCH_CD, MAGE_HEAL_CD,
+                    mage_skill(0, 1).cd, mage_skill(1, 1).cd,
+                    mage_skill(2, 1).cd, mage_skill(3, 1).cd,
+                    mage_skill(4, 1).cd, CAHAYA_HEAL_CD];
+                let mut vals = [0.0f32; 8];
+                for (j, part) in v.split(',').take(8).enumerate() {
+                    vals[j] = f(part).unwrap_or(0.0)
+                        .clamp(0.0, maxes[j]);
+                }
+                d.mage_switch_cd = vals[0];
+                d.mage_heal_cd = vals[1];
+                d.mage_skill_cd = [vals[2], vals[3], vals[4],
+                                   vals[5], vals[6]];
+                d.cahaya_heal_cd = vals[7];
             }
             "leader" => d.leader = i(v).unwrap_or(0).clamp(0, 1) as usize,
             "pos" => {
@@ -209,6 +259,12 @@ pub(crate) fn save_parse(text: &str) -> Option<SaveData> {
             "mirror" => d.mirror = i(v).unwrap_or(0) != 0,
             "btn_scale" => d.btn_scale =
                 f(v).unwrap_or(1.0).clamp(0.7, 1.4),
+            // sensitivitas orbit: rusak/ekstrem di-clamp,
+            // field hilang (save lama) = bawaan 1,0/mati
+            "cam_sens" => d.cam_sens =
+                cam_sens_clamp(f(v).unwrap_or(1.0)),
+            "cam_invert" => d.cam_invert =
+                i(v).unwrap_or(0) != 0,
             "vol" => {
                 for (j, part) in v.split(',').take(4).enumerate() {
                     d.vol[j] = f(part).unwrap_or(1.0).clamp(0.0, 1.0);
@@ -260,6 +316,31 @@ pub(crate) fn save_parse(text: &str) -> Option<SaveData> {
                         n[1].clamp(-1, 100_000)))
                 }).collect();
             }
+            // cache POI sekali ambil: token rusak dibuang per
+            // entri, koordinat di-clamp dunia, cap 512 entri
+            "loot" => {
+                // dedup dulu baru cap 512 unik: duplikat sampah
+                // di save korup tidak boleh memakan cap lalu
+                // membuang flag asli sesudah autosave (peti
+                // hidup lagi tiap relog)
+                let mut loot: Vec<(i32, i32)> = Vec::new();
+                for e in v.split(';') {
+                    if loot.len() >= 512 { break; }
+                    let n: Option<Vec<i32>> = e.split(',')
+                        .map(|s| s.parse().ok()).collect();
+                    if let Some(n) = n.filter(|n| n.len() == 2) {
+                        let t = (n[0].clamp(-500, 500),
+                                 n[1].clamp(-500, 500));
+                        if !loot.contains(&t) {
+                            loot.push(t);
+                        }
+                    }
+                }
+                d.loot = loot;
+            }
+            // rebind: token rusak/reserved per aksi = bawaan
+            // aksi itu, bentrok ditukar (Bindings::parse)
+            "keys" => d.keys = Bindings::parse(v),
             _ => {} // field tak dikenal: abaikan (kompatibel maju)
         }
     }
