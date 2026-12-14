@@ -3,9 +3,36 @@
 Game pixel 2D RPG (JRPG) berbahasa Rust + macroquad, untuk Android (landscape).
 Tema: grinding monster pixel open-world. Judul: **Muse N One** (Muse, bukan Miss).
 
-## Keadaan sekarang (2026-12-13, fokus pedang spek user)
-Combo pedang tumbuh tiap 5 level + 2 skill buff; senjata lain
-tidak berubah (skill lama tombak/panah/sihir tetap):
+## Keadaan sekarang (2026-12-13, fokus tombak spek user)
+Combo tombak tumbuh tiap 5 level + Terjang + Rage (pedang
+selesai sebelumnya; panah/sihir belum):
+- **Combo tombak 3 -> 9 tusukan**: basis Lv1 3/3/4 (lebih
+  sakit per tusukan dari pedang 2/2/3); Lv5 Angin Timur (4),
+  Lv10 Silang Bambu (4), Lv15 Putaran Lontar (5, AoE
+  lingkaran), Lv20 Jatuh Langit (5), Lv25 Arus Danau (5),
+  Lv30 Naga Petir (6). Reach garis 150->190 (Putaran AoE 132), lebar garis 26-44,
+  cooldown 0,44-0,72 (DPS combo saja pedang di atas;
+  rotasi Rage+Terjang tombak ofensif mengejar), jendela combo
+  0,85 dtk. Tiap langkah pose/efek/warna sendiri (balik
+  diagonal, angin ganda, silang X, putaran, jatuhan vertikal,
+  arus rendah, naga bertanduk). Pacing dites: monster normal
+  setara tier mati 2-4 hit semua tier.
+- **Terjang** (tombol Skill/R/U): dash berdamage cooldown
+  6 dtk, damage 5 + bonus. Memakai dash biasa persis
+  (0,22 dtk, i-frame 0,18 pertama, 0,04 terakhir rentan,
+  tabrakan dunia + cooldown dash ikut jalan); damage kapsul
+  jalur badan + ujung tombak, tiap target sekali per dash,
+  dinding menghalangi.
+- **Rage** (tombol kedua/T): buff 10 dtk cooldown 25 dtk
+  sejak cast, +1 damage serangan tombak, cooldown serangan
+  x0,85, gerak +12% (tombak terpasang saja). Timer tetap
+  jalan saat ganti senjata/karakter, hilang saat tumbang,
+  tidak disimpan di save. Aura api + chip HUD combo/
+  Terjang/Rage + ikon pixel baru.
+- Preview Codixel lokal art-preview/tombak.png (di-generate gen_tombak.js; PNG tidak ikut repo).
+
+## Sebelumnya (2026-12-13, fokus pedang spek user)
+Combo pedang tumbuh tiap 5 level + 2 skill buff:
 - **Combo 3 -> 9 tebasan**: basis Lv1 2/2/3 dipertahankan;
   Lv5 Tebasan Bayu (3), Lv10 Silang Cahaya (3), Lv15 Putaran
   Daun (4), Lv20 Jatuh Bintang (4), Lv25 Gelombang Danau (4),

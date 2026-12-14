@@ -34,6 +34,7 @@ pub(crate) fn ff_panel(x: f32, y: f32, w: f32, h: f32, s: f32) {
 // ikon pixel kecil untuk tombol/HUD (rect cluster, satu bahasa
 // dengan preview Codixel): 0 katana 1 tombak 2 busur 3 tongkat
 // 4 parry 5 skill 6 dash 7 bantu 8 gali 9 karakter 10 tas 11 gigi
+// 12 lompat 13 tameng 14 anti-sihir 15 Terjang 16 Rage
 pub(crate) fn pixel_icon(kind: usize, cx: f32, cy: f32, s: f32,
                          col: Color) {
     let r = |dx: f32, dy: f32, w: f32, h: f32, c: Color| {
@@ -102,6 +103,23 @@ pub(crate) fn pixel_icon(kind: usize, cx: f32, cy: f32, s: f32,
                 for i in 0..6 { r(-11.0 + i as f32 * 3.6,
                                   8.0 - i as f32 * 3.6, 4.2, 4.2,
                                   WHITE); } }
+        15 => { // terjang: tombak + garis kecepatan
+                for i in 0..3 { r(-14.0, -8.0 + i as f32 * 7.0,
+                                  12.0, 3.0, col); }
+                r(-4.0, -2.0, 13.0, 4.0,
+                  Color::new(0.72, 0.52, 0.32, 1.0));
+                r(8.0, -5.0, 7.0, 10.0, WHITE);
+                r(3.0, 4.0, 5.0, 5.0,
+                  Color::new(0.88, 0.28, 0.30, 1.0)); }
+        16 => { // rage: lidah api merah-oranye-kuning
+                r(-8.0, 2.0, 16.0, 10.0,
+                  Color::new(0.85, 0.22, 0.16, 1.0));
+                r(-6.0, -6.0, 12.0, 10.0,
+                  Color::new(0.96, 0.45, 0.18, 1.0));
+                r(-3.0, -13.0, 7.0, 9.0,
+                  Color::new(1.0, 0.72, 0.28, 1.0));
+                r(-2.0, 0.0, 5.0, 9.0,
+                  Color::new(1.0, 0.92, 0.55, 1.0)); }
         _ => { for k in 0..8 { let a = k as f32
                     * std::f32::consts::FRAC_PI_4;
                     r(a.cos() * 10.0 - 3.0, a.sin() * 10.0 - 3.0,
@@ -836,7 +854,7 @@ pub(crate) fn button_layout(view_w: f32, s: f32, oy: f32, btn_scale: f32,
     // panel HP cermin ke kanan, switch ikut di bawahnya).
     // Indeks tetap: 0 Tas 1 Konteks/Gali 2 Serang 3 Karakter
     // 4 Bantu 5 Parry 6 Skill/Tameng 7 Dash 8 Lompat
-    // 9 Anti-Sihir (hanya pedang; sel grid kiri-atas yang
+    // 9 skill kedua (Anti-Sihir pedang / Rage tombak;
     // kosong, jadi tidak menggeser tombol lama sama sekali).
     // Layout grid 3 kolom jarak tetap (124 x 108): tidak ada
     // lingkaran bersinggungan bahkan di ukuran Besar 1,18x

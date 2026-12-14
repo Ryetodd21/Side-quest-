@@ -2363,17 +2363,59 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
             beam_cubes(bt, mid2, tip, 0.062, TX_BLADE,
                        Color::new(1.6, 1.68, 1.85, 1.0));
         }
-        1 => { // tombak: poros panjang, tusukan memanjang ke depan
+        1 => { // tombak: pose per langkah combo (preview tombak.png)
+            let st = spear_step_data(combo);
+            // arah poros: balik diagonal / putaran penuh /
+            // jatuhan dari atas / arus rendah; skill = terangkat
+            let pd = if skill >= 0.0 {
+                rot2(d, -0.35 + skill * 0.3)
+            } else if atk >= 0.0 {
+                match st.shape {
+                    1 => rot2(d, st.sign * (0.55 - atk * 0.9)),
+                    4 => rot2(d, st.sign * (atk - 0.5) * 0.8),
+                    5 => rot2(d, atk * std::f32::consts::TAU),
+                    6 => rot2(d, st.sign * (0.3 - atk * 0.5)),
+                    _ => d,
+                }
+            } else { d };
+            let lift = if skill >= 0.0 { 0.42 }
+                else if atk >= 0.0 {
+                    match st.shape {
+                        6 => 0.75 - 0.95 * atk, // Jatuh Langit turun
+                        7 => -0.42,             // Arus rendah
+                        8 => 0.22,              // Naga tinggi
+                        _ => 0.10,
+                    }
+                } else { 0.10 };
             let ext = if skill >= 0.0 { 1.1 }
-                else if atk >= 0.0 { (atk * std::f32::consts::PI).sin() * 1.5 }
-                else { 0.0 };
-            let back = hand - vec3(d.x * (0.78 - ext * 0.25), 0.18,
-                                   d.y * (0.78 - ext * 0.25));
-            let tip = hand + vec3(d.x * (1.12 + ext), 0.10, d.y * (1.12 + ext));
+                else if atk >= 0.0 {
+                    (atk * std::f32::consts::PI).sin()
+                        * (0.9 + st.reach / 190.0)
+                } else { 0.0 };
+            let back = hand - vec3(pd.x * (0.78 - ext * 0.25), 0.18,
+                                   pd.y * (0.78 - ext * 0.25));
+            let tip = hand + vec3(pd.x * (1.12 + ext), lift,
+                                  pd.y * (1.12 + ext));
+            let d = pd; // mata/rumbai mengikuti arah poros
             beam_cubes(bt, back, tip, 0.085, TX_WOOD,
                        Color::new(0.95, 0.72, 0.48, 1.0));
             // mata daun lebar bersegmen + garis tengah putih
-            cube_at(bt, tip, 0.19, TX_BLADE, steel);
+            // (Naga Petir: mata + tanduk emas lebih besar)
+            let tip_s = if atk >= 0.0 && st.shape == 8 { 0.30 }
+                else { 0.19 };
+            cube_at(bt, tip, tip_s, TX_BLADE,
+                    if atk >= 0.0 && st.shape == 8 {
+                        Color::new(2.0, 1.25, 0.55, 1.0)
+                    } else { steel });
+            if atk >= 0.0 && st.shape == 8 {
+                for sgn in [-1.0f32, 1.0] { // tanduk naga
+                    beam_cubes(bt, tip,
+                        tip + vec3(-d.x * 0.3 - d.y * sgn * 0.22,
+                                   0.34,
+                                   -d.y * 0.3 + d.x * sgn * 0.22),
+                        0.07, TX_GOLDTRIM, WHITE);
+                }
+            }
             cube_at(bt, tip + vec3(d.x * 0.16, 0.01, d.y * 0.16),
                     0.13, TX_BLADE, Color::new(1.6, 1.68, 1.85, 1.0));
             cube_at(bt, tip + vec3(d.x * 0.30, 0.01, d.y * 0.30),
@@ -4896,31 +4938,166 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
         let base_ang = ldir.y.atan2(ldir.x);
         if g.combat.slash > 0.0 && g.progress.weapon <= 1 {
             let a = (g.combat.slash / g.combat.slash_dur).min(1.0);
-            let glow = if g.guard.counter_swing {
-                Color::new(2.0, 1.6, 0.55, 1.0)
-            } else { Color::new(0.85, 1.7, 2.1, 1.0) };
             if g.progress.weapon == 1 {
-                // garis tusuk tombak sepanjang hitbox SPEAR_REACH
+                // garis tusuk per langkah combo: panjang = reach
+                // hitbox tabel, warna tier (Rage = merah api),
+                // bentuk khas silang/putaran/jatuhan/arus/naga.
+                // Terjang: garis ujung tombak sepanjang kapsul.
+                let st = spear_step_data(g.guard.swing_step);
+                let glow = if g.guard.counter_swing {
+                    Color::new(2.0, 1.6, 0.55, 1.0)
+                } else if g.guard.rage_t > 0.0 {
+                    Color::new(2.1, 0.85, 0.45, 1.0)
+                } else {
+                    Color::new(st.col.0 * 1.9, st.col.1 * 1.9,
+                               st.col.2 * 1.9, 1.0)
+                };
                 let p = 1.0 - a;
                 let (amt, env) = swing_curve(p);
-                let ext = SPEAR_REACH / T
-                    * (0.35 + 0.65 * ((amt + 0.22) / 1.34).clamp(0.0, 1.0));
+                let reach = if g.guard.spear_dash {
+                    SPEAR_DASH_TIP + SPEAR_DASH_TIP_RADIUS
+                } else { st.reach };
+                // Terjang: ujung kapsul penuh sejak frame cast
+                let ext = if g.guard.spear_dash { reach / T }
+                    else { reach / T
+                        * (0.35 + 0.65
+                           * ((amt + 0.22) / 1.34).clamp(0.0, 1.0)) };
                 if env > 0.05 {
-                    let from = vec3(lpos.x / T + ldir.x * 0.7, 1.05,
+                    let y = match st.shape {
+                        6 => 1.85 - 1.15 * p, // jatuhan menurun
+                        7 => 0.38,            // arus rendah
+                        8 => 1.25,            // naga tinggi
+                        _ => 1.05,
+                    };
+                    let from = vec3(lpos.x / T + ldir.x * 0.7, y,
                                     lpos.y / T + ldir.y * 0.7);
-                    let to = vec3(lpos.x / T + ldir.x * ext, 1.05,
+                    let to = vec3(lpos.x / T + ldir.x * ext, y,
                                   lpos.y / T + ldir.y * ext);
-                    beam_cubes(&mut bt, from, to, 0.20, TX_ACCENT_TEAL, glow);
-                    beam_cubes(&mut bt, from, to, 0.10, TX_WALL_WHITE,
-                               Color::new(2.0, 2.0, 2.0, 1.0));
-                    for sgn in [-1.0f32, 1.0] { // garis kecepatan
-                        let off = vec3(-ldir.y * sgn * 0.30, 0.16 * sgn,
-                                       ldir.x * sgn * 0.30);
-                        beam_cubes(&mut bt, from + off,
-                                   to + off - vec3(ldir.x * 1.2, 0.0,
-                                                   ldir.y * 1.2),
-                                   0.05, TX_WALL_WHITE,
-                                   Color::new(1.7, 1.9, 2.1, 0.9));
+                    let thick = 0.16 + g.guard.swing_step as f32 * 0.02;
+                    if st.shape == 5 && !g.guard.spear_dash {
+                        // Putaran Lontar: cincin = radius hitbox
+                        ring_cubes(&mut bt, lpos, 1.0,
+                                   st.reach / T, 0.16,
+                                   TX_ACCENT_TEAL, glow);
+                        ring_cubes(&mut bt, lpos, 0.45,
+                                   st.reach / T * 0.80, 0.10,
+                                   TX_WALL_WHITE,
+                                   Color::new(1.9, 1.9, 1.9, 1.0));
+                    } else {
+                        beam_cubes(&mut bt, from, to, thick,
+                                   TX_ACCENT_TEAL, glow);
+                        beam_cubes(&mut bt, from, to, thick * 0.5,
+                                   TX_WALL_WHITE,
+                                   Color::new(2.0, 2.0, 2.0, 1.0));
+                        if g.guard.spear_dash {
+                            // garis tepi kapsul badan Terjang
+                            // (radius hitbox, sepanjang jalur
+                            // yang sudah dilalui + ke depan)
+                            let bh = SPEAR_DASH_RADIUS / T;
+                            // belakang = jarak yang sudah dilalui
+                            // (~148 unit penuh) + radius kapsul
+                            let back = ((1.0 - g.guard.dash_t
+                                / DASH_TIME).clamp(0.0, 1.0) * 148.0
+                                + SPEAR_DASH_RADIUS) / T;
+                            for sgn in [-1.0f32, 1.0] {
+                                let off = vec3(-ldir.y * sgn * bh,
+                                               0.02,
+                                               ldir.x * sgn * bh);
+                                beam_cubes(&mut bt,
+                                    vec3(lpos.x / T - ldir.x * back,
+                                         0.30,
+                                         lpos.y / T - ldir.y * back)
+                                        + off,
+                                    // ujung depan kapsul badan =
+                                    // posisi + radius (bukan ujung tip)
+                                    vec3(lpos.x / T + ldir.x * bh,
+                                         0.30,
+                                         lpos.y / T + ldir.y * bh)
+                                        + off, 0.05, TX_WALL_WHITE,
+                                    Color::new(glow.r, glow.g,
+                                               glow.b, 0.55));
+                            }
+                        }
+                        // garis tepi selebar hitbox langkah ini
+                        let half = if g.guard.spear_dash {
+                            SPEAR_DASH_TIP_RADIUS
+                        } else { st.sweep } / T;
+                        for sgn in [-1.0f32, 1.0] {
+                            let off = vec3(-ldir.y * sgn * half,
+                                           0.10 * sgn,
+                                           ldir.x * sgn * half);
+                            beam_cubes(&mut bt, from + off,
+                                       to + off, 0.05,
+                                       TX_WALL_WHITE,
+                                       Color::new(glow.r, glow.g,
+                                                  glow.b, 0.85));
+                        }
+                    }
+                    match st.shape {
+                        3 if !g.guard.spear_dash => {
+                            // Angin Timur: garis kembar sejajar
+                            for sgn in [-1.0f32, 1.0] {
+                                let off = vec3(-ldir.y * sgn * 0.55,
+                                               0.22 * sgn,
+                                               ldir.x * sgn * 0.55);
+                                beam_cubes(&mut bt, from + off,
+                                           to + off, 0.09,
+                                           TX_ACCENT_TEAL, glow);
+                            }
+                        }
+                        4 if !g.guard.spear_dash => {
+                            // Silang Bambu: garis kedua membentuk X
+                            let side = vec3(-ldir.y, 0.0, ldir.x);
+                            beam_cubes(&mut bt,
+                                from - side * 1.1
+                                    + vec3(0.0, 0.55, 0.0),
+                                to + side * 0.4
+                                    - vec3(0.0, 0.55, 0.0),
+                                0.12, TX_WALL_WHITE, glow);
+                            beam_cubes(&mut bt,
+                                from + side * 1.1
+                                    - vec3(0.0, 0.55, 0.0),
+                                to - side * 0.4
+                                    + vec3(0.0, 0.55, 0.0),
+                                0.12, TX_WALL_WHITE, glow);
+                        }
+                        6 if !g.guard.spear_dash => {
+                            // Jatuh Langit: balok vertikal di ujung
+                            beam_cubes(&mut bt,
+                                vec3(to.x, 2.5, to.z),
+                                vec3(to.x, 0.2, to.z),
+                                0.15, TX_WALL_WHITE, glow);
+                            ring_cubes(&mut bt,
+                                lpos + ldir * ext * T, 0.22,
+                                0.85, 0.10, TX_ACCENT_TEAL, glow);
+                        }
+                        7 if !g.guard.spear_dash => {
+                            // Arus Danau: busur gelombang tanah
+                            // setengah sudut = atan(lebar/reach)
+                            // supaya ujung busur = tepi hitbox
+                            arc_cubes(&mut bt, lpos, 0.18,
+                                      st.reach / T - 0.08, base_ang,
+                                      0.26, 0.12, TX_ACCENT_TEAL,
+                                      glow, 20);
+                        }
+                        8 if !g.guard.spear_dash => {
+                            // Naga Petir: garis surai + kepala
+                            for sgn in [-1.0f32, 1.0] {
+                                let off = vec3(-ldir.y * sgn * 0.5,
+                                               0.28,
+                                               ldir.x * sgn * 0.5);
+                                beam_cubes(&mut bt, from + off,
+                                           to + off * 0.4, 0.10,
+                                           TX_ACCENT_MAROON, glow);
+                            }
+                            cube_at(&mut bt, to, 0.42,
+                                    TX_ACCENT_MAROON, glow);
+                            cube_at(&mut bt,
+                                    to + vec3(ldir.x * 0.3, 0.05,
+                                              ldir.y * 0.3),
+                                    0.26, TX_GOLDTRIM, WHITE);
+                        }
+                        _ => {}
                     }
                 }
             } else {
@@ -5085,6 +5262,37 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                 ring_cubes(&mut bt, lpos, 1.45, 0.72, 0.06,
                            TX_ACCENT_TEAL,
                            Color::new(1.3, 0.9, 1.9, 0.85));
+            }
+            if g.guard.rage_t > 0.0 {
+                // aura Rage: cincin api tanah + lidah api
+                // mengelilingi badan (preview tombak.png);
+                // redup saat senjata lain (manfaat hanya tombak)
+                let dim = if g.progress.weapon == 1 { 1.0 }
+                    else { 0.35 };
+                ring_cubes(&mut bt, lpos, 0.22, 0.95, 0.12,
+                           TX_ACCENT_MAROON,
+                           Color::new(2.1 * dim, 0.75 * dim, 0.35 * dim, 0.95));
+                ring_cubes(&mut bt, lpos, 0.85, 0.80, 0.08,
+                           TX_ACCENT_MAROON,
+                           Color::new(2.1 * dim, 1.15 * dim, 0.45 * dim, 0.9));
+                for i in 0..10 {
+                    let a = fr.time * 3.2
+                        + i as f32 * std::f32::consts::TAU / 10.0;
+                    let hgt = 0.45
+                        + ((fr.time * 7.0 + i as f32 * 1.7).sin()
+                           * 0.5 + 0.5) * 0.85;
+                    cube_at(&mut bt,
+                            vec3(lpos.x / T + a.cos() * 0.82, hgt,
+                                 lpos.y / T + a.sin() * 0.82),
+                            0.17, TX_ACCENT_MAROON,
+                            if i % 2 == 0 {
+                                Color::new(2.1 * dim, 0.65 * dim,
+                                           0.3 * dim, 1.0)
+                            } else {
+                                Color::new(2.1 * dim, 1.45 * dim,
+                                           0.5 * dim, 1.0)
+                            });
+                }
             }
         }
         if g.progress.state == State::Play && g.guard.guard_break_t > 0.0 {
@@ -5441,9 +5649,71 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
                                   jump: g.player.jump_z[f],
                                   ..Default::default() },
                      1.0, 1.0);
+        // pose tempur pemimpin sama luar ruangan: combo/Terjang/
+        // cast terbaca di interior, bukan idle
+        let (atk, skill) = if f == leader {
+            (if g.combat.slash > 0.0 {
+                (1.0 - g.combat.slash / g.combat.slash_dur)
+                    .clamp(0.0, 1.0)
+            } else { -1.0 },
+             if g.guard.skill_t > 0.0 && g.combat.slash <= 0.0 {
+                (1.0 - g.guard.skill_t / 0.20).clamp(0.0, 1.0)
+            } else { -1.0 })
+        } else { (-1.0, -1.0) };
         weapon3d(&mut bt, g.player.hero_pos[f], dir, weapon,
-                 -1.0, -1.0, false, 0.0, fr.time,
-                 g.player.jump_z[f], 0);
+                 atk, skill, false, 0.0, fr.time,
+                 g.player.jump_z[f],
+                 if f == leader { g.guard.swing_step } else { 0 });
+        if f == leader && g.guard.rage_t > 0.0 {
+            // aura Rage interior: cincin api sama luar ruangan
+            let lpos = g.player.hero_pos[f];
+            let dim = if g.progress.weapon == 1 { 1.0 } else { 0.35 };
+            ring_cubes(&mut bt, lpos, 0.22, 0.95, 0.12,
+                       TX_ACCENT_MAROON,
+                       Color::new(2.1 * dim, 0.75 * dim,
+                                  0.35 * dim, 0.95));
+            ring_cubes(&mut bt, lpos, 0.85, 0.80, 0.08,
+                       TX_ACCENT_MAROON,
+                       Color::new(2.1 * dim, 1.15 * dim,
+                                  0.45 * dim, 0.9));
+        }
+        if f == leader && g.combat.slash > 0.0
+            && g.progress.weapon == 1 && !g.guard.spear_dash {
+            // garis tusuk / cincin Putaran interior = reach
+            // hitbox langkah ini, warna tier (Rage merah)
+            let st = spear_step_data(g.guard.swing_step);
+            let lpos = g.player.hero_pos[f];
+            let glow = if g.guard.rage_t > 0.0 {
+                Color::new(2.1, 0.85, 0.45, 1.0)
+            } else {
+                Color::new(st.col.0 * 1.9, st.col.1 * 1.9,
+                           st.col.2 * 1.9, 1.0)
+            };
+            if st.shape == 5 {
+                ring_cubes(&mut bt, lpos, 1.0, st.reach / T, 0.16,
+                           TX_ACCENT_TEAL, glow);
+            } else {
+                beam_cubes(&mut bt,
+                           vec3(lpos.x / T + dir.x * 0.7, 1.05,
+                                lpos.y / T + dir.y * 0.7),
+                           vec3(lpos.x / T + dir.x * st.reach / T,
+                                1.05,
+                                lpos.y / T + dir.y * st.reach / T),
+                           0.16, TX_ACCENT_TEAL, glow);
+            }
+        }
+        if f == leader && g.guard.spear_dash {
+            // garis ujung Terjang interior sepanjang kapsul tip
+            let lpos = g.player.hero_pos[f];
+            let ext = (SPEAR_DASH_TIP + SPEAR_DASH_TIP_RADIUS) / T;
+            beam_cubes(&mut bt,
+                       vec3(lpos.x / T + dir.x * 0.7, 1.05,
+                            lpos.y / T + dir.y * 0.7),
+                       vec3(lpos.x / T + dir.x * ext, 1.05,
+                            lpos.y / T + dir.y * ext),
+                       0.16, TX_ACCENT_TEAL,
+                       Color::new(2.1, 0.85, 0.45, 1.0));
+        }
     }
     if !bt.v.is_empty() {
         let mesh = Mesh { vertices: std::mem::take(&mut bt.v),

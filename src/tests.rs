@@ -444,7 +444,7 @@ fn combo_pedang_tier_per_lima_level_dan_buff() {
     assert!((fear_duration(false, 10.0) - 0.88).abs() < 1e-6);
     assert!((fear_duration(true, 10.0) - 0.32).abs() < 1e-6);
     // skill senjata lain tidak berubah
-    assert_eq!(skill_cooldown(1), 7.0);
+    assert_eq!(skill_cooldown(1), 6.0);
     assert_eq!(skill_cooldown(2), 5.0);
     assert_eq!(skill_cooldown(3), 8.0);
 }
@@ -542,6 +542,150 @@ fn pedang_hitbox_sweep_layout_chip_dan_buffer() {
     for lvl in 1..=30 {
         assert!(combo_chip_label(lvl).len() <= 22, "Lv{lvl}");
     }
+}
+#[test]
+fn combo_tombak_tier_terjang_dan_rage() {
+    // batas unlock persis tiap 5 level, sama kerangka pedang
+    for (lo, hi, steps) in [(4, 5, 4u8), (9, 10, 5), (14, 15, 6),
+                             (19, 20, 7), (24, 25, 8), (29, 30, 9)] {
+        assert_eq!(SPEAR_COMBO[(steps - 1) as usize].unlock, hi);
+        assert_eq!(combo_step_for(steps - 1, SPEAR_COMBO_WINDOW, lo),
+                   steps - 2, "Lv{lo} belum unlock");
+        assert_eq!(combo_step_for(steps - 1, SPEAR_COMBO_WINDOW, hi),
+                   steps - 1, "Lv{hi} unlock");
+    }
+    assert_eq!(combo_step_for(2, 0.0, 30), 0, "jeda lama reset");
+    // basis 3/3/4 lebih sakit dari pedang 2/2/3, finisher 6 > 5;
+    // semua cooldown di dalam jendela combo tombak
+    assert_eq!([spear_step_data(0).dmg, spear_step_data(1).dmg,
+                spear_step_data(2).dmg], [3, 3, 4]);
+    assert_eq!(spear_step_data(8).dmg, 6);
+    for step in 0..9 {
+        assert!(spear_step_data(step).cd < SPEAR_COMBO_WINDOW,
+                "langkah {step} cd di luar jendela");
+        assert!(spear_step_data(step).dmg > combo_damage(step),
+                "langkah {step} harus lebih sakit dari pedang");
+    }
+    // bentuk animasi beda tiap langkah
+    let mut shapes: Vec<u8> =
+        SPEAR_COMBO.iter().map(|c| c.shape).collect();
+    shapes.sort_unstable(); shapes.dedup();
+    assert_eq!(shapes.len(), 9);
+    // DPS combo saja pedang di atas (rotasi Rage+Terjang
+    // tombak ofensif mengejar; skill pedang defensif)
+    let dps = |table: &[ComboStep; 9], steps: u8| {
+        let dmg: i32 = table[..steps as usize].iter()
+            .map(|c| c.dmg).sum();
+        let cd: f32 = table[..steps as usize].iter()
+            .map(|c| c.cd).sum();
+        dmg as f32 / cd
+    };
+    assert!(dps(&SPEAR_COMBO, 3) < dps(&COMBO, 3));
+    assert!(dps(&SPEAR_COMBO, 9) < dps(&COMBO, 9));
+    assert!(dps(&SPEAR_COMBO, 3) > 5.0, "tombak tidak lelet");
+    // pacing: monster normal setara tier mati 2-4 hit tombak
+    for lvl in [1, 5, 10, 15, 20, 25, 30] {
+        let hp = monster_hp(MON_SLIME, lvl.min(15), false);
+        let (mut left, mut hits) = (hp, 0i32);
+        while left > 0 {
+            left -= spear_step_data((hits as u8) % combo_steps(lvl)).dmg
+                + level_damage_bonus(lvl);
+            hits += 1;
+        }
+        assert!((2..=4).contains(&hits),
+                "Lv{lvl} HP{hp} mati {hits} hit tombak");
+    }
+    // hitbox per langkah: lebar tabel, putaran AoE, batas persis
+    let (from, dir) = (vec2(0.0, 0.0), vec2(1.0, 0.0));
+    assert!(spear_hits(0, from, dir, vec2(150.0, 0.0)),
+            "ujung reach persis kena");
+    assert!(!spear_hits(0, from, dir, vec2(150.01, 0.0)));
+    assert!(spear_hits(0, from, dir, vec2(100.0, 25.99)));
+    assert!(!spear_hits(0, from, dir, vec2(100.0, 26.0)),
+            "lebar persis miss");
+    assert!(spear_hits(4, from, dir, vec2(100.0, 37.0)),
+            "Silang Bambu lebih lebar");
+    assert!(!spear_hits(0, from, dir, vec2(100.0, 37.0)));
+    assert!(spear_hits(5, from, dir, vec2(-120.0, 0.0)),
+            "Putaran Lontar kena belakang");
+    assert!(!spear_hits(5, from, dir, vec2(-132.0, 0.0)),
+            "radius putaran persis miss");
+    assert!(spear_hits(8, from, dir, vec2(190.0, 0.0)));
+    assert!(spear_hits(0, from, dir, vec2(-29.99, 0.0)),
+            "menempel selalu kena");
+    assert!(!spear_hits(0, from, dir, vec2(-30.0, 0.0)));
+    // Terjang: cd 6 persis spek, kapsul jalur + ujung tombak
+    assert_eq!(SPEAR_DASH_CD, 6.0);
+    assert_eq!(skill_cooldown(1), SPEAR_DASH_CD);
+    assert_eq!(SPEAR_DASH_DAMAGE, 5);
+    let (old, new) = (vec2(0.0, 0.0), vec2(120.0, 0.0));
+    assert!(spear_dash_hits(old, new, dir, vec2(60.0, 41.0)),
+            "kapsul badan");
+    assert!(!spear_dash_hits(old, new, dir, vec2(60.0, 43.0)),
+            "di luar kapsul badan+ujung");
+    assert!(spear_dash_hits(old, new, dir, vec2(190.0, 0.0)),
+            "ujung tombak di depan posisi akhir");
+    assert!(!spear_dash_hits(old, new, dir, vec2(235.0, 0.0)),
+            "di luar ujung tombak");
+    assert!(spear_dash_hits(old, new, dir, vec2(-40.0, 0.0)),
+            "kapsul awal dash");
+    assert!(!spear_dash_hits(old, new, dir, vec2(-45.0, 0.0)));
+    // batas persis kapsul: di limit kena, epsilon luar miss
+    assert!(spear_dash_hits(old, new, dir, vec2(60.0, 42.0)));
+    assert!(!spear_dash_hits(old, new, dir, vec2(60.0, 42.01)));
+    assert!(spear_dash_hits(old, new, dir, vec2(-42.0, 0.0)));
+    assert!(!spear_dash_hits(old, new, dir, vec2(-42.01, 0.0)));
+    assert!(spear_dash_hits(old, new, dir, vec2(234.0, 0.0)),
+            "ujung kapsul tip persis (120+84+30)");
+    assert!(!spear_dash_hits(old, new, dir, vec2(234.01, 0.0)));
+    // gerbang Terjang: dash_cd belum siap = tidak bisa rantai
+    assert!(spear_terjang_ready(1, 0.3, 0.0, 0.0, false, 0.0, 0.0,
+                                0.0, false, false));
+    assert!(!spear_terjang_ready(1, 0.3, 0.0, 0.5, false, 0.0, 0.0,
+                                 0.0, false, false),
+            "rantai dash ditolak");
+    assert!(!spear_terjang_ready(0, 0.3, 0.0, 0.0, false, 0.0, 0.0,
+                                 0.0, false, false));
+    assert!(!spear_terjang_ready(1, 0.3, 0.0, 0.0, false, 0.0, 0.0,
+                                 0.0, true, false), "perahu menolak");
+    assert!(!spear_terjang_ready(1, 0.3, 0.0, 0.0, false, 0.0, 0.0,
+                                 0.0, false, true), "udara menolak");
+    // i-frame Terjang = dash biasa: 0,18 pertama kebal,
+    // 0,04 terakhir rentan (batas persis)
+    assert!(dash_invulnerable(DASH_TIME));
+    assert!(dash_invulnerable(DASH_TIME - DASH_IFRAMES + 0.001));
+    assert!(!dash_invulnerable(DASH_TIME - DASH_IFRAMES));
+    assert!(!dash_invulnerable(0.01));
+    // Rage: 10 dtk / cd 25 persis spek, +1 dmg, cd x0,85
+    assert_eq!(RAGE_TIME, 10.0);
+    assert_eq!(RAGE_CD, 25.0);
+    assert_eq!(rage_damage_bonus(10.0), 1);
+    assert_eq!(rage_damage_bonus(0.01), 1);
+    assert_eq!(rage_damage_bonus(0.0), 0);
+    assert!((rage_cooldown(0.52, 5.0) - 0.442).abs() < 1e-6);
+    assert_eq!(rage_cooldown(0.52, 0.0), 0.52);
+    assert_eq!(RAGE_MOVE_FACTOR, 1.12);
+    // gerbang cast Rage: hanya tombak, sama aturan buff pedang
+    assert!(buff_cast_ready(1, 1, 0.3, 0.0, false, 0.0, 0.0, 0.0,
+                            false));
+    assert!(!buff_cast_ready(0, 1, 0.3, 0.0, false, 0.0, 0.0, 0.0,
+                             false), "pedang tidak bisa Rage");
+    assert!(!buff_cast_ready(1, 1, 0.3, 5.0, false, 0.0, 0.0, 0.0,
+                             false), "cooldown menolak");
+    assert!(!buff_cast_ready(1, 1, 0.3, 0.0, true, 0.0, 0.0, 0.0,
+                             false), "block menolak");
+    assert!(!buff_cast_ready(1, 1, 0.3, 0.0, false, 0.0, 0.1, 0.0,
+                             false), "dash menolak");
+    assert!(!buff_cast_ready(1, 1, 0.3, 0.0, false, 0.0, 0.0, 0.0,
+                             true), "perahu menolak");
+    // label chip tombak ringkas semua level + nama unlock benar
+    for lvl in 1..=30 {
+        assert!(weapon_combo_chip_label(1, lvl).len() <= 22,
+                "Lv{lvl}");
+    }
+    assert!(weapon_combo_chip_label(1, 4).contains("Lv5"));
+    assert!(weapon_combo_chip_label(1, 30).contains("Petir"));
+    assert!(weapon_combo_chip_label(0, 30).contains("Fajar"));
 }
 #[test]
 fn cue_parry_berbunyi_tetap_sebelum_mendarat() {
@@ -1279,9 +1423,11 @@ fn kurva_hurt() {
 }
 #[test]
 fn hierarki_senjata_tombak_panah_sihir_petir() {
-    // hierarki spek user: Pedang = Tombak > Panah > Sihir (+slow)
-    assert_eq!(combo_damage(2), SPEAR_DAMAGE, "finisher pedang setara tombak");
-    assert!(SPEAR_DAMAGE > bow_damage(BOW_DRAW_FULL));
+    // hierarki spek user: tombak lebih sakit per tusukan dari
+    // pedang, lalu Panah > Sihir (+slow)
+    assert!(spear_step_data(0).dmg > combo_damage(0));
+    assert!(spear_step_data(2).dmg > combo_damage(2));
+    assert!(spear_step_data(0).dmg > bow_damage(BOW_DRAW_FULL));
     assert!(bow_damage(BOW_DRAW_FULL) > MAGE_DAMAGE);
     // pacing rpg: slime HP 3-8 mati 2-4 hit combo pedang
     for hp in 3..=8 {
@@ -1291,13 +1437,15 @@ fn hierarki_senjata_tombak_panah_sihir_petir() {
     }
     // tombak: garis tusuk jauh sempit, bukan busur ayunan
     let (from, dir) = (vec2(0.0, 0.0), vec2(1.0, 0.0));
-    assert!(spear_thrust_hits(from, dir, vec2(140.0, 0.0)), "kena di ujung reach");
-    assert!(spear_thrust_hits(from, dir, vec2(100.0, 20.0)), "kena dekat garis");
-    assert!(!spear_thrust_hits(from, dir, vec2(100.0, 60.0)), "di samping garis: miss");
-    assert!(!spear_thrust_hits(from, dir, vec2(170.0, 0.0)), "di luar reach: miss");
-    assert!(!spear_thrust_hits(from, dir, vec2(-80.0, 0.0)), "di belakang: miss");
-    assert!(SPEAR_REACH > combo_reach(2) * 1.8, "tombak jauh di atas pedang");
-    assert!(SPEAR_COOLDOWN > combo_cooldown(2), "tombak lebih lambat dari finisher");
+    assert!(spear_hits(0, from, dir, vec2(140.0, 0.0)), "kena di ujung reach");
+    assert!(spear_hits(0, from, dir, vec2(100.0, 20.0)), "kena dekat garis");
+    assert!(!spear_hits(0, from, dir, vec2(100.0, 60.0)), "di samping garis: miss");
+    assert!(!spear_hits(0, from, dir, vec2(170.0, 0.0)), "di luar reach: miss");
+    assert!(!spear_hits(0, from, dir, vec2(-80.0, 0.0)), "di belakang: miss");
+    assert!(spear_step_data(0).reach > combo_reach(2) * 1.8,
+            "tombak jauh di atas pedang");
+    assert!(spear_step_data(0).cd > combo_cooldown(2),
+            "tombak lebih lambat dari finisher pedang");
     // panah: tap lemah, tarikan penuh damage + kecepatan naik
     assert_eq!(bow_damage(0.0), 1);
     assert_eq!(bow_damage(0.34), 1);
@@ -3768,12 +3916,13 @@ fn lompat_busur_darat_dan_aturan() {
     assert!((0.75..1.0).contains(&peak), "puncak lompat {peak} m");
     assert!((0.6..0.9).contains(&air), "waktu udara {air} dtk");
     assert_eq!(z, 0.0);
-    assert!(jump_can(true, false, false, false, false));
-    assert!(!jump_can(false, false, false, false, false));
-    assert!(!jump_can(true, true, false, false, false)); // block
-    assert!(!jump_can(true, false, true, false, false)); // guard break
-    assert!(!jump_can(true, false, false, true, false)); // perahu
-    assert!(!jump_can(true, false, false, false, true)); // dialog
+    assert!(jump_can(true, false, false, false, false, false));
+    assert!(!jump_can(false, false, false, false, false, false));
+    assert!(!jump_can(true, true, false, false, false, false)); // block
+    assert!(!jump_can(true, false, true, false, false, false)); // guard break
+    assert!(!jump_can(true, false, false, true, false, false)); // perahu
+    assert!(!jump_can(true, false, false, false, true, false)); // dialog
+    assert!(!jump_can(true, false, false, false, false, true)); // dash
 }
 #[test]
 fn npc_tempur_fsm_peringatan_telegraph_kabur() {

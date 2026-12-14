@@ -1,7 +1,7 @@
 // Konten grinding: senjata, dialog warga, ekonomi warung, quest.
 pub(crate) const WEAPONS: [(&str, &str); 4] = [
     ("Pedang", "combo tumbuh per 5 Lv; Tameng + Anti-Sihir"),
-    ("Tombak", "tusukan jauh damage 3, lambat"),
+    ("Tombak", "combo tusuk 3-6 dmg; Terjang + Rage"),
     ("Panah", "tahan-tarik: tap 1, penuh 2"),
     ("Sihir", "orb 1 + slow, skill petir AoE"),
 ];
