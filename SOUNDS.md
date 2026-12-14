@@ -133,23 +133,25 @@ Kredit tidak wajib, dicantumkan sukarela.
 
 ## Teknis
 
-131 suara; 39 rekaman asli OGG total 829.414 byte ter-embed
+136 suara; 39 rekaman asli OGG total 829.414 byte ter-embed
 (base64 di `src/sfx_data.rs`, ~1,2 MB teks source),
 APK 823.955 -> 1.516.179 byte. Bus master/musik/efek/suara
 + ducking + slider kuadrat utuh (skill audio-design:
 headroom puncak -1 dB, ducking terpisah dari slider).
 Suara warga + lapisan non-siang + tema selain judul + suara
-monster + hewan + stem + varian pitch/echo + lapisan hujan (85 suara)
+monster + hewan + stem + varian pitch/echo/elemen mage + lapisan hujan (90 suara)
 dimuat tertunda sesudah frame pertama (1/frame);
 indeks tak dikenal senyap pendek. Loop ambient crossfade
 lipat; tema 4-bar 12 kHz (isi <5,5 kHz) loop mulus dites,
 puncak tema -6 dBFS sebelum volume tema 0,38-0,60, stem
 puncak -7,5 dBFS supaya tumpukan tema+stem < -1 dB, SFX
-puncak <=-1 dB dites semua 131 suara. Total WAV sintesis
+puncak <=-1 dB dites semua 136 suara. Total WAV sintesis
 terukur host 14,54 MB, esensial startup tetap 46 suara
 (4,88 MB; generasi host berisik 291-477 ms antar run).
 Variasi anti-repetisi: volume acak 0,88-1,0x + take pitch
-pra-generate; pan dibakar di suara warga, redaman jarak
+pra-generate; elemen mage beda pitch/volume dari orb/thunder/
+splash/cast yang sama (varian pitch elemen 131-135 (135 cast Nova +12% di atas Heal dasar), tertunda,
+belum siap = suara dasar); pan dibakar di suara warga, redaman jarak
 untuk suara dunia/hewan/monster.
 
 Lapisan hujan (2026-12-13): sintesis orisinal di kode

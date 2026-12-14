@@ -121,7 +121,16 @@ pub(crate) const ECHO_BASES: [usize; 3] =
 // bukan rekaman): indeks sesudah echo supaya indeks lama
 // tidak bergeser; loop diatur main.rs seperti ambient
 pub(crate) const SND_AMB_RAIN: usize = 130;
-pub(crate) const SND_COUNT: usize = 131;
+// varian pitch elemen mage dari suara yang SUDAH ada (orb +
+// thunder digeser -6%/+6%, pola PITCH_BASES): 131 orb rendah,
+// 132 orb tinggi, 133 thunder rendah, 134 thunder tinggi,
+// 135 cast tinggi +12% khusus Nova Cahaya (Heal tetap cast
+// dasar: pitch beda jelas, bukan cuma volume). Indeks lama
+// tidak bergeser; digenerasi tertunda seperti varian pitch
+// lain, belum siap = suara dasar (pitch_fallback).
+pub(crate) const SND_ELEM_PITCH: usize = 131; // 2 suara x 2 + nova
+pub(crate) const SND_CAST_NOVA: usize = SND_ELEM_PITCH + 4;
+pub(crate) const SND_COUNT: usize = 136;
 pub(crate) const AMB_LAYERS: usize = 9; // SND_AMB_DAY..=SND_AMB_FALLS
 pub(crate) const SAMPLE_RATE: u32 = 44100;
 pub(crate) const AMBIENT_RATE: u32 = 22050;
@@ -554,6 +563,62 @@ pub(crate) fn pitch_variant_index(base: usize, pick: usize)
     if pick == 0 { return None; }
     PITCH_BASES.iter().position(|&b| b == base)
         .map(|k| SND_PITCH_VAR + k * 2 + (pick - 1))
+}
+// suara dasar varian pitch elemen (fallback saat varian belum
+// tergenerasi tertunda): orb/thunder aslinya, bukan senyap
+pub(crate) fn pitch_fallback(i: usize) -> Option<usize> {
+    if i == SND_CAST_NOVA { Some(SND_CAST) }
+    else if (SND_ELEM_PITCH..SND_ELEM_PITCH + 4).contains(&i) {
+        Some(if i < SND_ELEM_PITCH + 2 { SND_ORB }
+             else { SND_THUNDER })
+    } else { None }
+}
+// suara orb per elemen: (indeks, pengali volume) -- pitch +
+// volume beda tiap elemen dari suara orb yang sama, tanpa
+// suara baru. Api rendah, Air dasar lembut, Petir tinggi,
+// Tanah rendah paling keras, Cahaya tinggi paling lembut.
+pub(crate) fn element_orb_sound(element: u8) -> (usize, f32) {
+    match element.min(4) {
+        0 => (SND_ELEM_PITCH, 1.00),     // Api: orb -6%
+        1 => (SND_ORB, 0.90),            // Air: orb dasar
+        2 => (SND_ELEM_PITCH + 1, 0.95), // Petir: orb +6%
+        3 => (SND_ELEM_PITCH, 1.08),     // Tanah: orb -6% keras
+        _ => (SND_ELEM_PITCH + 1, 0.85), // Cahaya: orb +6% lembut
+    }
+}
+// suara skill per elemen: (indeks, volume) dari suara lama --
+// thunder rendah Api/Tanah (volume beda), splash Air, thunder
+// tinggi Petir paling keras, cast Cahaya. Sumber beda untuk
+// Air/Cahaya DISENGAJA (identitas elemen: ombak = percik air,
+// nova = shimmer, bukan thunder digeser pitch); Api/Tanah/
+// Petir satu sumber thunder pitch -6%/+6%. Lapisan generik
+// SND_SKILL tidak lagi ditumpuk di atas suara elemen mage
+// (generic_skill_layer) supaya identitas itu tidak tertutup.
+// lapisan denting generik SND_SKILL untuk cast/langkah combo
+// tingkat tinggi: senjata fisik saja. Mage sudah punya suara
+// elemen sendiri (orb/skill per elemen) -- menumpuk generik di
+// atasnya membuat semua elemen terdengar sama.
+pub(crate) fn generic_skill_layer(weapon: usize) -> bool {
+    weapon != 3
+}
+pub(crate) fn element_skill_sound(element: u8) -> (usize, f32) {
+    match element.min(4) {
+        0 => (SND_ELEM_PITCH + 2, 0.70), // Meteor: thunder -6%
+        1 => (SND_SPLASH, 0.75),         // Ombak: percik air
+        2 => (SND_ELEM_PITCH + 3, 1.00), // Petir: thunder +6%
+        3 => (SND_ELEM_PITCH + 2, 0.55), // Gempa: thunder -6% pelan
+        _ => (SND_CAST_NOVA, 0.80),      // Nova: cast +12%
+    }
+}
+// Heal mage: cast dasar (pitch di bawah Nova +12% di atas,
+// supaya dua cast Cahaya/Heal terbaca beda tanpa melihat HUD)
+pub(crate) fn mage_heal_sound() -> (usize, f32) {
+    (SND_CAST, 0.90)
+}
+// stamina guard Tanah masuk: denting guard pelan (identitas
+// stamina/block), bukan senyap dan bukan suara hit orb lagi
+pub(crate) fn tanah_stamina_sound() -> (usize, f32) {
+    (SND_BLOCK, 0.65)
 }
 // varian echo hanya di ruang bergema: interior (termasuk aula
 // masjid TK_LANDMARK) atau biome puncak/gunung terbuka
@@ -1381,6 +1446,19 @@ pub(crate) fn sfx_bytes(i: usize) -> Vec<u8> {
             let (b, peak, rev) = sfx_samples(PITCH_BASES[k / 2]);
             let f = if k % 2 == 0 { 0.94 } else { 1.06 };
             master(pitch_shift(&b, f), peak, rev)
+        } else if (SND_ELEM_PITCH..SND_COUNT).contains(&i) {
+            // varian pitch elemen: orb/thunder lama digeser
+            // -6%/+6%, cast Nova +12% (di atas Heal dasar)
+            let k = i - SND_ELEM_PITCH;
+            let (base, f) = match k {
+                0 => (SND_ORB, 0.94),
+                1 => (SND_ORB, 1.06),
+                2 => (SND_THUNDER, 0.94),
+                3 => (SND_THUNDER, 1.06),
+                _ => (SND_CAST, 1.12),
+            };
+            let (b, peak, rev) = sfx_samples(base);
+            master(pitch_shift(&b, f), peak, rev)
         } else if (SND_ECHO..SND_ECHO + ECHO_BASES.len())
             .contains(&i) {
             let (b, peak, _) = sfx_samples(ECHO_BASES[i - SND_ECHO]);
@@ -1475,6 +1553,10 @@ pub(crate) fn play_sfx(sounds: &[Option<Sound>], i: usize, vol: f32) {
             Some(v) if sounds.get(v).map_or(false, |s| s.is_some()) => v,
             _ => i,
         }
+    } else { i };
+    // varian pitch elemen belum tergenerasi: suara dasarnya
+    let i = if sounds.get(i).map_or(true, |s| s.is_none()) {
+        pitch_fallback(i).unwrap_or(i)
     } else { i };
     if let Some(Some(snd)) = sounds.get(i) {
         // variasi volume kecil anti repetisi (audio-design)

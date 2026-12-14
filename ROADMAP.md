@@ -3,9 +3,102 @@
 Game pixel 2D RPG (JRPG) berbahasa Rust + macroquad, untuk Android (landscape).
 Tema: grinding monster pixel open-world. Judul: **Muse N One** (Muse, bukan Miss).
 
-## Keadaan sekarang (2026-12-13, fokus panah spek user)
-Combo panah tumbuh tiap 5 level + Api + Rage (pedang/tombak
-selesai sebelumnya; sihir belum):
+## Keadaan sekarang (2026-12-13, fokus mage spek user)
+Mage 5 elemen + combo orb + skill elemen + Heal (tanpa Rage;
+pedang/tombak/panah selesai sebelumnya). Belum build APK/cek
+HP tahap ini:
+- **5 elemen** (tombol Elemen/T siklus Api->Air->Petir->
+  Tanah->Cahaya, cooldown ganti 10 dtk, elemen + cooldown
+  ganti/heal/skill per elemen tersimpan di save (di-clamp
+  saat muat, save lama = Api + siap semua); ganti elemen/
+  heal/skill menahan orb 0,20 dtk): orb dasar damage 1 +
+  efek elemen. Api bara 1/3,6 dtk selama 4,8 dtk (terpisah
+  dari burn panah 1/0,8 selama 3,2; tahan = lantai satu
+  tick 3,6 dtk, tier maks netral 8,4 = 2 tick); Air slow ke
+  35% kecepatan 3,5 dtk + dorong jauh (NPC ter-root tidak
+  digeser, orb maupun Ombak); Petir slow 55% 1,2 dtk +
+  stagger + rantai 1 dmg ke musuh terdekat <=110 unit;
+  Tanah root 1 dtk + slow 45% 2 dtk + stamina guard +20
+  sekali/volley; slow tiap kekuatan (0,35/0,45/0,55) timer
+  kedaluwarsa sendiri-sendiri, yang terkuat berhenti tepat
+  waktunya lalu berikutnya mengambil alih; Cahaya
+  heal 1 HP per kena orb utama (cd internal 4 dtk) + fear
+  bersih. Warna/bentuk orb, tongkat, aura per elemen.
+- **Combo orb 9 langkah**: basis 3 (penutup +1), Lv5 Kembar
+  Elemen 2 orb, Lv10 Segitiga Mantra 3, Lv15 Hujan Mantra 3
+  + tembus 1, Lv20 Bintang Mantra tunggal +2 tembus semua +
+  burst AoE 64, Lv25 Gelombang Mantra 4 + tembus 1, Lv30
+  Mahkota Mantra 5 +1 tembus semua + burst 80. Orb samping
+  damage 1 saja; samping mengklaim volley_fx (utama tetap
+  kena, samping kedua/burst/rantai tidak dobel), jendela
+  combo 2,35 dtk, cooldown langkah 1,40-1,85, bonus utama
+  3/4 bonus level/upgrade. DPS target tunggal kasus terbaik
+  (utama+samping+lemah+bara) Lv1 1,333 < panah full-draw
+  1,505; Lv30 bonus maks 4,848 < 6,093 (dites). Burst/rantai
+  orb utama kena monster DAN NPC/bandit di visualnya,
+  termasuk rantai dari NPC ke monster.
+- **Skill elemen** (tombol Skill/R/U, AoE radius = hitbox
+  visual, dinding menghalangi): Meteor Api cd10 + burn,
+  Ombak Air cd9 dorong+slow, Petir cd8, Gempa Tanah cd11
+  root, Nova Cahaya cd12 heal+damage; Api/Petir menyambar
+  klaster terpadat, lain berpusat di pemain. Varian baru
+  tiap 5 level (tier Lv1/5/10/15/20/25/30): nama berubah
+  tiap tier, radius 96/104/112/120/128/136/144, damage
+  3/3/4/4/5/5/6 (+bonus), efek x1+0,125/tier (maks x1,75),
+  heal nova 2/2/3/3/4/4/5. Meteor mendarat tepat di anchor
+  target + pudar di tanah. Suara elemen tanpa lapisan
+  generik SND_SKILL (Air splash + Cahaya cast disengaja,
+  Api/Tanah/Petir thunder pitch -6%/+6%).
+- **Heal** (tombol Heal khusus mage di kolom kiri bawah
+  Karakter / tombol H): 30% HP maks (min 4), cooldown 45 dtk,
+  fear bersih; HP penuh ditolak tanpa membakar cooldown.
+  Pendamping tidak punya HP sendiri, tidak ikut ter-heal.
+- **Kelemahan monster**: tiap jenis lemah satu elemen (bonus
+  fraksional +0,25/kena lewat akumulator, +1 tiap 4 kena)
+  dan tahan satu elemen lain (damage -1 lantai 1,
+  durasi efek separuh), popup Lemah/Tahan. Ponggo lemah
+  Cahaya tahan Api; Golem lemah Air tahan Tanah.
+- Chip HUD combo+elemen+skill/Elemen/Heal cooldown (perahu/
+  mancing/udara = —, label Heal 30% (min 4)), cakram
+  cooldown 3 tombol, banner ganti elemen, Tas/F1/hint mage.
+  Banner antre prioritas level-up > quest/boss > biasa
+  (tidak saling menimpa hilang). Preview kipas orb sembunyi
+  di balik dialog/overlay/judul. Ganti senjata/karakter,
+  perahu, dialog, overlay, interior, fast travel, mati:
+  combo/buffer reset, elemen + cooldown tetap; partikel/
+  cincin FX dibersihkan di transisi interior/fast travel/
+  respawn/run baru, status NPC (burn/bara/slow/root)
+  dibersihkan saat masuk interior. Preview Codixel:
+  art-preview/mage.png
+- Review mage ronde 7 difix (12 item di atas): 106 tes
+  lulus (2 ignored), 0 warning, cargo test --release.
+  Belum build APK/cek HP.
+- Review mage ronde 9 difix (7 item): NPC kesal state 3 ikut
+  reset LOD jauh >95 tile; counter parry reset ganti senjata/
+  karakter; feedback NPC AoE satu banner ringkasan + satu
+  suara per cast (skill elemen + burst/rantai orb termasuk
+  total reputasi turun, banner langsung orb utama digabung);
+  cakram tombol sentuh Skill/Elemen/Heal gelap + "—" saat
+  cast ditolak perahu/mancing/udara (Heal juga HP penuh);
+  teks upgrade Sihir jujur (orb utama 3/4 bonus bisa +0,
+  skill +1); stamina Tanah popup gain aktual + suara guard,
+  Nova cast +12% vs Heal cast dasar (136 suara); bantuan
+  keyboard eksplisit R/U skill, T ganti elemen, H Heal +
+  hint desktop mage ada M peta. 108 tes lulus (2 ignored),
+  0 warning, cargo test --release. Belum build APK/cek HP.
+  (gen_mage.js; PNG lokal).
+- Review mage ronde 10 difix (6 item): counter parry reset
+  masuk+keluar bangunan; NPC kena kipas orb satu frame
+  (utama+samping+burst/rantai) satu banner ringkasan +
+  total reputasi, NPC sama dihitung sekali; banner level-up
+  mage jujur (orb utama gain aktual 3/4 bonus total bisa +0,
+  skill penuh, bonus tetap disebut tetap); popup stamina
+  Tanah floor gain aktual (<1 diam); cahaya_heal_cd ikut
+  save token ke-8 mage_cd (save lama 7 token = siap, clamp
+  0..4); chip Rage mage dilabeli "(senjata lain)". 109 tes
+  lulus (2 ignored), 0 warning, cargo test --release.
+  Belum build APK/cek HP.
+Combo panah tumbuh tiap 5 level + Api + Rage:
 - **Panah anti-spam**: jeda pemulihan 1,0 dtk sesudah lepas
   tali sebelum tarikan berikut (waktu tarik di luar jeda;
   tap 1 dmg, tarikan >=0,35 dtk 2 dmg, penuh 0,55 dtk).

@@ -33,10 +33,28 @@ pub(crate) struct Position(pub(crate) Vec2);
 pub(crate) struct Velocity(pub(crate) Vec2);
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Life(pub(crate) f32); // sisa umur, hitung mundur
-#[derive(Clone, Copy, Default)]
-pub(crate) struct Age(pub(crate) f32); // umur cincin, hitung naik
-#[derive(Clone, Copy, Default)]
-pub(crate) struct Tint(pub(crate) Color);
+#[derive(Clone, Copy)]
+pub(crate) struct Age { pub(crate) t: f32, // umur cincin, hitung naik
+    pub(crate) radius: f32 } // radius akhir cincin (hitbox AoE)
+impl Default for Age {
+    fn default() -> Age { Age { t: 0.0, radius: 123.0 } }
+}
+// warna partikel/cincin + penanda visual eksplisit: fx
+// FX_BOLT/FX_METEOR digambar vertikal di anchor (target skill),
+// FX_NONE partikel biasa. Tanpa penanda ini render menebak dari
+// vel/tint dan bolt/meteor jatuh jadi jejak tanah.
+#[derive(Clone, Copy)]
+pub(crate) struct Tint {
+    pub(crate) color: Color,
+    pub(crate) fx: u8,
+    pub(crate) anchor: Vec2,
+}
+impl Default for Tint {
+    fn default() -> Tint {
+        Tint { color: Color::new(0.0, 0.0, 0.0, 0.0),
+               fx: FX_NONE, anchor: Vec2::ZERO }
+    }
+}
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Health { pub(crate) hp: i32, pub(crate) max_hp: i32 }
 // FSM musuh + timernya: dibaca/ditulis bersama oleh sistem AI
@@ -66,13 +84,22 @@ pub(crate) struct Monster {
 pub(crate) struct Feedback {
     pub(crate) flash: f32, pub(crate) cue_done: bool,
     pub(crate) cue_mark_t: f32, pub(crate) warn_cd: f32,
-    pub(crate) slow_t: f32, // sisa slow sihir (refresh, tanpa stack)
-    pub(crate) burn_t: f32, // sisa burn panah api (refresh, tanpa stack)
+    pub(crate) slow: SlowSlots, // slow per kekuatan, timer kedaluwarsa sendiri-sendiri
+    pub(crate) root_t: f32, // sisa root Tanah (diam total)
+    pub(crate) root_immune_t: f32, // imun root (root+2 dtk sejak cast)
+    pub(crate) root_chain: u8, // root beruntun (diminishing)
+    pub(crate) root_chain_t: f32, // jendela chain root 6 dtk
+    pub(crate) burn_t: f32, // burn panah Api saja (tick BURN_TICK)
     pub(crate) burn_acc: f32, // akumulasi menuju tick burn berikut
-    pub(crate) volley_hit: u32, // volley kipas terakhir yang mengenai (anti shotgun)
+    pub(crate) ember_t: f32, // bara mage Api saja (tick MAGE_BURN_TICK)
+    pub(crate) ember_acc: f32, // akumulator bara, terpisah dari burn
+    pub(crate) weak_acc: f32, // akumulator kelemahan mage (+0,25/kena lemah)
+    pub(crate) volley_hit: u32, // volley kena langsung terakhir (anti shotgun)
+    pub(crate) volley_fx: u32, // volley burst/rantai terakhir (tidak memblokir orb utama tembus)
 }
 // power: 0 biasa, 1 tembakan skill, 2 counter hasil parry (jejak + hit-stop),
-// 3 ludah monster, 4 panah api (jejak api + burn), 5 panah combo tier
+// 3 ludah monster, 4 panah api (jejak api + burn), 5 panah combo
+// tier samping, 6 panah utama, 7 orb mage (elemen di element)
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Shot {
     pub(crate) dmg: i32, pub(crate) magic: bool,
@@ -82,7 +109,10 @@ pub(crate) struct Shot {
     pub(crate) hit: [u64; 32], // id target sudah kena (anti dobel; 32 menutup kerumunan segaris realistis)
     pub(crate) hit_n: u8,
     pub(crate) volley: u32, // id tembakan kipas (satu target sekali per volley)
-    pub(crate) tier: u8, // langkah combo+1 untuk warna jejak; 0 bukan panah combo
+    pub(crate) tier: u8, // langkah combo+1 untuk warna jejak; 0 bukan combo
+    pub(crate) element: u8, // orb mage: 0 bukan mage, 1..=5 elemen+1
+    pub(crate) burst: f32, // radius burst AoE orb utama mage; 0 tidak
+    pub(crate) main: bool, // orb/panah utama volley (efek khusus mage)
 }
 
 // Storage kolom satu tipe komponen: ids[i] pemilik data[i].
@@ -217,8 +247,11 @@ impl World {
         self.brute.insert(e, Brute(brute));
         self.monster.insert(e, Monster { kind, lvl, elite });
         self.feedback.insert(e, Feedback { flash: 0.0, cue_done: false,
-            cue_mark_t: 0.0, warn_cd: 0.0, slow_t: 0.0,
-            burn_t: 0.0, burn_acc: 0.0, volley_hit: 0 });
+            cue_mark_t: 0.0, warn_cd: 0.0, slow: SLOW_NONE,
+            root_t: 0.0, root_immune_t: 0.0,
+            root_chain: 0, root_chain_t: 0.0,
+            burn_t: 0.0, burn_acc: 0.0, ember_t: 0.0, ember_acc: 0.0,
+            weak_acc: 0.0, volley_hit: 0, volley_fx: 0 });
         e
     }
     pub(crate) fn spawn_proj(&mut self, pos: Vec2, vel: Vec2, dmg: i32,
@@ -228,7 +261,8 @@ impl World {
         self.vel.insert(e, Velocity(vel));
         self.life.insert(e, Life(life));
         self.shot.insert(e, Shot { dmg, magic, ally, power,
-            pierce: 0, burn: false, hit: [0; 32], hit_n: 0, volley: 0, tier: 0 });
+            pierce: 0, burn: false, hit: [0; 32], hit_n: 0, volley: 0,
+            tier: 0, element: 0, burst: 0.0, main: false });
         e
     }
     // proyektil panah combo/api: penetrasi + burn + power jejak
@@ -243,20 +277,52 @@ impl World {
         });
         e
     }
+    // orb mage combo: elemen + penetrasi + burst utama + volley
+    // anti-shotgun (pola spawn_arrow)
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn spawn_mage_orb(&mut self, pos: Vec2, vel: Vec2,
+                              dmg: i32, life: f32, pierce: i32,
+                              element: u8, burst: f32, main: bool,
+                              volley: u32, tier: u8) -> Entity {
+        let e = self.spawn_proj(pos, vel, dmg, true, life, false, 7);
+        self.shot.with_mut(e, |sh| {
+            sh.pierce = pierce;
+            sh.element = element_clamp(element) + 1;
+            sh.burst = burst; sh.main = main;
+            sh.volley = volley; sh.tier = tier;
+        });
+        e
+    }
     pub(crate) fn spawn_particle(&mut self, pos: Vec2, vel: Vec2, life: f32,
                                  color: Color) -> Entity {
+        self.spawn_particle_fx(pos, vel, life, color,
+                               FX_NONE, Vec2::ZERO)
+    }
+    // partikel berpenanda vertikal (bolt petir/meteor): anchor =
+    // titik tanah target, render mengangkatnya setinggi selisih
+    // map-y partikel ke anchor (fx_particle_xyz)
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn spawn_particle_fx(&mut self, pos: Vec2,
+            vel: Vec2, life: f32, color: Color, fx: u8,
+            anchor: Vec2) -> Entity {
         let e = self.spawn();
         self.pos.insert(e, Position(pos));
         self.vel.insert(e, Velocity(vel));
         self.life.insert(e, Life(life));
-        self.tint.insert(e, Tint(color));
+        self.tint.insert(e, Tint { color, fx, anchor });
         e
     }
     pub(crate) fn spawn_ring(&mut self, pos: Vec2, color: Color) -> Entity {
+        self.spawn_ring_radius(pos, color, 123.0)
+    }
+    // cincin AoE: radius akhir = radius hitbox persis
+    pub(crate) fn spawn_ring_radius(&mut self, pos: Vec2,
+            color: Color, radius: f32) -> Entity {
         let e = self.spawn();
         self.pos.insert(e, Position(pos));
-        self.age.insert(e, Age(0.0));
-        self.tint.insert(e, Tint(color));
+        self.age.insert(e, Age { t: 0.0, radius });
+        self.tint.insert(e, Tint { color, fx: FX_NONE,
+            anchor: Vec2::ZERO });
         e
     }
     // despawn: lepas semua komponen entitas dari semua storage
@@ -278,13 +344,21 @@ impl World {
     // posisi entitas (semua entitas dinamis punya Position)
     pub(crate) fn pos_of(&self, e: Entity) -> Vec2 { self.pos.get_or_default(e).0 }
     // bersihkan semua musuh / proyektil (kalah = arena dibersihkan);
-    // partikel/cincin yang sedang tampil dibiarkan habis sendiri
+    // partikel/cincin dibersihkan terpisah lewat clear_fx
     pub(crate) fn clear_slimes(&mut self) {
         let ids: Vec<Entity> = self.ai.ids().to_vec();
         for e in ids { self.despawn(e); }
     }
     pub(crate) fn clear_projs(&mut self) {
         let ids: Vec<Entity> = self.shot.ids().to_vec();
+        for e in ids { self.despawn(e); }
+    }
+    // bersihkan partikel + cincin efek (semua ber-Tint; monster/
+    // proyektil tidak punya Tint): transisi koordinat (masuk/
+    // keluar interior, fast travel, respawn, run baru) tidak
+    // boleh membawa FX dunia lama ke ruangan/tempat baru.
+    pub(crate) fn clear_fx(&mut self) {
+        let ids: Vec<Entity> = self.tint.ids().to_vec();
         for e in ids { self.despawn(e); }
     }
 }
@@ -297,7 +371,7 @@ pub(crate) fn particle_system(world: &mut World, dt: f32) {
     join3_mut(pos, vel, life, |e, p, v, l| {
         if tint.contains(e) {
             p.0 += v.0 * dt;
-            v.0.y += 260.0 * dt;
+            v.0.y += PARTICLE_GRAVITY * dt;
             l.0 -= dt;
         }
     });
@@ -306,11 +380,18 @@ pub(crate) fn particle_system(world: &mut World, dt: f32) {
     for e in dead { world.despawn(e); }
 }
 
-// sistem lifetime cincin efek: umur pakai waktu nyata (flash tetap
-// terbaca saat hit-stop), habis 0,38 dtk = despawn semua komponennya
+// dt cincin: overlay (dialog/peta/toko/dll) membekukan cincin
+// seperti partikel (fr.dt=0 di sana) -- cincin tidak boleh habis
+// diam-diam di balik panel. Di luar overlay waktu nyata, bukan
+// dt hit-stop, supaya flash tetap terbaca saat hit-stop.
+pub(crate) fn ring_dt(overlay: bool, raw_dt: f32) -> f32 {
+    if overlay { 0.0 } else { raw_dt }
+}
+// sistem lifetime cincin efek: habis 0,38 dtk = despawn semua
+// komponennya
 pub(crate) fn ring_system(world: &mut World, raw_dt: f32) {
-    for (_, a) in world.age.iter_mut() { a.0 += raw_dt; }
+    for (_, a) in world.age.iter_mut() { a.t += raw_dt; }
     let dead: Vec<Entity> = world.age.iter()
-        .filter(|(_, a)| a.0 >= 0.38).map(|(e, _)| e).collect();
+        .filter(|(_, a)| a.t >= 0.38).map(|(e, _)| e).collect();
     for e in dead { world.despawn(e); }
 }

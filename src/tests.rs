@@ -446,7 +446,6 @@ fn combo_pedang_tier_per_lima_level_dan_buff() {
     // skill senjata lain tidak berubah
     assert_eq!(skill_cooldown(1), 6.0);
     assert_eq!(skill_cooldown(2), BOW_FIRE_CD);
-    assert_eq!(skill_cooldown(3), 8.0);
 }
 #[test]
 fn pedang_hitbox_sweep_layout_chip_dan_buffer() {
@@ -762,12 +761,10 @@ fn panah_skill_auto_aim_lalu_lurus_tanpa_homing() {
         prev = pos;
     }
     // cooldown skill: pedang buff 25 dtk, Api panah buff 18 dtk
-    // (6 dtk aktif), Terjang 6, petir sihir 8
+    // (6 dtk aktif), Terjang 6; mage per elemen (mage_skill)
     assert_eq!(skill_cooldown(0), SWORD_SKILL_CD);
     assert_eq!(skill_cooldown(2), BOW_FIRE_CD);
-    for w in [1, 3] {
-        assert!(skill_cooldown(w) >= 5.0 && skill_cooldown(w) <= 8.0);
-    }
+    assert!(skill_cooldown(1) >= 5.0 && skill_cooldown(1) <= 8.0);
 }
 #[test]
 fn auto_aim_panah_dan_sihir_biasa() {
@@ -779,12 +776,13 @@ fn auto_aim_panah_dan_sihir_biasa() {
     let from = vec2(0.0, 10.0 * T); // pelataran spawn, garis bebas
     let facing = vec2(1.0, 0.0);
     // query join Position+Velocity: (pos, vel) per slime urut spawn
+    // tuple ketiga = faktor kecepatan efektif (1 = normal)
     let slimes = vec![
-        (vec2(360.0, 10.0 * T), vec2(0.0, 0.0), 0.0), // jauh, di kerucut
-        (vec2(160.0, 10.0 * T + 46.0), vec2(0.0, -100.0), 0.0), // terdekat,
+        (vec2(360.0, 10.0 * T), vec2(0.0, 0.0), 1.0), // jauh, di kerucut
+        (vec2(160.0, 10.0 * T + 46.0), vec2(0.0, -100.0), 1.0), // terdekat,
         // bergerak ke utara: lead ke utara
-        (vec2(-80.0, 10.0 * T), vec2(0.0, 0.0), 0.0), // dekat tapi di belakang
-        (vec2(700.0, 10.0 * T), vec2(0.0, 0.0), 0.0), // di luar jangkauan
+        (vec2(-80.0, 10.0 * T), vec2(0.0, 0.0), 1.0), // dekat tapi di belakang
+        (vec2(700.0, 10.0 * T), vec2(0.0, 0.0), 1.0), // di luar jangkauan
     ];
     let bow = auto_aim_direction(slimes.iter().copied(), from, facing, 540.0, 620.0, -0.5);
     let magic = auto_aim_direction(slimes.iter().copied(), from, facing, 380.0, 560.0, -0.5);
@@ -797,13 +795,27 @@ fn auto_aim_panah_dan_sihir_biasa() {
     assert!(bow.y < 0.30, "lead harus menggeser bidikan ke utara: {bow:?}");
     // musuh ter-slow: lead memakai kecepatan efektif (55%), bukan vel
     // mentah -- tanpa ini orb meleset dari musuh yang baru di-slow
-    let slowed = vec![(vec2(160.0, 10.0 * T + 46.0), vec2(0.0, -100.0), SLOW_TIME)];
+    let slowed = vec![(vec2(160.0, 10.0 * T + 46.0), vec2(0.0, -100.0),
+        aim_speed_factor([(2.5, 0.0), (0.0, 0.0), (0.0, 0.0)], 0.0))];
     let dir_slow = auto_aim_direction(slowed.iter().copied(), from, facing,
         380.0, 560.0, -0.5);
     // lead utara mengurangi y: ter-slow y-nya lebih besar (lebih dekat
     // arah dasar ke target) daripada lead penuh
     assert!(dir_slow.y > magic.y && dir_slow.y < 0.28,
         "lead ter-slow harus lebih kecil: {dir_slow:?} vs {magic:?}");
+    // faktor lead per efek: root 0, Air 0,35, Tanah 0,45,
+    // Petir 0,55; root = tanpa lead sama sekali
+    assert_eq!(aim_speed_factor([(2.0, 0.45), (0.0, 0.0), (0.0, 0.0)], 1.0), 0.0);
+    assert_eq!(aim_speed_factor([(3.5, 0.35), (0.0, 0.0), (0.0, 0.0)], 0.0), 0.35);
+    assert_eq!(aim_speed_factor([(2.0, 0.45), (0.0, 0.0), (0.0, 0.0)], 0.0), 0.45);
+    assert_eq!(aim_speed_factor([(1.2, 0.55), (0.0, 0.0), (0.0, 0.0)], 0.0), 0.55);
+    assert_eq!(aim_speed_factor(SLOW_NONE, 0.0), 1.0);
+    let rooted = vec![(vec2(160.0, 10.0 * T + 46.0),
+        vec2(0.0, -100.0), aim_speed_factor([(2.0, 0.45), (0.0, 0.0), (0.0, 0.0)], 1.0))];
+    let dir_root = auto_aim_direction(rooted.iter().copied(),
+        from, facing, 380.0, 560.0, -0.5);
+    assert!(dir_root.y > dir_slow.y,
+        "root tanpa lead: {dir_root:?} vs slow {dir_slow:?}");
     // sesudah dilepas kecepatan tetap: lintasan lurus, tanpa homing
     let vel = magic * 380.0;
     let mut pos = from;
@@ -817,7 +829,7 @@ fn auto_aim_panah_dan_sihir_biasa() {
         facing);
     assert_eq!(auto_aim_direction([].into_iter(), from, facing, 380.0, 560.0, -0.5), facing);
     // musuh tertutup rumah tidak dikunci (panah akan mati di dinding)
-    let blocked_slime = vec![(vec2(-250.0, -29.0 * T), vec2(0.0, 0.0), 0.0)];
+    let blocked_slime = vec![(vec2(-250.0, -29.0 * T), vec2(0.0, 0.0), 1.0)];
     assert_eq!(auto_aim_direction(blocked_slime.iter().copied(),
         vec2(-550.0, -29.0 * T), facing, 540.0, 620.0, -1.0), facing);
     // proyektil berhenti di rumah/pohon, melayang di atas air/pagar
@@ -1098,7 +1110,7 @@ fn layout_tombol_remake_tidak_tumpang_tindih_dan_kidal_cermin() {
     assert_eq!(btns[3], (66.0 * 2.0, 10.0 + 148.0 * 2.0)); // Karakter bawah HP
     assert_eq!(btn_r[3], 38.0);
     let (mbtns, _, mjoy, _) = button_layout(900.0, 2.0, 10.0, 1.0, true);
-    for i in 0..10 { if i != 3 { assert_eq!(mbtns[i].0, 900.0 * 2.0 - btns[i].0); } assert_eq!(mbtns[i].1, btns[i].1); }
+    for i in 0..11 { if i != 3 { assert_eq!(mbtns[i].0, 900.0 * 2.0 - btns[i].0); } assert_eq!(mbtns[i].1, btns[i].1); }
     assert_eq!(mjoy.x, 900.0 * 2.0 - joy.x);
     // semua aspek 4:3..20:9, kedua cermin: tombol di layar,
     // tidak saling tumpang tindih, tidak menyentuh joystick;
@@ -1120,7 +1132,7 @@ fn layout_tombol_remake_tidak_tumpang_tindih_dan_kidal_cermin() {
             for scale in [0.85f32, 1.0, 1.18] {
                 let (b, r, j, jr) =
                     button_layout(view_w, 1.0, 0.0, scale, mirror);
-                for i in 0..10 {
+                for i in 0..11 {
                     assert!(b[i].0 - r[i] >= SAFE_MARGIN - 1.0
                             && b[i].0 + r[i] <= view_w - SAFE_MARGIN + 1.0,
                             "tombol {i} keluar layar {view_w} s={scale}");
@@ -1132,7 +1144,7 @@ fn layout_tombol_remake_tidak_tumpang_tindih_dan_kidal_cermin() {
                               + (b[i].1 - j.y).powi(2)).sqrt();
                     assert!(dj >= r[i] + jr,
                             "tombol {i} menabrak joystick s={scale}");
-                    for k in i + 1..10 {
+                    for k in i + 1..11 {
                         let dd = ((b[i].0 - b[k].0).powi(2)
                                   + (b[i].1 - b[k].1).powi(2)).sqrt();
                         assert!(dd >= r[i] + r[k],
@@ -1174,6 +1186,20 @@ fn dash_iframe_cooldown_arah_dan_tabrakan_dunia() {
     assert!(!dash_ready(0.0, 0.1, false, 0.0));
     assert!(!dash_ready(0.0, 0.0, true, 0.0));
     assert!(!dash_ready(0.0, 0.0, false, 0.1));
+    // dash-cancel per senjata: pedang/tombak recovery dipotong
+    // ke DASH_TIME, panah/mage cooldown anti-spam utuh
+    assert_eq!(dash_cancel_cooldown(0, 1.45), DASH_TIME);
+    assert_eq!(dash_cancel_cooldown(1, 1.45), DASH_TIME);
+    assert_eq!(dash_cancel_cooldown(2, 1.45), 1.45);
+    assert_eq!(dash_cancel_cooldown(3, 1.45), 1.45);
+    // batas: di bawah/persis DASH_TIME tidak berubah semua senjata
+    for w in 0..4 {
+        assert_eq!(dash_cancel_cooldown(w, DASH_TIME - 0.01),
+                   DASH_TIME - 0.01);
+        assert_eq!(dash_cancel_cooldown(w, DASH_TIME), DASH_TIME);
+    }
+    assert_eq!(dash_cancel_cooldown(3, DASH_TIME + 0.01),
+               DASH_TIME + 0.01);
     // jarak dash berarti tapi tidak menembus gedung: berhenti di dinding
     pcg_init(DEFAULT_SEED);
     let start = vec2(-15.5 * T, -29.0 * T);
@@ -1455,13 +1481,11 @@ fn hierarki_senjata_tombak_panah_sihir_petir() {
     assert!(bow_speed(0.0) < bow_speed(0.3));
     assert!(bow_speed(0.3) < bow_speed(BOW_DRAW_FULL));
     assert_eq!(bow_speed(9.0), bow_speed(BOW_DRAW_FULL), "tarikan dibatasi penuh");
-    // slow sihir: refresh tanpa stack, habis sendiri, faktor melambat
-    assert_eq!(slow_refresh(0.0), SLOW_TIME);
-    assert_eq!(slow_refresh(1.0), SLOW_TIME, "refresh ke penuh, bukan ditambah");
-    assert_eq!(slow_refresh(SLOW_TIME + 1.0), SLOW_TIME + 1.0, "tidak memotong sisa lebih lama");
-    assert!(slow_step(SLOW_TIME, SLOW_TIME) <= 0.0);
-    assert_eq!(slow_factor(0.0), 1.0);
-    assert!(slow_factor(1.0) < 0.7, "slow harus terasa jelas");
+    // slow sihir: habis sendiri, faktor per sumber melambat
+    assert!(slow_step(2.5, 2.5) <= 0.0);
+    assert_eq!(slow_factor_pow(0.0, 0.35), 1.0);
+    assert!(slow_factor_pow(1.0, 0.0) < 0.7,
+            "slow lama 0,55 harus terasa jelas");
     // petir: radius 3 blok, target klaster terpadat dalam jangkauan
     assert_eq!(LIGHTNING_RADIUS, 3.0 * 32.0);
     let pos = [vec2(300.0, 0.0), vec2(340.0, 0.0), vec2(300.0, 50.0), vec2(120.0, 0.0)];
@@ -1745,21 +1769,55 @@ fn tarikan_panah_cancel_dan_eta_slow() {
     // tarikan baru tidak mulai sampai tekanan segar
     assert_eq!(bow_draw_step(0.0, true, false, false, false, 0.016),
         BowStep::Idle);
-    // ETA parry saat slow habis sebelum mendarat: bukan eta/0,55
-    assert!((slow_eta(0.2, 0.1) - 0.245).abs() < 0.001,
-        "slow habis di tengah: {}", slow_eta(0.2, 0.1));
-    assert!((slow_eta(0.11, 1.0) - 0.2).abs() < 0.001,
+    // ETA parry memakai faktor EFEKTIF: Petir/lama 0,55,
+    // Air 0,35, Tanah 0,45, root 0 + sisa root sebagai delay
+    // (timer slow ikut berjalan selama root). Batas tepat di
+    // bawah/di atas titik slow habis harus kontinu.
+    let eta = |e: f32, t: f32, pow: f32, root: f32|
+        slow_eta(e, [(t, pow), (0.0, 0.0), (0.0, 0.0)], root);
+    assert!((eta(0.2, 0.1, 0.0, 0.0) - 0.245).abs() < 0.001,
+        "slow 0,55 habis di tengah: {}", eta(0.2, 0.1, 0.0, 0.0));
+    assert!((eta(0.11, 1.0, 0.0, 0.0) - 0.2).abs() < 0.001,
         "slow menutup seluruh ETA");
-    assert_eq!(slow_eta(0.2, 0.0), 0.2);
-    assert!((slow_eta(0.055, 0.1) - 0.1).abs() < 0.001, "kontinu di batas");
-    // peringatan kontak memakai kecepatan efektif ter-slow
+    assert_eq!(eta(0.2, 0.0, 0.35, 0.0), 0.2);
+    assert!((eta(0.055, 0.1, 0.0, 0.0) - 0.1).abs() < 0.001,
+            "kontinu tepat di batas slow habis");
+    assert!((eta(0.054, 0.1, 0.0, 0.0) - 0.054 / 0.55).abs()
+            < 0.001, "tepat di bawah batas");
+    assert!((eta(0.056, 0.1, 0.0, 0.0) - 0.101).abs() < 0.001,
+            "tepat di atas batas");
+    // Air 0,35: ETA musuh 0,035 dalam slow 3,5 = 0,1 nyata
+    assert!((eta(0.035, 3.5, 0.35, 0.0) - 0.1).abs() < 0.001);
+    assert!((eta(0.2, 0.1, 0.35, 0.0) - 0.265).abs() < 0.001,
+            "Air habis di tengah: 0,1 + (0,2-0,035)");
+    // Tanah 0,45 + root 1: delay root penuh, sisa slow 1 dtk
+    assert!((eta(0.045, 2.0, 0.45, 1.0) - 1.1).abs() < 0.001,
+            "root 1 + 0,045/0,45");
+    assert!((eta(0.5, 2.0, 0.45, 1.0) - 2.05).abs() < 0.001,
+            "root+slow habis: 1 + 1 + (0,5-0,45)");
+    assert!((eta(0.45, 2.0, 0.45, 1.0) - 2.0).abs() < 0.001,
+            "kontinu di batas sisa slow Tanah");
+    // root lebih lama dari slow: sesudah root kecepatan penuh
+    assert!((eta(0.2, 0.5, 0.45, 1.0) - 1.2).abs() < 0.001);
+    assert!((eta(0.2, 0.0, 0.0, 0.7) - 0.9).abs() < 0.001,
+            "root saja = delay sisa root");
+    // peringatan kontak memakai kecepatan efektif ter-slow/root
     let vel = vec2(100.0, 0.0);
     let dir = vec2(1.0, 0.0);
+    let close = |t: f32, pow: f32, root: f32|
+        closing_speed(vel, [(t, pow), (0.0, 0.0), (0.0, 0.0)],
+                      root, Vec2::ZERO, dir);
+    assert_eq!(close(0.0, 0.35, 0.0), 100.0);
+    assert_eq!(close(3.5, 0.35, 0.0), 35.0, "Air 0,35");
+    assert_eq!(close(2.0, 0.45, 0.0), 45.0, "Tanah 0,45");
+    assert_eq!(close(2.0, 0.45, 1.0), 0.0, "root = diam");
     assert!(contact_cue_due(SlimeState::Chase, 70.0,
-        closing_speed(vel, 0.0, Vec2::ZERO, dir), 0.0));
+        close(0.0, 0.0, 0.0), 0.0));
     assert!(!contact_cue_due(SlimeState::Chase, 70.0,
-        closing_speed(vel, SLOW_TIME, Vec2::ZERO, dir), 0.0),
+        close(2.5, 0.0, 0.0), 0.0),
         "ter-slow: kontak belum sedekat itu, jangan bunyi dini");
+    assert!(!contact_cue_due(SlimeState::Chase, 70.0,
+        close(2.0, 0.45, 1.0), 0.0), "root: tidak mendekat");
 }
 
 #[test]
@@ -3148,14 +3206,14 @@ fn nice_to_have_volume_startup_audio_dan_overlay() {
     assert_eq!(sound_rate(SND_VOICE + 10), AMBIENT_RATE);
     assert_eq!(sound_rate(SND_PARRY), SAMPLE_RATE);
     assert_eq!(sound_rate(SND_THUNDER), SAMPLE_RATE);
-    // partisi tertunda/esensial: tepat 87 suara, tanpa duplikat,
+    // partisi tertunda/esensial: tanpa duplikat,
     // musik+siang+efek siap di startup, warga+lapisan lain nanti
     let deferred = sfx_deferred();
     let mut seen = deferred.clone();
     seen.sort_unstable();
     seen.dedup();
     assert_eq!(seen.len(), deferred.len(), "tanpa duplikat");
-    assert_eq!(deferred.len(), 85); // 56 lama + 8 hewan + stem + 16 pitch + 3 echo + hujan
+    assert_eq!(deferred.len(), 90); // 56 lama + 8 hewan + stem + 16 pitch + 3 echo + hujan + 5 pitch elemen/nova
     for i in [SND_MUS_TITLE, SND_LEVELUP, SND_JINGLE_WIN,
               SND_PONGGO_SHRIEK, SND_AMB_DAY, SND_BLIP, SND_SWING,
               SND_PARRY, SND_STEP_GRASS] {
@@ -3940,6 +3998,9 @@ fn npc_tempur_fsm_peringatan_telegraph_kabur() {
     assert_eq!((s, strike), (7, true)); // pukulan mendarat di jangkauan
     assert!(!npc_combat_step(6, 0.1, 0.2, 90.0, 6, 6).2); // meleset jauh
     assert_eq!(npc_combat_step(7, 0.1, 0.2, 50.0, 6, 6).0, 5);
+    // slow: timer berkurang tepat dt*ef sekali (bukan dua kali)
+    let (_, t, _) = npc_combat_step(6, 0.45, 0.1 * 0.35, 100.0, 6, 6);
+    assert!((t - 0.415).abs() < 1e-6, "timer tempur {t}");
     // anti-stuck progres: meluncur di dinding (jarak tetap,
     // badan bergerak) menyerah sesudah 8 dtk; merayap mendekat
     // 16 unit mereset timer; menjauh lalu kembali tidak menyerah
@@ -4025,7 +4086,10 @@ fn save_progres_roundtrip_korup_dan_versi_baru() {
     let d = SaveData {
         seed: 777, level: 14, xp: 321, hp: 9, kills: 456,
         koin: 890, bahan: 12, ikan: 3, inti: 5, weapon: 2,
-        weapon_up: [3, 1, 0, 2], leader: 1,
+        weapon_up: [3, 1, 0, 2], mage_element: 3,
+        mage_switch_cd: 4.0, mage_heal_cd: 20.0,
+        mage_skill_cd: [1.0, 2.0, 3.0, 4.0, 5.0],
+        cahaya_heal_cd: 2.5, leader: 1,
         pos: (1234.0, -567.0), outfit_sel: [2, 3],
         outfit_owned: [0b0111, 0b1011], tool_owned: 0b011,
         tool_equipped: 2, rep: vec![5, -3, 20, -20],
@@ -4845,22 +4909,80 @@ fn panah_combo_api_rage_spek_user() {
 }
 #[test]
 fn panah_burn_dan_penetrasi_garis() {
-    // burn: tick 1 dmg tiap 0,8 dtk selama 3,2 dtk = 4 dmg total
-    let (mut t, mut acc, mut total) = (burn_refresh(0.0), 0.0, 0);
+    // burn panah: tick 1 dmg tiap 0,8 dtk selama 3,2 = 4 total
+    let (mut t, mut acc) = burn_apply(0.0, 0.0, BURN_TIME);
+    let tick = BURN_TICK;
     assert_eq!(t, BURN_TIME);
-    assert_eq!(burn_refresh(9.0), 9.0, "refresh tidak memotong");
+    assert_eq!(burn_apply(9.0, 0.0, BURN_TIME).0, 9.0,
+               "refresh tidak memotong durasi lebih lama");
+    assert_eq!(burn_apply(2.0, 0.5, BURN_TIME), (BURN_TIME, 0.5),
+               "refresh sumber sama: akumulator dipertahankan");
+    let mut total = 0;
     for _ in 0..100 {
-        let (nt, na, dmg) = burn_step(t, acc, 0.05);
+        let (nt, na, dmg) = burn_step(t, acc, 0.05, tick);
         t = nt; acc = na; total += dmg;
         if t <= 0.0 { break; }
     }
-    assert_eq!(total, 4, "burn penuh 4 tick");
-    assert_eq!(burn_step(0.0, 0.0, 1.0).2, 0);
-    assert_eq!(burn_step(0.1, 0.75, 0.0), (0.1, 0.75, 0),
+    assert_eq!(total, 4, "burn panah penuh 4 tick");
+    assert_eq!(burn_step(0.0, 0.0, 1.0, BURN_TICK).2, 0);
+    assert_eq!(burn_step(0.1, 0.75, 0.0, BURN_TICK), (0.1, 0.75, 0),
                "pause dt=0 membekukan akumulator");
     // batas tick: tepat di bawah 0,8 belum, tepat 0,8 kena
-    assert_eq!(burn_step(3.2, 0.0, 0.79).2, 0);
-    assert_eq!(burn_step(3.2, 0.0, 0.80).2, 1);
+    assert_eq!(burn_step(3.2, 0.0, 0.79, BURN_TICK).2, 0);
+    assert_eq!(burn_step(3.2, 0.0, 0.80, BURN_TICK).2, 1);
+    // bara mage terpisah: 1/3,6 dtk selama 4,8 = 1 tick total,
+    // batas tepat di bawah/di atas 3,6
+    assert_eq!(burn_step(MAGE_BURN_TIME, 0.0, 3.59,
+                         MAGE_BURN_TICK).2, 0);
+    assert_eq!(burn_step(MAGE_BURN_TIME, 0.0, 3.60,
+                         MAGE_BURN_TICK).2, 1);
+    let (mut t, mut acc) = burn_apply(0.0, 0.0, MAGE_BURN_TIME);
+    let tick = MAGE_BURN_TICK;
+    let mut total = 0;
+    for _ in 0..200 {
+        let (nt, na, dmg) = burn_step(t, acc, 0.05, tick);
+        t = nt; acc = na; total += dmg;
+        if t <= 0.0 { break; }
+    }
+    assert_eq!(total, 1, "bara mage penuh 1 tick");
+    // sumber TERPISAH dua arah (round6): burn panah + bara mage
+    // jalan sendiri-sendiri, tidak saling memperpanjang/
+    // mempercepat. Simulasi pasangan (burn, ember) per frame.
+    let sim = |bow_first: bool| -> (i32, Vec<f32>) {
+        let (mut bt, mut ba) = (0.0f32, 0.0f32);
+        let (mut et, mut ea) = (0.0f32, 0.0f32);
+        if bow_first {
+            (bt, ba) = burn_apply(bt, ba, BURN_TIME);
+            (et, ea) = burn_apply(et, ea, MAGE_BURN_TIME);
+        } else {
+            (et, ea) = burn_apply(et, ea, MAGE_BURN_TIME);
+            (bt, ba) = burn_apply(bt, ba, BURN_TIME);
+        }
+        let (mut total, mut tick_at) = (0, Vec::new());
+        for step in 1..=200 {
+            let (nt, na, d) = burn_step(bt, ba, 0.05, BURN_TICK);
+            bt = nt; ba = na;
+            let (nt, na, d2) =
+                burn_step(et, ea, 0.05, MAGE_BURN_TICK);
+            et = nt; ea = na;
+            if d + d2 > 0 { tick_at.push(step as f32 * 0.05); }
+            total += d + d2;
+            if bt <= 0.0 && et <= 0.0 { break; }
+        }
+        (total, tick_at)
+    };
+    for bow_first in [true, false] {
+        let (total, tick_at) = sim(bow_first);
+        // 4 tick panah (0,8..3,2) + 1 tick bara (3,6) = 5;
+        // tanpa pisah: tick cepat memanjang ke 4,8 (6 tick)
+        // atau bara dipercepat ke interval 0,8
+        assert_eq!(total, 5, "bow_first={bow_first}");
+        assert_eq!(tick_at.len(), 5, "bow_first={bow_first}");
+        assert!((tick_at[4] - 3.6).abs() < 0.051,
+                "tick bara tetap 3,6: {tick_at:?}");
+        assert!(tick_at.iter().all(|&x| x <= 3.65),
+                "tidak ada tick sesudah bara: {tick_at:?}");
+    }
     // penetrasi garis: 3 musuh segaris semua kena terurut,
     // yang di samping garis tidak, di balik dinding tidak
     let from = vec2(0.0, 0.0);
@@ -4889,4 +5011,1147 @@ fn panah_penetrasi_sembilan_target_segaris() {
                                 centers.into_iter(), None);
     assert_eq!(hits.len(), 9);
     assert_eq!(hits[8].0, 8);
+}
+
+#[test]
+fn mage_elemen_siklus_cooldown_dan_heal_boundary() {
+    // siklus Api->Air->Petir->Tanah->Cahaya->Api, clamp rusak
+    let mut e = 0u8;
+    let mut seq = vec![e];
+    for _ in 0..5 { e = element_next(e); seq.push(e); }
+    assert_eq!(seq, [0, 1, 2, 3, 4, 0]);
+    assert_eq!(element_clamp(9), 4);
+    assert_eq!(element_name(0), "Api");
+    assert_eq!(element_name(4), "Cahaya");
+    assert_eq!(shot_element(0), None);
+    assert_eq!(shot_element(5), Some(4));
+    assert_eq!(shot_element(9), None);
+    // cooldown boundary persis spek user: ganti 10, heal 45
+    assert_eq!(ELEMENT_SWITCH_CD, 10.0);
+    assert_eq!(MAGE_HEAL_CD, 45.0);
+    let gate = |cd: f32| mage_switch_ready(3, 0.35, cd, false,
+        0.0, 0.0, 0.0, false, false, false);
+    assert!(!gate(10.0) && !gate(0.01) && gate(0.0));
+    // senjata salah/block/dash/guard-break/perahu/mancing/udara
+    assert!(!mage_switch_ready(2, 0.35, 0.0, false, 0.0, 0.0, 0.0, false, false, false));
+    assert!(!mage_switch_ready(3, 0.35, 0.0, true, 0.0, 0.0, 0.0, false, false, false));
+    assert!(!mage_switch_ready(3, 0.35, 0.0, false, 0.0, 0.1, 0.0, false, false, false));
+    assert!(!mage_switch_ready(3, 0.35, 0.0, false, 0.0, 0.0, 0.1, false, false, false));
+    assert!(!mage_switch_ready(3, 0.35, 0.0, false, 0.0, 0.0, 0.0, true, false, false));
+    assert!(!mage_switch_ready(3, 0.35, 0.0, false, 0.0, 0.0, 0.0, false, true, false),
+        "mancing menolak ganti elemen");
+    assert!(!mage_switch_ready(3, 0.35, 0.0, false, 0.0, 0.0, 0.0, false, false, true),
+        "udara menolak ganti elemen");
+    // heal: 30% max HP min 4; HP penuh ditolak (cd tak terbakar
+    // di pemanggil), boundary cd 45
+    assert_eq!(mage_heal_amount(10), 4);
+    assert_eq!(mage_heal_amount(13), 4);
+    assert_eq!(mage_heal_amount(14), 5);
+    assert_eq!(mage_heal_amount(29), 9);
+    let heal = |cd: f32, hp: i32| mage_heal_ready(3, 0.35, cd, hp,
+        10, false, 0.0, 0.0, 0.0, false, false, false);
+    assert!(!heal(45.0, 5) && !heal(0.01, 5) && heal(0.0, 9));
+    assert!(!heal(0.0, 10), "HP penuh ditolak");
+    assert!(!mage_heal_ready(0, 0.35, 0.0, 5, 10, false, 0.0, 0.0,
+                             0.0, false, false, false));
+    assert!(!mage_heal_ready(3, 0.35, 0.0, 5, 10, false, 0.0, 0.0,
+                             0.0, true, false, false), "perahu menolak");
+    assert!(!mage_heal_ready(3, 0.35, 0.0, 5, 10, false, 0.0, 0.0,
+                             0.0, false, true, false), "mancing menolak");
+    assert!(!mage_heal_ready(3, 0.35, 0.0, 5, 10, false, 0.0, 0.0,
+                             0.0, false, false, true), "udara menolak");
+    // heal aktual jujur: hampir penuh hanya masuk sisanya
+    assert_eq!(mage_heal_actual(9, 10, 4), 1);
+    assert_eq!(mage_heal_actual(10, 10, 4), 0);
+    assert_eq!(mage_heal_actual(5, 10, 4), 4);
+}
+
+#[test]
+fn mage_combo_sembilan_langkah_unlock_dan_orb() {
+    assert_eq!(MAGE_COMBO.map(|s| s.unlock),
+               [1, 1, 1, 5, 10, 15, 20, 25, 30]);
+    for (lvl, steps) in [(4, 3), (5, 4), (9, 4), (10, 5),
+                         (14, 5), (15, 6), (19, 6), (20, 7),
+                         (24, 7), (25, 8), (29, 8), (30, 9)] {
+        assert_eq!(combo_steps(lvl), steps, "Lv{lvl}");
+    }
+    assert_eq!(MAGE_COMBO.map(|s| s.orbs), [1, 1, 1, 2, 3, 3, 1, 4, 5]);
+    // orb utama selalu sudut 0, samping simetris
+    for step in 0..9u8 {
+        assert_eq!(mage_orb_angle(step, mage_main_orb(step)), 0.0);
+    }
+    assert!((mage_orb_angle(8, 0) + mage_orb_angle(8, 4)).abs() < 1e-6);
+    // damage: utama 1+bonus langkah+3/4 bonus level,
+    // samping tetap 1
+    assert_eq!(mage_orb_damage(0, 0, 0), 1);
+    assert_eq!(mage_orb_damage(2, 0, 2), 3);
+    assert_eq!(mage_orb_damage(6, 0, 0), 3);
+    assert_eq!(mage_orb_damage(8, mage_main_orb(8), 4), 5);
+    assert_eq!(mage_orb_damage(8, mage_main_orb(8), 7), 7,
+               "bonus maks 7 -> 3/4 = 5");
+    assert_eq!(mage_orb_damage(8, 0, 5), 1, "samping anti-shotgun");
+    // hierarki DPS combo target tunggal kasus terbaik mage
+    // (Api vs lemah Api: utama+samping+lemah fraksional+bara
+    // berkelanjutan) < panah full-draw (siklus 1,55 dtk) di
+    // SEMUA Lv1-30, bonus realistis level + upgrade 0..=3
+    // (regresi Lv5-6: langkah Kembar + bara dulu melewati panah)
+    for lvl in 1..=30 {
+        for up in 0..=3 {
+            let bonus = level_damage_bonus(lvl) + up;
+            assert!(mage_combo_dps(lvl, bonus)
+                    < bow_combo_dps(lvl, bonus),
+                "Lv{lvl} bonus {bonus}: mage {:.3} vs panah {:.3}",
+                mage_combo_dps(lvl, bonus),
+                bow_combo_dps(lvl, bonus));
+        }
+    }
+    // angka persis: Lv1 mage 4,75/4,50+1/3,6=1,333 vs panah
+    // 7/4,65=1,505; Lv30 maks mage 66,50/14,55+1/3,6=4,848
+    // vs panah 85/13,95=6,093
+    assert!((mage_combo_dps(1, 0) - 1.333).abs() < 0.001,
+            "Lv1 mage {}", mage_combo_dps(1, 0));
+    assert!((bow_combo_dps(1, 0) - 1.505).abs() < 0.001);
+    assert!((mage_combo_dps(30, 7) - 4.848).abs() < 0.001,
+            "Lv30 mage {}", mage_combo_dps(30, 7));
+    assert!((bow_combo_dps(30, 7) - 6.093).abs() < 0.001);
+    // jendela combo menutup cd orb terlama + ruang tekan
+    assert!(MAGE_COMBO_WINDOW
+            > MAGE_COMBO.iter().map(|s| s.cd)
+                .fold(0.0f32, f32::max) + 0.4);
+    // pierce/burst langkah kunci
+    assert_eq!(mage_step_data(5).pierce, 1);
+    assert_eq!(mage_step_data(6).pierce, -1);
+    assert_eq!(mage_step_data(6).burst, 64.0);
+    assert_eq!(mage_step_data(8).burst, 80.0);
+    assert_eq!(mage_step_data(0).burst, 0.0);
+    // chip label mage menyebut langkah + unlock berikut
+    assert!(weapon_combo_chip_label(3, 1).contains("Lv5"));
+    assert_eq!(weapon_combo_chip_label(3, 30), "Combo 9 maks Mantra");
+    // efek elemen: Air slow terkuat, Tanah root, Api burn saja
+    assert_eq!(mage_slow(1), (3.5, 0.35, 0.0));
+    assert_eq!(mage_slow(3).2, 1.0);
+    assert_eq!(mage_slow(0), (0.0, 1.0, 0.0));
+    assert!(mage_knockback(1).0 > mage_knockback(0).0);
+    assert_eq!(slow_factor_pow(1.0, 0.35), 0.35);
+    assert_eq!(slow_factor_pow(1.0, 0.0), 0.55);
+    assert_eq!(slow_factor_pow(0.0, 0.35), 1.0);
+}
+
+#[test]
+fn mage_skill_elemen_tier_aoe_dan_rantai() {
+    // cooldown per elemen 8..12, Petir tercepat
+    let cds: Vec<f32> = (0..5).map(|e| mage_skill(e, 1).cd).collect();
+    assert_eq!(cds, [10.0, 9.0, 8.0, 11.0, 12.0]);
+    // varian tiap 5 level: tier 0..6, radius +8/tier, damage
+    // 3+tier/2, nama beda tiap tier untuk semua elemen
+    for (lvl, tier, radius, dmg) in [(1, 0, 96.0, 3), (4, 0, 96.0, 3),
+            (5, 1, 104.0, 3), (9, 1, 104.0, 3), (10, 2, 112.0, 4),
+            (15, 3, 120.0, 4), (20, 4, 128.0, 5),
+            (25, 5, 136.0, 5), (29, 5, 136.0, 5),
+            (30, 6, 144.0, 6)] {
+        assert_eq!(mage_skill_tier(lvl), tier, "Lv{lvl}");
+        let sk = mage_skill(2, lvl);
+        assert_eq!((sk.radius, sk.dmg), (radius, dmg), "Lv{lvl}");
+    }
+    for e in 0..5u8 {
+        let names: Vec<&str> = [1, 5, 10, 15, 20, 25, 30]
+            .iter().map(|&l| mage_skill(e, l).name).collect();
+        for i in 1..7 {
+            assert_ne!(names[i], names[i - 1],
+                "elemen {e} tier {i} nama harus baru");
+        }
+    }
+    assert_eq!(mage_skill(4, 1).heal, 2);
+    assert_eq!(mage_skill(4, 15).heal, 3);
+    assert_eq!(mage_skill(4, 30).heal, 5);
+    assert_eq!(mage_skill(0, 30).heal, 0);
+    // efek skill diskala tier (x1+0,125 tier, maks x1,75)
+    assert_eq!(mage_skill_effect(3, 0).2, 1.0);
+    assert!((mage_skill_effect(3, 6).2 - 1.75).abs() < 1e-6);
+    assert!((mage_skill_effect(1, 2).0 - 3.5 * 1.25).abs() < 1e-6);
+    // cincin visual berhenti tepat di radius hitbox
+    for radius in [96.0f32, 120.0, 144.0] {
+        assert_eq!(ring_radius(0.38, radius), radius);
+        assert_eq!(ring_radius(9.0, radius), radius);
+        assert!(ring_radius(0.19, radius) < radius);
+    }
+    // root anti-lock: diminishing + imun + boss resist
+    let (r, immune, chain, chain_t) =
+        mage_root_apply(1.0, false, 0.0, 0, 0.0);
+    assert_eq!((r, chain), (1.0, 1));
+    assert!((immune - 3.0).abs() < 1e-6, "root 1 + imun 2");
+    // selama imun root ditolak (tidak bisa lock permanen)
+    assert_eq!(mage_root_apply(1.0, false, immune, chain,
+                               chain_t).0, 0.0);
+    assert_eq!(mage_root_apply(1.0, false, 0.01, chain,
+                               chain_t).0, 0.0);
+    // sesudah imun, root kedua separuh, ketiga seperempat
+    let (r2, _, chain2, ct2) =
+        mage_root_apply(1.0, false, 0.0, chain, chain_t);
+    assert_eq!((r2, chain2), (0.5, 2));
+    let (r3, _, _, _) = mage_root_apply(1.0, false, 0.0, chain2, ct2);
+    assert_eq!(r3, 0.25);
+    // chain kedaluwarsa = penuh lagi; boss/Ponggo x0,4
+    assert_eq!(mage_root_apply(1.0, false, 0.0, 3, 0.0).0, 1.0);
+    assert!((mage_root_apply(1.0, true, 0.0, 0, 0.0).0 - 0.4)
+        .abs() < 1e-6);
+    assert!(mage_is_boss(MON_BOSS) && mage_is_boss(MON_PONGGO));
+    assert!(!mage_is_boss(MON_GOLEM));
+    // hitbox AoE = radius visual: tepat di tepi kena, luar tidak,
+    // di balik dinding tidak
+    let c = vec2(0.0, 0.0);
+    assert!(mage_aoe_hits(c, 96.0, vec2(96.0, 0.0), false));
+    assert!(!mage_aoe_hits(c, 96.0, vec2(96.01, 0.0), false));
+    assert!(!mage_aoe_hits(c, 96.0, vec2(10.0, 0.0), true));
+    // target klaster radius parameter (skill tier besar)
+    let pts = [vec2(0.0, 0.0), vec2(130.0, 0.0), vec2(260.0, 0.0)];
+    assert_eq!(lightning_target_r(&pts, vec2(130.0, 0.0), 560.0,
+                                  144.0, |_, _| false),
+               vec2(130.0, 0.0));
+    // rantai Petir: terdekat <=110, tepat 110 kena, >110 tidak,
+    // sumber tidak dipilih; eligible disaring SEBELUM terdekat
+    // (target invalid terdekat tidak membatalkan rantai)
+    let pos = [vec2(0.0, 0.0), vec2(110.0, 0.0), vec2(50.0, 0.0)];
+    assert_eq!(mage_chain_target(&pos, 0, &[true, true, true]),
+               Some(2));
+    assert_eq!(mage_chain_target(&pos, 0, &[true, true, false]),
+               Some(1), "terdekat invalid dilewati, bukan batal");
+    assert_eq!(mage_chain_target(&pos, 0, &[true, false, false]),
+               None);
+    assert_eq!(mage_chain_target(&pos[..2], 0, &[true, true]),
+               Some(1));
+    assert_eq!(mage_chain_target(&[vec2(0.0, 0.0),
+                                   vec2(110.01, 0.0)], 0,
+                                  &[true, true]), None);
+    assert_eq!(mage_chain_target(&[vec2(0.0, 0.0)], 0, &[true]),
+               None);
+}
+
+#[test]
+fn mage_weakness_tabel_semua_monster() {
+    for kind in 0..=12u8 {
+        let (weak, resist) = mage_weakness(kind);
+        assert!(weak <= 4 && resist <= 4 && weak != resist,
+                "kind {kind}");
+        assert_eq!(mage_relation(kind, weak), 1);
+        assert_eq!(mage_relation(kind, resist), -1);
+        // lemah fraksional: +0,25/kena, +1 tiap kena ke-4
+        let (mut acc, mut total) = (0.0f32, 0);
+        for _ in 0..4 {
+            let (dmg, a) = mage_element_damage(1, kind, weak, acc);
+            total += dmg; acc = a;
+        }
+        assert_eq!((total, acc), (5, 0.0),
+                   "4 kena lemah = 4 dasar + 1 bonus");
+        assert_eq!(mage_element_damage(3, kind, resist, 0.5),
+                   (2, 0.5));
+        assert_eq!(mage_element_damage(1, kind, resist, 0.0).0, 1,
+                   "tahan lantai 1");
+        assert_eq!(mage_effect_scale(kind, resist), 0.5);
+        assert_eq!(mage_effect_scale(kind, weak), 1.0);
+    }
+    // kasus bernama: Ponggo lemah Cahaya tahan Api,
+    // Golem lemah Air tahan Tanah
+    assert_eq!(mage_weakness(12), (4, 0));
+    assert_eq!(mage_weakness(4), (1, 3));
+    assert_eq!(mage_element_damage(1, 12, 4, 0.75), (2, 0.0),
+               "akumulator 0,75 + 0,25 = +1 damage");
+    assert_eq!(mage_element_damage(1, 12, 4, 0.0), (1, 0.25));
+    // elemen netral tidak mengubah damage/akumulator
+    assert_eq!(mage_relation(0, 2), 0);
+    assert_eq!(mage_element_damage(2, 0, 2, 0.5), (2, 0.5));
+}
+
+#[test]
+fn mage_review_round2_volley_separasi_chip() {
+    // samping mage klaim volley_fx saja: tiba duluan tidak
+    // mencuri target utama; samping kedua terblokir; panah
+    // samping tetap klaim volley_hit (anti-shotgun penuh)
+    assert!(volley_claim_is_fx(false, true));
+    assert!(!volley_claim_is_fx(true, true));
+    assert!(!volley_claim_is_fx(false, false));
+    // target sesudah samping mage (hit=0, fx=7): utama lolos,
+    // samping lain terblokir
+    assert!(!volley_blocked(0, 7, 7, true, true),
+            "orb utama tetap kena sesudah samping");
+    assert!(volley_blocked(0, 7, 7, false, true),
+            "samping kedua terblokir volley_fx");
+    // sesudah utama/panah (hit=7): semua terblokir volley sama
+    assert!(volley_blocked(7, 0, 7, true, true));
+    assert!(volley_blocked(7, 0, 7, false, false));
+    assert!(!volley_blocked(7, 7, 8, false, true),
+            "volley berikut bebas");
+    assert!(!volley_blocked(0, 0, 0, false, true));
+    // burst/rantai: belum kena volley, hidup, tidak terhalang
+    assert!(mage_fx_eligible(0, 0, 7, false, true));
+    assert!(!mage_fx_eligible(7, 0, 7, false, true));
+    assert!(!mage_fx_eligible(0, 7, 7, false, true));
+    assert!(!mage_fx_eligible(0, 0, 7, true, true),
+            "di balik dinding tidak kena burst/rantai");
+    assert!(!mage_fx_eligible(0, 0, 7, false, false));
+    assert!(mage_fx_eligible(7, 7, 8, false, true));
+    // separasi: rooted tidak digeser, pasangan menanggung penuh
+    let (pi, pj) = (vec2(0.0, 0.0), vec2(20.0, 0.0));
+    assert_eq!(separation_push(pi, pj, false, false),
+               (vec2(-5.0, 0.0), vec2(5.0, 0.0)));
+    assert_eq!(separation_push(pi, pj, true, false),
+               (Vec2::ZERO, vec2(10.0, 0.0)),
+               "i rooted diam, j menjauh penuh");
+    assert_eq!(separation_push(pi, pj, false, true),
+               (vec2(-10.0, 0.0), Vec2::ZERO));
+    assert_eq!(separation_push(pi, pj, true, true),
+               (Vec2::ZERO, Vec2::ZERO));
+    assert_eq!(separation_push(pi, vec2(30.0, 0.0), false, false),
+               (Vec2::ZERO, Vec2::ZERO), "tepat 30 tidak didorong");
+    // chip: mancing/udara/perahu = —, bukan siap, walau cd habis
+    assert_eq!(mage_chip_status("Meteor", 0.0, false, true, false),
+               "Meteor —");
+    assert_eq!(mage_chip_status("Elemen", 0.0, false, false, true),
+               "Elemen —");
+    assert_eq!(mage_chip_status("Meteor", 0.0, true, false, false),
+               "Meteor —");
+    assert_eq!(mage_chip_status("Meteor", 0.0, false, false, false),
+               "Meteor siap");
+    assert_eq!(mage_chip_status("Meteor", 3.2, false, false, false),
+               "Meteor cd 4d");
+    // label Heal menyebut 30% (min 4) di semua keadaan
+    assert_eq!(mage_heal_chip_label(0.0, false, true, false, 5, 10),
+               "Heal 30% (min 4) —");
+    assert_eq!(mage_heal_chip_label(0.0, false, false, true, 5, 10),
+               "Heal 30% (min 4) —");
+    assert_eq!(mage_heal_chip_label(0.0, false, false, false, 10, 10),
+               "Heal 30% (min 4) —", "HP penuh");
+    assert_eq!(mage_heal_chip_label(0.0, false, false, false, 5, 10),
+               "Heal 30% (min 4) siap");
+    assert_eq!(mage_heal_chip_label(44.2, false, false, false, 5, 10),
+               "Heal 30% (min 4) cd 45d");
+}
+
+#[test]
+fn mage_save_elemen_dan_layout_heal() {
+    // save lama tanpa mage_element = Api; rusak di-clamp
+    let old = save_parse("version=1\nseed=5\nlevel=5\n").unwrap();
+    assert_eq!(old.mage_element, 0);
+    let bad = save_parse(
+        "version=1\nseed=5\nlevel=5\nmage_element=99\n").unwrap();
+    assert_eq!(bad.mage_element, 4);
+    // tombol Heal (10) bebas panel HP/quest/pojok/chip di semua
+    // aspek + skala + kidal, dan tidak tumpang tombol lain
+    for view_w in [640.0f32, 853.0, 960.0, 1067.0] {
+        for mirror in [false, true] {
+            for scale in [0.85f32, 1.0, 1.18] {
+                let (b, r, joy, jr) =
+                    button_layout(view_w, 1.0, 0.0, scale, mirror);
+                let (hx, hy, hr) = (b[10].0, b[10].1, r[10]);
+                assert!(hy - hr >= 140.0, "heal vs HUD atas");
+                // panel HP sisi kiri (kidal kanan), y 10..110
+                assert!(hy - hr > 110.0, "heal vs panel HP");
+                // quest y110..144 + chip y146..194
+                assert!(hy - hr > 194.0, "heal vs quest/chip");
+                let dj = ((hx - joy.x).powi(2)
+                          + (hy - joy.y).powi(2)).sqrt();
+                assert!(dj >= hr + jr, "heal vs joystick");
+                for k in 0..10 {
+                    let dd = ((hx - b[k].0).powi(2)
+                              + (hy - b[k].1).powi(2)).sqrt();
+                    assert!(dd >= hr + r[k], "heal vs tombol {k}");
+                }
+                for rect in top_corner_layout(view_w, 1.0, 0.0,
+                                              mirror) {
+                    let nx = hx.clamp(rect.0, rect.0 + rect.2);
+                    let ny = hy.clamp(rect.1, rect.1 + rect.3);
+                    assert!((hx - nx).powi(2) + (hy - ny).powi(2)
+                            >= hr * hr, "heal vs pojok");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn mage_review_round4_interior_switch_jadwal_pose_klaster() {
+    // interior: kandidat global kosong, luar ruangan utuh
+    assert_eq!(outdoor_candidates(true, [1, 2, 3].into_iter())
+        .count(), 0);
+    assert_eq!(outdoor_candidates(false, [1, 2, 3].into_iter())
+        .collect::<Vec<_>>(), [1, 2, 3]);
+    // ganti elemen membersihkan buffer Skill + Elemen
+    let (skill_buf, skill2_buf, element) = mage_element_switch(4);
+    assert_eq!((skill_buf, skill2_buf, element), (0.0, 0.0, 0));
+    assert_eq!(mage_element_switch(0).2, 1);
+    // pusat klaster: hostile saja, warga damai tidak
+    for state in 0..=3u8 {
+        assert!(!npc_cluster_hostile(state, false), "state {state}");
+    }
+    for state in 4..=7u8 {
+        assert!(npc_cluster_hostile(state, false), "state {state}");
+    }
+    assert!(npc_cluster_hostile(0, true), "bandit belum kabur");
+    assert!(!npc_cluster_hostile(2, true), "bandit kabur dilewati");
+    // jadwal fase ditunda saat tempur/kabur, jalan saat damai
+    for state in [2u8, 4, 5, 6, 7] {
+        assert!(!npc_schedule_due(state), "state {state} ditunda");
+    }
+    for state in [0u8, 1, 3] {
+        assert!(npc_schedule_due(state), "state {state} jalan");
+    }
+    // pose skill terlihat menang atas slash bersamaan
+    assert_eq!(skill_pose_priority(0.20, 0.20, 0.20), (-1.0, 0.0));
+    assert_eq!(skill_pose_priority(0.10, 0.20, 0.10), (-1.0, 0.5));
+    assert_eq!(skill_pose_priority(0.10, 0.20, 0.0), (0.5, -1.0));
+    assert_eq!(skill_pose_priority(0.0, 0.20, 0.0), (-1.0, -1.0));
+    // kilat tepi Api/Air tepat di radius hitbox, elemen lain tidak
+    assert!(mage_edge_flash(0) && mage_edge_flash(1));
+    assert!(!mage_edge_flash(2) && !mage_edge_flash(3)
+        && !mage_edge_flash(4));
+    for i in 0..36 {
+        let pt = mage_edge_flash_point(vec2(10.0, 20.0), 96.0, i, 36);
+        assert!(((pt - vec2(10.0, 20.0)).length() - 96.0).abs() < 0.01);
+    }
+    // klaster: kandidat pusat dibatasi 24 terdekat yang terlihat;
+    // klaster padat di luar batas tidak mengalahkan yang dekat,
+    // klaster di dalam batas tetap menang
+    let mut pts: Vec<Vec2> = (0..24)
+        .map(|i| vec2(40.0 + i as f32 * 40.0, 0.0)).collect();
+    pts.extend([vec2(1000.0, 0.0), vec2(1010.0, 0.0),
+                vec2(1020.0, 0.0), vec2(1030.0, 0.0)]);
+    assert_eq!(lightning_target_r(&pts, vec2(0.0, 0.0), 1100.0, 30.0,
+                                  |_, _| false),
+               vec2(40.0, 0.0), "klaster luar batas 24 dilewati");
+    let near = [vec2(100.0, 0.0), vec2(300.0, 0.0),
+                vec2(320.0, 0.0), vec2(340.0, 0.0)];
+    assert_eq!(lightning_target_r(&near, vec2(0.0, 0.0), 560.0, 96.0,
+                                  |_, _| false),
+               vec2(300.0, 0.0), "klaster dalam batas tetap menang");
+    assert_eq!(CLUSTER_CANDIDATE_LIMIT, 24);
+}
+
+#[test]
+fn mage_review_round5_stagger_bandit_far_dps_ombak() {
+    // 1. stagger Petir NPC: was_windup sebelum hurt (hurt
+    // menimpa ancang 6 -> kejar 5) = pulih 7 selama 0,75;
+    // tanpa ancang tidak stagger; menyerah/kabur (2) tidak
+    // ditarik balik tempur; timer lebih lama dipertahankan
+    assert_eq!(npc_petir_stagger(true, 5, 0.0), (7, 0.75));
+    assert_eq!(npc_petir_stagger(true, 5, 1.2), (7, 1.2));
+    assert_eq!(npc_petir_stagger(false, 5, 0.0), (5, 0.0));
+    assert_eq!(npc_petir_stagger(true, 2, 3.2), (2, 3.2),
+               "kalah/kabur menang atas stagger");
+    // 2. bandit dikecualikan jadwal desa: tujuan selalu titik
+    // sergapan, warga biasa ke tujuan aktivitas desa
+    let ambush = vec2(1000.0, -500.0);
+    let village = vec2(64.0, 64.0);
+    assert_eq!(npc_schedule_target(true, ambush, village), ambush);
+    assert_eq!(npc_schedule_target(false, ambush, village), village);
+    // 3. NPC kabur/kesal/tempur >95 tile: reset jadwal; tepat
+    // 95 tile masih disimulasikan; state damai jauh tidak
+    // reset paksa (ganti fase yang memindahkannya)
+    assert_eq!(NPC_FAR_RESET_DIST, 95.0 * 32.0);
+    for state in [2u8, 3, 4, 5, 6, 7] {
+        assert!(npc_far_combat_reset(state,
+                    NPC_FAR_RESET_DIST + 0.01),
+                "state {state} jauh harus reset");
+        assert!(!npc_far_combat_reset(state, NPC_FAR_RESET_DIST),
+                "tepat 95 tile state {state} belum reset");
+        assert!(!npc_far_combat_reset(state, 100.0),
+                "dekat state {state} tempur normal");
+    }
+    for state in [0u8, 1] {
+        assert!(!npc_far_combat_reset(state,
+                    NPC_FAR_RESET_DIST + 1000.0),
+                "state damai {state} bukan reset tempur");
+    }
+    // 6. DPS rotasi penuh target tunggal: mage combo + skill
+    // elemen terbaik/cd (taksiran atas, skill memutus combo)
+    // tetap di bawah panah combo + Api (double 6/18 + burn)
+    // di Lv1 dan Lv30, dan di semua level/upgrade realistis
+    assert!((mage_full_rotation_dps(1, 0) - 1.658).abs() < 0.001,
+            "Lv1 mage rotasi {}", mage_full_rotation_dps(1, 0));
+    assert!((bow_api_full_rotation_dps(1, 0) - 2.524).abs() < 0.001,
+            "Lv1 panah Api {}", bow_api_full_rotation_dps(1, 0));
+    assert!((mage_full_rotation_dps(30, 7) - 6.227).abs() < 0.001,
+            "Lv30 mage rotasi {} (Petir cd8 terbaik)",
+            mage_full_rotation_dps(30, 7));
+    assert!((bow_api_full_rotation_dps(30, 7) - 8.692).abs() < 0.001,
+            "Lv30 panah Api {}", bow_api_full_rotation_dps(30, 7));
+    for lvl in 1..=30 {
+        for up in 0..=3 {
+            let bonus = level_damage_bonus(lvl) + up;
+            assert!(mage_full_rotation_dps(lvl, bonus)
+                    < bow_api_full_rotation_dps(lvl, bonus),
+                "Lv{lvl} bonus {bonus}: mage rotasi {:.3} vs \
+                 panah Api {:.3}",
+                mage_full_rotation_dps(lvl, bonus),
+                bow_api_full_rotation_dps(lvl, bonus));
+        }
+    }
+    // 7. ombak Air: partikel mulai 0,55R, sesudah 0,38 dtk
+    // dengan gravitasi partikel berhenti tepat di radius
+    // hitbox R ke segala arah (selatan tidak melorot keluar
+    // AoE, utara tidak kurang)
+    for radius in [96.0f32, 120.0, 144.0] {
+        for i in 0..24 {
+            let a = i as f32 * std::f32::consts::TAU / 24.0;
+            let dir = vec2(a.cos(), a.sin());
+            let start = dir * radius * 0.55;
+            let vel = mage_air_wave_vel(dir, radius);
+            let end = start + vel * 0.38
+                + vec2(0.0, 0.5 * PARTICLE_GRAVITY * 0.38 * 0.38);
+            assert!((end - dir * radius).length() < 0.01,
+                    "R{radius} arah {i}: ujung {end:?} != {:?}",
+                    dir * radius);
+        }
+    }
+}
+
+#[test]
+fn mage_round6_slow_gate_preview_banner_fx_suara() {
+    // 3) slow terkuat menang saat aktif, timer tiap kekuatan
+    // kedaluwarsa sendiri (round7 memperdalam: slot terpisah)
+    let slots = slow_apply(
+        slow_apply(SLOW_NONE, 0.5, 0.35), 1.2, 0.55);
+    assert_eq!(slow_factor(slots), 0.35);
+    assert_eq!(slow_remaining(slots), 1.2);
+    let slots = slow_apply(
+        slow_apply(SLOW_NONE, 1.2, 0.55), 3.5, 0.35);
+    assert_eq!(slow_factor(slots), 0.35);
+    assert_eq!(slow_remaining(slots), 3.5);
+    // sama kuat: refresh durasi slot yang sama
+    let slots = slow_apply(
+        slow_apply(SLOW_NONE, 1.0, 0.35), 3.5, 0.35);
+    assert_eq!(slots.iter().filter(|(t, _)| *t > 0.0).count(), 1);
+    assert_eq!(slow_remaining(slots), 3.5);
+    // pow 0 = slow lama 0,55; durasi 0 tidak mengubah
+    assert_eq!(slow_factor(slow_apply(SLOW_NONE, 1.2, 0.0)),
+               SLOW_FACTOR);
+    assert_eq!(slow_apply(slots, 0.0, 0.35), slots,
+               "durasi 0 tidak mengubah slow aktif");
+
+    // 4) skill + orb frame sama: skill_t/cooldown menutup orb,
+    // senjata lain tidak digerbang skill_t
+    assert!(!attack_gate_open(3, 0.0, 0.20),
+            "orb ditahan pose skill frame yang sama");
+    assert!(!attack_gate_open(3, 0.20, 0.0),
+            "cooldown cast skill menahan orb");
+    assert!(attack_gate_open(3, 0.0, 0.0));
+    assert!(attack_gate_open(0, 0.0, 0.20));
+    assert!(!attack_gate_open(0, 0.10, 0.0));
+
+    // 5) preview kipas hanya idle + bisa cast
+    let prev = |atk, skill, cd, st, block, rec, dash, gb, aboard| {
+        mage_preview_visible(3, atk, skill, cd, st, block, rec,
+                             dash, gb, aboard, false)
+    };
+    assert!(prev(-1.0, -1.0, 0.0, 0.0, false, 0.0, 0.0, 0.0,
+                 false), "idle siap cast: preview tampil");
+    assert!(!prev(-1.0, -1.0, 1.40, 0.0, false, 0.0, 0.0, 0.0,
+                  false), "cooldown orb: tanpa preview");
+    assert!(!prev(-1.0, 0.5, 0.0, 0.20, false, 0.0, 0.0, 0.0,
+                  false), "pose skill: tanpa preview");
+    assert!(!prev(0.5, -1.0, 0.0, 0.0, false, 0.0, 0.0, 0.0,
+                  false), "sedang cast orb: tanpa preview");
+    assert!(!prev(-1.0, -1.0, 0.0, 0.0, true, 0.0, 0.0, 0.0,
+                  false), "block: tanpa preview");
+    assert!(!prev(-1.0, -1.0, 0.0, 0.0, false, 0.1, 0.0, 0.0,
+                  false), "pulih block: tanpa preview");
+    assert!(!prev(-1.0, -1.0, 0.0, 0.0, false, 0.0, 0.1, 0.0,
+                  false), "dash: tanpa preview");
+    assert!(!prev(-1.0, -1.0, 0.0, 0.0, false, 0.0, 0.0, 0.1,
+                  false), "guard break: tanpa preview");
+    assert!(!prev(-1.0, -1.0, 0.0, 0.0, false, 0.0, 0.0, 0.0,
+                  true), "perahu: tanpa preview");
+    assert!(!mage_preview_visible(2, -1.0, -1.0, 0.0, 0.0,
+                                  false, 0.0, 0.0, 0.0, false,
+                                  false),
+            "bukan mage: tanpa preview orb");
+
+    // 7) banner multi-level: tier sebelum vs sesudah, bukan
+    // lvl % 5 -- Lv4->11 menyeberang 2 tier + skill mage
+    let b = level_up_banner(4, 11, 3, 2, 0);
+    assert!(b.contains("Lv11") && b.contains("2 Combo baru")
+            && b.contains("Segitiga Mantra")
+            && b.contains("Skill Petir Besar"), "{b}");
+    // mendarat tepat kelipatan 5 tetap diumumkan seperti dulu
+    let b = level_up_banner(4, 5, 3, 0, 0);
+    assert!(b.contains("Kembar Elemen")
+            && b.contains("Skill Meteor Membara"), "{b}");
+    // tanpa menyeberang tier: banner HP/damage biasa
+    let b = level_up_banner(6, 7, 3, 0, 0);
+    assert!(b.contains("HP maks") && !b.contains("Combo"), "{b}");
+    // senjata lain multi-level: combo saja, tanpa skill mage
+    let b = level_up_banner(1, 16, 0, 0, 0);
+    assert!(b.contains("3 Combo baru") && !b.contains("Skill"),
+            "{b}");
+
+    // 2+6) penanda FX eksplisit: bolt/meteor vertikal di anchor
+    // target (z = tanah target, y = tinggi jatuh), partikel
+    // biasa dengan vel/tint sama tetap jejak tanah
+    let target = vec2(320.0, 640.0);
+    let (x, z, y) = fx_particle_xyz(FX_BOLT,
+        target + vec2(14.0, -190.0), target, vec2(0.0, 60.0),
+        32.0);
+    assert_eq!(z, target.y / 32.0, "bolt tepat di target");
+    assert!((y - 190.0 / 32.0).abs() < 1e-6, "bolt tinggi {y}");
+    assert!((x - (target.x + 14.0) / 32.0).abs() < 1e-6);
+    let (_, z, y) = fx_particle_xyz(FX_METEOR,
+        target + vec2(90.0, -150.0), target, vec2(-160.0, 260.0),
+        32.0);
+    assert_eq!(z, target.y / 32.0, "meteor jatuh ke target");
+    assert!((y - 150.0 / 32.0).abs() < 1e-6,
+            "meteor dari ketinggian, bukan tanah: {y}");
+    let (_, z, y) = fx_particle_xyz(FX_NONE,
+        target + vec2(14.0, -190.0), target, vec2(0.0, 60.0),
+        32.0);
+    assert_eq!(z, (target.y - 190.0) / 32.0);
+    assert!(y < 1.0, "partikel biasa tetap rendah: {y}");
+    // penanda tersimpan di ECS persis seperti di-spawn
+    let mut w = World::new();
+    let col = Color::new(0.85, 0.90, 1.0, 1.0);
+    let e = w.spawn_particle_fx(target + vec2(0.0, -190.0),
+        vec2(0.0, 60.0), 0.30, col, FX_BOLT, target);
+    let t = w.tint.get_or_default(e);
+    assert_eq!((t.fx, t.anchor), (FX_BOLT, target));
+    assert_eq!((t.color.r, t.color.g), (0.85, 0.90),
+               "tint bolt = warna elemen Petir persis");
+
+    // 8) suara elemen: pitch/volume beda tiap elemen dari suara
+    // yang sudah ada, indeks sah + tertunda + fallback dasar
+    let orbs: Vec<(usize, f32)> =
+        (0..5u8).map(element_orb_sound).collect();
+    let skills: Vec<(usize, f32)> =
+        (0..5u8).map(element_skill_sound).collect();
+    for i in 0..5 {
+        for j in i + 1..5 {
+            assert_ne!(orbs[i], orbs[j],
+                       "orb elemen {i} vs {j} harus beda");
+            assert_ne!(skills[i], skills[j],
+                       "skill elemen {i} vs {j} harus beda");
+        }
+    }
+    for (i, vol) in orbs.iter().chain(skills.iter()) {
+        assert!(*i < SND_COUNT && *vol > 0.0 && *vol <= 1.1);
+        if *i >= SND_ELEM_PITCH {
+            assert!(sfx_deferred().contains(i),
+                    "varian pitch tertunda {i}");
+            assert!(pitch_fallback(*i).is_some(),
+                    "fallback dasar {i}");
+        }
+    }
+    assert_eq!(pitch_fallback(SND_ELEM_PITCH), Some(SND_ORB));
+    assert_eq!(pitch_fallback(SND_ELEM_PITCH + 3),
+               Some(SND_THUNDER));
+    assert_eq!(pitch_fallback(SND_ORB), None);
+    // pitch -6% lebih panjang dari +6% (orb + thunder lama)
+    assert!(sfx_bytes(SND_ELEM_PITCH).len()
+            > sfx_bytes(SND_ELEM_PITCH + 1).len());
+    assert!(sfx_bytes(SND_ELEM_PITCH + 2).len()
+            > sfx_bytes(SND_ELEM_PITCH + 3).len());
+}
+
+#[test]
+fn mage_round7_slow_ember_banner_save_fx() {
+    // 1) slow terkuat kedaluwarsa sendiri: Air resist singkat
+    // 0,35/1,75 di atas Tanah 0,45/2,0 -- sesudah 1,75 faktor
+    // naik ke 0,45 (bukan 0,35 sampai 2,0), sesudah 2,0 bebas.
+    // Batas tepat di bawah/di atas kedaluwarsa terkuat.
+    let slots = slow_apply(
+        slow_apply(SLOW_NONE, 2.0, 0.45), 1.75, 0.35);
+    assert_eq!(slow_factor(slots), 0.35);
+    assert_eq!(slow_factor(slow_tick(slots, 1.74)), 0.35);
+    assert_eq!(slow_factor(slow_tick(slots, 1.76)), 0.45,
+               "terkuat habis, Tanah mengambil alih");
+    assert_eq!(slow_factor(slow_tick(slots, 2.01)), 1.0);
+    // tiga kekuatan sekaligus: 0,35 -> 0,45 -> 0,55 -> bebas
+    let slots = slow_apply(slots, 3.0, 0.55);
+    assert_eq!(slow_factor(slow_tick(slots, 1.76)), 0.45);
+    assert_eq!(slow_factor(slow_tick(slots, 2.01)), 0.55);
+    assert_eq!(slow_factor(slow_tick(slots, 3.01)), 1.0);
+    // ETA sepotong: 0,35 selama 0,5 lalu 0,55 selama 0,7
+    // menutup 0,175+0,385=0,56 detik musuh dalam 1,2 nyata
+    let slots = slow_apply(
+        slow_apply(SLOW_NONE, 1.2, 0.55), 0.5, 0.35);
+    assert!((slow_eta(0.56, slots, 0.0) - 1.2).abs() < 0.001);
+    assert!((slow_eta(0.175, slots, 0.0) - 0.5).abs() < 0.001,
+            "kontinu di batas terkuat habis");
+    assert!((slow_eta(0.66, slots, 0.0) - 1.3).abs() < 0.001,
+            "sesudah semua slow habis kecepatan penuh");
+
+    // 2) Ombak Air tidak menggeser NPC ter-root
+    assert!(!npc_air_push_allowed(0.01));
+    assert!(!npc_air_push_allowed(1.0));
+    assert!(npc_air_push_allowed(0.0));
+
+    // 3) bara tahan (x0,5): lantai tepat satu tick 3,6 --
+    // tepat di bawah tick belum, tepat di tick kena 1
+    assert_eq!(ember_duration(0.5, 1.0), MAGE_BURN_TICK);
+    assert_eq!(burn_step(ember_duration(0.5, 1.0), 0.0, 3.59,
+                         MAGE_BURN_TICK).2, 0);
+    assert_eq!(burn_step(ember_duration(0.5, 1.0), 0.0, 3.60,
+                         MAGE_BURN_TICK).2, 1);
+    // netral/tier tetap: 4,8 orb, 8,4 skill tier maks (2 tick),
+    // tahan tier maks 4,2 (1 tick)
+    assert_eq!(ember_duration(1.0, 1.0), 4.8);
+    assert!((ember_duration(1.0, mage_skill_mult(6)) - 8.4)
+        .abs() < 1e-6);
+    assert!((ember_duration(0.5, mage_skill_mult(6)) - 4.2)
+        .abs() < 1e-6);
+
+    // 4) preview kipas sembunyi di balik dialog/overlay
+    assert!(mage_preview_visible(3, -1.0, -1.0, 0.0, 0.0,
+        false, 0.0, 0.0, 0.0, false, false));
+    assert!(!mage_preview_visible(3, -1.0, -1.0, 0.0, 0.0,
+        false, 0.0, 0.0, 0.0, false, true),
+        "dialog/overlay: tanpa preview");
+
+    // 5) cooldown mage tersimpan + clamp saat muat; save lama
+    // tanpa mage_cd = siap semua
+    let mut d = SaveData::default();
+    d.mage_switch_cd = 7.5; d.mage_heal_cd = 30.0;
+    d.mage_skill_cd = [1.0, 2.0, 3.0, 4.0, 5.0];
+    let text = save_serialize(&d);
+    assert!(text.contains("mage_cd="), "{text}");
+    let back = save_parse(&text).unwrap();
+    assert_eq!(back.mage_switch_cd, 7.5);
+    assert_eq!(back.mage_heal_cd, 30.0);
+    assert_eq!(back.mage_skill_cd, [1.0, 2.0, 3.0, 4.0, 5.0]);
+    let bad = save_parse("version=1\nseed=5\nlevel=5\n\
+        mage_cd=999,-5,999,999,999,999,999\n").unwrap();
+    assert_eq!(bad.mage_switch_cd, ELEMENT_SWITCH_CD);
+    assert_eq!(bad.mage_heal_cd, 0.0, "negatif di-clamp 0");
+    assert_eq!(bad.mage_skill_cd,
+               [10.0, 9.0, 8.0, 11.0, 12.0],
+               "skill di-clamp cooldown penuh per elemen");
+    let old = save_parse("version=1\nseed=5\nlevel=5\n").unwrap();
+    assert_eq!((old.mage_switch_cd, old.mage_heal_cd), (0.0, 0.0));
+    assert_eq!(old.mage_skill_cd, [0.0; 5]);
+
+    // 6) status NPC dibersihkan (masuk interior): burn/bara/
+    // slow/root/imun/chain/flash semua nol
+    let mut villagers = make_villagers(DEFAULT_SEED, &[], &[],
+                                       CLOCK_START, &[]);
+    assert!(!villagers.is_empty());
+    let v = &mut villagers[0];
+    v.burn_t = 2.0; v.burn_acc = 0.5;
+    v.ember_t = 3.0; v.ember_acc = 1.0;
+    v.slow = slow_apply(SLOW_NONE, 3.5, 0.35);
+    v.root_t = 1.0; v.root_immune_t = 2.0;
+    v.root_chain = 2; v.root_chain_t = 5.0; v.flash = 0.2;
+    clear_npc_status(v);
+    assert_eq!((v.burn_t, v.ember_t, v.root_t, v.flash),
+               (0.0, 0.0, 0.0, 0.0));
+    assert_eq!(slow_factor(v.slow), 1.0);
+    assert_eq!((v.root_immune_t, v.root_chain), (0.0, 0));
+
+    // 7) meteor mendarat tepat di anchor + pudar di tanah
+    let target = vec2(320.0, 640.0);
+    for i in 0..10 {
+        let (pos, vel, life) = meteor_particle(target, i, 10);
+        let end = pos + vel * life
+            + vec2(0.0, 0.5 * PARTICLE_GRAVITY * life * life);
+        assert!((end - target).length() < 0.01,
+                "meteor {i} mendarat di anchor: {end:?}");
+        assert!(pos.y < target.y, "mulai di atas target");
+    }
+    assert_eq!(meteor_fade(0.5), 1.0);
+    assert_eq!(meteor_fade(2.0), 1.0);
+    assert!(meteor_fade(0.25) < 1.0 && meteor_fade(0.25) > 0.15);
+    assert_eq!(meteor_fade(0.0), 0.15, "di tanah paling pudar");
+
+    // 8) banner antre prioritas: level-up vs quest dua urutan
+    // tidak ada yang hilang
+    let (mut b, mut t, mut pr) =
+        (String::new(), 0.0f32, BANNER_NORMAL);
+    let mut q: VecDeque<(String, f32, u8)> = VecDeque::new();
+    banner_push(&mut b, &mut t, &mut pr, &mut q,
+                "Quest selesai".into(), 3.0, BANNER_IMPORTANT);
+    banner_push(&mut b, &mut t, &mut pr, &mut q,
+                "LEVEL UP".into(), 3.6, BANNER_LEVELUP);
+    assert_eq!(b, "LEVEL UP", "level-up menyela quest");
+    banner_tick(&mut b, &mut t, &mut pr, &mut q, 3.6);
+    assert_eq!(b, "Quest selesai",
+               "quest tersela tampil sesudahnya, tidak hilang");
+    // urutan sebaliknya: quest menunggu di belakang level-up
+    let (mut b, mut t, mut pr) =
+        (String::new(), 0.0f32, BANNER_NORMAL);
+    let mut q: VecDeque<(String, f32, u8)> = VecDeque::new();
+    banner_push(&mut b, &mut t, &mut pr, &mut q,
+                "LEVEL UP".into(), 3.6, BANNER_LEVELUP);
+    banner_push(&mut b, &mut t, &mut pr, &mut q,
+                "Quest selesai".into(), 3.0, BANNER_IMPORTANT);
+    assert_eq!(b, "LEVEL UP");
+    banner_tick(&mut b, &mut t, &mut pr, &mut q, 3.6);
+    assert_eq!(b, "Quest selesai");
+    banner_tick(&mut b, &mut t, &mut pr, &mut q, 3.0);
+    assert_eq!(t, 0.0);
+    // banner biasa menggantikan banner biasa, antre di
+    // belakang yang penting; antrean dibatasi + anti duplikat
+    let (mut b, mut t, mut pr) =
+        (String::new(), 0.0f32, BANNER_NORMAL);
+    let mut q: VecDeque<(String, f32, u8)> = VecDeque::new();
+    banner_push(&mut b, &mut t, &mut pr, &mut q,
+                "biasa 1".into(), 2.0, BANNER_NORMAL);
+    banner_push(&mut b, &mut t, &mut pr, &mut q,
+                "biasa 2".into(), 2.0, BANNER_NORMAL);
+    assert_eq!(b, "biasa 2");
+    assert!(q.is_empty(), "biasa tidak antre basi");
+    banner_push(&mut b, &mut t, &mut pr, &mut q,
+                "LEVEL UP".into(), 3.6, BANNER_LEVELUP);
+    for i in 0..6 {
+        banner_push(&mut b, &mut t, &mut pr, &mut q,
+                    format!("biasa {i}"), 2.0, BANNER_NORMAL);
+    }
+    banner_push(&mut b, &mut t, &mut pr, &mut q,
+                "biasa 0".into(), 2.0, BANNER_NORMAL);
+    assert!(q.len() <= BANNER_QUEUE_MAX, "antrean dibatasi");
+
+    // 9) ganti elemen/heal/skill: cooldown serangan 0,20
+    assert_eq!(MAGE_CAST_ATTACK_CD, 0.20);
+    assert!(!attack_gate_open(3, MAGE_CAST_ATTACK_CD, 0.0),
+            "orb ditahan sesudah cast mage");
+    assert!(attack_gate_open(3, 0.0, 0.0));
+
+    // 10) suara elemen tanpa lapisan generik mage; sumber
+    // beda Air/Cahaya disengaja (splash/cast Nova +12%),
+    // Api/Tanah/Petir satu sumber thunder pitch
+    assert!(!generic_skill_layer(3), "mage tanpa SND_SKILL generik");
+    assert!(generic_skill_layer(0) && generic_skill_layer(1));
+    assert_eq!(element_skill_sound(1).0, SND_SPLASH);
+    assert_eq!(element_skill_sound(4).0, SND_CAST_NOVA);
+    assert_eq!(pitch_fallback(element_skill_sound(0).0),
+               Some(SND_THUNDER));
+    assert_eq!(pitch_fallback(element_skill_sound(2).0),
+               Some(SND_THUNDER));
+    assert_eq!(pitch_fallback(element_skill_sound(3).0),
+               Some(SND_THUNDER));
+
+    // 11) clear FX transisi: partikel + cincin hilang,
+    // monster + proyektil tetap
+    let mut w = World::new();
+    let mon = w.spawn_monster(vec2(0.0, 0.0), 10, 0.0, 0, 1, false);
+    let proj = w.spawn_proj(vec2(0.0, 0.0), vec2(1.0, 0.0),
+                            1, true, 1.0, false, 7);
+    w.spawn_particle(vec2(0.0, 0.0), vec2(0.0, 0.0), 0.4, WHITE);
+    w.spawn_particle_fx(target, vec2(0.0, 0.0), 0.3, WHITE,
+                        FX_METEOR, target);
+    w.spawn_ring(target, WHITE);
+    w.spawn_ring_radius(target, WHITE, 96.0);
+    assert_eq!(w.tint.len(), 4);
+    w.clear_fx();
+    assert_eq!(w.tint.len(), 0, "partikel+cincin bersih");
+    assert!(w.ai.contains(mon) && w.shot.contains(proj),
+            "monster/proyektil tidak ikut terhapus");
+}
+
+#[test]
+fn mage_review_round8_lod_banner_cincin() {
+    // 1) NPC jauh LOD: status tempur dibersihkan, tidak
+    // membeku basi; tepat 95 tile + dekat tidak disentuh
+    let mut villagers = make_villagers(DEFAULT_SEED, &[], &[],
+                                       CLOCK_START, &[]);
+    assert!(!villagers.is_empty());
+    let v = &mut villagers[0];
+    let arm = |v: &mut Villager| {
+        v.moving = true;
+        v.burn_t = 2.0; v.burn_acc = 0.5;
+        v.ember_t = 3.0; v.ember_acc = 1.0;
+        v.slow = slow_apply(SLOW_NONE, 3.5, 0.35);
+        v.root_t = 1.0; v.root_immune_t = 2.0;
+        v.root_chain = 2; v.root_chain_t = 5.0; v.flash = 0.2;
+    };
+    arm(v);
+    assert!(!npc_far_lod_step(v, NPC_FAR_RESET_DIST),
+            "tepat 95 tile masih disimulasikan");
+    assert_eq!((v.burn_t, v.ember_t, v.root_t), (2.0, 3.0, 1.0),
+               "di batas status utuh");
+    assert!(v.moving);
+    assert!(npc_far_lod_step(v, NPC_FAR_RESET_DIST + 0.01),
+            "lewat 95 tile = LOD jauh");
+    assert!(!v.moving);
+    assert_eq!((v.burn_t, v.burn_acc, v.ember_t, v.ember_acc),
+               (0.0, 0.0, 0.0, 0.0), "burn/bara bersih");
+    assert_eq!(slow_factor(v.slow), 1.0, "slow bersih");
+    assert_eq!((v.root_t, v.root_immune_t, v.root_chain,
+                v.root_chain_t, v.flash),
+               (0.0, 0.0, 0, 0.0, 0.0),
+               "root/imun/chain/flash bersih");
+    arm(v);
+    assert!(!npc_far_lod_step(v, 100.0), "dekat normal");
+    assert_eq!(v.ember_t, 3.0);
+
+    // 2) banner biasa di belakang yang penting: satu slot,
+    // terbaru menggantikan antrean basi; penting tetap urut
+    let (mut b, mut t, mut pr) =
+        (String::new(), 0.0f32, BANNER_NORMAL);
+    let mut q: VecDeque<(String, f32, u8)> = VecDeque::new();
+    banner_push(&mut b, &mut t, &mut pr, &mut q,
+                "LEVEL UP".into(), 3.6, BANNER_LEVELUP);
+    banner_push(&mut b, &mut t, &mut pr, &mut q,
+                "Quest selesai".into(), 3.0, BANNER_IMPORTANT);
+    for i in 1..=3 {
+        banner_push(&mut b, &mut t, &mut pr, &mut q,
+                    format!("biasa {i}"), 2.0, BANNER_NORMAL);
+    }
+    assert_eq!(q.len(), 2, "quest + satu biasa terbaru: {q:?}");
+    banner_tick(&mut b, &mut t, &mut pr, &mut q, 3.6);
+    assert_eq!(b, "Quest selesai", "penting tampil dulu");
+    banner_tick(&mut b, &mut t, &mut pr, &mut q, 3.0);
+    assert_eq!(b, "biasa 3", "hanya biasa terbaru, bukan 1/2");
+    banner_tick(&mut b, &mut t, &mut pr, &mut q, 2.0);
+    assert_eq!(t, 0.0);
+    assert!(q.is_empty(), "tidak ada banner basi menyusul");
+    // biasa sama persis: durasi segar dari yang terbaru
+    banner_push(&mut b, &mut t, &mut pr, &mut q,
+                "PONGGO muncul".into(), 3.6, BANNER_IMPORTANT);
+    banner_push(&mut b, &mut t, &mut pr, &mut q,
+                "biasa".into(), 2.0, BANNER_NORMAL);
+    banner_push(&mut b, &mut t, &mut pr, &mut q,
+                "biasa".into(), 1.4, BANNER_NORMAL);
+    assert_eq!(q.len(), 1);
+    banner_tick(&mut b, &mut t, &mut pr, &mut q, 3.6);
+    assert_eq!((b.as_str(), t), ("biasa", 1.4));
+
+    // 3) cincin membeku di overlay seperti partikel, tapi
+    // di luar overlay waktu nyata (hit-stop tidak menahannya)
+    assert_eq!(ring_dt(true, 10.0), 0.0, "overlay beku");
+    assert_eq!(ring_dt(false, 0.016), 0.016, "luar overlay nyata");
+    let mut w = World::new();
+    let ring = w.spawn_ring(vec2(0.0, 0.0), WHITE);
+    let part = w.spawn_particle(vec2(0.0, 0.0), vec2(0.0, 0.0),
+                                0.4, WHITE);
+    ring_system(&mut w, ring_dt(true, 10.0));
+    particle_system(&mut w, 0.0); // fr.dt overlay partikel
+    assert!(w.age.contains(ring) && w.life.contains(part),
+            "cincin+partikel selamat selama overlay");
+    assert_eq!(w.age.get_or_default(ring).t, 0.0,
+               "umur cincin tidak jalan di overlay");
+    ring_system(&mut w, ring_dt(false, 0.37));
+    assert!(w.age.contains(ring), "0,37 < 0,38 masih tampil");
+    ring_system(&mut w, ring_dt(false, 0.02));
+    assert!(!w.age.contains(ring), "lewat 0,38 despawn");
+    assert!(w.life.contains(part),
+            "partikel tidak ikut terhapus cincin");
+}
+
+#[test]
+fn mage_review_round9_lod_counter_aoe_tombol_upgrade_suara_bantuan() {
+    // 1) NPC kesal (state 3) jauh LOD ikut reset jadwal:
+    // timer kesal tidak jalan di LOD jauh, tanpa reset ia
+    // membeku kesal selamanya. Batas tepat 95 tile eksklusif,
+    // dekat tetap kesal normal, jalan/kerja tidak direset.
+    assert!(npc_far_combat_reset(3, NPC_FAR_RESET_DIST + 0.01),
+            "kesal lewat 95 tile harus reset");
+    assert!(!npc_far_combat_reset(3, NPC_FAR_RESET_DIST),
+            "tepat 95 tile kesal masih disimulasikan");
+    assert!(!npc_far_combat_reset(3, 100.0), "kesal dekat normal");
+    for state in [0u8, 1] {
+        assert!(!npc_far_combat_reset(state,
+                    NPC_FAR_RESET_DIST + 1000.0),
+                "state {state} jauh bukan reset");
+    }
+
+    // 2) ganti senjata/karakter membatalkan counter parry
+    let (mut counter_t, mut counter_swing) = (0.9f32, true);
+    switch_counter_reset(&mut counter_t, &mut counter_swing);
+    assert_eq!((counter_t, counter_swing), (0.0, false));
+
+    // 3) ringkasan NPC AoE satu banner per cast: warga +
+    // bandit + menyerah + total reputasi (termasuk burst/
+    // rantai yang dulu diam); reputasi nol tidak diklaim;
+    // kosong = tanpa banner
+    let mut sum = NpcHitSummary::default();
+    assert_eq!(sum.banner(), None);
+    sum.add(NpcHitOutcome { bandit: false, surrendered: false,
+                            rep_loss: 2 });
+    sum.add(NpcHitOutcome { bandit: false, surrendered: true,
+                            rep_loss: 2 });
+    sum.add(NpcHitOutcome { bandit: true, surrendered: true,
+                            rep_loss: 0 });
+    assert_eq!(sum.banner().as_deref(),
+               Some("2 warga kena, 1 bandit kena, \
+                     2 menyerah/kabur, reputasi desa -4!"));
+    let mut quiet = NpcHitSummary::default();
+    quiet.add(NpcHitOutcome { bandit: false, surrendered: false,
+                              rep_loss: 0 });
+    assert_eq!(quiet.banner().as_deref(), Some("1 warga kena!"),
+               "sudah provoked/lantai rep: tanpa klaim reputasi");
+
+    // 4) cakram tombol sentuh mage dim/— saat cast ditolak:
+    // perahu/mancing/udara untuk skill/elemen/heal, HP penuh
+    // khusus Heal; keadaan normal + senjata lain tidak dim
+    for btn in [6usize, 9, 10] {
+        assert!(mage_touch_cast_blocked(btn, 3, true, false,
+                    false, 5, 10), "perahu tombol {btn}");
+        assert!(mage_touch_cast_blocked(btn, 3, false, true,
+                    false, 5, 10), "mancing tombol {btn}");
+        assert!(mage_touch_cast_blocked(btn, 3, false, false,
+                    true, 5, 10), "udara tombol {btn}");
+        assert!(!mage_touch_cast_blocked(btn, 3, false, false,
+                    false, 5, 10), "normal tombol {btn} siap");
+        assert!(!mage_touch_cast_blocked(btn, 0, true, true,
+                    true, 10, 10), "bukan mage tombol {btn}");
+    }
+    assert!(mage_touch_cast_blocked(10, 3, false, false, false,
+                10, 10), "Heal HP penuh ditolak");
+    assert!(!mage_touch_cast_blocked(6, 3, false, false, false,
+                10, 10), "skill tetap siap saat HP penuh");
+    assert!(!mage_touch_cast_blocked(9, 3, false, false, false,
+                10, 10), "elemen tetap siap saat HP penuh");
+    assert!(!mage_touch_cast_blocked(2, 3, true, true, true,
+                10, 10), "tombol Serang bukan cast mage");
+
+    // 5) teks upgrade mage jujur: orb utama 3/4 bonus total,
+    // +1 upgrade tidak selalu +1 orb (skill tetap +1 penuh
+    // di teks warung); urutan gain bonus 0..=7 persis floor
+    let gains: Vec<i32> = (0..=7).map(mage_upgrade_orb_gain)
+        .collect();
+    assert_eq!(gains, [0, 1, 1, 1, 0, 1, 1, 1],
+               "gain orb per bonus sebelum upgrade");
+    assert_eq!(mage_upgrade_orb_gain(-3), 0, "bonus negatif clamp");
+    assert!(ShopAction::UpgradeSenjata.label()
+                .contains("orb 3/4 bonus"),
+            "label generik tidak lagi klaim +1 damage mage");
+
+    // 6) Tanah: gain stamina aktual untuk popup (penuh = 0,
+    // diam), suara guard; Nova pitch di atas Heal (indeks
+    // beda, fallback cast dasar, bytes lebih pendek = pitch
+    // lebih tinggi, tertunda seperti varian elemen lain)
+    assert_eq!(tanah_stamina_gain(0.0), TANAH_STAMINA);
+    assert_eq!(tanah_stamina_gain(80.0), 20.0);
+    assert_eq!(tanah_stamina_gain(95.0), 5.0);
+    assert_eq!(tanah_stamina_gain(STAMINA_MAX), 0.0);
+    assert_eq!(tanah_stamina_gain(STAMINA_MAX + 10.0), 0.0);
+    assert_eq!(tanah_stamina_sound().0, SND_BLOCK);
+    let nova = element_skill_sound(4);
+    let heal = mage_heal_sound();
+    assert_eq!(nova.0, SND_CAST_NOVA);
+    assert_eq!(heal.0, SND_CAST);
+    assert_ne!(nova.0, heal.0, "Nova vs Heal beda pitch");
+    assert_eq!(pitch_fallback(SND_CAST_NOVA), Some(SND_CAST));
+    assert!(sfx_deferred().contains(&SND_CAST_NOVA));
+    assert!(SND_CAST_NOVA < SND_COUNT);
+    assert!(sfx_bytes(SND_CAST_NOVA).len()
+            < sfx_bytes(SND_CAST).len(),
+            "cast +12% lebih pendek dari cast dasar Heal");
+
+    // 7) bantuan keyboard eksplisit R/U skill, T ganti
+    // elemen, H Heal; hint desktop semua senjata ada M peta
+    assert!(KEY_HELP_LEFT.contains(
+        &("R / U", "Skill (mage: skill elemen)")));
+    assert!(KEY_HELP_LEFT.contains(
+        &("T", "Skill 2 (mage: ganti elemen)")));
+    assert!(KEY_HELP_RIGHT.contains(&("H", "Heal mage")));
+    assert!(KEY_HELP_RIGHT.iter()
+                .any(|(k, v)| *k == "M" && v.contains("Peta")));
+    for weapon in 0..4 {
+        assert!(desktop_hint(weapon).contains("M peta"),
+                "hint senjata {weapon} tanpa M peta");
+        assert!(desktop_hint(weapon).contains("R/U"),
+                "hint senjata {weapon} tanpa R/U");
+    }
+    let mage_hint = desktop_hint(3);
+    assert!(mage_hint.contains("R/U skill elemen"));
+    assert!(mage_hint.contains("T ganti elemen"));
+    assert!(mage_hint.contains("H heal"));
+}
+
+#[test]
+fn mage_review_round10_counter_kipas_banner_popup_save_chip() {
+    // 1) counter parry reset masuk DAN keluar bangunan:
+    // kedua pintu memanggil helper yang sama dengan ganti
+    // senjata/karakter (counter_t + counter_swing nol)
+    let (mut counter_t, mut counter_swing) = (0.9f32, true);
+    switch_counter_reset(&mut counter_t, &mut counter_swing);
+    assert_eq!((counter_t, counter_swing), (0.0, false));
+    let main_src = include_str!("main.rs");
+    let enter = main_src.split("fn enter_building").nth(1)
+        .unwrap().split("fn exit_building").next().unwrap();
+    let exit = main_src.split("fn exit_building").nth(1)
+        .unwrap().split("fn map_rect").next().unwrap();
+    assert!(enter.contains("switch_counter_reset"),
+            "masuk bangunan tanpa reset counter");
+    assert!(exit.contains("switch_counter_reset"),
+            "keluar bangunan tanpa reset counter");
+
+    // 2) kipas orb satu frame: semua NPC kena diringkas satu
+    // banner + total reputasi; NPC sama kena dua orb dihitung
+    // sekali (menyerah kena kedua tetap dihitung sekali)
+    let mut fan = NpcFanSummary::default();
+    assert_eq!(fan.banner(), None, "tanpa kena = tanpa banner");
+    fan.add(1, NpcHitOutcome { bandit: false,
+        surrendered: false, rep_loss: 2 });
+    fan.add(2, NpcHitOutcome { bandit: false,
+        surrendered: true, rep_loss: 2 });
+    fan.add(2, NpcHitOutcome { bandit: false,
+        surrendered: true, rep_loss: 0 }); // orb kedua, sama
+    fan.add(3, NpcHitOutcome { bandit: true,
+        surrendered: true, rep_loss: 0 });
+    fan.add(1, NpcHitOutcome { bandit: false,
+        surrendered: true, rep_loss: 0 }); // baru menyerah
+    assert_eq!(fan.banner().as_deref(),
+               Some("2 warga kena, 1 bandit kena, \
+                     3 menyerah/kabur, reputasi desa -4!"));
+
+    // 3) banner level-up mage jujur: bonus level masuk orb
+    // utama 3/4 bonus total (bisa +0), skill penuh; bonus
+    // tidak berubah disebut tetap, bukan klaim +N lama
+    let b = level_up_banner(6, 7, 3, 0, 0);
+    assert!(b.contains("orb utama +0, skill +1"), "{b}");
+    assert!(!b.contains("damage +"), "{b}");
+    let b = level_up_banner(6, 7, 3, 0, 1);
+    assert!(b.contains("orb utama +1, skill +1"), "{b}");
+    let b = level_up_banner(12, 13, 3, 0, 0);
+    assert!(b.contains("orb utama +1, skill +1"), "{b}");
+    let b = level_up_banner(7, 8, 3, 0, 0);
+    assert!(b.contains("bonus orb/skill tetap"), "{b}");
+    assert!(!b.contains("+1"), "{b}");
+    // senjata lain + tier baru tidak berubah
+    assert!(level_up_banner(6, 7, 0, 0, 0)
+            .contains("damage +1"));
+    assert!(level_up_banner(4, 5, 3, 0, 0)
+            .contains("Kembar Elemen"));
+
+    // 4) popup stamina Tanah floor gain aktual: 19,6 = +19
+    // (bukan +20 round), di bawah 1 diam, tepat 1 tampil
+    assert_eq!(tanah_stamina_popup(0.0), None);
+    assert_eq!(tanah_stamina_popup(0.99), None);
+    assert_eq!(tanah_stamina_popup(1.0), Some(1));
+    assert_eq!(tanah_stamina_popup(1.99), Some(1));
+    assert_eq!(tanah_stamina_popup(19.6), Some(19));
+    assert_eq!(tanah_stamina_popup(20.0), Some(20));
+    assert_eq!(tanah_stamina_popup(-3.0), None);
+    assert_eq!(tanah_stamina_popup(
+        tanah_stamina_gain(80.4)), Some(19));
+
+    // 5) cahaya_heal_cd tersimpan token ke-8 mage_cd: roundtrip
+    // persis, save lama 7 token = siap (0) field lain utuh,
+    // clamp 0..4, token ke-8 rusak = 0 saja, token ekstra abaikan
+    let mut d = SaveData::default();
+    d.mage_switch_cd = 7.5; d.mage_heal_cd = 30.0;
+    d.mage_skill_cd = [1.0, 2.0, 3.0, 4.0, 5.0];
+    d.cahaya_heal_cd = 2.5;
+    let text = save_serialize(&d);
+    assert!(text.contains(
+        "mage_cd=7.500,30.000,1.000,2.000,3.000,4.000,5.000,2.500"),
+        "{text}");
+    assert_eq!(save_parse(&text).unwrap().cahaya_heal_cd, 2.5);
+    let old = save_parse("version=1\nseed=5\nlevel=5\n\
+        mage_cd=7.5,30,1,2,3,4,5\n").unwrap();
+    assert_eq!(old.cahaya_heal_cd, 0.0, "save lama 7 token");
+    assert_eq!(old.mage_skill_cd, [1.0, 2.0, 3.0, 4.0, 5.0]);
+    let clamp = save_parse("version=1\nseed=5\nlevel=5\n\
+        mage_cd=0,0,0,0,0,0,0,999\n").unwrap();
+    assert_eq!(clamp.cahaya_heal_cd, CAHAYA_HEAL_CD);
+    let rusak = save_parse("version=1\nseed=5\nlevel=5\n\
+        mage_cd=1,2,3,4,5,6,7,x,9\n").unwrap();
+    assert_eq!(rusak.cahaya_heal_cd, 0.0, "token rusak = 0");
+    assert_eq!(rusak.mage_switch_cd, 1.0, "field lain utuh");
+
+    // 6) chip Rage mage dilabeli senjata lain (mage tanpa
+    // Rage); habis = tidak tampil
+    assert_eq!(mage_rage_chip(0.0), None);
+    assert_eq!(mage_rage_chip(-1.0), None);
+    assert_eq!(mage_rage_chip(4.2).as_deref(),
+               Some("Rage (senjata lain) 5d"));
+    assert_eq!(mage_rage_chip(0.1).as_deref(),
+               Some("Rage (senjata lain) 1d"));
 }
