@@ -4659,6 +4659,44 @@ fn splash_timing_skip_dan_huruf_logo() {
     assert!(splash_letter(1.3, 0) > splash_letter(1.3, 9));
     assert_eq!(splash_letter(SPLASH_DUR, 9), 1.0);
     assert!((0.0..=1.0).contains(&splash_letter(1.2, 4)));
+    // homescreen meneruskan splash: skip kapan pun mendarat di
+    // frame final yang sama, jam sesudahnya jalan terus tanpa
+    // mundur (busa/idle tidak melompat), jam rusak = frame final
+    assert_eq!(homescreen_scene_t(0.25), SPLASH_DUR);
+    assert_eq!(homescreen_scene_t(SPLASH_DUR - 0.01), SPLASH_DUR);
+    assert_eq!(homescreen_scene_t(SPLASH_DUR), SPLASH_DUR);
+    assert_eq!(homescreen_scene_t(SPLASH_DUR + 0.01),
+               SPLASH_DUR + 0.01);
+    assert_eq!(homescreen_scene_t(30.0), 30.0);
+    assert_eq!(homescreen_scene_t(f32::NAN), SPLASH_DUR);
+    assert_eq!(homescreen_scene_t(f32::INFINITY), SPLASH_DUR);
+    // panel menu homescreen utuh di dalam layar dan tidak
+    // ditimpa strip crash 54*s, di aspek HP/Linux sempit-lebar;
+    // tombol di dalam panel, target sentuh tetap besar
+    for (w, h) in [(854.0f32, 480.0f32), (1280.0, 720.0),
+                   (2400.0, 1080.0), (2560.0, 1080.0),
+                   (640.0, 720.0), (800.0, 360.0),
+                   (640.0, 480.0), (671.0, 480.0),
+                   (672.0, 480.0), (673.0, 480.0)] {
+        // 640x480 batas ganti skala s; 672 lebar panel mentok cap
+        let s = (h / 480.0).min(w / 640.0);
+        let lay = title_layout(w, h, s);
+        let (px, py, pw, ph) = lay.panel;
+        assert!(px >= 0.0 && px + pw <= w, "panel x {w}x{h}");
+        assert!(py + ph <= h - 54.0 * s, "panel vs crash {w}x{h}");
+        for r in [lay.primary, lay.new_game, lay.minus,
+                  lay.plus, lay.random, lay.seed_panel] {
+            assert!(r.0 >= px && r.0 + r.2 <= px + pw
+                && r.1 >= py && r.1 + r.3 <= py + ph,
+                "tombol di panel {w}x{h}");
+            assert!(r.3 >= 52.0 * s, "target sentuh {w}x{h}");
+        }
+        // baris seed tidak tumpang tindih (input seed_panel
+        // dicek duluan: overlap = ketuk Acak membuka keypad)
+        assert!(lay.minus.0 + lay.minus.2 <= lay.seed_panel.0);
+        assert!(lay.seed_panel.0 + lay.seed_panel.2 <= lay.random.0);
+        assert!(lay.random.0 + lay.random.2 <= lay.plus.0);
+    }
 }
 
 #[test]

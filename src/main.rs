@@ -2870,12 +2870,19 @@ impl Game {
             let pressed = !fr.taps.is_empty() || get_last_key_pressed().is_some() || self.settings.pad_edge != 0;
             draw_splash(&self.settings.sprites, fr.s, t);
             if splash_done(t) || splash_skip(t, pressed) {
+                // homescreen meneruskan scene splash: skip awal
+                // mendarat di frame final yang sama, jam scene
+                // tidak direset (busa/idle tidak melompat)
+                self.progress.splash_t = homescreen_scene_t(t);
                 self.progress.state = State::Title;
             }
             next_frame().await;
             return;
         }
         if self.progress.state == State::Title {
+            // jam scene splash diteruskan di homescreen (gerak
+            // halus busa/Ponggo/idle hero tetap hidup)
+            self.progress.splash_t += fr.raw_dt.min(0.1);
             self.update_ambient(&fr, false);
             // tema judul + ambient bed
             // strip log crash (game-ui-ux): persisten tiap boot sampai
@@ -2894,7 +2901,7 @@ impl Game {
                 self.play_sfx(SND_BLIP, 0.6);
             }
             // strip crash digambar di bawah ini, panel judul di atasnya
-            draw_title(&self.settings.sprites, fr.s, fr.time, self.progress.title_seed, self.progress.saved.as_ref() .map(|d| (d.level, d.seed)), self.progress.title_confirm);
+            draw_title(&self.settings.sprites, fr.s, self.progress.splash_t, self.progress.title_seed, self.progress.saved.as_ref() .map(|d| (d.level, d.seed)), self.progress.title_confirm);
             if let Some(note) = &self.settings.panic_note {
                 draw_rectangle(0.0, strip_y, screen_width(), strip_h, Color::new(0.45, 0.05, 0.05, 0.95));
                 draw_text("Crash terakhir \u{2014} ketuk strip ini untuk menghapus \u{2715}", 12.0 * fr.s, strip_y + 21.0 * fr.s, 18.0 * fr.s, WHITE);
