@@ -117,6 +117,7 @@ pub(crate) const FRAMES: &[&str] = &[
 
 pub(crate) struct SpriteAtlas {
     tex: Texture2D,
+    title_tex: Texture2D, // Muse/Hana idle depan grid dense 96x128
 }
 
 // Dekode satu frame RLE ke buffer atlas. ANTI-PANIC: data rusak
@@ -174,8 +175,108 @@ impl SpriteAtlas {
         let (aw, ah, bytes) = decode_atlas();
         let tex = Texture2D::from_rgba8(aw as u16, ah as u16, &bytes);
         tex.set_filter(FilterMode::Nearest); // piksel tajam, tanpa blur
-        SpriteAtlas { tex }
+        let (tw, th, tbytes) = decode_title_atlas();
+        let title_tex = Texture2D::from_rgba8(
+            tw as u16, th as u16, &tbytes);
+        title_tex.set_filter(FilterMode::Nearest);
+        SpriteAtlas { tex, title_tex }
     }
+}
+
+// Sprite judul grid dense (Codixel, preview art-preview/
+// sprite-judul.png): frame idle depan Muse/Hana 48x64 digambar
+// ulang ke 96x128 dengan cluster EPX (sudut diagonal halus,
+// bidang datar tetap tegas), rim hangat tepi atas/kiri, bayangan
+// ungu-biru tepi bawah, outline selektif 1 piksel dense.
+// Identitas/wajah/palet persis frame gameplay; hanya judul dan
+// splash yang memakai grid ini (tampil 2x lebih besar di sana).
+pub(crate) const TITLE_W: usize = 96;
+pub(crate) const TITLE_H: usize = 128;
+pub(crate) fn decode_title_atlas() -> (usize, usize, Vec<u8>) {
+    let (aw, ah) = (TITLE_W * 2, TITLE_H);
+    let mut bytes = vec![0u8; aw * ah * 4];
+    for (slot, frame) in [FRAMES[0], FRAMES[18]].iter().enumerate() {
+        // dekode frame sumber 48x64 ke buffer sendiri
+        let mut src = vec![0u8; CELL_W * CELL_H * 4];
+        decode_frame(frame, CELL_W, CELL_H, CELL_W, 0, 0, &mut src);
+        let at = |x: i32, y: i32| -> [u8; 4] {
+            let x = x.clamp(0, CELL_W as i32 - 1) as usize;
+            let y = y.clamp(0, CELL_H as i32 - 1) as usize;
+            let i = (y * CELL_W + x) * 4;
+            [src[i], src[i + 1], src[i + 2], src[i + 3]]
+        };
+        let ox = slot * TITLE_W;
+        for y in 0..CELL_H as i32 {
+            for x in 0..CELL_W as i32 {
+                let (p, a, b, c, d) = (at(x, y), at(x, y - 1),
+                    at(x + 1, y), at(x - 1, y), at(x, y + 1));
+                let mut e = [p; 4];
+                if c == a && c != d && a != b { e[0] = a; }
+                if a == b && a != c && b != d { e[1] = b; }
+                if d == c && d != b && c != a { e[2] = c; }
+                if b == d && b != a && d != c { e[3] = d; }
+                for (i, col) in e.iter().enumerate() {
+                    let (dx, dy) = (ox + 2 * x as usize + i % 2,
+                                    2 * y as usize + i / 2);
+                    let j = (dy * aw + dx) * 4;
+                    bytes[j..j + 4].copy_from_slice(col);
+                }
+            }
+        }
+    }
+    // poles per sel dense: outline selektif + rim/bayangan tepi
+    let src = bytes.clone();
+    let alpha = |x: i32, y: i32| -> u8 {
+        if x < 0 || y < 0 || x as usize >= aw || y as usize >= ah { 0 }
+        else { src[(y as usize * aw + x as usize) * 4 + 3] }
+    };
+    for y in 0..ah as i32 {
+        for x in 0..aw as i32 {
+            let i = (y as usize * aw + x as usize) * 4;
+            let same = |nx: i32, ny: i32| {
+                nx / TITLE_W as i32 == x / TITLE_W as i32
+                    && alpha(nx, ny) > 0
+            };
+            if src[i + 3] == 0 {
+                if same(x - 1, y) || same(x + 1, y)
+                    || same(x, y - 1) || same(x, y + 1) {
+                    bytes[i..i + 4].copy_from_slice(&[24, 20, 38, 255]);
+                }
+                continue;
+            }
+            if !same(x, y - 1) || !same(x - 1, y) {
+                bytes[i] = ((src[i] as u16 * 114 / 100) + 8).min(255) as u8;
+                bytes[i + 1] =
+                    ((src[i + 1] as u16 * 110 / 100) + 4).min(255) as u8;
+                bytes[i + 2] =
+                    ((src[i + 2] as u16 * 102 / 100)).min(255) as u8;
+            } else if !same(x, y + 1) {
+                bytes[i] = (src[i] as u16 * 78 / 100) as u8;
+                bytes[i + 1] = (src[i + 1] as u16 * 76 / 100) as u8;
+                bytes[i + 2] =
+                    ((src[i + 2] as u16 * 92 / 100) + 10).min(255) as u8;
+            }
+        }
+    }
+    (aw, ah, bytes)
+}
+
+// gambar sprite judul dense: jangkar tengah-kaki seperti draw_sprite
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn draw_title_sprite(atlas: &SpriteAtlas, kind: usize,
+                                cx: f32, feet_y: f32, w: f32, h: f32,
+                                flip: bool, rotation: f32) {
+    let src = Rect::new((kind.min(1) * TITLE_W) as f32, 0.0,
+                        TITLE_W as f32, TITLE_H as f32);
+    draw_texture_ex(&atlas.title_tex, cx - w / 2.0, feet_y - h, WHITE,
+        DrawTextureParams {
+            dest_size: Some(vec2(w, h)),
+            source: Some(src),
+            rotation,
+            flip_x: flip,
+            flip_y: false,
+            pivot: Some(vec2(cx, feet_y)),
+        });
 }
 
 // indeks frame hero: kind 0 Muse / 1 Hana, pose POSE_*

@@ -48,13 +48,36 @@ fn solid_for(tx: i32, ty: i32, leader: bool) -> bool {
 // mengikuti heightfield tile. Save hanya menyimpan posisi;
 // tinggi selalu diturunkan dari dunia seed yang sama.
 pub(crate) fn ground_y(pos: Vec2) -> f32 {
-    if crate::pcg::interior_active() { return 0.0; }
+    if crate::pcg::interior_active() {
+        // di atas undakan tangga kaki ikut naik (tidak clip
+        // sepinggang ke kubus tangga); lantai lain rata 0
+        if crate::pcg::interior_tile_at(2, 3) != Some(IN_STAIR) {
+            return 0.0;
+        }
+        // blend tepi tangga: keluar samping/utara undakan
+        // teratas turun halus setengah tile, bukan snap 0,9 m
+        let (x, y) = (pos.x / T, pos.y / T);
+        let dx = (2.0 - x).max(x - 4.0).max(0.0);
+        let dy = (2.0 - y).max(y - 5.0).max(0.0);
+        let f = (1.0 - (dx * dx + dy * dy).sqrt() / 0.5)
+            .clamp(0.0, 1.0);
+        return stair_height(y) * f;
+    }
     with_world(|w| w.surf_y((pos.x / T).floor() as i32,
                             (pos.y / T).floor() as i32))
 }
 pub(crate) fn ground_y_tile(tx: i32, ty: i32) -> f32 {
     if crate::pcg::interior_active() { return 0.0; }
     with_world(|w| w.height_at(tx, ty))
+}
+// pulih perahu dari save (murni, dites): aboard hanya bila
+// perahu masih di air DAN posisi pemain tersimpan di/dekat
+// perahu -- posisi aboard memang di air, jadi syarat darat
+// pos_ok lama selalu menolak save berlayar asli dan perahu
+// hilang di tengah laut tanpa jalan pulang.
+pub(crate) fn boat_restore(aboard: bool, boat_water: bool,
+                           pos_dist: f32) -> bool {
+    aboard && boat_water && pos_dist < T
 }
 pub(crate) fn water_y_tile(tx: i32, ty: i32) -> f32 {
     with_world(|w| w.water_y(tx, ty))
@@ -242,6 +265,9 @@ pub(crate) struct Boat {
 }
 pub(crate) const BOAT_MAX_SPEED: f32 = 160.0; // 5 m/dtk
 pub(crate) const BOAT_BOARD_R: f32 = 124.0;
+// beda tinggi darat-air maks naik/turun perahu: baris tengah
+// plaza dermaga 1,35 m harus bisa, tebing 1,8 m tetap ditolak
+pub(crate) const BOAT_STEP_MAX: f32 = 1.4;
 // tambatan awal: sisi timur ujung dermaga, haluan ke laut
 pub(crate) fn boat_spawn(seed: u64) -> Boat {
     let px = crate::pcg::pier_x(seed);
@@ -313,10 +339,10 @@ pub(crate) fn boat_landing(pos: Vec2) -> Option<Vec2> {
             if is_water(tx, ty) { continue; }
             let c = vec2(tx as f32 * T + 16.0,
                          (ty + 1) as f32 * T - 2.0);
-            if (c - pos).length() > 138.0 || blocked(c) { continue; }
+            if (c - pos).length() > BOAT_BOARD_R || blocked(c) { continue; }
             // turun hanya ke darat setinggi air (+1 m): bukan
             // teleport memanjat tebing pantai dari perahu
-            if ground_y_tile(tx, ty) > ground_y(pos) + 1.0 {
+            if ground_y_tile(tx, ty) > ground_y(pos) + BOAT_STEP_MAX {
                 continue;
             }
             if best.map_or(true, |b| (c - pos).length()

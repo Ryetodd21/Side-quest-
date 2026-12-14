@@ -10,5 +10,15 @@ JNI `extern "C"` (surfaceOnTouch) memicu abort proses di HP; pesan kini
 dibuang. Fase sentuh asing juga diabaikan. `src/lib.rs` menambah
 `#![allow(...)]` untuk warning upstream yang muncul karena path dep.
 
+Patch input Android: `BUTTON_*` gamepad dipetakan ke sentinel
+F13..F24 (`keycodes.rs`), bukan tombol bawaan aksi, supaya game
+menerjemahkannya ke bit gamepad sendiri (rebind keyboard tidak
+menggeser aksi pad, capture bisa menolak tombol pad, B = kembali
+di menu). `MainActivity.onKey` meneruskan `getRepeatCount() > 0`
+sebagai flag repeat ke `surfaceOnKeyDown(keycode, repeat)`, dan
+`onBackPressed` meneruskan KEYCODE_BACK ke native (batal/kembali
+di game) alih-alih keluar aplikasi.
+
 Upgrade miniquad: salin ulang crate versi baru ke sini, terapkan ulang
-patch send_message, sesuaikan versi di Cargo.toml patch bila perlu.
+patch send_message + input Android di atas, sesuaikan versi di
+Cargo.toml patch bila perlu.

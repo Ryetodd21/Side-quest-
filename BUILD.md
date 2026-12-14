@@ -69,7 +69,7 @@ cargo test --release --offline  # checksum FNV tiap suara cocok
 ## Tes
 
 ```sh
-cargo test          # 63 tes; sweep PCG 40 seed (debug)
+cargo test          # sweep PCG 40 seed (debug)
 cargo test --release # sweep PCG penuh 200 seed
 cargo test --release profil -- --ignored --nocapture
 # profiling host scene terburuk (chunk terpadat/hutan/gunung/
@@ -138,6 +138,27 @@ SOUNDS.md + .desktop + PKGBUILD); install Arch taruh
 PKGBUILD + tarball sefolder lalu `makepkg -si`.
 
 ## Catatan build 2026-12-13
-APK 1.712.787 byte (v0.5.0, versionCode 500, signer debug
-sama) + tarball Linux 1.780.244 byte terbangun sesudah
-pass audio; 80 tes release lulus, smoke Xvfb hidup 10 dtk.
+APK 1.819.283 byte (v0.5.0, versionCode 500, signer debug
+sama) + tarball Linux 1.898.540 byte terbangun sesudah fix
+review audio ronde 1; 115 tes release lulus (2 ignored),
+0 warning bin.
+Sesudah fix review audio ronde 2 (hewan satu spesies, vol save
+non-finite, echo per take, landing permukaan, urutan pitch
+elemen mage, readiness hewan): APK 1.819.283 byte + tarball
+Linux 1.899.147 byte; 116 tes release lulus (2 ignored),
+0 warning bin.
+Sesudah fix review audio ronde 3 (4 pemanggil langsung
+play_sfx lewat wrapper bus/mute, hujan awal + echo dasar
+sesudah echo-pitch di antrean tertunda, panel volume/mute
+autosave saat berubah, katak petang+malam): APK 1.819.283
+byte + tarball Linux 1.900.523 byte; 117 tes release lulus
+(2 ignored), 0 warning Rust (javac/apksigner tetap warning
+toolchain lama).
+Sesudah fix review audio ronde 4 (tes allowlist play_sound
+main 7 loop + audio 1 inti, langkah volume mentok clamp
+tanpa autosave/probe, probe wakil bus + unmute terdengar,
+docs katak petang+malam + loop rekaman 8,5/masjid 6/
+hujan 5,2 dtk): APK 1.819.283 byte + tarball Linux
+1.900.434 byte; 118 tes release lulus (2 ignored),
+0 warning Rust (javac/apksigner tetap warning toolchain
+lama).

@@ -6,6 +6,72 @@ use crate::*;
 // saat immersive fullscreen; dunia/dekorasi tetap bleed penuh.
 pub(crate) const SAFE_MARGIN: f32 = 28.0;
 
+// bantuan keyboard F1 (dua kolom 10 baris), SATU sumber
+// untuk panel + tes: label mengikuti binding nyata dan
+// cadangan yang masih aktif (key_label), bukan teks tetap.
+// Mage eksplisit: skill = skill elemen, skill2 = ganti
+// elemen, Heal terpisah.
+pub(crate) fn key_help(b: &Bindings)
+    -> (Vec<(String, &'static str)>, Vec<(String, &'static str)>) {
+    let k = |a: usize| key_label(b, a);
+    let ks = |a: usize| key_name_short(b.0[a]);
+    let left = vec![
+        (format!("{}/{}/{}/{} / Panah", ks(ACT_UP),
+                 ks(ACT_LEFT), ks(ACT_DOWN), ks(ACT_RIGHT)),
+         "Gerak relatif kamera"),
+        (k(ACT_SPRINT), "Sprint"),
+        (k(ACT_ATTACK), "Serang (tahan: tarik panah)"),
+        (k(ACT_SKILL), "Skill (mage: skill elemen)"),
+        (k(ACT_SKILL2), "Skill 2 (mage: ganti elemen)"),
+        (k(ACT_JUMP), "Lompat (lewati pagar rendah)"),
+        (format!("{} / {}", key_name(b.0[ACT_PARRY]),
+                 key_name(b.0[ACT_DASH])), "Parry/block / Dash"),
+        (k(ACT_HELP), "Bantu (volley pendamping)"),
+        (k(ACT_CONTEXT), "Konteks: bicara/masuk/pancing/gali"),
+        (k(ACT_CHAR), "Ganti karakter"),
+    ];
+    let right = vec![
+        (k(ACT_BAG), "Tas / equipment"),
+        (format!("{} (Tab/panah+Enter)", key_name(b.0[ACT_MAP])),
+         "Peta"),
+        (k(ACT_SETTINGS), "Pengaturan (rebind di Kontrol)"),
+        (format!("{} / {}", key_name(b.0[ACT_SOUND]),
+                 key_name(b.0[ACT_OUTFIT])),
+         "Suara / ganti pakaian"),
+        (k(ACT_HEAL), "Heal mage"),
+        ("1-4 / 1-8".into(), "Pilihan sosial / baris Tas"),
+        ("Panah+Enter".into(), "Navigasi panel"),
+        ("Y / N".into(), "Ya / tidak (quest/toko/peta)"),
+        (k(ACT_CAMRESET), "Reset kamera ke utara"),
+        ("F3 / F11".into(), "FPS / layar penuh"),
+    ];
+    (left, right)
+}
+// bilah petunjuk mengikuti binding nyata + cadangan aktif +
+// perangkat terakhir (input-systems: prompt ganti glyph
+// tanpa restart). Mage menyebut skill elemen/ganti elemen/
+// heal, DAN peta seperti senjata lain.
+pub(crate) fn desktop_hint_for(weapon: usize, b: &Bindings,
+                               pad: bool) -> String {
+    if pad {
+        return "Stik kiri gerak (mentok sprint) - X serang - RB skill - RT skill 2 - LB parry - B dash - A lompat - Y konteks - Back tas - Dpad kanan peta - Start pengaturan - stik kanan kamera".into();
+    }
+    let k = |a: usize| key_name_short(b.0[a]);
+    let (skill, skill2) = match weapon {
+        0 => ("Tameng", "Anti-Sihir"), 1 => ("Terjang", "Rage"),
+        2 => ("Api", "Rage"), _ => ("skill elemen", "ganti elemen"),
+    };
+    let heal = if weapon == 3 {
+        format!(" - {} heal", k(ACT_HEAL)) } else { String::new() };
+    format!("{}/{}/{}/{} gerak - {}{} serang - {}{} {} - {} {}{} - {} parry - {} dash - {} tas - {} peta - seret: kamera - {} utara - F1",
+        k(ACT_UP), k(ACT_LEFT), k(ACT_DOWN), k(ACT_RIGHT),
+        k(ACT_ATTACK), alt_suffix(b, ACT_ATTACK),
+        k(ACT_SKILL), alt_suffix(b, ACT_SKILL), skill,
+        k(ACT_SKILL2), skill2,
+        heal, k(ACT_PARRY), k(ACT_DASH), k(ACT_BAG), k(ACT_MAP),
+        k(ACT_CAMRESET))
+}
+
 pub(crate) fn shadow(cx: f32, gy: f32, rx: f32, s: f32, a: f32) {
     draw_ellipse(cx, gy, rx * s, rx * 0.28 * s, 0.0, Color::new(0.05, 0.1, 0.05, a));
 }
@@ -34,6 +100,8 @@ pub(crate) fn ff_panel(x: f32, y: f32, w: f32, h: f32, s: f32) {
 // ikon pixel kecil untuk tombol/HUD (rect cluster, satu bahasa
 // dengan preview Codixel): 0 katana 1 tombak 2 busur 3 tongkat
 // 4 parry 5 skill 6 dash 7 bantu 8 gali 9 karakter 10 tas 11 gigi
+// 12 lompat 13 tameng 14 anti-sihir 15 Terjang 16 Rage 17 Api
+// panah 18 heal (salib hijau) 19 ganti elemen (5 titik siklus)
 pub(crate) fn pixel_icon(kind: usize, cx: f32, cy: f32, s: f32,
                          col: Color) {
     let r = |dx: f32, dy: f32, w: f32, h: f32, c: Color| {
@@ -89,6 +157,61 @@ pub(crate) fn pixel_icon(kind: usize, cx: f32, cy: f32, s: f32,
                                 r(6.0 - i as f32 * 3.0,
                                  2.0 - i as f32 * 3.0, 3.6, 3.6, col); }
                 r(-11.0, 10.0, 22.0, 3.0, gold); } // lompat: chevron naik
+        13 => { // tameng: perisai baja + salib emas
+                r(-9.0, -12.0, 18.0, 14.0, col);
+                r(-6.0, 2.0, 12.0, 5.0, col);
+                r(-3.0, 7.0, 6.0, 5.0, col);
+                r(-2.0, -10.0, 4.0, 18.0, gold);
+                r(-7.0, -5.0, 14.0, 4.0, gold); }
+        14 => { // anti-sihir: orb ungu dicoret garis putih
+                r(-8.0, -10.0, 16.0, 16.0,
+                  Color::new(0.62, 0.40, 0.98, 1.0));
+                r(-5.0, -7.0, 5.0, 5.0, WHITE);
+                for i in 0..6 { r(-11.0 + i as f32 * 3.6,
+                                  8.0 - i as f32 * 3.6, 4.2, 4.2,
+                                  WHITE); } }
+        15 => { // terjang: tombak + garis kecepatan
+                for i in 0..3 { r(-14.0, -8.0 + i as f32 * 7.0,
+                                  12.0, 3.0, col); }
+                r(-4.0, -2.0, 13.0, 4.0,
+                  Color::new(0.72, 0.52, 0.32, 1.0));
+                r(8.0, -5.0, 7.0, 10.0, WHITE);
+                r(3.0, 4.0, 5.0, 5.0,
+                  Color::new(0.88, 0.28, 0.30, 1.0)); }
+        16 => { // rage: lidah api merah-oranye-kuning
+                r(-8.0, 2.0, 16.0, 10.0,
+                  Color::new(0.85, 0.22, 0.16, 1.0));
+                r(-6.0, -6.0, 12.0, 10.0,
+                  Color::new(0.96, 0.45, 0.18, 1.0));
+                r(-3.0, -13.0, 7.0, 9.0,
+                  Color::new(1.0, 0.72, 0.28, 1.0));
+                r(-2.0, 0.0, 5.0, 9.0,
+                  Color::new(1.0, 0.92, 0.55, 1.0)); }
+        17 => { // panah api: poros oranye + lidah api + ujung
+                r(-13.0, -2.0, 22.0, 4.0,
+                  Color::new(0.96, 0.45, 0.18, 1.0));
+                r(9.0, -4.0, 7.0, 8.0, WHITE);
+                r(-8.0, -10.0, 6.0, 8.0,
+                  Color::new(1.0, 0.72, 0.28, 1.0));
+                r(0.0, -9.0, 5.0, 7.0,
+                  Color::new(1.0, 0.92, 0.55, 1.0));
+                r(-14.0, -7.0, 5.0, 5.0,
+                  Color::new(0.88, 0.28, 0.30, 1.0));
+                r(-14.0, 3.0, 5.0, 5.0,
+                  Color::new(0.88, 0.28, 0.30, 1.0)); }
+        18 => { // heal: salib hijau di lingkaran emas
+                r(-3.0, -12.0, 6.0, 24.0,
+                  Color::new(0.35, 0.95, 0.50, 1.0));
+                r(-12.0, -3.0, 24.0, 6.0,
+                  Color::new(0.35, 0.95, 0.50, 1.0));
+                r(-3.0, -3.0, 6.0, 6.0, WHITE); }
+        19 => { // ganti elemen: 5 titik warna siklus + panah
+                for k in 0..5 { let a = k as f32
+                        * std::f32::consts::TAU / 5.0 - 1.57;
+                    let c = element_col(k as u8);
+                    r(a.cos() * 10.0 - 3.5, a.sin() * 10.0 - 3.5,
+                      7.0, 7.0, Color::new(c.0, c.1, c.2, 1.0)); }
+                r(-2.5, -2.5, 5.0, 5.0, WHITE); }
         _ => { for k in 0..8 { let a = k as f32
                     * std::f32::consts::FRAC_PI_4;
                     r(a.cos() * 10.0 - 3.0, a.sin() * 10.0 - 3.0,
@@ -306,10 +429,6 @@ pub(crate) fn swing_curve(p: f32) -> (f32, f32) {
 pub(crate) fn hurt_curve(t: f32) -> f32 {
     (t / 0.38).clamp(0.0, 1.0).powf(0.55)
 }
-pub(crate) fn sway_step(sway: f32, sway_v: f32, target: f32, dt: f32) -> (f32, f32) {
-    let v = sway_v + ((target - sway) * 110.0 - sway_v * 11.0) * dt;
-    ((sway + v * dt).clamp(-9.0, 9.0), v)
-}
 // Blend amplitudo animasi jalan: start/stop/belok tidak snap pose.
 pub(crate) fn anim_blend(cur: f32, target: f32, dt: f32) -> f32 {
     cur + (target - cur) * (1.0 - (-dt * 11.0).exp())
@@ -326,7 +445,7 @@ pub(crate) fn anim_blend(cur: f32, target: f32, dt: f32) -> f32 {
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_hero(atlas: &SpriteAtlas, kind: usize, cx: f32, feet_y: f32, s: f32, dir: Vec2, walk: f32,
              speed_f: f32, atk: f32, weapon: usize, time: f32,
-             lean: f32, squash: f32, guard: bool, shield: bool, combo: u8,
+             lean: f32, squash: f32, guard: bool, shield: bool,
              face_x: f32, skill: f32, dash: f32, sway: f32, hurt: Vec2, reel: f32) {
     // proporsi meter: hero 54,5 unit = 1,7 m, pintu 64 unit = 2 m,
     // katana 25,5 unit = 0,8 m; cahaya konsisten dari kiri-atas
@@ -355,7 +474,7 @@ pub(crate) fn draw_hero(atlas: &SpriteAtlas, kind: usize, cx: f32, feet_y: f32, 
         ease_out(q / 0.15) * (1.0 - ease_in_out((q - 0.65) / 0.35))
     } else { 0.0 };
     let antic = (-amt / 0.22).clamp(0.0, 1.0) * env; // ancang serangan biasa
-    let combo_sign = if combo == 1 { -1.0 } else { 1.0 };
+    let combo_sign = 1.0; // fallback judul/splash: langkah 0
     // pose hurt: hurt.x recoil layar (menjauhi penyerang) x amplitudo,
     // hurt.y envelope x amplitudo; reel = envelope stagger guard break.
     // Murni visual: tidak mengunci input, dilemahkan saat serangan/skill.
@@ -388,10 +507,10 @@ pub(crate) fn draw_hero(atlas: &SpriteAtlas, kind: usize, cx: f32, feet_y: f32, 
     lean2 += hside * he * 7.0 + reel * (time * 9.0).sin() * 3.0; // recoil / goyah
     twist -= hloc * he * 2.6;
     match (skilling, weapon) {
-        (true, 0) => { // spin pedang: twist berputar, hakama mengembang, hop
-            twist += (q * std::f32::consts::TAU).sin() * 3.2 * senv;
-            flare += (q * std::f32::consts::PI).sin() * 4.5;
-            bob += (q * std::f32::consts::PI).sin() * 2.6 - ease_out(q / 0.2) * (1.0 - q) * 1.5;
+        (true, 0) => { // cast Tameng/Anti-Sihir: angkat bilah, brace
+            twist += 1.8 * senv;
+            flare += (q * std::f32::consts::PI).sin() * 2.2;
+            bob -= ease_out(q / 0.2) * (1.0 - q) * 1.8;
         }
         (true, 1) => { // terjangan tombak: badan condong jauh ke depan
             let lunge = ease_out((q - 0.18) / 0.3) * (1.0 - ease_in_out((q - 0.7) / 0.3));
@@ -485,10 +604,19 @@ pub(crate) fn draw_hero(atlas: &SpriteAtlas, kind: usize, cx: f32, feet_y: f32, 
         } else { POSE_IDLE };
     let spr_w = (40.0 + flare * 0.55) * s * (1.0 - squash * 0.35);
     let spr_h = 54.5 * s * (1.0 + squash);
-    draw_sprite(atlas, hero_frame(kind, back, pose),
-        cx + (lean2 * 0.35 + sway_x + head_x * 0.35 + hside * he * 4.0) * s,
-        feet_y - (bob * 0.45 + head_bob * 0.3) * s, spr_w, spr_h, flip < 0.0, WHITE,
-        lean2 * 0.004 + twist * 0.002);
+    // judul/splash: idle depan grid dense 96x128 (Codixel);
+    // pose lain tetap frame gameplay 48x64
+    let (dcx, dfy) = (cx + (lean2 * 0.35 + sway_x + head_x * 0.35
+                            + hside * he * 4.0) * s,
+                      feet_y - (bob * 0.45 + head_bob * 0.3) * s);
+    if pose == POSE_IDLE && !back {
+        draw_title_sprite(atlas, kind, dcx, dfy, spr_w, spr_h,
+                          flip < 0.0, lean2 * 0.004 + twist * 0.002);
+    } else {
+        draw_sprite(atlas, hero_frame(kind, back, pose),
+            dcx, dfy, spr_w, spr_h, flip < 0.0, WHITE,
+            lean2 * 0.004 + twist * 0.002);
+    }
     // jangkar tangan/bahu untuk overlay senjata + tameng prosedural
     let sh_tilt = walk.sin() * 1.8 * sp * (1.0 - env);
     let sh_r = (7.0 + twist, 27.0 + bob - sh_tilt);
@@ -513,8 +641,8 @@ pub(crate) fn draw_hero(atlas: &SpriteAtlas, kind: usize, cx: f32, feet_y: f32, 
     match weapon {
         0 => { // KATANA
             if skilling {
-                // spin: bilah mengelilingi badan satu putaran penuh + smear
-                let ang = 0.8 - ease_in_out(q) * std::f32::consts::TAU;
+                // cast buff: bilah terangkat tegak + smear busur naik
+                let ang = 0.8 + ease_in_out(q) * 1.9;
                 let (pcx, pcy) = (2.0 + hip_shift, 23.0 + bob);
                 hx = pcx + ang.cos() * 9.0;
                 hy2 = pcy - ang.sin() * 9.0;
@@ -530,7 +658,9 @@ pub(crate) fn draw_hero(atlas: &SpriteAtlas, kind: usize, cx: f32, feet_y: f32, 
                 ln(hx, hy2, hx + dx * 25.5, hy2 + dy * 25.5, 1.15, white);
                 ell(hx + dx * 2.5, hy2 + dy * 2.5, 2.7, 2.7, gold);
             } else {
-                let (a0, a1) = match combo { 1 => (0.8, -2.1), 2 => (-2.7, 0.4), _ => (-2.1, 0.8) };
+                // fallback 2D judul/splash saja (gameplay voxel):
+                // satu pasangan sudut ayun, combo tidak dipakai di sini
+                let (a0, a1) = (-2.1, 0.8);
                 let t = ((amt + 0.22) / 1.34).clamp(0.0, 1.0);
                 let idle_ang = 0.7 + swing * 0.10 + idle_sway * 0.05
                     + he * 0.85 + reel * 0.7; // ujung katana terkulai
@@ -540,7 +670,7 @@ pub(crate) fn draw_hero(atlas: &SpriteAtlas, kind: usize, cx: f32, feet_y: f32, 
                     else { idle_ang };
                 if guard { hx = 10.0; hy2 = 21.0 + bob; }
                 if attacking {
-                    let orbit = if combo == 2 { 9.5 } else { 8.0 };
+                    let orbit = 8.0;
                     blend_hand(8.0 + ang.cos() * orbit, 24.0 + bob - ang.sin() * orbit,
                         env, &mut hx, &mut hy2);
                     // smear + ghost bilah di sudut tertinggal
@@ -548,8 +678,13 @@ pub(crate) fn draw_hero(atlas: &SpriteAtlas, kind: usize, cx: f32, feet_y: f32, 
                     let t_old = ((amt_old + 0.22) / 1.34).clamp(0.0, 1.0);
                     let ang_old = a0 + (a1 - a0) * t_old;
                     if (ang - ang_old).abs() > 0.05 {
-                        smear(8.0, 24.0 + bob, 32.0, ang_old, ang,
-                            Color::new(0.55, 0.90, 1.0, 0.32 * env));
+                        let cc = (0.55, 0.90, 1.0);
+                        smear(8.0, 24.0 + bob, 30.0,
+                            ang_old, ang,
+                            Color::new(cc.0, cc.1, cc.2, 0.42 * env));
+                        smear(8.0, 24.0 + bob, 24.0,
+                            ang_old, ang,
+                            Color::new(1.0, 1.0, 1.0, 0.38 * env));
                         let (gdx, gdy) = (ang_old.cos(), -ang_old.sin());
                         ln(hx, hy2, hx + gdx * 24.0, hy2 + gdy * 24.0, 2.4,
                             Color::new(0.85, 0.95, 1.0, 0.45 * env));
@@ -799,27 +934,36 @@ pub(crate) fn draw_hero(atlas: &SpriteAtlas, kind: usize, cx: f32, feet_y: f32, 
 // geser tanpa cek perangkat). Kidal mencerminkan sumbu x.
 pub(crate) fn button_layout(view_w: f32, s: f32, oy: f32, btn_scale: f32,
                             mirror: bool)
-    -> ([(f32, f32); 9], [f32; 9], Vec2, f32) {
+    -> ([(f32, f32); 11], [f32; 11], Vec2, f32) {
     // Revisi HUD user: tiga kolom jempol aksi; Tas menggantikan
     // tombol Senjata (ganti senjata hanya dari Tas/equipment),
     // konteks (indeks 1) hanya tampil bila ada konteks/alat gali,
     // switch Karakter pindah ke bawah panel HP (kiri; kidal:
     // panel HP cermin ke kanan, switch ikut di bawahnya).
     // Indeks tetap: 0 Tas 1 Konteks/Gali 2 Serang 3 Karakter
-    // 4 Bantu 5 Parry 6 Skill 7 Dash 8 Lompat (kolom tengah
-    // baris atas, di atas Tas; Bantu tetap kanan atas).
+    // 4 Bantu 5 Parry 6 Skill/Tameng 7 Dash 8 Lompat
+    // 9 skill kedua (Anti-Sihir/Rage/Elemen mage), 10 Heal
+    // mage saja di kolom kiri bawah Karakter (baris atas grid
+    // kanan nabrak panel HP/pojok/quest di aspek sempit;
+    // kolom ini bebas ketiganya, dites semua aspek/kidal).
     // Layout grid 3 kolom jarak tetap (124 x 108): tidak ada
     // lingkaran bersinggungan bahkan di ukuran Besar 1,18x
     // (dulu kolom 116-122 + radius besar = tombol menempel).
-    // Baris bawah Serang/Skill/Konteks, tengah Parry/Tas/Dash,
-    // atas Bantu saja: tengah layar lebih terbuka.
-    let mut btn_r = [38.0f32, 38.0, 50.0, 38.0, 36.0, 40.0, 40.0, 36.0, 36.0]
+    // Baris bawah Serang/Skill/Konteks, tengah Parry/Dash,
+    // atas Bantu saja: tengah layar lebih terbuka. Tas pindah
+    // kecil di baris pojok atas sebelah Peta/Pengaturan
+    // (permintaan user): radius tetap 21 (diameter = tinggi
+    // tombol pojok 42), tidak ikut btn_scale supaya tidak
+    // menabrak Peta di ukuran Besar.
+    let mut btn_r = [21.0f32, 38.0, 50.0, 38.0, 36.0, 40.0, 40.0, 36.0, 36.0, 36.0, 36.0]
         .map(|r| r * btn_scale);
+    btn_r[0] = 21.0; // Tas kecil tetap di semua ukuran tombol
     btn_r[3] = 38.0; // switch karakter tetap: tidak menabrak panel HP
     let (a, b, c) = (view_w * s - 88.0 * s, view_w * s - 212.0 * s,
                      view_w * s - 336.0 * s);
     let mut btns = [
-        (b, oy + VIEW_H * s - 188.0 * s), // Tas
+        (view_w * s - (SAFE_MARGIN + 228.0 + 8.0 + 21.0) * s,
+         oy + 33.0 * s), // Tas kecil kiri Peta, dekat Pengaturan
         (c, oy + VIEW_H * s - 80.0 * s),  // Konteks/Gali
         (a, oy + VIEW_H * s - 80.0 * s),  // Serang
         (66.0 * s, oy + 148.0 * s),       // Karakter di bawah HP
@@ -828,6 +972,8 @@ pub(crate) fn button_layout(view_w: f32, s: f32, oy: f32, btn_scale: f32,
         (b, oy + VIEW_H * s - 80.0 * s),  // Skill
         (c, oy + VIEW_H * s - 188.0 * s), // Dash
         (b, oy + VIEW_H * s - 296.0 * s), // Lompat
+        (c, oy + VIEW_H * s - 296.0 * s), // skill kedua
+        (74.0 * s, oy + 248.0 * s),       // Heal (mage saja)
     ];
     let mut joy_home = vec2(116.0 * s, oy + VIEW_H * s - 112.0 * s);
     if mirror { // layout kidal: joystick kanan, tombol kiri,
@@ -842,6 +988,28 @@ pub(crate) fn button_layout(view_w: f32, s: f32, oy: f32, btn_scale: f32,
     (btns, btn_r, joy_home, joy_r)
 }
 
+// Chip pedang HUD: di kanan tombol Karakter (kidal cermin),
+// lebar dibatasi setengah layar supaya tidak menyentuh chip
+// quest di sisi berlawanan; banner digeser turun 62 saat chip
+// tampil supaya tidak tumpang tindih. Kembalikan (rect,
+// geser banner). Murni: dites semua aspek + kidal.
+pub(crate) fn sword_chip_layout(view_w: f32, s: f32, oy: f32,
+                                mirror: bool, need_w: f32)
+    -> ((f32, f32, f32, f32), f32) {
+    let max_w = ((view_w / 2.0 - 120.0) * s).max(150.0 * s);
+    let w = need_w.min(max_w);
+    let x = if mirror { view_w * s - 112.0 * s - w }
+            else { 112.0 * s };
+    // y 146: di bawah chip quest (110..144), di atas panel
+    // perf (196); banner digeser ke 210
+    ((x, oy + 146.0 * s, w, 48.0 * s), 62.0 * s)
+}
+// faktor font supaya teks muat lebar tersedia (tidak pernah
+// membesar, lantai 0,55 supaya tetap terbaca)
+pub(crate) fn text_fit_scale(need_w: f32, avail_w: f32) -> f32 {
+    if need_w <= avail_w || need_w <= 0.0 { 1.0 }
+    else { (avail_w / need_w).clamp(0.55, 1.0) }
+}
 // Panel HP: lebar mengikuti teks terukur (dulu tetap 330 +
 // HP/XP di x tetap = "Lv8P 11/11" tumpang tindih screenshot
 // user). HP/XP rata kanan panel; XP turun ke bar bila
@@ -853,8 +1021,9 @@ pub(crate) fn hud_panel_layout(view_w: f32, s: f32, name_w: f32,
     -> (f32, f32, f32, bool, f32) {
     let want = (330.0 * s).max(name_w + hp_w + 44.0 * s)
         .max(inv_w + 60.0 * s);
-    // cap juga menjauhi tombol pojok seberang (240 + margin)
-    let panel_w = want.min((view_w * s - 268.0 * s).max(300.0 * s))
+    // cap menjauhi Tas kecil + Peta + Pengaturan seberang:
+    // 306 dari tepi + gap 8 + margin 28 = 342
+    let panel_w = want.min((view_w * s - 342.0 * s).max(260.0 * s))
         .min(460.0 * s);
     // nama menyusut hanya bila panel mentok lebar layar
     let avail = (panel_w - hp_w - 44.0 * s).max(60.0 * s);
@@ -886,27 +1055,115 @@ pub(crate) fn top_corner_layout(view_w: f32, s: f32, oy: f32,
     }
 }
 
+// Tombol kompas HUD: lingkaran 48 di bawah Tas kecil (sisi
+// pojok atas), ketuk = reset kamera ke utara, jarum U berputar
+// ikut yaw. Di bawah baris pojok, di atas chip quest, tidak
+// menimpa panel HP/chip jam di aspek tersempit (dites).
+pub(crate) fn compass_layout(view_w: f32, s: f32, oy: f32,
+                             mirror: bool)
+    -> (f32, f32, f32, f32) {
+    let tas_cx = if mirror {
+        (SAFE_MARGIN + 228.0 + 8.0 + 21.0) * s
+    } else {
+        view_w * s - (SAFE_MARGIN + 228.0 + 8.0 + 21.0) * s
+    };
+    (tas_cx - 24.0 * s, oy + 60.0 * s, 48.0 * s, 48.0 * s)
+}
+// pusat label U kompas: 0,80 radius dari pusat (dulu
+// 1,02 = glyph utara menimpa Tas kecil tepat di atasnya)
+pub(crate) const COMPASS_U_R: f32 = 0.80;
+pub(crate) fn compass_u_pos(compass: (f32, f32, f32, f32),
+                            north: Vec2) -> Vec2 {
+    vec2(compass.0 + compass.2 / 2.0,
+         compass.1 + compass.3 / 2.0)
+        + north * (compass.2 / 2.0) * COMPASS_U_R
+}
+
+// Chip HUD sisi pojok (jam y62, quest y110): lebar dibatasi
+// supaya TIDAK menimpa kompas -- tepi chip menghadap kompas
+// berhenti 8 unit sesudah kompas, teks menyusut (skala font)
+// sampai muat di dalam chip. Dulu chip rata tepi layar
+// selebar teks terpanjang (~430 unit jam) menutup kompas.
+// Kembalikan (x, lebar chip, skala font). Murni, dites teks
+// terpanjang kedua cermin. pad = total bantalan horizontal.
+pub(crate) fn hud_chip_layout(view_w: f32, s: f32, mirror: bool,
+                              compass: (f32, f32, f32, f32),
+                              text_w: f32, pad: f32)
+    -> (f32, f32, f32) {
+    let (edge, limit) = if mirror {
+        // kidal: chip rata kiri, tepi kanan berhenti 8
+        // sebelum kompas (kompas di kanan chip)
+        (SAFE_MARGIN * s, compass.0 - 8.0 * s)
+    } else {
+        (view_w * s - SAFE_MARGIN * s,
+         compass.0 + compass.2 + 8.0 * s)
+    };
+    let avail = (edge - limit).abs().max(60.0 * s);
+    let w = (text_w + pad).min(avail);
+    let inner = (w - pad).max(10.0 * s);
+    let scale = if text_w > inner && text_w > 0.0 {
+        (inner / text_w).clamp(0.35, 1.0)
+    } else { 1.0 };
+    let x = if mirror { edge } else { edge - w };
+    (x, w, scale)
+}
+
 // Panel Pengaturan (modal pause lembut): info grinding di kepala
-// panel + 4 baris Kidal/Tombol/FPS/Suara. Murni, dites layout.
+// panel + 8 baris Kidal/Tombol/FPS/kamera/Suara/simpan/hapus.
+// Murni, dites layout.
 pub(crate) struct SettingsLayout {
     pub(crate) panel: (f32, f32, f32, f32),
-    pub(crate) rows: [(f32, f32, f32, f32); 6],
+    pub(crate) rows: [(f32, f32, f32, f32); 9],
     pub(crate) close: (f32, f32, f32, f32),
+    // baris petunjuk orbit Android di bawah baris terakhir
+    pub(crate) hint: (f32, f32, f32, f32),
 }
 pub(crate) fn settings_layout(view_w: f32, s: f32, oy: f32)
     -> SettingsLayout {
     let w = (560.0 * s).min(view_w * s - 24.0 * s);
     let x = (view_w * s - w) / 2.0;
-    let y = oy + 56.0 * s;
-    // 6 baris ringkas (46 tinggi, langkah 50): panel muat 640
-    let h = (100.0 + 6.0 * 50.0 + 12.0) * s;
-    let mut rows = [(0.0, 0.0, 0.0, 0.0); 6];
-    for i in 0..6 {
-        rows[i] = (x + 16.0 * s, y + (100.0 + i as f32 * 50.0) * s,
-                   w - 32.0 * s, 46.0 * s);
+    let y = oy + 8.0 * s;
+    // 9 baris (Kontrol/Rebinding baru) 37 tinggi langkah 39
+    // + kepala 86 + petunjuk 18: panel 464 tetap muat
+    // VIEW_H 480 di semua aspek
+    let h = 464.0 * s;
+    let mut rows = [(0.0, 0.0, 0.0, 0.0); 9];
+    for i in 0..9 {
+        rows[i] = (x + 16.0 * s, y + (86.0 + i as f32 * 39.0) * s,
+                   w - 32.0 * s, 37.0 * s);
     }
     SettingsLayout { panel: (x, y, w, h), rows,
-        close: (x + w - 52.0 * s, y, 52.0 * s, 52.0 * s) }
+        close: (x + w - 52.0 * s, y, 52.0 * s, 52.0 * s),
+        hint: (x + 16.0 * s, y + 440.0 * s, w - 32.0 * s,
+               18.0 * s) }
+}
+
+// Subpanel Kontrol/Rebinding: 21 aksi dua kolom (11+10) +
+// baris pesan + baris reset; murni, dites layout. Pesan
+// punya ruang sendiri di antara baris aksi dan reset,
+// tidak menimpa keduanya.
+pub(crate) fn bind_layout(view_w: f32, s: f32, oy: f32)
+    -> ((f32, f32, f32, f32), [(f32, f32, f32, f32); 22],
+        (f32, f32, f32, f32), (f32, f32, f32, f32)) {
+    // margin aman 28 dua sisi (notch/gestur)
+    let w = (760.0 * s).min(view_w * s - 56.0 * s);
+    let x = (view_w * s - w) / 2.0;
+    let y = oy + 8.0 * s;
+    let h = 464.0 * s;
+    let cw = (w - 48.0 * s) / 2.0;
+    let mut rows = [(0.0, 0.0, 0.0, 0.0); 22];
+    for i in 0..21 {
+        let (col, row) = (i / 11, i % 11);
+        rows[i] = (x + 16.0 * s + col as f32 * (cw + 16.0 * s),
+                   y + (78.0 + row as f32 * 29.0) * s, cw, 27.0 * s);
+    }
+    // baris aksi terakhir berakhir y+395; pesan y+400..420;
+    // reset y+424..454, semua di dalam panel 464
+    let msg = (x + 16.0 * s, y + 400.0 * s, w - 32.0 * s,
+               20.0 * s);
+    rows[21] = (x + 16.0 * s, y + 424.0 * s, w - 32.0 * s, 30.0 * s);
+    ((x, y, w, h), rows,
+     (x + w - 52.0 * s, y, 52.0 * s, 52.0 * s), msg)
 }
 
 // Panel Tas/Equipment (modal pause lembut): 4 senjata +
@@ -994,11 +1251,14 @@ pub(crate) struct TitleLayout {
     pub(crate) plus: (f32, f32, f32, f32),
     pub(crate) random: (f32, f32, f32, f32),
     pub(crate) seed_panel: (f32, f32, f32, f32), // ketuk = keypad angka
+    pub(crate) panel: (f32, f32, f32, f32), // panel menu utuh (catatan save di dalam)
 }
 pub(crate) fn title_layout(w: f32, h: f32, s: f32) -> TitleLayout {
     let pw = (640.0 * s).min(w - 32.0 * s);
     let px = (w - pw) / 2.0;
-    let py = h * 0.52;
+    // panel di bawah logo splash, catatan save di dalam panel:
+    // strip crash 54*s di tepi bawah tidak menimpa menu
+    let py = h * 0.46;
     let bw = (pw - 36.0 * s) / 2.0;
     TitleLayout {
         minus: (px + 16.0 * s, py + 14.0 * s, 56.0 * s, 52.0 * s),
@@ -1009,6 +1269,7 @@ pub(crate) fn title_layout(w: f32, h: f32, s: f32) -> TitleLayout {
         // area label seed di antara stepper dan tombol Acak
         seed_panel: (px + 76.0 * s, py + 8.0 * s,
                      (pw * 0.62 - 84.0 * s).max(80.0 * s), 64.0 * s),
+        panel: (px, py, pw, 196.0 * s),
     }
 }
 pub(crate) fn rect_hit(r: (f32, f32, f32, f32), p: Vec2) -> bool {
@@ -1038,67 +1299,33 @@ fn draw_ui_btn(r: (f32, f32, f32, f32), label: &str, s: f32, primary: bool) {
     draw_text(label, r.0 + (r.2 - tw) / 2.0, r.1 + r.3 / 2.0 + fs * 0.36, fs, WHITE);
 }
 
-// Layar judul (gambar saja; transisi state tetap di main).
-pub(crate) fn draw_title(atlas: &SpriteAtlas, s: f32, time: f32,
+// Layar judul/homescreen (gambar saja; transisi state tetap di
+// main). Latar = scene splash yang sama persis (satu fungsi
+// draw_splash_scene, jam scene diteruskan dari splash tanpa
+// reset): langit/matahari/gunung/desa/laut/logo/hero/Ponggo
+// tidak melompat, busa + goyang Ponggo + idle hero tetap hidup
+// halus. Menu melayang translusen di atasnya; tombol opak.
+pub(crate) fn draw_title(atlas: &SpriteAtlas, s: f32, scene_t: f32,
                          seed: u64, saved: Option<(i32, u64)>,
                          confirm_new: bool) {
-    for i in 0..10 {
-        let f = i as f32 / 10.0;
-        draw_rectangle(0.0, screen_height() * f, screen_width(), screen_height() / 10.0 + 1.0,
-            Color::new(0.30 + 0.55 * f, 0.42 + 0.25 * f, 0.85 - 0.25 * f, 1.0));
-    }
-    draw_circle(screen_width() * 0.78, screen_height() * 0.24, 46.0 * s,
-        Color::new(1.0, 0.85, 0.5, 0.35));
-    draw_circle(screen_width() * 0.78, screen_height() * 0.24, 30.0 * s,
-        Color::new(1.0, 0.90, 0.62, 1.0));
-    for i in 0..4 {
-        let hx = screen_width() * (i as f32 / 3.0);
-        draw_triangle(vec2(hx - 260.0 * s, screen_height() * 0.82),
-            vec2(hx + 260.0 * s, screen_height() * 0.82),
-            vec2(hx, screen_height() * 0.82 - 210.0 * s), Color::new(0.32, 0.42, 0.62, 0.8));
-        draw_triangle(vec2(hx - 42.0 * s, screen_height() * 0.82 - 168.0 * s),
-            vec2(hx + 42.0 * s, screen_height() * 0.82 - 168.0 * s),
-            vec2(hx, screen_height() * 0.82 - 210.0 * s), WHITE);
-    }
-    draw_rectangle(0.0, screen_height() * 0.80, screen_width(), screen_height() * 0.20,
-        Color::new(0.24, 0.58, 0.26, 1.0));
-    draw_rectangle(0.0, screen_height() * 0.80, screen_width(), 8.0 * s,
-        Color::new(0.38, 0.78, 0.34, 1.0));
-    draw_house(screen_width() * 0.08, screen_height() * 0.86, s * 1.5, 0, time);
-    draw_house(screen_width() * 0.74, screen_height() * 0.86, s * 1.5, 2, time);
-    draw_tree(screen_width() * 0.30, screen_height() * 0.86, s * 1.4, 0, 7, time);
-    draw_hero(atlas, 0, screen_width() * 0.46, screen_height() * 0.92, s * 2.0,
-        vec2(0.0, 1.0), 0.0, 0.0, -1.0, 0, time, 0.0, 0.0, false, false, 0, 1.0, -1.0, -1.0, 0.0,
-        vec2(0.0, 0.0), 0.0);
-    draw_hero(atlas, 1, screen_width() * 0.56, screen_height() * 0.92, s * 2.0,
-        vec2(0.0, 1.0), 0.0, 0.0, -1.0, 3, time, 0.0, 0.0, false, false, 0, 1.0, -1.0, -1.0, 0.0,
-        vec2(0.0, 0.0), 0.0);
-    let title = "Muse N One";
-    let tw = measure_text(title, None, (76.0 * s) as u16, 1.0).width;
-    draw_text(title, (screen_width() - tw) / 2.0 + 3.0 * s, screen_height() * 0.28 + 3.0 * s,
-        76.0 * s, Color::new(0.1, 0.15, 0.4, 0.9));
-    draw_text(title, (screen_width() - tw) / 2.0, screen_height() * 0.28, 76.0 * s, WHITE);
-    let sub = "Grinding Monster Pixel";
-    let sw2 = measure_text(sub, None, (30.0 * s) as u16, 1.0).width;
-    draw_text(sub, (screen_width() - sw2) / 2.0, screen_height() * 0.28 + 50.0 * s, 30.0 * s,
-        Color::new(1.0, 0.92, 0.55, 1.0));
-    // badge versi (sumber tunggal Cargo.toml) di bawah subjudul,
-    // di atas panel seed (py = 0.52 tinggi layar): tidak tumpang tindih
+    draw_splash_scene(atlas, s, scene_t, false);
+    // badge versi (sumber tunggal Cargo.toml) pojok kanan bawah
+    // di atas laut; strip crash menimpanya hanya bila ada crash
     let ver = concat!("v", env!("CARGO_PKG_VERSION"));
     let vw = measure_text(ver, None, (20.0 * s) as u16, 1.0).width;
-    draw_rectangle((screen_width() - vw) / 2.0 - 10.0 * s,
-        screen_height() * 0.28 + 64.0 * s, vw + 20.0 * s, 28.0 * s,
+    draw_rectangle(screen_width() - vw - 36.0 * s,
+        screen_height() - 40.0 * s, vw + 20.0 * s, 28.0 * s,
         Color::new(0.04, 0.07, 0.26, 0.78));
-    draw_text(ver, (screen_width() - vw) / 2.0,
-        screen_height() * 0.28 + 85.0 * s, 20.0 * s,
+    draw_text(ver, screen_width() - vw - 26.0 * s,
+        screen_height() - 19.0 * s, 20.0 * s,
         Color::new(0.82, 0.90, 1.0, 1.0));
     // panel seed + tombol mulai (seed terbaca untuk dibagikan)
     let lay = title_layout(screen_width(), screen_height(), s);
-    let pw = (640.0 * s).min(screen_width() - 32.0 * s);
-    let px = (screen_width() - pw) / 2.0;
-    let py = screen_height() * 0.52;
-    draw_rectangle(px, py, pw, 156.0 * s, Color::new(0.04, 0.07, 0.26, 0.78));
-    draw_rectangle_lines(px, py, pw, 156.0 * s, 2.5 * s, Color::new(1.0, 1.0, 1.0, 0.65));
+    let (px, py, pw, ph) = lay.panel;
+    // alpha cukup rendah: hero/gunung splash tetap terbaca
+    // menembus panel, teks krem tetap kontras di atasnya
+    draw_rectangle(px, py, pw, ph, Color::new(0.04, 0.07, 0.26, 0.58));
+    draw_rectangle_lines(px, py, pw, ph, 2.5 * s, Color::new(1.0, 1.0, 1.0, 0.65));
     draw_ui_btn(lay.minus, "-", s, false);
     draw_ui_btn(lay.plus, "+", s, false);
     // label seed di antara stepper dan tombol acak tidak tumpang tindih:
@@ -1146,11 +1373,14 @@ pub(crate) fn draw_title(atlas: &SpriteAtlas, s: f32, time: f32,
         }
         (None, _) => "Belum ada save: mulai grinding, progres tersimpan otomatis",
     };
-    let nw = measure_text(note, None, (19.0 * s) as u16, 1.0).width;
-    draw_rectangle((screen_width() - nw) / 2.0 - 12.0 * s,
-        py + 166.0 * s, nw + 24.0 * s, 30.0 * s,
-        Color::new(0.04, 0.07, 0.26, 0.78));
-    draw_text(note, (screen_width() - nw) / 2.0, py + 187.0 * s,
+    // catatan save di baris bawah panel (di dalam, bukan strip
+    // terpisah yang bisa ditimpa strip crash); teks panjang
+    // dipotong pas lebar panel supaya tidak meluber di aspek sempit
+    let mut note_fit = note.to_owned();
+    while measure_text(&note_fit, None, (19.0 * s) as u16, 1.0).width
+            > pw - 24.0 * s && note_fit.pop().is_some() {}
+    let nw = measure_text(&note_fit, None, (19.0 * s) as u16, 1.0).width;
+    draw_text(&note_fit, px + (pw - nw) / 2.0, py + 178.0 * s,
         19.0 * s, Color::new(1.0, 0.96, 0.75, 1.0));
 }
 
@@ -1239,9 +1469,27 @@ fn lerp_col(a: Color, b: Color, u: f32) -> Color {
     Color::new(a.r + (b.r - a.r) * u, a.g + (b.g - a.g) * u,
                a.b + (b.b - a.b) * u, a.a + (b.a - a.a) * u)
 }
+// Jam scene homescreen: tidak pernah mundur dari frame final
+// splash; skip awal mendarat di frame final yang sama, sesudah
+// itu jam jalan terus (busa/goyang/idle tetap hidup).
+pub(crate) fn homescreen_scene_t(t: f32) -> f32 {
+    if t.is_finite() { t.max(SPLASH_DUR) } else { SPLASH_DUR }
+}
 pub(crate) fn draw_splash(atlas: &SpriteAtlas, s: f32, t: f32) {
+    draw_splash_scene(atlas, s, t, true);
+}
+// Satu scene untuk splash (skip_hint=true) dan homescreen
+// (skip_hint=false, seluruh jam scene di-clamp >= frame final,
+// ease fase jenuh sesudahnya): komposisi, palet, dan posisi
+// logo/hero identik, transisi tanpa lompatan.
+fn draw_splash_scene(atlas: &SpriteAtlas, s: f32, t: f32,
+                     skip_hint: bool) {
     let (w, h) = (screen_width(), screen_height());
-    let dawn = splash_ease((t - 0.35) / 0.9);
+    // homescreen: seluruh jam scene (fase + gerak halus) di-clamp,
+    // bukan fasenya saja, supaya frame hasil clamp identik final
+    let t = if skip_hint { t } else { homescreen_scene_t(t) };
+    let ph = t;
+    let dawn = splash_ease((ph - 0.35) / 0.9);
     // langit band datar: navy malam -> biru judul (hue-shift)
     for i in 0..10 {
         let f = i as f32 / 10.0;
@@ -1270,7 +1518,7 @@ pub(crate) fn draw_splash(atlas: &SpriteAtlas, s: f32, t: f32) {
     draw_circle(w * 0.86, sun_y, 27.0 * s,
                 Color::new(1.0, 0.90, 0.62, 1.0));
     // gunung naik bertahap + salju (siluet judul, lebih rendah)
-    let rise = splash_ease((t - 0.3) / 0.8);
+    let rise = splash_ease((ph - 0.3) / 0.8);
     for i in 0..4 {
         let hx = w * (i as f32 / 3.0);
         let peak = h * 0.82 - 165.0 * s * rise;
@@ -1296,15 +1544,15 @@ pub(crate) fn draw_splash(atlas: &SpriteAtlas, s: f32, t: f32) {
     draw_rectangle(0.0, h * 0.80, w, 8.0 * s,
                    Color::new(0.38, 0.78, 0.34, 1.0));
     // rumah + pohon muncul bertahap (skala pop ease-out)
-    let hv = splash_ease((t - 0.55) / 0.6);
+    let hv = splash_ease((ph - 0.55) / 0.6);
     if hv > 0.05 {
         draw_house(w * 0.08, h * 0.86, s * 1.5 * hv, 0, t);
         draw_house(w * 0.74, h * 0.86, s * 1.5 * hv, 2, t);
         draw_tree(w * 0.30, h * 0.86, s * 1.4 * hv, 0, 7, t);
     }
     // partikel pixel emas berkumpul ke titik logo
-    if t < 1.15 {
-        let conv = splash_ease(t / 0.9);
+    if ph < 1.15 {
+        let conv = splash_ease(ph / 0.9);
         for i in 0..70 {
             let a = i as f32 * 2.39996;
             let r0 = 30.0 + ((i * 37) % 130) as f32;
@@ -1320,8 +1568,8 @@ pub(crate) fn draw_splash(atlas: &SpriteAtlas, s: f32, t: f32) {
         }
     }
     // tebasan samurai diagonal menyapu logo
-    if (0.9..1.35).contains(&t) {
-        let p = (t - 0.9) / 0.45;
+    if (0.9..1.35).contains(&ph) {
+        let p = (ph - 0.9) / 0.45;
         let x0 = w * (0.18 + 0.64 * p);
         for i in 0..46 {
             let f = i as f32;
@@ -1341,7 +1589,7 @@ pub(crate) fn draw_splash(atlas: &SpriteAtlas, s: f32, t: f32) {
     let total: f32 = widths.iter().sum();
     let mut lx = (w - total) / 2.0;
     for (i, c) in title.chars().enumerate() {
-        let p = splash_letter(t, i);
+        let p = splash_letter(ph, i);
         if p > 0.0 && c != ' ' {
             let drop = (1.0 - p) * -34.0 * s;
             let y = h * 0.28 + drop;
@@ -1353,13 +1601,13 @@ pub(crate) fn draw_splash(atlas: &SpriteAtlas, s: f32, t: f32) {
         lx += widths[i];
     }
     // garis emas + subjudul
-    let bar = splash_ease((t - 1.55) / 0.4);
+    let bar = splash_ease((ph - 1.55) / 0.4);
     if bar > 0.0 {
         draw_rectangle(w / 2.0 - 190.0 * s * bar, h * 0.28 + 22.0 * s,
                        380.0 * s * bar, 5.0 * s,
                        Color::new(0.91, 0.71, 0.30, 1.0));
     }
-    let sub_a = splash_ease((t - 1.75) / 0.35);
+    let sub_a = splash_ease((ph - 1.75) / 0.35);
     if sub_a > 0.0 {
         let sub = "Grinding Monster Pixel";
         let sw = measure_text(sub, None, (30.0 * s) as u16, 1.0).width;
@@ -1367,20 +1615,20 @@ pub(crate) fn draw_splash(atlas: &SpriteAtlas, s: f32, t: f32) {
                   Color::new(1.0, 0.92, 0.55, sub_a));
     }
     // hero pop squash di tanah desa
-    let pop = splash_ease((t - 1.8) / 0.3);
+    let pop = splash_ease((ph - 1.8) / 0.3);
     if pop > 0.05 {
         draw_hero(atlas, 0, w * 0.46, h * 0.92, s * 2.0 * pop,
             vec2(0.0, 1.0), 0.0, 0.0, -1.0, 0, t, 0.0, 0.0,
-            false, false, 0, 1.0, -1.0, -1.0, 0.0,
+            false, false, 1.0, -1.0, -1.0, 0.0,
             vec2(0.0, 0.0), 0.0);
         draw_hero(atlas, 1, w * 0.56, h * 0.92, s * 2.0 * pop,
             vec2(0.0, 1.0), 0.0, 0.0, -1.0, 3, t, 0.0, 0.0,
-            false, false, 0, 1.0, -1.0, -1.0, 0.0,
+            false, false, 1.0, -1.0, -1.0, 0.0,
             vec2(0.0, 0.0), 0.0);
     }
     // siluet Ponggo tease pojok kiri atas: kepala gelap, mata
     // amber, untaian merah bergelombang
-    let pa = splash_ease((t - 2.0) / 0.4);
+    let pa = splash_ease((ph - 2.0) / 0.4);
     if pa > 0.0 {
         let (cx, cy) = (w * 0.09, h * 0.16);
         draw_circle(cx, cy, 30.0 * s,
@@ -1399,7 +1647,7 @@ pub(crate) fn draw_splash(atlas: &SpriteAtlas, s: f32, t: f32) {
         }
     }
     // petunjuk lewati: label eksplisit, berkedip halus
-    if t > 1.9 {
+    if skip_hint && t > 1.9 {
         let hint = "Ketuk / tombol apa saja untuk lewati";
         let hw = measure_text(hint, None, (19.0 * s) as u16, 1.0).width;
         let blink = 0.65 + 0.35 * (t * 4.0).sin();
