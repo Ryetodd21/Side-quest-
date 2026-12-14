@@ -101,6 +101,12 @@ struct Villager {
     slow: SlowSlots, root_t: f32, // efek elemen mage ke NPC/bandit (slot per kekuatan)
     root_immune_t: f32, root_chain: u8, root_chain_t: f32,
     best_dist: f32, stuck_t: f32, // anti-stuck progres (stuck_step)
+    aggro_cd: f32, // jeda peringatan sesudah kejar stuck menyerah
+    sheltering: bool, shelter_t: f32, shelter_cd: f32,
+    // berteduh badai luar ruangan + batas waktu/jeda coba lagi
+    yield_t: f32, // jeda/menyamping saat pemain menghalangi
+    retreat_used: bool, retreat_pending: bool,
+    // bandit HP rendah: mundur sekali lalu melawan lagi
 }
 
 // penghuni escort: mengikuti pemain di dunia luar, tidak bisa mati
@@ -231,6 +237,7 @@ struct Companion {
     dash_cd: f32,
     dash_dir: Vec2,
     dash_ghost_t: f32,
+    target_id: u64, // target utility kini (inertia anti-thrash)
 }
 
 // parry/block/stamina/combo/skill
@@ -440,6 +447,7 @@ fn hit_enemy(w: &mut World, e: Entity, dmg: i32, dir: Vec2,
     if w.health.get_or_default(e).hp <= 0 { return; }
     w.health.with_mut(e, |v| v.hp -= dmg);
     w.feedback.with_mut(e, |fb| fb.flash = 0.15);
+    let epos = w.pos_of(e);
     w.ai.with_mut(e, |a| {
         if stagger && a.state == SlimeState::Windup {
             a.state = SlimeState::Chase;
@@ -448,6 +456,12 @@ fn hit_enemy(w: &mut World, e: Entity, dmg: i32, dir: Vec2,
         } else if matches!(a.state, SlimeState::Wander | SlimeState::Alert) {
             a.state = SlimeState::Chase; // diserang = aggro
             a.state_t = 0.0;
+            // cari ke arah datangnya serangan, bukan tahu
+            // posisi pemain persis di balik dinding
+            a.search_t = 2.6;
+            if dir.length_squared() > 0.01 {
+                a.last_known = epos - dir.normalize_or_zero() * 180.0;
+            }
         }
     });
     let brute = w.brute.get_or_default(e).0;
@@ -505,9 +519,28 @@ fn clear_npc_status(v: &mut Villager) {
 // ber-bara/slow/root membeku utuh dan status basi itu lanjut
 // lagi saat pemain kembali (reset jadwal/fase belum tentu
 // jalan). Tepat 95 tile masih disimulasikan normal.
-fn npc_far_lod_step(v: &mut Villager, dist: f32) -> bool {
+// berteduh selesai/dibersihkan: target+kerja kembali jadwal
+// (bandit ke sergapan), bukan tertinggal di titik berteduh;
+// state damai jalan lagi, state kabur/tempur tidak diganggu
+fn npc_restore_schedule(v: &mut Villager, pois: &[Poi]) {
+    v.sheltering = false;
+    v.target = npc_schedule_target(v.bandit, v.ambush,
+        activity_target(pois, v.node, v.home, v.activity,
+                        v.pick));
+    v.work = if v.bandit { 7 } else { work_for(v.activity) };
+    v.best_dist = f32::INFINITY; v.stuck_t = 0.0;
+    if v.state <= 1 { v.state = 0; }
+}
+fn npc_far_lod_step(v: &mut Villager, dist: f32,
+        pois: &[Poi]) -> bool {
     if dist <= NPC_FAR_RESET_DIST { return false; }
     v.moving = false;
+    // teleport/mati/pemain pergi jauh: berteduh basi
+    // dibersihkan + jadwal dipulihkan (shelter_cd
+    // dipertahankan, tidak ikut direset; aggro_cd
+    // dibersihkan: kembali dari jauh = aggro segar)
+    if v.sheltering { npc_restore_schedule(v, pois); }
+    v.aggro_cd = 0.0;
     clear_npc_status(v);
     true
 }
@@ -617,7 +650,10 @@ fn make_villagers(seed: u64, shops: &[Building], pois: &[Poi],
             greet_day: -1, help_day: -1, hp: 6, max_hp: 6,
             provoke: 0, bandit: false, flash: 0.0, hop: 0.0, burn_t: 0.0, burn_acc: 0.0, ember_t: 0.0, ember_acc: 0.0, volley_hit: 0, volley_fx: 0,
                 slow: SLOW_NONE, root_t: 0.0, root_immune_t: 0.0, root_chain: 0, root_chain_t: 0.0,
-            best_dist: f32::INFINITY, stuck_t: 0.0,
+            best_dist: f32::INFINITY, stuck_t: 0.0, aggro_cd: 0.0,
+            sheltering: false, shelter_t: 0.0, shelter_cd: 0.0,
+            yield_t: 0.0, retreat_used: false,
+            retreat_pending: false,
         }
         }).collect();
     // bandit/pencuri di alam liar: satu per node desa, ~55-80 m
@@ -651,6 +687,9 @@ fn make_villagers(seed: u64, shops: &[Building], pois: &[Poi],
                 flash: 0.0, hop: 0.0, burn_t: 0.0, burn_acc: 0.0, ember_t: 0.0, ember_acc: 0.0, volley_hit: 0, volley_fx: 0,
                 slow: SLOW_NONE, root_t: 0.0, root_immune_t: 0.0, root_chain: 0, root_chain_t: 0.0,
                 best_dist: f32::INFINITY, stuck_t: 0.0,
+                aggro_cd: 0.0, sheltering: false, shelter_t: 0.0,
+                shelter_cd: 0.0, yield_t: 0.0,
+                retreat_used: false, retreat_pending: false,
             });
         }
     }
@@ -783,7 +822,7 @@ impl Game {
             Some(d) => (d.mirror, d.btn_scale, d.perf_on),
             None => (mirror, btn_scale, false),
         };
-        Game { world: TileWorld { edits, seed, visited, interior: None, shops, stocks, restock_t, escort: None, resident: None, resident_up: None, door_grace: 0.0, villagers, pois, clock, rep, boat }, player: Player { hero_pos, hero_dir, hero_walk, leader, vel, trail, follower_speed, follower_vel, cam, joy_id, joy_origin, joy_pos, lean, squash, squash_v, anim_speed, sway, sway_v, face_x, hurt_t, hurt, jump_z: [0.0; 2], jump_v: [0.0; 2], jump_buf: 0.0 }, progress: Progress { state, weapon, hp, invuln, kills, level: 1, xp: 0, inti: 0, weapon_up: [0; 4], boss_cd: 0.0, ponggo_cd: 0.0, golem_kills: 0, ponggo_kills: 0, save_t: 0.0, fear_t: 0.0, saved, title_confirm: false, popups: Vec::new(), bahan, ikan, koin, fish_state, fish_t, bobber, talk_npc, talk_line, talk_text: Vec::new(), talk_name: String::new(), quest, quest_cds, loot_claimed: Vec::new(), talk_action: TalkAction::None, outfit_sel, outfit_owned, tool_owned: tool_owned_m, tool_equipped, title_seed: seed, keypad: None, splash_t: 0.0, splash_sting: 0 }, entities: Entities { world: World::new(), spawn_timer }, combat: Combat { cooldown, slash, slash_dur, atk_buf, banner, banner_timer, banner_prio, banner_queue, trauma, hit_stop, atk_gate, cue_cd, contact_cue_cd }, companion: Companion { comp_cd, cmd_cd, comp_atk, volley, volley_t, callout, callout_t, callout_cd, low_hp_warned, dash_t: comp_dash_t, dash_cd: comp_dash_cd, dash_dir: comp_dash_dir, dash_ghost_t: comp_dash_ghost_t }, guard: Guard { parry_t, parry_cd, counter_t, parry_fx_t, counter_swing, block_armed, blocking, block_hit, prev_parry_held, block_held_t, block_recover, stamina, stamina_idle, guard_break_t, combo_step, swing_step, combo_t, skill_cd, sword_buff_t, sword_skill_cd, rage_t, rage_cd, spear_dash: false, spear_dash_dmg: 0, spear_dash_hit: Vec::new(), spear_dash_npc: Vec::new(), skill_buf, skill2_buf, skill_t, bow_draw_t, bow_fire_t: 0.0, bow_gap_t: 0.0, bow_gap_max: 1.0, bow_volley_seq: 0, mage_element: 0, mage_switch_cd: 0.0,
+        Game { world: TileWorld { edits, seed, visited, interior: None, shops, stocks, restock_t, escort: None, resident: None, resident_up: None, door_grace: 0.0, villagers, pois, clock, rep, boat }, player: Player { hero_pos, hero_dir, hero_walk, leader, vel, trail, follower_speed, follower_vel, cam, joy_id, joy_origin, joy_pos, lean, squash, squash_v, anim_speed, sway, sway_v, face_x, hurt_t, hurt, jump_z: [0.0; 2], jump_v: [0.0; 2], jump_buf: 0.0 }, progress: Progress { state, weapon, hp, invuln, kills, level: 1, xp: 0, inti: 0, weapon_up: [0; 4], boss_cd: 0.0, ponggo_cd: 0.0, golem_kills: 0, ponggo_kills: 0, save_t: 0.0, fear_t: 0.0, saved, title_confirm: false, popups: Vec::new(), bahan, ikan, koin, fish_state, fish_t, bobber, talk_npc, talk_line, talk_text: Vec::new(), talk_name: String::new(), quest, quest_cds, loot_claimed: Vec::new(), talk_action: TalkAction::None, outfit_sel, outfit_owned, tool_owned: tool_owned_m, tool_equipped, title_seed: seed, keypad: None, splash_t: 0.0, splash_sting: 0 }, entities: Entities { world: World::new(), spawn_timer }, combat: Combat { cooldown, slash, slash_dur, atk_buf, banner, banner_timer, banner_prio, banner_queue, trauma, hit_stop, atk_gate, cue_cd, contact_cue_cd }, companion: Companion { comp_cd, cmd_cd, comp_atk, volley, volley_t, callout, callout_t, callout_cd, low_hp_warned, dash_t: comp_dash_t, dash_cd: comp_dash_cd, dash_dir: comp_dash_dir, dash_ghost_t: comp_dash_ghost_t, target_id: u64::MAX }, guard: Guard { parry_t, parry_cd, counter_t, parry_fx_t, counter_swing, block_armed, blocking, block_hit, prev_parry_held, block_held_t, block_recover, stamina, stamina_idle, guard_break_t, combo_step, swing_step, combo_t, skill_cd, sword_buff_t, sword_skill_cd, rage_t, rage_cd, spear_dash: false, spear_dash_dmg: 0, spear_dash_hit: Vec::new(), spear_dash_npc: Vec::new(), skill_buf, skill2_buf, skill_t, bow_draw_t, bow_fire_t: 0.0, bow_gap_t: 0.0, bow_gap_max: 1.0, bow_volley_seq: 0, mage_element: 0, mage_switch_cd: 0.0,
             mage_heal_cd: 0.0, mage_skill_cd: [0.0; 5],
             rel_popup_cd: 0.0,
             cahaya_heal_cd: 0.0, tanah_volley: 0, heal_buf: 0.0, dash_t, dash_cd, dash_buf, dash_dir, dash_ghost_t, dash_ghosts }, settings: Settings { mirror, btn_scale, sounds, sprites, tex, wrap_cache, hud_cache: None, chip_cache: None, panic_note, map_open: false, map_just_opened: false, map_confirm: None, map_confirm_tile: None, map_msg: String::new(), shop_open: false, shop_confirm: None, shop_msg: String::new(), social_open: None, social_msg: String::new(), social_lines: Vec::new(), minimap_tex: None, render3d: Render3d::new(),
@@ -2308,7 +2347,7 @@ impl Game {
         // kipas 5 panah satu tembakan = satu potongan
         // reputasi/provoke: hanya kena pertama (flash masih 0)
         let fresh = self.world.villagers[idx].flash <= 0.0;
-        let surrendered = {
+        let (surrendered, retreating) = {
             let v = &mut self.world.villagers[idx];
             v.hp = (v.hp - dmg).max(1);
             v.flash = 0.25;
@@ -2321,9 +2360,24 @@ impl Game {
                 if blocked(v.pos) { v.pos = old; }
             }
             if v.hp * 4 <= v.max_hp || age == 1 {
-                v.state = 2; v.timer = 3.2; true
+                if bandit && age != 1 && !v.retreat_used {
+                    // HP rendah pertama: mundur lalu melawan
+                    // lagi, belum menyerah; kena berikutnya
+                    // saat mundur = menyerah seperti lama
+                    v.retreat_used = true;
+                    v.retreat_pending = true;
+                    v.state = 2; v.timer = 1.6; (false, true)
+                } else {
+                    v.retreat_pending = false;
+                    v.state = 2; v.timer = 3.2; (true, false)
+                }
             } else {
-                v.state = 5; v.timer = 0.0; false
+                // masuk kejar dari state lain: anti-stuck
+                // mulai bersih (sudah kejar = utuh)
+                (v.best_dist, v.stuck_t) = npc_stuck_entry(
+                    v.state, 5, v.best_dist, v.stuck_t);
+                v.state = 5; v.timer = NPC_LOS_PATIENCE;
+                (false, false)
             }
         };
         let mut rep_loss = 0;
@@ -2341,6 +2395,8 @@ impl Game {
                 else {
                     format!("{name} menyerah dan kabur!") }
             }
+            else if retreating {
+                "Bandit mundur, bersiap melawan lagi!".into() }
             else if bandit {
                 "Bandit melawan!".into() }
             else if by_player {
@@ -4304,10 +4360,43 @@ impl Game {
                 let leader_pos = self.player.hero_pos[self.player.leader];
                 let pois = std::mem::take(&mut self.world.pois);
                 let rep_all = &self.world.rep;
+                // snapshot AI NPC (cap perf): posisi tetangga
+                // dekat untuk separasi, NPC hostile bertarung
+                // untuk reaksi sosial, titik berteduh POI node.
+                // Escort/quest/toko interior tidak ikut di sini.
+                let mut near_pos: Vec<(usize, Vec2)> = Vec::new();
+                let mut hostile_pos: Vec<Vec2> = Vec::new();
+                for (i, v) in self.world.villagers.iter().enumerate() {
+                    let d = (v.pos - leader_pos).length();
+                    if d < 1200.0 && near_pos.len() < 48 {
+                        near_pos.push((i, v.pos));
+                    }
+                    if matches!(v.state, 4..=7) && d < 700.0
+                        && hostile_pos.len() < 16 {
+                        hostile_pos.push(v.pos);
+                    }
+                }
+                let storm_i = self.settings.weather_i;
+                // titik berteduh hanya dialokasi saat badai
+                // bisa aktif/berlanjut (>=0,80 hysteresis);
+                // di bawah itu tidak ada yang memakainya
+                let shelter_pts: Vec<(usize, Vec2, u8)> =
+                    if storm_i >= 0.80 {
+                        pois.iter()
+                            .filter(|p| matches!(p.kind,
+                                POI_PLAZA | POI_MARKET
+                                | POI_MOSQUE | POI_SHOP))
+                            .map(|p| (p.node,
+                                vec2(p.tile.0 as f32 * T + 16.0,
+                                     p.tile.1 as f32 * T + 16.0),
+                                p.kind))
+                            .collect()
+                    } else { Vec::new() };
                 // suara pukulan NPC diantre: loop meminjam
                 // villagers, wrapper bus/mute dipanggil sesudahnya
                 let mut npc_sfx: Vec<(usize, f32)> = Vec::new();
-                for v in self.world.villagers.iter_mut() {
+                for (vi, v) in self.world.villagers.iter_mut()
+                        .enumerate() {
                     let dist = (v.pos - leader_pos).length();
                     // reset jadwal: ganti fase (ditunda saat
                     // tempur/kabur dekat pemain) ATAU NPC
@@ -4322,8 +4411,12 @@ impl Game {
                         v.phase = phase;
                         if v.state <= 3 || far_reset {
                             v.provoke = 0; v.hp = v.max_hp;
+                            v.retreat_used = false;
+                            v.retreat_pending = false;
                             clear_npc_status(v);
                         }
+                        v.sheltering = false; v.yield_t = 0.0;
+                        v.aggro_cd = 0.0; // reset jadwal/far
                         v.activity = activity_age(v.role, v.age, phase,
                             v.pick + clock_day(self.world.clock) as usize);
                         v.target = npc_schedule_target(v.bandit,
@@ -4340,8 +4433,11 @@ impl Game {
                             v.timer = 8.0 + (v.pick % 12) as f32;
                         }
                     }
-                    if npc_far_lod_step(v, dist) { continue; }
+                    if npc_far_lod_step(v, dist, &pois) {
+                        continue;
+                    }
                     v.flash = (v.flash - fr.dt).max(0.0);
+                    v.aggro_cd = (v.aggro_cd - fr.dt).max(0.0);
                     v.slow = slow_tick(v.slow, fr.dt);
                     v.root_t = slow_step(v.root_t, fr.dt);
                     v.root_immune_t =
@@ -4368,9 +4464,12 @@ impl Game {
                     if dot_dmg > 0 {
                         v.hp = (v.hp - dot_dmg).max(1);
                         v.flash = v.flash.max(0.12);
-                        if v.state <= 3 {
-                            v.state = 2; v.timer = 3.2;
-                        }
+                        // tick saat bandit mundur = menyerah
+                        // (pending bersih); state 3 tidak
+                        // di-retrigger, tempur tidak diganggu
+                        (v.state, v.timer, v.retreat_pending) =
+                            npc_dot_transition(v.state, v.timer,
+                                v.bandit, v.retreat_pending);
                     }
                     // root Tanah: NPC/bandit diam total sesudah
                     // burn tick di atas tetap berjalan
@@ -4378,25 +4477,172 @@ impl Game {
                     // bandit menyerang saat pemain dekat; warga
                     // membela diri bila diprovokasi berulang /
                     // reputasi sangat buruk (peringatan dulu)
-                    if v.state <= 1 && ((v.bandit && dist < 270.0)
-                        || (!v.bandit && dist < 170.0
-                            && npc_should_defend(v.provoke,
+                    // pemicu jarak tidak menembus dinding:
+                    // bandit/warga di balik rumah tidak
+                    // memperingatkan pemain yang tak terlihat
+                    if fr.dt > 0.0 && v.state <= 1
+                        && npc_warning_trigger(v.bandit, dist,
+                            npc_should_defend(v.provoke,
                                 rep_all.get(v.node).copied()
-                                    .unwrap_or(0), v.role, v.age))) {
+                                    .unwrap_or(0), v.role, v.age),
+                            !shot_blocked(v.pos,
+                            leader_pos - vec2(0.0, 10.0)),
+                            v.aggro_cd) {
                         v.state = 4; v.timer = 0.8;
+                    }
+                    // reaksi sosial + berteduh badai: hanya
+                    // menimpa gerak state 0/1 warga (bandit,
+                    // escort, quest/toko interior tidak kena;
+                    // warga tetap state 0/1 = bisa disapa di
+                    // titik berteduh luar ruangan, tidak pernah
+                    // masuk bangunan/interior FSM).
+                    v.shelter_cd = (v.shelter_cd - fr.dt).max(0.0);
+                    if v.state >= 2 && v.sheltering {
+                        npc_restore_schedule(v, &pois);
+                    }
+                    let react = if !v.bandit && v.state <= 1 {
+                        npc_hostile_near(v.pos, &hostile_pos, v.age)
+                    } else { None };
+                    // overlay dt=0: berteduh membeku (tidak
+                    // mulai/timeout/selesai); di luar gerbang
+                    // (jauh >=1600/teleport/mati/state tempur)
+                    // berteduh basi dibersihkan, cd dipertahankan
+                    if !v.bandit && v.state <= 1 && dist < 1600.0 && fr.dt > 0.0 {
+                        let active = storm_shelter_active(
+                            v.sheltering, storm_i);
+                        if active && v.shelter_cd <= 0.0 {
+                            if !v.sheltering {
+                                let home_pos = vec2(
+                                    v.home.0 as f32 * T + 16.0,
+                                    v.home.1 as f32 * T + 16.0);
+                                let mut point = npc_shelter_point(
+                                    v.pos, home_pos, &shelter_pts,
+                                    v.node, v.role, v.pick);
+                                if blocked(point) {
+                                    // coba cincin titik bebas di
+                                    // sekitar titik berteduh,
+                                    // lalu pintu rumah, lalu diam
+                                    // di tempat (selalu terjangkau)
+                                    let mut found = None;
+                                    for k in 0..8 {
+                                        let a = k as f32
+                                            * std::f32::consts::FRAC_PI_4;
+                                        let p = point + vec2(
+                                            a.cos(), a.sin()) * 44.0;
+                                        if !blocked(p) {
+                                            found = Some(p); break;
+                                        }
+                                    }
+                                    point = found.unwrap_or(
+                                        if blocked(home_pos) {
+                                            v.pos } else { home_pos });
+                                }
+                                v.sheltering = true;
+                                v.shelter_t = shelter_timeout(
+                                    (point - v.pos).length());
+                                v.target = point;
+                                v.state = 0; v.work = 6;
+                                v.best_dist = f32::INFINITY;
+                                v.stuck_t = 0.0;
+                            } else if v.state == 0 {
+                                v.shelter_t -= fr.dt;
+                                if v.shelter_t <= 0.0 {
+                                    // tidak sampai: lanjut jadwal,
+                                    // coba lagi sesudah jeda
+                                    // (anti soft-lock berteduh)
+                                    v.shelter_cd = 25.0;
+                                    npc_restore_schedule(v, &pois);
+                                }
+                            } else {
+                                // sudah berteduh: idle di luar,
+                                // timer jadwal tidak mengusir
+                                if v.work != 9 {
+                                    v.work = 6;
+                                    v.timer = v.timer.max(4.0);
+                                }
+                            }
+                        } else if !active && v.sheltering {
+                            // badai selesai: kembali jadwal
+                            npc_restore_schedule(v, &pois);
+                        }
+                    } else if v.bandit || v.state > 1
+                        || dist >= 1600.0 {
+                        // jauh di luar gerbang berteduh:
+                        // bersihkan + pulihkan target/kerja
+                        // jadwal, bukan titik berteduh basi
+                        if v.sheltering {
+                            npc_restore_schedule(v, &pois);
+                        }
                     }
                     // timer tempur (4..=7) dikurangi SEKALI di
                     // npc_combat_step; state lain di sini. Dulu
                     // keduanya = slow/stagger NPC separuh durasi.
-                    if !matches!(v.state, 4..=7) {
+                    // Menonton/kabur dari pertarungan menahan
+                    // timer kerja supaya jadwal tidak retarget
+                    // di tengah reaksi.
+                    if !matches!(v.state, 4..=7)
+                        && react.is_none() {
                         v.timer -= fr.dt * ef;
                     }
-                    match v.state {
+                    if let Some((hpos, safe, speed)) = react {
+                        // anak kabur lebih jauh, dewasa/lansia
+                        // mundur ke jarak aman lalu menonton
+                        // menghadap pertarungan; jadwal/target
+                        // tidak diubah, selesai = lanjut sendiri
+                        if (v.pos - hpos).length() < safe {
+                            let away = (v.pos - hpos)
+                                .normalize_or_zero();
+                            let away = if away == Vec2::ZERO {
+                                vec2(1.0, 0.0) } else { away };
+                            v.dir = companion_dash_steer(
+                                v.pos, v.dir, away * 200.0,
+                                fr.dt);
+                            let old = v.pos;
+                            v.pos.x += v.dir.x * speed * ef
+                                * fr.dt;
+                            if blocked(v.pos) { v.pos.x = old.x; }
+                            v.pos.y += v.dir.y * speed * ef
+                                * fr.dt;
+                            if blocked(v.pos) { v.pos.y = old.y; }
+                            v.moving = v.pos != old;
+                            if v.moving {
+                                v.walk = (v.walk
+                                    + walk_phase_rate(speed)
+                                        * ef * fr.dt)
+                                    % std::f32::consts::TAU;
+                            }
+                        } else {
+                            v.moving = false;
+                            v.work = 6;
+                            v.dir = turn_toward(v.dir,
+                                (hpos - v.pos)
+                                    .normalize_or_zero(), fr.dt);
+                        }
+                    } else { match v.state {
                         4..=7 => { // tempur NPC (game-ai FSM)
-                            let (ns, nt, strike) = npc_combat_step(
+                            let prev_state = v.state;
+                            let (mut ns, nt, strike) =
+                                npc_combat_step(
                                 v.state, v.timer, fr.dt * ef, dist,
-                                v.hp, v.max_hp);
+                                v.hp, v.max_hp,
+                                shot_blocked(v.pos,
+                                    leader_pos - vec2(0.0, 10.0)));
                             v.state = ns; v.timer = nt;
+                            // masuk kejar dari 4/6/7: anti-stuck
+                            // bersih; tetap kejar = utuh
+                            (v.best_dist, v.stuck_t) =
+                                npc_stuck_entry(prev_state, ns,
+                                    v.best_dist, v.stuck_t);
+                            // bandit HP rendah pertama kali:
+                            // mundur singkat lalu melawan lagi
+                            // (state 2), bukan langsung menyerah;
+                            // kena lagi saat mundur = menyerah
+                            if ns == 2 && v.bandit
+                                && !v.retreat_used {
+                                v.retreat_used = true;
+                                v.retreat_pending = true;
+                                v.timer = 1.6;
+                            }
                             v.work = 7;
                             let to_p = (leader_pos - v.pos)
                                 .normalize_or_zero();
@@ -4406,16 +4652,64 @@ impl Game {
                             }
                             v.moving = ns == 5;
                             if ns == 5 { // kejar 2,4 m/dtk
+                                // bandit: strafe/mengelilingi
+                                // jarak menengah lewat slot
+                                // sudut indeksnya, fase mendekat
+                                // berkala; hadap tetap ke pemain.
+                                // Warga membela diri lurus lama.
+                                let (move_dir, speed) = if v.bandit {
+                                    bandit_move(v.pos, leader_pos,
+                                        vi, v.hp, v.max_hp,
+                                        self.world.clock
+                                            + vi as f32 * 1.7)
+                                } else { (v.dir, 76.0) };
                                 let old = v.pos;
-                                v.pos.x += v.dir.x * 76.0 * ef * fr.dt;
+                                v.pos.x += move_dir.x * speed
+                                    * ef * fr.dt;
                                 if blocked(v.pos) { v.pos.x = old.x; }
-                                v.pos.y += v.dir.y * 76.0 * ef * fr.dt;
+                                v.pos.y += move_dir.y * speed
+                                    * ef * fr.dt;
                                 if blocked(v.pos) { v.pos.y = old.y; }
+                                v.moving = v.pos != old;
                                 v.walk = (v.walk
-                                    + walk_phase_rate(76.0) * ef * fr.dt)
+                                    + walk_phase_rate(speed) * ef * fr.dt)
                                     % std::f32::consts::TAU;
                                 v.hop = (v.walk * 2.0).sin().abs()
                                     * 0.16; // lompatan kecil mengejar
+                                // anti-stuck kejar: pagar/air
+                                // terlihat (LOS jelas) tidak
+                                // pernah menghabiskan kesabaran
+                                // LOS, gerak terhalang selamanya.
+                                // Tanpa progres >16 unit selama
+                                // 8 dtk = menyerah tenang (ns=0
+                                // di bawah: provoke/HP pulih).
+                                // dt*ef sama seperti gerak/timer:
+                                // slow tidak false give-up, root
+                                // membeku di continue atas. Strafe
+                                // bandit aman: fase mendekat
+                                // berkala memberi progres jauh
+                                // sebelum 8 dtk (tes simulasi).
+                                let (best, stuck, give_up) =
+                                    stuck_step(v.best_dist,
+                                        v.stuck_t,
+                                        (leader_pos - v.pos)
+                                            .length(),
+                                        fr.dt * ef);
+                                v.best_dist = best;
+                                v.stuck_t = stuck;
+                                if give_up {
+                                    ns = 0; v.state = 0;
+                                    v.timer = 0.0;
+                                    v.moving = false;
+                                    v.hop = 0.0;
+                                    v.best_dist = f32::INFINITY;
+                                    v.stuck_t = 0.0;
+                                    // jeda aggro: tanpa ini
+                                    // peringatan langsung
+                                    // terpicu lagi di jarak/
+                                    // LOS sama, loop stuck
+                                    v.aggro_cd = NPC_AGGRO_CD;
+                                }
                             } else {
                                 v.hop = if ns == 6 {
                                     0.10 // ancang: badan naik telegraph
@@ -4502,13 +4796,20 @@ impl Game {
                                             .min(1.0);
                                 }
                             }
-                            if ns == 0 { v.provoke = 0; v.hp = v.max_hp; }
+                            if ns == 0 { v.provoke = 0; v.hp = v.max_hp;
+                                v.retreat_used = false;
+                                v.retreat_pending = false; }
                         }
                         2 => { // kabur menjauhi pemain
                             let away = (v.pos - leader_pos)
                                 .normalize_or_zero();
                             let away = if away == Vec2::ZERO {
                                 vec2(1.0, 0.0) } else { away };
+                            let away = if v.bandit
+                                && v.retreat_pending {
+                                bandit_retreat_dir(v.pos,
+                                    leader_pos, vi)
+                            } else { away };
                             v.dir = companion_dash_steer(
                                 v.pos, v.dir, away * 200.0, fr.dt);
                             let old = v.pos;
@@ -4520,7 +4821,28 @@ impl Game {
                             v.walk = (v.walk + walk_phase_rate(86.0)
                                 * ef * fr.dt) % std::f32::consts::TAU;
                             if v.timer <= 0.0 {
-                                v.state = 3; v.timer = 4.0;
+                                if v.bandit && v.retreat_pending {
+                                    // mundur selesai: melawan
+                                    // lagi lewat peringatan dulu
+                                    // (telegraph adil), atau
+                                    // pulang bila pemain pergi
+                                    v.retreat_pending = false;
+                                    // dekat: sembuh separuh +
+                                    // peringatan, retreat_used
+                                    // tetap (menyerah berikutnya);
+                                    // jauh: pulang + reset
+                                    let (ns, nt, hp) =
+                                        bandit_retreat_end(v.hp,
+                                            v.max_hp, dist);
+                                    v.state = ns; v.timer = nt;
+                                    v.hp = hp;
+                                    if v.state == 0 {
+                                        v.target = v.ambush;
+                                        v.retreat_used = false;
+                                    }
+                                } else {
+                                    v.state = 3; v.timer = 4.0;
+                                }
                                 v.moving = false;
                             }
                         }
@@ -4535,6 +4857,8 @@ impl Game {
                                 // sudah tenang: provokasi + HP pulih,
                                 // tidak hostile selamanya tiap didekati
                                 v.provoke = 0; v.hp = v.max_hp;
+                                v.retreat_used = false;
+                                v.retreat_pending = false;
                                 v.work = if v.bandit { 7 }
                                     else { work_for(v.activity) };
                                 if v.bandit { v.target = v.ambush; }
@@ -4542,9 +4866,20 @@ impl Game {
                         }
                         1 => { // kerja/idle di lokasi aktif
                             v.moving = false;
-                            if v.work == 9 && v.timer <= 0.0 {
-                                v.work = if v.bandit { 7 }
-                                    else { work_for(v.activity) };
+                            if v.work == 9 {
+                                // melambai sapaan: berputar
+                                // menghadap pemain dulu (render
+                                // hanya melambai bila menghadap)
+                                v.dir = turn_toward(v.dir,
+                                    (leader_pos - v.pos)
+                                        .normalize_or_zero(),
+                                    fr.dt);
+                                if v.timer <= 0.0 {
+                                    v.work = if v.bandit { 7 }
+                                        else if v.sheltering { 6 }
+                                        else {
+                                            work_for(v.activity) };
+                                }
                             }
                             // warga desa marah kabur/kesal saat
                             // pemain mendekat (reputasi terasa)
@@ -4554,6 +4889,11 @@ impl Game {
                                 && dist < 110.0 && !v.talk {
                                 v.state = if v.mood <= -3 { 2 } else { 3 };
                                 v.timer = 3.0;
+                            } else if v.timer <= 0.0 && v.sheltering {
+                                // melambai selesai saat berteduh:
+                                // idle lagi, jadwal tidak retarget
+                                v.work = 6;
+                                v.timer = 8.0;
                             } else if v.timer <= 0.0 {
                                 // pindah titik di lokasi yang sama
                                 // atau pulang/pergi sesuai fase
@@ -4569,22 +4909,45 @@ impl Game {
                                 v.state = 0;
                             }
                         }
-                        _ => { // jalan ke tujuan jadwal
+                        _ => { // jalan ke tujuan jadwal/berteduh
                             let to = v.target - v.pos;
                             if to.length() < 20.0 {
                                 v.state = 1;
                                 v.moving = false;
+                                v.yield_t = 0.0;
                                 v.timer = 8.0 + (v.pick % 14) as f32;
                                 v.work = if v.bandit { 7 }
+                                    else if v.sheltering { 6 }
                                     else { work_for(v.activity) };
                             } else {
                                 v.dir = companion_dash_steer(
                                     v.pos, v.dir, to, fr.dt);
-                                let speed = 40.0 * ef; // 1,25 m/dtk santai x slow
+                                // pemain menghalangi jalur: jeda
+                                // singkat lalu menyamping lewat,
+                                // bukan mendorong/menembus pemain
+                                let blocking = !v.bandit
+                                    && npc_player_blocking(v.pos,
+                                        v.dir, v.target,
+                                        leader_pos);
+                                let (yt, ymode) = npc_yield_step(
+                                    v.yield_t, blocking, fr.dt);
+                                v.yield_t = yt;
+                                let move_dir = if ymode == 2 {
+                                    let sign = if v.pick % 2 == 0 {
+                                        1.0 } else { -1.0 };
+                                    (vec2(-v.dir.y, v.dir.x)
+                                        * sign + v.dir * 0.35)
+                                        .normalize_or_zero()
+                                } else { v.dir };
+                                let speed = if ymode == 1 {
+                                    0.0 } else { 40.0 * ef };
+                                // 1,25 m/dtk santai x slow
                                 let old = v.pos;
-                                v.pos.x += v.dir.x * speed * fr.dt;
+                                v.pos.x += move_dir.x * speed
+                                    * fr.dt;
                                 if blocked(v.pos) { v.pos.x = old.x; }
-                                v.pos.y += v.dir.y * speed * fr.dt;
+                                v.pos.y += move_dir.y * speed
+                                    * fr.dt;
                                 if blocked(v.pos) { v.pos.y = old.y; }
                                 v.moving = v.pos != old;
                                 if v.moving {
@@ -4594,12 +4957,17 @@ impl Game {
                                 }
                                 // anti-stuck progres: meluncur di
                                 // dinding tanpa mendekati tujuan
-                                // 8 dtk = menyerah, kerja di sini
+                                // 8 dtk = menyerah, kerja di sini;
+                                // berteduh yang stuck kembali
+                                // jadwal + jeda coba lagi
                                 let (best, stuck, give_up) =
                                     stuck_step(v.best_dist, v.stuck_t,
                                                to.length(), fr.dt);
                                 v.best_dist = best; v.stuck_t = stuck;
-                                if give_up {
+                                if give_up && v.sheltering {
+                                    v.shelter_cd = 25.0;
+                                    npc_restore_schedule(v, &pois);
+                                } else if give_up {
                                     v.state = 1;
                                     v.moving = false;
                                     v.timer = 6.0;
@@ -4607,6 +4975,18 @@ impl Game {
                                     v.stuck_t = 0.0;
                                 }
                             }
+                        }
+                    } }
+                    // separasi warga damai (plaza/kerja/
+                    // berteduh/menonton tidak menumpuk);
+                    // tempur/kabur/bandit tidak digeser
+                    if !v.bandit && v.state <= 1
+                        && v.root_t <= 0.0 {
+                        let push = npc_separation(v.pos, vi,
+                            &near_pos, fr.dt);
+                        if push != Vec2::ZERO
+                            && !blocked(v.pos + push) {
+                            v.pos += push;
                         }
                     }
                 }
@@ -4649,10 +5029,16 @@ impl Game {
                 if let Some(mut e) = self.world.escort {
                     e.timer -= fr.dt;
                     let leader = self.player.hero_pos[self.player.leader];
+                    // dikeroyok hanya musuh terlibat+hidup:
+                    // Wander damai/mati tidak mengusir escort
+                    let health = &self.entities.world.health;
                     let crowded = join2(&self.entities.world.ai,
                             &self.entities.world.pos)
-                        .filter(|(_, _, p)| (p.0 - e.pos).length() < 95.0)
-                        .count();
+                        .filter(|(ent, a, p)| {
+                            companion_engaged(a.state)
+                                && health.get_or_default(*ent).hp > 0
+                                && (p.0 - e.pos).length() < 95.0
+                        }).count();
                     // dikeroyok: mundur ke belakang pemain + menunggu
                     let target = if crowded >= 2 {
                         leader - self.player.hero_dir[self.player.leader] * 80.0
@@ -5192,24 +5578,78 @@ impl Game {
                 self.companion.volley = 0;
                 self.companion.dash_t = 0.0;
             } else {
-            let enemy_e = companion_stance_target(
-                    outdoor_candidates(self.world.interior.is_some(),
-                    join2(&self.entities.world.ai, &self.entities.world.pos)
-                        .map(|(e, a, p)| (p.0,
-                            if self.entities.world.health
-                                .get_or_default(e).hp > 0 {
-                                a.state
-                            } else { SlimeState::Wander }))),
-                    self.player.hero_pos[self.player.leader], 420.0)
+            // target utility: dekat + ancang + HP rendah,
+            // inertia target kini anti-thrash; hanya musuh
+            // terlibat untuk stance (Wander santai diabaikan)
+            let comp_candidates: Vec<(u64, Vec2, SlimeState,
+                i32, i32)> = if self.world.interior.is_some() {
+                Vec::new()
+            } else {
+                join2(&self.entities.world.ai,
+                      &self.entities.world.pos)
+                    .map(|(e, a, p)| {
+                        let h = self.entities.world.health
+                            .get_or_default(e);
+                        (e.0, p.0, a.state, h.hp, h.max_hp)
+                    }).collect()
+            };
+            // stance dari posisi+garis pandang pendamping
+            // sendiri (bukan pemimpin): target yang tertutup
+            // dari pendamping tidak dipilih untuk stance
+            let enemy_e = companion_pick(&comp_candidates,
+                    self.player.hero_pos[follower],
+                    420.0, true, self.companion.target_id, true)
                 .map(|i| self.entities.world.ai.entity_at(i));
+            if let Some(e) = enemy_e {
+                self.companion.target_id = e.0;
+            }
             let mut target_f = self.player.hero_pos[self.player.leader] - self.player.hero_dir[self.player.leader] * 42.0;
+            let side = if follower == 0 { 1.0 } else { -1.0 };
             let mut crowded = 0usize; // musuh dekat pendamping (mundur + dash menghindar)
             if let Some(e) = enemy_e {
-                let away = (self.player.hero_pos[self.player.leader] - self.entities.world.pos_of(e)).normalize_or_zero();
-                let side = vec2(-away.y, away.x) * if follower == 0 { 1.0 } else { -1.0 };
-                target_f = self.player.hero_pos[self.player.leader] + away * 95.0 + side * 55.0;
-                crowded = join2(&self.entities.world.ai, &self.entities.world.pos)
-                    .filter(|(_, _, p)| (p.0 - self.player.hero_pos[follower]).length() < 95.0).count();
+                let epos = self.entities.world.pos_of(e);
+                let leader_pos =
+                    self.player.hero_pos[self.player.leader];
+                let comp_pos = self.player.hero_pos[follower];
+                // pita jarak + garis pandang: sudah di pita
+                // dan terlihat = tahan posisi; selain itu
+                // titik dukung sisi ini, cermin bila tertutup
+                // rumah/pohon, belakang pemimpin bila dua-
+                // duanya tertutup
+                target_f = if companion_in_band(comp_pos, epos,
+                        leader_pos)
+                    && !shot_blocked(comp_pos,
+                        epos - vec2(0.0, 10.0)) {
+                    comp_pos
+                } else {
+                    let p1 = companion_stance_point(
+                        leader_pos, epos, side);
+                    if !shot_blocked(p1, epos - vec2(0.0, 10.0))
+                        && !blocked(p1) {
+                        p1
+                    } else {
+                        let p2 = companion_stance_point(
+                            leader_pos, epos, -side);
+                        if !shot_blocked(p2,
+                                epos - vec2(0.0, 10.0))
+                            && !blocked(p2) {
+                            p2
+                        } else {
+                            leader_pos
+                                - self.player.hero_dir[
+                                    self.player.leader] * 75.0
+                        }
+                    }
+                };
+                let health = &self.entities.world.health;
+                crowded = join2(&self.entities.world.ai,
+                        &self.entities.world.pos)
+                    .filter(|(ent, a, p)| {
+                        companion_engaged(a.state)
+                            && health.get_or_default(*ent).hp > 0
+                            && (p.0 - self.player.hero_pos[follower])
+                                .length() < 95.0
+                    }).count();
                 if crowded >= 2 {
                     target_f = self.player.hero_pos[self.player.leader] - self.player.hero_dir[self.player.leader] * 75.0;
                     if self.player.hurt_t[follower] <= 0.0 { // kaget dikeroyok
@@ -5228,6 +5668,26 @@ impl Game {
                     prev = p;
                     if acc >= 42.0 { target_f = p; break; }
                 }
+            }
+            // jangan berdiri di garis ancang/terjangan
+            // musuh MANA PUN, bukan hanya target terpilih
+            {
+                // garis bahaya hanya musuh terlibat+hidup
+                let health = &self.entities.world.health;
+                let lines: Vec<(Vec2, Vec2)> = join2(
+                        &self.entities.world.ai,
+                        &self.entities.world.pos)
+                    .filter(|(ent, a, _)| {
+                        companion_engaged(a.state)
+                            && health.get_or_default(*ent).hp > 0
+                            && matches!(a.state,
+                                SlimeState::Windup
+                                | SlimeState::Lunge)
+                    }).map(|(_, a, p)| (p.0, a.lunge_target))
+                    .collect();
+                let dodged = companion_avoid_lunges(
+                    target_f, &lines, side);
+                if !blocked(dodged) { target_f = dodged; }
             }
             let to_f = target_f - self.player.hero_pos[follower];
             self.player.follower_speed = 0.0;
@@ -5398,19 +5858,27 @@ impl Game {
             let comp_magic = follower == 1; // Hana orb sihir, Muse panah
             let comp_interior = self.world.interior.is_some();
             let comp_fire = |world: &mut World, from: Vec2, range: f32,
-                                 engaged_only: bool| -> bool {
-                // target terdekat yang TERLIHAT: tanpa cek garis tembak,
-                // pendamping menembak dinding rumah berulang-ulang dan
-                // self.companion.volley perintah terbuang ke tembok. Tembakan otomatis
-                // engaged_only: tidak memulai pertarungan dengan slime
-                // Wander; self.companion.volley perintah pemain tidak dibatasi itu.
-                let visible = companion_target(
-                    outdoor_candidates(comp_interior,
-                    join2(&world.ai, &world.pos).map(|(e, a, p)| (p.0,
-                        if world.health.get_or_default(e).hp > 0 {
-                            a.state
-                        } else { SlimeState::Wander }))),
-                    from, range, engaged_only);
+                                 engaged_only: bool,
+                                 current_id: u64| -> Option<u64> {
+                // target utility yang TERLIHAT (dekat + ancang
+                // + HP rendah, inertia anti-thrash): tanpa cek
+                // garis tembak pendamping menembak dinding.
+                // Tembakan otomatis engaged_only: tidak memulai
+                // pertarungan dengan slime Wander; volley
+                // perintah pemain tidak dibatasi itu.
+                let candidates: Vec<(u64, Vec2, SlimeState,
+                    i32, i32)> = if comp_interior {
+                    Vec::new()
+                } else {
+                    join2(&world.ai, &world.pos)
+                        .map(|(e, a, p)| {
+                            let h = world.health
+                                .get_or_default(e);
+                            (e.0, p.0, a.state, h.hp, h.max_hp)
+                        }).collect()
+                };
+                let visible = companion_pick(&candidates,
+                    from, range, engaged_only, current_id, true);
                 match visible {
                     Some(i) => {
                         let e = world.ai.entity_at(i);
@@ -5428,13 +5896,18 @@ impl Game {
                         // tembakan terjauh mati sebelum sampai)
                         world.spawn_proj(from, dir * speed, 1,
                             comp_magic, range / speed + 0.25, true, 0);
-                        true
+                        Some(e.0)
                     }
-                    None => false,
+                    None => None,
                 }
             };
             let comp_from = proj_origin(self.player.hero_pos[follower]);
-            if self.companion.comp_cd <= 0.0 && comp_fire(&mut self.entities.world, comp_from, 350.0, true) {
+            let comp_shot = if self.companion.comp_cd <= 0.0 {
+                comp_fire(&mut self.entities.world, comp_from,
+                    350.0, true, self.companion.target_id)
+            } else { None };
+            if let Some(tid) = comp_shot {
+                self.companion.target_id = tid;
                 self.companion.comp_cd = 1.7;
                 self.companion.comp_atk = 0.16;
                 self.player.sway_v[follower] -= self.player.hero_dir[follower].x * 4.0;
@@ -5448,9 +5921,22 @@ impl Game {
                         && (v.pos - comp_from).length() < 350.0
                         && !shot_blocked(comp_from,
                             v.pos - vec2(0.0, 10.0)))
-                    .min_by(|a, b| (a.pos - comp_from).length()
-                        .partial_cmp(&(b.pos - comp_from).length())
-                        .unwrap_or(std::cmp::Ordering::Equal))
+                    .max_by(|a, b| {
+                        let score = |v: &Villager| {
+                            companion_utility(
+                                (v.pos - comp_from).length(),
+                                350.0,
+                                if v.state == 6 {
+                                    SlimeState::Windup
+                                } else if v.state == 5 {
+                                    SlimeState::Chase
+                                } else { SlimeState::Recover },
+                                v.hp, v.max_hp, false)
+                        };
+                        score(a).partial_cmp(&score(b))
+                            .unwrap_or(
+                                std::cmp::Ordering::Equal)
+                    })
                     .map(|v| v.pos);
                 if let Some(tp) = target {
                     let speed = if comp_magic { 380.0 } else { 540.0 };
@@ -5492,7 +5978,11 @@ impl Game {
                     // 820: musuh lolos gerbang perintah (640 dari pemimpin)
                     // bisa sampai ~750 dari pendamping di sisi berlawanan;
                     // jangkauan lebih kecil membuat self.companion.volley terbuang diam-diam
-                    if comp_fire(&mut self.entities.world, comp_from, 820.0, false) {
+                    if let Some(tid) = comp_fire(
+                            &mut self.entities.world, comp_from,
+                            820.0, false,
+                            self.companion.target_id) {
+                        self.companion.target_id = tid;
                         self.companion.comp_atk = 0.16;
                         self.player.sway_v[follower] -= self.player.hero_dir[follower].x * 4.0;
                         self.play_sfx(if comp_magic { SND_ORB } else { SND_VOLLEY }, 0.55);
@@ -7181,7 +7671,7 @@ impl Game {
                         if blocked(p2) { continue; }
                         let e = self.entities.world.spawn_monster(p2,
                             monster_hp(kind, lvl, elite && i == 0),
-                            rand::gen_range(-0.8, 0.8), kind, lvl,
+                            flank_slot_angle(self.entities.world.ai.len()), kind, lvl,
                             elite && i == 0);
                         self.entities.world.ai.with_mut(e, |a| {
                             a.hop = rand::gen_range(0.2, 1.0);
@@ -7263,6 +7753,12 @@ impl Game {
                     self.play_sfx(cue_sound_index(self.entities.world.brute.get_or_default(e).0, step), vol);
                 }
             }
+            // token serangan kawanan: ancang bersamaan dibatasi
+            // (attack_token_available), dihitung ulang tiap frame
+            let pack_n = self.entities.world.ai.len();
+            let mut windup_count = self.entities.world.ai.iter()
+                .filter(|(_, a)| a.state == SlimeState::Windup)
+                .count();
             // sistem AI musuh: query komponen slime (Ai driver urut
             // spawn, join Position/Velocity/Health/Brute/Feedback per
             // Entity); komponen disalin ke lokal supaya spawn
@@ -7313,6 +7809,11 @@ impl Game {
                             || a.state == SlimeState::Alert {
                             a.state = SlimeState::Chase;
                             a.state_t = 0.0;
+                            a.search_t = 2.6;
+                            // last_known persis HANYA bila
+                            // terlihat (blok seen di bawah
+                            // me-refresh); burn di balik
+                            // dinding tidak mahatahu
                         }
                     }
                 }
@@ -7339,9 +7840,58 @@ impl Game {
                 // mendarat + berubah Recover dalam frame yang sama
                 // tetap bisa di-parry (cek segmen di bawah)
                 let was_lunge = a.state == SlimeState::Lunge;
-                let to_player = self.player.hero_pos[self.player.leader] - pos;
+                let leader_pos =
+                    self.player.hero_pos[self.player.leader];
+                let to_player = leader_pos - pos;
                 let dist = to_player.length();
-                let next = slime_transition(a.state, a.state_t, dist, a.atk_cd <= 0.0, windup_time(mon.kind), windup_range(mon.kind));
+                // persepsi tidak mahatahu: terlihat hanya
+                // radius aggro + garis pandang bebas; hilang
+                // dari pandangan = cari posisi terakhir
+                // terlihat sebentar, bukan kejar posisi live
+                let seen = monster_seen(dist,
+                    dist < AGGRO_R && shot_blocked(pos,
+                        leader_pos - vec2(0.0, 10.0)));
+                if seen {
+                    a.last_known = leader_pos;
+                    a.search_t = 2.6;
+                }
+                let mut next = slime_transition(a.state, a.state_t, dist, a.atk_cd <= 0.0, windup_time(mon.kind), windup_range(mon.kind));
+                match (a.state, next) {
+                    (SlimeState::Wander, SlimeState::Alert)
+                        if !seen => next = SlimeState::Wander,
+                    (SlimeState::Alert, SlimeState::Chase)
+                        if !seen => {
+                            next = if a.state_t > 1.2 {
+                                SlimeState::Wander
+                            } else { SlimeState::Alert };
+                        }
+                    (SlimeState::Chase, SlimeState::Windup)
+                        if !seen || !attack_token_available(
+                            windup_count, pack_n) => {
+                            // belum terlihat / token ancang
+                            // kawanan habis: tetap mengelilingi
+                            // slot flank, coba lagi bergilir
+                            next = SlimeState::Chase;
+                            if seen {
+                                a.atk_cd = a.atk_cd.max(
+                                    0.18 + idx as f32 * 0.07);
+                            }
+                        }
+                    _ => {}
+                }
+                if a.state == SlimeState::Chase && !seen {
+                    let (t, give_up) = monster_search_step(
+                        a.search_t, sdt,
+                        (a.last_known - pos).length(), false);
+                    a.search_t = t;
+                    if give_up {
+                        next = SlimeState::Wander;
+                    } else if next == SlimeState::Wander {
+                        // leash lewat tapi ingatan masih ada:
+                        // selesaikan pencarian singkat dulu
+                        next = SlimeState::Chase;
+                    }
+                }
                 if next != a.state {
                     match next {
                         SlimeState::Alert => {
@@ -7371,8 +7921,11 @@ impl Game {
                         SlimeState::Windup => {
                             a.lunge_target = self.player.hero_pos[self.player.leader];
                             fb.cue_done = false; // serangan baru, penanda baru
+                            windup_count += 1;
                         }
                         SlimeState::Lunge => {
+                            windup_count =
+                                windup_count.saturating_sub(1);
                             if spec.ranged {
                                 // ludah proyektil ke posisi ancang;
                                 // bisa dihindari/dash/block, bukan parry
@@ -7413,7 +7966,7 @@ impl Game {
                     if a.ability_t <= 0.0
                         && matches!(a.state, SlimeState::Chase
                                     | SlimeState::Alert)
-                        && dist < 560.0 {
+                        && seen && dist < 560.0 {
                         a.ability_t = if enrage { 4.5 } else { 6.5 };
                         match a.phase % 3 {
                             0 => { // jeritan: slow takut radius
@@ -7452,7 +8005,11 @@ impl Game {
                                             .spawn_monster(bp,
                                                 monster_hp(MON_BAT,
                                                     mon.lvl, false),
-                                                0.0, MON_BAT,
+                                                flank_slot_angle(
+                                                    self.entities
+                                                        .world.ai
+                                                        .len()),
+                                                MON_BAT,
                                                 mon.lvl, false);
                                     }
                                     self.companion.callout =
@@ -7473,11 +8030,18 @@ impl Game {
                         if a.hop <= 0.0 {
                             a.hop = rand::gen_range(1.0, 1.5);
                             let ang = rand::gen_range(0.0, std::f32::consts::TAU);
-                            // bias lembut ke pemain supaya pertemuan tetap
-                            // terjadi; jauh dari rumah -> bias pulang
+                            // bias lembut: terlihat 0,45,
+                            // terdengar dekat (<620) 0,2 supaya
+                            // pertemuan tetap terjadi; pencarian
+                            // sesudah aggro tetap posisi terakhir
+                            // terlihat, bukan bias ini. Jauh dari
+                            // rumah -> bias pulang
                             let home_w = if (a.home - pos).length() > 190.0 { 0.9 } else { 0.0 };
                             let dir = (vec2(ang.cos(), ang.sin())
-                                + to_player.normalize_or_zero() * 0.45
+                                + to_player.normalize_or_zero()
+                                    * if seen { 0.45 }
+                                      else if dist < 620.0 { 0.2 }
+                                      else { 0.0 }
                                 + (a.home - pos).normalize_or_zero() * home_w)
                                 .normalize_or_zero();
                             vel = steer_avoid(pos, dir) * slime_wander_speed();
@@ -7490,14 +8054,15 @@ impl Game {
                     SlimeState::Chase => {
                         if a.hop <= 0.0 {
                             a.hop = if low_hp { 0.38 } else if matches!(mon.kind, MON_WOLF | MON_HYENA | MON_BAT) { 0.34 } else { 0.5 };
-                            // flank: titik keliling di sekitar pemain, bukan
-                            // semua slime menabrak dari arah yang sama
-                            let radial = (pos - self.player.hero_pos[self.player.leader]).normalize_or_zero();
-                            let radial = if radial == vec2(0.0, 0.0) { vec2(1.0, 0.0) } else { radial };
-                            let (ca, sa) = (a.flank.cos(), a.flank.sin());
-                            let flank_pt = self.player.hero_pos[self.player.leader]
-                                + vec2(radial.x * ca - radial.y * sa,
-                                       radial.x * sa + radial.y * ca) * 44.0;
+                            // flank: slot sudut+radius beda per
+                            // indeks di keliling pemain; tidak
+                            // terlihat = ke titik terakhir
+                            // terlihat, bukan posisi live
+                            let flank_pt = if seen {
+                                flank_point(leader_pos, pos,
+                                    a.flank, idx,
+                                    windup_range(mon.kind))
+                            } else { a.last_known };
                             let mut dir = (flank_pt - pos).normalize_or_zero();
                             for i in 0..sn { // separation steering
                                 if i == idx { continue; }
@@ -7609,6 +8174,12 @@ impl Game {
                         a.state = SlimeState::Chase; // ditabrak pemain = aggro
                         a.state_t = 0.0;
                     }
+                    // kontak = tahu persis: ingatan pencarian
+                    // diisi, tidak langsung lupa bila pemain
+                    // lalu hilang dari pandangan
+                    a.search_t = 2.6;
+                    a.last_known =
+                        self.player.hero_pos[self.player.leader];
                     let raw = monster_dmg(mon.kind, mon.lvl, mon.elite);
                     if mon.kind == MON_LEECH {
                         health.hp = (health.hp + 1).min(health.max_hp);

@@ -5126,12 +5126,17 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                     });
             }
         }
-        // gestur idle bergilir: garuk kepala / melambai / diam
+        // gestur idle bergilir: garuk kepala / melambai / diam;
+        // melambai (idle maupun sapaan work 9) hanya bila
+        // menghadap pemain dekat, selain itu diam
+        let wave_ok = npc_wave_allowed(v.dir,
+            g.player.hero_pos[leader] - v.pos);
         let gesture = if !v.moving && v.state == 1 && v.work == 6 {
             match ((fr.time / 4.0) as usize + v.pick) % 3 {
-                0 => 8, 1 => 9, _ => 6,
+                0 => 8, 1 if wave_ok => 9, _ => 6,
             }
-        } else { v.work };
+        } else if v.work == 9 && !wave_ok { 6 }
+        else { v.work };
         let vdir = if v.state == 1 && !v.moving {
             // idle: kepala/badan menoleh pelan melihat sekitar
             let a = (fr.time * 0.35 + v.pick as f32).sin() * 0.45;

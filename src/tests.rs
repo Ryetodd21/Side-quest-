@@ -896,16 +896,20 @@ fn pendamping_otomatis_hanya_musuh_terlibat_volley_bebas() {
     assert!(!companion_engaged(Wander));
     // query join Position+Ai: (pos, state) per slime urut spawn
     let mut slimes = vec![
-        (vec2(100.0, 0.0), Wander), // Wander terdekat
-        (vec2(200.0, 0.0), Chase),  // Chase lebih jauh
+        (1u64, vec2(100.0, 0.0), Wander, 5, 5),
+        (2u64, vec2(200.0, 0.0), Chase, 5, 5),
     ];
     // tembakan otomatis melewati yang santai, memilih yang terlibat
-    assert_eq!(companion_target(slimes.iter().copied(), vec2(0.0, 0.0), 350.0, true), Some(1));
-    // volley perintah pemain: terdekat terlihat apa pun state-nya
-    assert_eq!(companion_target(slimes.iter().copied(), vec2(0.0, 0.0), 820.0, false), Some(0));
+    assert_eq!(companion_pick(&slimes, vec2(0.0, 0.0), 350.0,
+        true, u64::MAX, true), Some(1));
+    // volley perintah pemain: utility tetap mengutamakan
+    // yang terlibat walau Wander lebih dekat
+    assert_eq!(companion_pick(&slimes, vec2(0.0, 0.0), 820.0,
+        false, u64::MAX, true), Some(1));
     // semua santai -> otomatis tidak menembak sama sekali
-    slimes[1].1 = Wander;
-    assert_eq!(companion_target(slimes.iter().copied(), vec2(0.0, 0.0), 350.0, true), None);
+    slimes[1].2 = Wander;
+    assert_eq!(companion_pick(&slimes, vec2(0.0, 0.0), 350.0,
+        true, u64::MAX, true), None);
 }
 #[test]
 fn tema_musik_loop_tanpa_klik_dan_deterministik() {
@@ -1411,17 +1415,20 @@ fn dash_pendamping_steering_mengelilingi_rumah() {
 fn posisi_dukung_pendamping_hanya_musuh_terlibat() {
     use SlimeState::*;
     let mut slimes = vec![
-        (vec2(100.0, 0.0), Wander), // Wander santai terdekat
-        (vec2(200.0, 0.0), Chase),  // Chase lebih jauh
+        (1u64, vec2(100.0, 0.0), Wander, 5, 5),
+        (2u64, vec2(200.0, 0.0), Chase, 5, 5),
     ];
     // stance melewati yang santai, relatif ke yang terlibat
-    assert_eq!(companion_stance_target(slimes.iter().copied(), vec2(0.0, 0.0), 420.0), Some(1));
+    assert_eq!(companion_pick(&slimes, vec2(0.0, 0.0), 420.0,
+        true, u64::MAX, false), Some(1));
     // semua santai -> tidak ada stance, pendamping mengikuti pemain
-    slimes[1].1 = Wander;
-    assert_eq!(companion_stance_target(slimes.iter().copied(), vec2(0.0, 0.0), 420.0), None);
+    slimes[1].2 = Wander;
+    assert_eq!(companion_pick(&slimes, vec2(0.0, 0.0), 420.0,
+        true, u64::MAX, false), None);
     // musuh terlibat tapi di luar jangkauan stance -> tetap mengikuti
-    slimes[1].1 = Alert;
-    assert_eq!(companion_stance_target(slimes.iter().copied(), vec2(0.0, 0.0), 150.0), None);
+    slimes[1].2 = Alert;
+    assert_eq!(companion_pick(&slimes, vec2(0.0, 0.0), 150.0,
+        true, u64::MAX, false), None);
 }
 
 #[test]
@@ -1729,10 +1736,14 @@ fn proyektil_hit_terawal_musuh_sebelum_dinding() {
 #[test]
 fn target_pendamping_tahan_nan() {
     // posisi NaN (kalau pernah bocor) tidak boleh panic di min_by
-    let slimes = [(vec2(f32::NAN, 0.0), SlimeState::Chase),
-                  (vec2(50.0, 0.0), SlimeState::Chase)];
-    let _ = companion_target(slimes.into_iter(), vec2(0.0, 0.0), 400.0, true);
-    let _ = companion_stance_target(slimes.into_iter(), vec2(0.0, 0.0), 400.0);
+    let slimes = [(1u64, vec2(f32::NAN, 0.0),
+                   SlimeState::Chase, 5, 5),
+                  (2u64, vec2(50.0, 0.0),
+                   SlimeState::Chase, 5, 5)];
+    assert_eq!(companion_pick(&slimes, vec2(0.0, 0.0), 400.0,
+        true, u64::MAX, true), Some(1));
+    assert_eq!(companion_pick(&slimes, vec2(0.0, 0.0), 400.0,
+        true, u64::MAX, false), Some(1));
 }
 #[test]
 fn atlas_sprite_dekode_tanpa_panic_semua_frame_terisi() {
@@ -4310,14 +4321,14 @@ fn npc_tempur_fsm_peringatan_telegraph_kabur() {
     assert!(npc_should_defend(0, -12, 0, 0)); // reputasi sangat buruk
     assert!(npc_should_defend(1, 0, 3, 0)); // penjaga masjid lebih cepat
     assert!(!npc_should_defend(9, -20, 0, 1)); // anak tidak menyerang
-    assert_eq!(npc_combat_step(4, 0.1, 0.2, 100.0, 6, 6).0, 5);
-    assert_eq!(npc_combat_step(5, 0.0, 0.016, 40.0, 6, 6), (6, 0.45, false));
-    let (s, _, strike) = npc_combat_step(6, 0.1, 0.2, 50.0, 6, 6);
+    assert_eq!(npc_combat_step(4, 0.1, 0.2, 100.0, 6, 6, false).0, 5);
+    assert_eq!(npc_combat_step(5, 0.0, 0.016, 40.0, 6, 6, false), (6, 0.45, false));
+    let (s, _, strike) = npc_combat_step(6, 0.1, 0.2, 50.0, 6, 6, false);
     assert_eq!((s, strike), (7, true)); // pukulan mendarat di jangkauan
-    assert!(!npc_combat_step(6, 0.1, 0.2, 90.0, 6, 6).2); // meleset jauh
-    assert_eq!(npc_combat_step(7, 0.1, 0.2, 50.0, 6, 6).0, 5);
+    assert!(!npc_combat_step(6, 0.1, 0.2, 90.0, 6, 6, false).2); // meleset jauh
+    assert_eq!(npc_combat_step(7, 0.1, 0.2, 50.0, 6, 6, false).0, 5);
     // slow: timer berkurang tepat dt*ef sekali (bukan dua kali)
-    let (_, t, _) = npc_combat_step(6, 0.45, 0.1 * 0.35, 100.0, 6, 6);
+    let (_, t, _) = npc_combat_step(6, 0.45, 0.1 * 0.35, 100.0, 6, 6, false);
     assert!((t - 0.415).abs() < 1e-6, "timer tempur {t}");
     // anti-stuck progres: meluncur di dinding (jarak tetap,
     // badan bergerak) menyerah sesudah 8 dtk; merayap mendekat
@@ -4333,8 +4344,8 @@ fn npc_tempur_fsm_peringatan_telegraph_kabur() {
     assert_eq!((best, stuck, gave), (283.0, 0.0, false));
     let (_, stuck, gave) = stuck_step(300.0, 0.0, 340.0, 0.1);
     assert!(!gave && stuck > 0.0, "detour sesaat belum menyerah");
-    assert_eq!(npc_combat_step(5, 0.0, 0.016, 500.0, 6, 6).0, 0);
-    assert_eq!(npc_combat_step(5, 0.0, 0.016, 50.0, 1, 6).0, 2); // HP rendah kabur
+    assert_eq!(npc_combat_step(5, 0.0, 0.016, 500.0, 6, 6, false).0, 0);
+    assert_eq!(npc_combat_step(5, 0.0, 0.016, 50.0, 1, 6, false).0, 2); // HP rendah kabur
 }
 #[test]
 fn hewan_terlihat_konsisten_dalam_radius() {
@@ -6191,12 +6202,12 @@ fn mage_review_round8_lod_banner_cincin() {
         v.root_chain = 2; v.root_chain_t = 5.0; v.flash = 0.2;
     };
     arm(v);
-    assert!(!npc_far_lod_step(v, NPC_FAR_RESET_DIST),
+    assert!(!npc_far_lod_step(v, NPC_FAR_RESET_DIST, &[]),
             "tepat 95 tile masih disimulasikan");
     assert_eq!((v.burn_t, v.ember_t, v.root_t), (2.0, 3.0, 1.0),
                "di batas status utuh");
     assert!(v.moving);
-    assert!(npc_far_lod_step(v, NPC_FAR_RESET_DIST + 0.01),
+    assert!(npc_far_lod_step(v, NPC_FAR_RESET_DIST + 0.01, &[]),
             "lewat 95 tile = LOD jauh");
     assert!(!v.moving);
     assert_eq!((v.burn_t, v.burn_acc, v.ember_t, v.ember_acc),
@@ -6207,7 +6218,7 @@ fn mage_review_round8_lod_banner_cincin() {
                (0.0, 0.0, 0, 0.0, 0.0),
                "root/imun/chain/flash bersih");
     arm(v);
-    assert!(!npc_far_lod_step(v, 100.0), "dekat normal");
+    assert!(!npc_far_lod_step(v, 100.0, &[]), "dekat normal");
     assert_eq!(v.ember_t, 3.0);
 
     // 2) banner biasa di belakang yang penting: satu slot,
@@ -7612,4 +7623,530 @@ fn audio_round4_play_sound_allowlist_clamp_probe_docs() {
             "fallback bambu {} dtk", dur(SND_AMB_BAMBOO));
     assert!((dur(SND_AMB_DAY) - 6.0).abs() < 0.01,
             "fallback siang {} dtk", dur(SND_AMB_DAY));
+}
+#[test]
+fn ai_warga_separasi_yield_reaksi_lambai() {
+    // separasi: tepat 44 = bebas, di bawahnya mendorong,
+    // berimpit dipecah deterministik, cap kecepatan+dt
+    assert_eq!(npc_separation(vec2(0.0, 0.0), 0,
+        &[(1, vec2(44.0, 0.0))], 0.016), Vec2::ZERO);
+    let push = npc_separation(vec2(0.0, 0.0), 0,
+        &[(1, vec2(22.0, 0.0))], 0.016);
+    assert!(push.x < 0.0 && push.y == 0.0);
+    let same = npc_separation(vec2(0.0, 0.0), 3,
+        &[(7, vec2(0.0, 0.0))], 1.0);
+    assert!(same.length() > 0.0 && same.length() <= 1.91);
+    assert_eq!(same, npc_separation(vec2(0.0, 0.0), 3,
+        &[(7, vec2(0.0, 0.0))], 1.0));
+    assert_eq!(npc_separation(vec2(f32::NAN, 0.0), 0,
+        &[(1, vec2(0.0, 0.0))], 0.016), Vec2::ZERO);
+    // yield: pemain di depan jalur = jeda lalu menyamping;
+    // pemain pergi = jalan lagi; batas jarak/dot eksklusif
+    assert!(npc_player_blocking(vec2(0.0, 0.0), vec2(1.0, 0.0),
+        vec2(200.0, 0.0), vec2(53.0, 0.0)));
+    assert!(!npc_player_blocking(vec2(0.0, 0.0), vec2(1.0, 0.0),
+        vec2(200.0, 0.0), vec2(54.0, 0.0)));
+    assert!(!npc_player_blocking(vec2(0.0, 0.0), vec2(1.0, 0.0),
+        vec2(60.0, 0.0), vec2(53.0, 0.0))); // tujuan dekat pemain
+    let (t, mode) = npc_yield_step(0.0, true, 0.016);
+    assert_eq!((t, mode), (0.45, 1));
+    let (t, mode) = npc_yield_step(t, true, 0.5);
+    assert_eq!((t, mode), (-0.70, 2));
+    let (t, mode) = npc_yield_step(t, true, 0.8);
+    assert_eq!((t, mode), (0.45, 1)); // masih terhalang: jeda lagi
+    assert_eq!(npc_yield_step(t, false, 0.016), (0.0, 0));
+    // melambai hanya menghadap pemain: dot tepat 0,5 belum,
+    // jarak tepat 240 boleh, 241 tidak
+    assert!(!npc_wave_allowed(vec2(1.0, 0.0),
+        vec2(1.0, 3.0f32.sqrt())));
+    assert!(npc_wave_allowed(vec2(1.0, 0.0), vec2(240.0, 0.0)));
+    assert!(!npc_wave_allowed(vec2(1.0, 0.0), vec2(241.0, 0.0)));
+    // reaksi sosial: anak kabur lebih jauh dari dewasa
+    assert!(npc_react_profile(1).1 > npc_react_profile(0).1);
+    assert!(npc_react_profile(2).1 > npc_react_profile(0).1);
+    assert!(npc_hostile_near(vec2(0.0, 0.0),
+        &[vec2(339.0, 0.0)], 1).is_some());
+    assert!(npc_hostile_near(vec2(0.0, 0.0),
+        &[vec2(340.0, 0.0)], 1).is_none());
+    assert!(npc_hostile_near(vec2(0.0, 0.0),
+        &[vec2(260.0, 0.0)], 0).is_none());
+    let (_, safe, speed) = npc_hostile_near(vec2(0.0, 0.0),
+        &[vec2(100.0, 0.0)], 1).unwrap();
+    assert_eq!((safe, speed), (300.0, 86.0));
+}
+#[test]
+fn ai_berteduh_badai_aman_dan_bandit_taktik() {
+    // hysteresis badai: hujan biasa tidak memicu, masuk
+    // tepat 0,88, keluar di bawah 0,80, NaN aman
+    assert!(!storm_shelter_active(false, 0.75));
+    assert!(!storm_shelter_active(false, 0.879));
+    assert!(storm_shelter_active(false, WX_BAND_STORM));
+    assert!(storm_shelter_active(true, 0.80));
+    assert!(!storm_shelter_active(true, 0.799));
+    assert!(!storm_shelter_active(true, f32::NAN));
+    assert_eq!(shelter_timeout(0.0), 6.0);
+    assert_eq!(shelter_timeout(576.0), 24.0);
+    assert_eq!(shelter_timeout(100_000.0), 24.0);
+    assert_eq!(shelter_timeout(f32::NAN), 6.0);
+    // titik berteduh: pedagang ke warung node sendiri walau
+    // rumah lebih dekat; warga lain ke terdekat; node lain
+    // diabaikan; sebar pick menjauhi titik dasar 24..72
+    let cands = [(2usize, vec2(300.0, 0.0), POI_SHOP),
+                 (2, vec2(120.0, 0.0), POI_MARKET),
+                 (3, vec2(10.0, 0.0), POI_PLAZA)];
+    let p = npc_shelter_point(vec2(0.0, 0.0), vec2(20.0, 0.0),
+        &cands, 2, 5, 7);
+    assert!((24.0..=72.0).contains(
+        &(p - vec2(300.0, 0.0)).length()), "{p:?}");
+    let p = npc_shelter_point(vec2(0.0, 0.0), vec2(20.0, 0.0),
+        &cands, 2, 0, 7);
+    assert!((p - vec2(20.0, 0.0)).length() <= 72.0);
+    // wiring anti-soft-lock: berteduh state 0/1 luar ruangan,
+    // timeout/stuck kembali jadwal, bandit dikecualikan
+    let main_src = include_str!("main.rs");
+    assert!(main_src.contains("v.shelter_cd = 25.0"));
+    assert!(main_src.contains("if !v.bandit && v.state <= 1 && dist < 1600.0"));
+    assert!(main_src.contains("badai selesai: kembali jadwal"));
+    // bandit strafe pita menengah berlawanan per indeks,
+    // fase mendekat + jarak dekat masuk, HP rendah pita jauh
+    let (d0, s0) = bandit_move(vec2(0.0, 0.0),
+        vec2(125.0, 0.0), 0, 8, 8, 0.0);
+    let (d1, _) = bandit_move(vec2(0.0, 0.0),
+        vec2(125.0, 0.0), 1, 8, 8, 0.0);
+    assert_eq!((d0, s0), (vec2(0.0, 1.0), 62.0));
+    assert_eq!(d1, vec2(0.0, -1.0));
+    let (d, s) = bandit_move(vec2(0.0, 0.0),
+        vec2(125.0, 0.0), 0, 8, 8, 3.0); // fase mendekat
+    assert!(d.x > 0.9 && s == 76.0);
+    let (d, s) = bandit_move(vec2(0.0, 0.0),
+        vec2(91.0, 0.0), 0, 8, 8, 0.0);
+    assert!(d.x > 0.9 && s == 76.0);
+    let (d, s) = bandit_move(vec2(0.0, 0.0),
+        vec2(145.0, 0.0), 0, 4, 8, 0.0); // HP 50%: pita 145
+    assert_eq!((d, s), (vec2(0.0, 1.0), 62.0));
+    // slot sudut bandit beda-beda, mundur miring bukan lurus
+    let mut slots: Vec<i32> = (0..7)
+        .map(|i| (bandit_slot_angle(i) * 100.0) as i32)
+        .collect();
+    slots.sort(); slots.dedup();
+    assert_eq!(slots.len(), 7);
+    let r = bandit_retreat_dir(vec2(0.0, 0.0),
+        vec2(100.0, 0.0), 0);
+    assert!(r.x < 0.0 && r.y != 0.0);
+}
+#[test]
+fn ai_pendamping_utility_dan_monster_cari_token() {
+    use SlimeState::*;
+    // utility: ancang lebih jauh mengalahkan kejar dekat,
+    // HP rendah mengalahkan sedikit lebih dekat, inertia
+    // menahan target kini tapi tidak menghidupkan veto
+    let cands = [(1u64, vec2(180.0, 0.0), Windup, 5, 5),
+                 (2, vec2(60.0, 0.0), Chase, 5, 5)];
+    assert_eq!(companion_pick(&cands, vec2(0.0, 0.0), 350.0,
+        true, u64::MAX, false), Some(0));
+    let cands = [(1u64, vec2(100.0, 0.0), Chase, 1, 10),
+                 (2, vec2(90.0, 0.0), Chase, 10, 10)];
+    assert_eq!(companion_pick(&cands, vec2(0.0, 0.0), 350.0,
+        true, u64::MAX, false), Some(0));
+    let cands = [(1u64, vec2(120.0, 0.0), Chase, 5, 5),
+                 (2, vec2(100.0, 0.0), Chase, 5, 5)];
+    assert_eq!(companion_pick(&cands, vec2(0.0, 0.0), 350.0,
+        true, 1, false), Some(0)); // inertia anti-thrash
+    assert_eq!(companion_pick(&cands, vec2(0.0, 0.0), 350.0,
+        true, u64::MAX, false), Some(1));
+    assert_eq!(companion_utility(351.0, 350.0, Windup,
+        5, 5, true), 0.0);
+    assert_eq!(companion_utility(10.0, 350.0, Windup,
+        0, 5, true), 0.0);
+    assert!(companion_utility(350.0, 350.0, Windup,
+        5, 5, false) > 0.0); // tepat jangkauan masih sah
+    // titik dukung pita jarak + hindari garis terjangan
+    let p = companion_stance_point(vec2(0.0, 0.0),
+        vec2(200.0, 0.0), 1.0);
+    assert!((p - vec2(200.0, 0.0)).length() > 180.0);
+    assert!(p.length() <= 205.0);
+    assert_eq!(companion_avoid_lunges(vec2(50.0, 58.0),
+        &[(vec2(0.0, 0.0), vec2(100.0, 0.0))], 1.0),
+        vec2(50.0, 58.0)); // tepat 58: di luar garis bahaya
+    assert_eq!(companion_avoid_lunges(vec2(50.0, 0.0),
+        &[(vec2(0.0, 0.0), vec2(100.0, 0.0))], 1.0),
+        vec2(50.0, 84.0));
+    assert!(companion_in_band(vec2(145.0, 0.0),
+        vec2(0.0, 0.0), vec2(100.0, 0.0)));
+    assert!(companion_in_band(vec2(265.0, 0.0),
+        vec2(0.0, 0.0), vec2(100.0, 0.0)));
+    assert!(!companion_in_band(vec2(266.0, 0.0),
+        vec2(0.0, 0.0), vec2(100.0, 0.0)));
+    // persepsi + cari posisi terakhir: batas aggro eksklusif,
+    // dinding memutus, tiba memangkas sisa, habis menyerah
+    assert!(monster_seen(AGGRO_R - 1.0, false));
+    assert!(!monster_seen(AGGRO_R, false));
+    assert!(!monster_seen(100.0, true));
+    assert_eq!(monster_search_step(0.1, 0.016, 500.0, true),
+        (2.6, false));
+    let (t, give) = monster_search_step(2.6, 0.1, 100.0, false);
+    assert!((t - 2.5).abs() < 0.001 && !give);
+    let (t, _) = monster_search_step(2.6, 0.1, 34.0, false);
+    assert!((t - 2.5).abs() < 0.001); // tepat 34 belum tiba
+    let (t, _) = monster_search_step(2.6, 0.1, 33.9, false);
+    assert!((t - 0.7).abs() < 0.001);
+    assert!(monster_search_step(0.05, 0.1, 100.0, false).1);
+    // token ancang: sendirian maks 1, kawanan maks 2
+    assert!(attack_token_available(0, 1));
+    assert!(!attack_token_available(1, 1));
+    assert!(attack_token_available(1, 3));
+    assert!(!attack_token_available(2, 3));
+    // slot flank 8 sudut beda + titik keliling beda
+    let mut slots: Vec<i32> = (0..8)
+        .map(|i| (flank_slot_angle(i) * 100.0) as i32)
+        .collect();
+    slots.sort(); slots.dedup();
+    assert_eq!(slots.len(), 8);
+    let p0 = flank_point(vec2(0.0, 0.0), vec2(100.0, 0.0),
+        flank_slot_angle(0), 0, WINDUP_R);
+    let p1 = flank_point(vec2(0.0, 0.0), vec2(100.0, 0.0),
+        flank_slot_angle(1), 1, WINDUP_R);
+    assert_ne!(p0, p1);
+    // radius max(slot, windup-20): melee 96-20=76
+    assert!((p0.length() - 76.0).abs() < 0.01);
+    assert!((p1.length() - 76.0).abs() < 0.01);
+}
+#[test]
+fn review_ai_mundur_dinding_overlay_berteduh() {
+    // 1 integrasi mundur bandit: akhir mundur dekat ->
+    // sembuh separuh -> peringatan -> kejar -> ancang,
+    // BUKAN kabur lagi (HP 2/8 dulu langsung state 2)
+    let (s, t, hp) = bandit_retreat_end(2, 8, 419.0);
+    assert_eq!((s, hp), (4, 4));
+    let (s, t, strike) =
+        npc_combat_step(s, t, 0.61, 40.0, hp, 8, false);
+    assert_eq!((s, strike), (5, false)); // peringatan -> kejar
+    let (s, _, _) =
+        npc_combat_step(s, t, 0.016, 48.0, hp, 8, false);
+    assert_eq!(s, 6); // tepat 48: ancang, bukan kabur
+    // batas 420 = pulang HP penuh; HP di atas separuh utuh;
+    // max ganjil separuh bulat ke bawah tetap di atas 1/4
+    assert_eq!(bandit_retreat_end(2, 8, 420.0), (0, 0.0, 8));
+    assert_eq!(bandit_retreat_end(5, 8, 100.0).2, 5);
+    assert_eq!(bandit_retreat_end(1, 7, 100.0).2, 3);
+    // 2 dinding: kejar tepat 48 terhalang tetap kejar,
+    // ancang terhalang batal ke kejar tanpa pukulan,
+    // pukulan tepat 62 bebas mendarat, 62,1 meleset
+    assert_eq!(npc_combat_step(5, NPC_LOS_PATIENCE, 0.25,
+        48.0, 6, 6, true), (5, 3.75, false));
+    assert_eq!(npc_combat_step(5, 0.0, 0.016, 48.0, 6, 6, false),
+        (6, 0.45, false));
+    assert_eq!(npc_combat_step(6, 0.45, 0.016, 40.0, 6, 6, true),
+        (5, NPC_LOS_PATIENCE, false));
+    assert_eq!(npc_combat_step(6, 0.1, 0.2, 40.0, 6, 6, true),
+        (5, NPC_LOS_PATIENCE, false)); // kedaluwarsa pun tidak menembus
+    assert!(npc_combat_step(6, 0.1, 0.2, 62.0, 6, 6, false).2);
+    assert!(!npc_combat_step(6, 0.1, 0.2, 62.1, 6, 6, false).2);
+    // 4 flank token ditolak: ranged 230-20=210, charge
+    // 170-20=150, boss 130-20=110, slot besar menang bila
+    // windup kecil (max, bukan ganti)
+    for (wr, want) in [(230.0, 210.0), (170.0, 150.0),
+                       (200.0, 180.0), (130.0, 110.0)] {
+        let p = flank_point(vec2(0.0, 0.0), vec2(300.0, 0.0),
+            0.0, 0, wr);
+        assert!((p.length() - want).abs() < 0.01, "{wr} {p:?}");
+    }
+    let p = flank_point(vec2(0.0, 0.0), vec2(300.0, 0.0),
+        0.0, 2, 60.0); // slot 74 > 60-20
+    assert!((p.length() - 74.0).abs() < 0.01);
+    // 5 hindari garis musuh lain (bukan terpilih): garis
+    // pertama jauh, garis kedua menembus titik
+    let p = companion_avoid_lunges(vec2(50.0, 0.0),
+        &[(vec2(0.0, 300.0), vec2(100.0, 300.0)),
+          (vec2(0.0, 0.0), vec2(100.0, 0.0))], 1.0);
+    assert_eq!(p, vec2(50.0, 84.0));
+    assert_eq!(companion_avoid_lunges(vec2(50.0, 58.0),
+        &[(vec2(0.0, 0.0), vec2(100.0, 0.0))], 1.0),
+        vec2(50.0, 58.0)); // tepat 58 tetap di luar
+    // 6 overlay dt=0 (dan negatif/NaN): yield/search/
+    // stuck/tempur NPC membeku persis, tidak bocor
+    for dt in [0.0, -0.016, f32::NAN] {
+        assert_eq!(npc_yield_step(0.45, true, dt), (0.45, 1));
+        assert_eq!(npc_yield_step(-0.70, true, dt), (-0.70, 2));
+        assert_eq!(npc_yield_step(0.0, true, dt), (0.0, 0));
+        assert_eq!(monster_search_step(1.5, dt, 0.0, true),
+            (1.5, false)); // terlihat pun tidak refresh
+        assert_eq!(monster_search_step(0.0, dt, 500.0, false),
+            (0.0, false)); // tidak menyerah di overlay
+        assert_eq!(stuck_step(300.0, 7.9, 100.0, dt),
+            (300.0, 7.9, false));
+        assert_eq!(npc_combat_step(6, 0.0, dt, 40.0, 1, 6, false),
+            (6, 0.0, false)); // tidak strike/kabur di overlay
+    }
+    // dt positif kecil tetap jalan normal sesudah overlay
+    assert_eq!(npc_yield_step(0.45, false, 0.016), (0.0, 0));
+    assert!(monster_search_step(0.05, 0.1, 500.0, false).1);
+    // wiring main: pemicu+stance LOS, burn tidak mahatahu,
+    // kontak mengingat, berteduh dt/stale/alokasi
+    let main_src = include_str!("main.rs");
+    assert!(main_src.contains(
+        "!shot_blocked(v.pos,\n                            leader_pos"));
+    assert!(main_src.contains(
+        "self.player.hero_pos[follower],\n                    420.0, true, self.companion.target_id, true)"));
+    assert!(main_src.contains("companion_avoid_lunges("));
+    assert!(!main_src.contains(
+        "a.last_known = self.player.hero_pos["));
+    assert!(main_src.contains(
+        "a.search_t = 2.6;\n                    a.last_known ="));
+    assert!(main_src.contains("dist < 1600.0 && fr.dt > 0.0"));
+    assert!(main_src.contains("|| dist >= 1600.0 {"));
+    assert!(main_src.contains("npc_restore_schedule(v, &pois)"));
+    assert!(main_src.contains(
+        "if storm_i >= 0.80 {"));
+    // retreat_used hanya direset cabang pulang (state 0)
+    assert!(main_src.contains(
+        "if v.state == 0 {\n                                        v.target = v.ambush;\n                                        v.retreat_used = false;"));
+}
+#[test]
+fn review_ai_round2_dot_los_garis_berteduh() {
+    // 1) DoT saat bandit mundur = menyerah (pending bersih,
+    // timer kabur penuh), bukan sembuh+melawan lagi; damai
+    // kabur; state 3 tidak di-retrigger, timer kabur
+    // menyerah/tempur tidak direset tick berikutnya
+    assert_eq!(npc_dot_transition(2, 1.0, true, true),
+        (2, 3.2, false));
+    assert_eq!(npc_dot_transition(0, 5.0, false, false),
+        (2, 3.2, false));
+    assert_eq!(npc_dot_transition(1, 5.0, false, false),
+        (2, 3.2, false));
+    assert_eq!(npc_dot_transition(3, 2.0, false, false),
+        (3, 2.0, false)); // kesal tidak kabur lagi
+    assert_eq!(npc_dot_transition(3, 2.0, true, true),
+        (3, 2.0, false)); // pending basi bersih, tanpa retrigger
+    assert_eq!(npc_dot_transition(2, 1.5, false, false),
+        (2, 1.5, false)); // sudah menyerah: timer utuh
+    assert_eq!(npc_dot_transition(5, NPC_LOS_PATIENCE,
+        true, false), (5, NPC_LOS_PATIENCE, false));
+    // 2) kesabaran LOS kejar: tepat di bawah 4 dtk masih
+    // kejar, tepat 4 dtk menyerah state 0; LOS kembali
+    // mereset kesabaran penuh; masuk kejar dari peringatan/
+    // pulih mulai penuh; overlay dt=0 membeku
+    let (s, t, _) = npc_combat_step(5, NPC_LOS_PATIENCE,
+        3.99, 100.0, 6, 6, true);
+    assert_eq!(s, 5);
+    assert!(t > 0.0 && t < 0.02, "sisa kesabaran {t}");
+    assert_eq!(npc_combat_step(5, t, 0.009, 100.0, 6, 6, true).0,
+        5); // belum tepat habis
+    assert_eq!(npc_combat_step(5, NPC_LOS_PATIENCE, 4.0,
+        100.0, 6, 6, true), (0, 0.0, false)); // tepat 4: menyerah
+    assert_eq!(npc_combat_step(5, 0.5, 0.016, 100.0, 6, 6,
+        false), (5, NPC_LOS_PATIENCE, false)); // LOS kembali reset
+    assert_eq!(npc_combat_step(4, 0.1, 0.2, 100.0, 6, 6, true),
+        (5, NPC_LOS_PATIENCE, false));
+    assert_eq!(npc_combat_step(7, 0.1, 0.2, 100.0, 6, 6, true),
+        (5, NPC_LOS_PATIENCE, false));
+    assert_eq!(npc_combat_step(5, 0.5, 0.0, 100.0, 6, 6, true),
+        (5, 0.5, false)); // overlay tidak menghabiskan kesabaran
+    // 3) garis sejajar menjepit: geser berurutan lama bolak-
+    // balik y=84<->0; kandidat harus >=58 dari KEDUA garis
+    let lines = [(vec2(0.0, 0.0), vec2(100.0, 0.0)),
+                 (vec2(0.0, 100.0), vec2(100.0, 100.0))];
+    let p = companion_avoid_lunges(vec2(50.0, 0.0), &lines, 1.0);
+    assert_eq!(p, vec2(50.0, -84.0));
+    for &(e, t) in &lines {
+        assert!(segment_distance(e, t, p) >= 58.0,
+            "jarak garis {p:?}");
+    }
+    // garis menyilang: kandidat pasangan/tunggal lolos semua
+    let lines = [(vec2(0.0, 0.0), vec2(100.0, 0.0)),
+                 (vec2(50.0, -50.0), vec2(50.0, 50.0))];
+    let p = companion_avoid_lunges(vec2(50.0, 0.0), &lines, 1.0);
+    for &(e, t) in &lines {
+        assert!(segment_distance(e, t, p) >= 58.0,
+            "jarak silang {p:?}");
+    }
+    // tidak ada kandidat lolos (5 garis sejajar rapat):
+    // jarak minimum terbesar yang menang (y=+-168, min 32)
+    let lines: Vec<(Vec2, Vec2)> = (-2..=2).map(|k| {
+        let y = k as f32 * 100.0;
+        (vec2(0.0, y), vec2(100.0, y))
+    }).collect();
+    let p = companion_avoid_lunges(vec2(50.0, 0.0), &lines, 1.0);
+    assert_eq!(p.y.abs(), 168.0, "{p:?}");
+    let d = lines.iter()
+        .map(|&(e, t)| segment_distance(e, t, p))
+        .fold(f32::INFINITY, f32::min);
+    assert_eq!(d, 32.0);
+    // 4) berteduh dibersihkan karena jauh (LOD): target+
+    // kerja jadwal pulih, bukan titik berteduh basi
+    let mut villagers = make_villagers(DEFAULT_SEED, &[], &[],
+                                       CLOCK_START, &[]);
+    let v = &mut villagers[0];
+    v.bandit = false; v.activity = Activity::Fields;
+    v.sheltering = true; v.state = 1; v.work = 6;
+    v.target = vec2(9999.0, 9999.0); v.shelter_cd = 7.0;
+    let want = activity_target(&[], v.node, v.home,
+                               v.activity, v.pick);
+    assert!(npc_far_lod_step(v, NPC_FAR_RESET_DIST + 1.0, &[]));
+    assert!(!v.sheltering);
+    assert_eq!(v.target, want);
+    assert_eq!((v.state, v.work), (0, 1)); // jalan, kerja ladang
+    assert_eq!(v.shelter_cd, 7.0); // jeda tidak ikut direset
+    // 5) wiring crowded/lunge: hanya terlibat+hidup
+    let main_src = include_str!("main.rs");
+    assert_eq!(main_src.matches(
+        "companion_engaged(a.state)").count(), 3,
+        "crowded escort+pendamping+garis lunge");
+    assert_eq!(main_src.matches(
+        "health.get_or_default(*ent).hp > 0").count(), 3);
+    assert!(main_src.contains("npc_dot_transition(v.state"));
+}
+#[test]
+fn npc_kejar_stuck_pagar_air_dan_strafe_bandit() {
+    // 1) reset anti-stuck hanya saat MASUK kejar (5) dari
+    // state lain mana pun; tetap kejar (termasuk kena pukul
+    // saat kejar) dan transisi ke state lain = ingatan utuh
+    for prev in [0u8, 1, 2, 3, 4, 6, 7] {
+        assert_eq!(npc_stuck_entry(prev, 5, 42.0, 7.9),
+            (f32::INFINITY, 0.0), "masuk 5 dari {prev}");
+    }
+    assert_eq!(npc_stuck_entry(5, 5, 42.0, 7.9), (42.0, 7.9));
+    for next in [0u8, 2, 4, 6, 7] {
+        assert_eq!(npc_stuck_entry(4, next, 42.0, 7.9),
+            (42.0, 7.9), "ke {next} bukan masuk kejar");
+    }
+    // 2) batas progres/no-progress stuck_step: tepat 16 unit
+    // BUKAN progres (perlu >16), tepat 8 dtk belum menyerah,
+    // lewat 8 dtk menyerah; progres >16 mereset seketika
+    assert_eq!(stuck_step(300.0, 7.875, 284.0, 0.125),
+        (300.0, 8.0, false));
+    assert!(stuck_step(300.0, 8.0, 284.0, 0.001).2);
+    assert_eq!(stuck_step(300.0, 7.9, 283.99, 0.1),
+        (283.99, 0.0, false));
+    // pagar/air terlihat: jarak tetap 200 (LOS jelas, gerak
+    // terhalang) menyerah sesudah 8 dtk, tidak selamanya
+    let (mut best, mut stuck) = (f32::INFINITY, 0.0f32);
+    // langkah 1 menetapkan best (progres awal), sesudah itu
+    // 64 langkah = tepat 8 dtk belum menyerah, ke-66 menyerah
+    for i in 1..=66 {
+        let (b, st, gave) = stuck_step(best, stuck, 200.0, 0.125);
+        best = b; stuck = st;
+        assert_eq!(gave, i == 66, "langkah {i} stuck {stuck}");
+    }
+    // 3) strafe bandit tidak false give-up: simulasi gerak
+    // asli (strafe pita 125/145 + fase mendekat berkala)
+    // semua slot/arah + offset fase; fase mendekat memberi
+    // progres >16 jauh sebelum 8 dtk, lalu masuk jangkauan
+    // ancang (<=48) tanpa pernah menyerah
+    for (hp, band) in [(8, 125.0f32), (4, 145.0)] {
+        for idx in 0..14usize {
+            for offset in [0.0f32, 0.7, 1.9, 3.1] {
+                let mut pos = vec2(band, 0.0);
+                let (mut best, mut stuck) =
+                    (f32::INFINITY, 0.0f32);
+                let mut max_stuck = 0.0f32;
+                let dt = 1.0 / 60.0;
+                let mut reached = false;
+                for step in 0..1200 {
+                    let t = offset + step as f32 * dt;
+                    let (dir, speed) = bandit_move(pos,
+                        Vec2::ZERO, idx, hp, 8, t);
+                    pos += dir * speed * dt;
+                    let dist = pos.length();
+                    let (b, st, gave) =
+                        stuck_step(best, stuck, dist, dt);
+                    best = b; stuck = st;
+                    max_stuck = max_stuck.max(stuck);
+                    assert!(!gave,
+                        "hp {hp} idx {idx} offset {offset} \
+                         strafe false give-up di {t} dtk");
+                    if dist <= 48.0 { reached = true; break; }
+                }
+                assert!(reached,
+                    "hp {hp} idx {idx} offset {offset} \
+                     tidak pernah masuk jangkauan");
+                assert!(max_stuck < 4.5,
+                    "hp {hp} idx {idx} offset {offset} \
+                     stuck maks {max_stuck}");
+            }
+        }
+    }
+    // 4) wiring main: reset masuk kejar di dua jalur (FSM
+    // 4/6/7->5 + kena pukul langsung), stuck_step di state 5
+    // sesudah gerak, give-up memakai tenang state 0 existing
+    // (provoke/HP pulih), bukan state baru
+    let main_src = include_str!("main.rs");
+    assert_eq!(main_src.matches("npc_stuck_entry(").count(), 2);
+    assert_eq!(main_src.matches("stuck_step(v.best_dist")
+        .count(), 2, "jadwal + kejar");
+    assert!(main_src.contains("ns = 0; v.state = 0;"));
+    assert!(main_src.contains(
+        "if ns == 0 { v.provoke = 0; v.hp = v.max_hp;"));
+}
+#[test]
+fn review_ai_round4_aggro_cd_dan_lunge_dinding() {
+    pcg_init(DEFAULT_SEED);
+    // 1) aggro_cd: init 0 semua warga+bandit
+    let mut villagers = make_villagers(DEFAULT_SEED, &[],
+                                       &[], CLOCK_START, &[]);
+    assert!(villagers.iter().any(|v| v.bandit));
+    assert!(villagers.iter().all(|v| v.aggro_cd == 0.0));
+    // dist 200 LOS bebas: bandit (<270) memperingatkan
+    // tanpa cd, diam selama cd, memperingatkan lagi
+    // sesudah cd 12 dtk habis ditick fr.dt
+    assert_eq!(NPC_AGGRO_CD, 12.0);
+    assert!(npc_warning_trigger(true, 200.0, false, true, 0.0));
+    assert!(!npc_warning_trigger(true, 200.0, false, true,
+                                 NPC_AGGRO_CD));
+    let mut cd = NPC_AGGRO_CD;
+    for i in 1..=96 { // 96 x 0,125 = tepat 12 dtk
+        cd = (cd - 0.125).max(0.0);
+        assert_eq!(npc_warning_trigger(true, 200.0, false,
+                                       true, cd),
+                   i == 96, "tick {i} cd {cd}");
+    }
+    // batas lain utuh: tepat 270/170 eksklusif, LOS
+    // terhalang diam, warga tanpa defend diam di 200,
+    // warga defend <170 tetap terpicu sesudah cd habis
+    assert!(!npc_warning_trigger(true, 270.0, false, true, 0.0));
+    assert!(!npc_warning_trigger(true, 200.0, false, false, 0.0));
+    assert!(!npc_warning_trigger(false, 200.0, false, true, 0.0));
+    assert!(!npc_warning_trigger(false, 170.0, true, true, 0.0));
+    assert!(npc_warning_trigger(false, 169.0, true, true, 0.0));
+    assert!(!npc_warning_trigger(false, 169.0, true, true, 0.1));
+    // clear far LOD: cd bersih, shelter_cd tetap utuh
+    let v = &mut villagers[0];
+    v.aggro_cd = 7.0; v.shelter_cd = 7.0;
+    assert!(npc_far_lod_step(v, NPC_FAR_RESET_DIST + 1.0, &[]));
+    assert_eq!(v.aggro_cd, 0.0);
+    assert_eq!(v.shelter_cd, 7.0);
+    // wiring main: tick fr.dt, clear reset jadwal/far,
+    // set 12 dtk hanya di give-up kejar stuck, gerbang
+    // pemicu peringatan; hurt_npc tidak digerbangi cd
+    // (dipukul tetap langsung kejar state 5)
+    let main_src = include_str!("main.rs");
+    assert!(main_src.contains(
+        "v.aggro_cd = (v.aggro_cd - fr.dt).max(0.0);"));
+    assert!(main_src.contains(
+        "v.sheltering = false; v.yield_t = 0.0;\n                        v.aggro_cd = 0.0;"));
+    assert_eq!(main_src.matches(
+        "v.aggro_cd = NPC_AGGRO_CD;").count(), 1);
+    assert!(main_src.contains("npc_warning_trigger(v.bandit, dist,"));
+    let hurt = main_src.split("fn hurt_npc_outcome")
+        .nth(1).unwrap().split("fn apply_social").next().unwrap();
+    assert!(!hurt.contains("aggro_cd"), "hurt digerbangi cd");
+    assert!(hurt.contains("v.state = 5;"), "hurt tetap kejar");
+    // 2) lunge dinding: sisi pilihan (utara, side -1)
+    // masuk gedung kampus, sisi lawan bebas dipilih --
+    // bukan dodge batal / tetap di garis terjangan
+    let point = vec2(48.0, -624.0);
+    let lines = [(vec2(-52.0, -624.0), vec2(148.0, -624.0))];
+    assert!(!blocked(point));
+    assert!(blocked(point - vec2(0.0, 84.0)), "utara dinding");
+    assert!(!blocked(point + vec2(0.0, 84.0)), "selatan bebas");
+    assert_eq!(companion_avoid_lunges(point, &lines, -1.0),
+               point + vec2(0.0, 84.0));
+    // kedua sisi terhalang (utara gedung, selatan tile
+    // NPC solid): titik asal cadangan tetap dipilih
+    let point = vec2(16.0, -624.0);
+    let lines = [(vec2(-84.0, -624.0), vec2(116.0, -624.0))];
+    assert!(blocked(point - vec2(0.0, 84.0)));
+    assert!(blocked(point + vec2(0.0, 84.0)));
+    assert_eq!(companion_avoid_lunges(point, &lines, -1.0),
+               point);
 }
