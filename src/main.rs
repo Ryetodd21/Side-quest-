@@ -71,6 +71,7 @@ struct TileWorld {
     escort: Option<Escort>, // penghuni yang sedang diantar (quest)
     resident: Option<Resident>, // penghuni interior aktif (cache:
     // resident_for memindai geografi 37x37 tile, jangan per frame)
+    resident_up: Option<Resident>, // penghuni lantai dua (dialog saja)
     door_grace: f32, // jeda auto-masuk sesudah keluar pintu
     villagers: Vec<Villager>, // warga aktif luar ruangan (jadwal harian)
     pois: Vec<Poi>, // lokasi aktif bernama (pasar/masjid/kolam/sawah)
@@ -405,6 +406,9 @@ struct Frame {
     near_npc: Option<usize>,
     near_villager: Option<usize>, // warga aktif dalam jangkauan sapa
     near_resident: Option<Resident>, // penghuni interior dalam jangkauan
+    near_upper: bool, // near_resident = penghuni lantai dua
+    near_stair: bool, // dekat tangga lantai dua
+    near_wardrobe: bool, // dekat lemari pakaian rumah
     near_water: bool,
     near_boat: bool, // perahu dalam jangkauan naik
     boat_landing: Option<Vec2>, // titik turun saat di perahu
@@ -779,7 +783,7 @@ impl Game {
             Some(d) => (d.mirror, d.btn_scale, d.perf_on),
             None => (mirror, btn_scale, false),
         };
-        Game { world: TileWorld { edits, seed, visited, interior: None, shops, stocks, restock_t, escort: None, resident: None, door_grace: 0.0, villagers, pois, clock, rep, boat }, player: Player { hero_pos, hero_dir, hero_walk, leader, vel, trail, follower_speed, follower_vel, cam, joy_id, joy_origin, joy_pos, lean, squash, squash_v, anim_speed, sway, sway_v, face_x, hurt_t, hurt, jump_z: [0.0; 2], jump_v: [0.0; 2], jump_buf: 0.0 }, progress: Progress { state, weapon, hp, invuln, kills, level: 1, xp: 0, inti: 0, weapon_up: [0; 4], boss_cd: 0.0, ponggo_cd: 0.0, golem_kills: 0, ponggo_kills: 0, save_t: 0.0, fear_t: 0.0, saved, title_confirm: false, popups: Vec::new(), bahan, ikan, koin, fish_state, fish_t, bobber, talk_npc, talk_line, talk_text: Vec::new(), talk_name: String::new(), quest, quest_cds, loot_claimed: Vec::new(), talk_action: TalkAction::None, outfit_sel, outfit_owned, tool_owned: tool_owned_m, tool_equipped, title_seed: seed, keypad: None, splash_t: 0.0, splash_sting: 0 }, entities: Entities { world: World::new(), spawn_timer }, combat: Combat { cooldown, slash, slash_dur, atk_buf, banner, banner_timer, banner_prio, banner_queue, trauma, hit_stop, atk_gate, cue_cd, contact_cue_cd }, companion: Companion { comp_cd, cmd_cd, comp_atk, volley, volley_t, callout, callout_t, callout_cd, low_hp_warned, dash_t: comp_dash_t, dash_cd: comp_dash_cd, dash_dir: comp_dash_dir, dash_ghost_t: comp_dash_ghost_t }, guard: Guard { parry_t, parry_cd, counter_t, parry_fx_t, counter_swing, block_armed, blocking, block_hit, prev_parry_held, block_held_t, block_recover, stamina, stamina_idle, guard_break_t, combo_step, swing_step, combo_t, skill_cd, sword_buff_t, sword_skill_cd, rage_t, rage_cd, spear_dash: false, spear_dash_dmg: 0, spear_dash_hit: Vec::new(), spear_dash_npc: Vec::new(), skill_buf, skill2_buf, skill_t, bow_draw_t, bow_fire_t: 0.0, bow_gap_t: 0.0, bow_gap_max: 1.0, bow_volley_seq: 0, mage_element: 0, mage_switch_cd: 0.0,
+        Game { world: TileWorld { edits, seed, visited, interior: None, shops, stocks, restock_t, escort: None, resident: None, resident_up: None, door_grace: 0.0, villagers, pois, clock, rep, boat }, player: Player { hero_pos, hero_dir, hero_walk, leader, vel, trail, follower_speed, follower_vel, cam, joy_id, joy_origin, joy_pos, lean, squash, squash_v, anim_speed, sway, sway_v, face_x, hurt_t, hurt, jump_z: [0.0; 2], jump_v: [0.0; 2], jump_buf: 0.0 }, progress: Progress { state, weapon, hp, invuln, kills, level: 1, xp: 0, inti: 0, weapon_up: [0; 4], boss_cd: 0.0, ponggo_cd: 0.0, golem_kills: 0, ponggo_kills: 0, save_t: 0.0, fear_t: 0.0, saved, title_confirm: false, popups: Vec::new(), bahan, ikan, koin, fish_state, fish_t, bobber, talk_npc, talk_line, talk_text: Vec::new(), talk_name: String::new(), quest, quest_cds, loot_claimed: Vec::new(), talk_action: TalkAction::None, outfit_sel, outfit_owned, tool_owned: tool_owned_m, tool_equipped, title_seed: seed, keypad: None, splash_t: 0.0, splash_sting: 0 }, entities: Entities { world: World::new(), spawn_timer }, combat: Combat { cooldown, slash, slash_dur, atk_buf, banner, banner_timer, banner_prio, banner_queue, trauma, hit_stop, atk_gate, cue_cd, contact_cue_cd }, companion: Companion { comp_cd, cmd_cd, comp_atk, volley, volley_t, callout, callout_t, callout_cd, low_hp_warned, dash_t: comp_dash_t, dash_cd: comp_dash_cd, dash_dir: comp_dash_dir, dash_ghost_t: comp_dash_ghost_t }, guard: Guard { parry_t, parry_cd, counter_t, parry_fx_t, counter_swing, block_armed, blocking, block_hit, prev_parry_held, block_held_t, block_recover, stamina, stamina_idle, guard_break_t, combo_step, swing_step, combo_t, skill_cd, sword_buff_t, sword_skill_cd, rage_t, rage_cd, spear_dash: false, spear_dash_dmg: 0, spear_dash_hit: Vec::new(), spear_dash_npc: Vec::new(), skill_buf, skill2_buf, skill_t, bow_draw_t, bow_fire_t: 0.0, bow_gap_t: 0.0, bow_gap_max: 1.0, bow_volley_seq: 0, mage_element: 0, mage_switch_cd: 0.0,
             mage_heal_cd: 0.0, mage_skill_cd: [0.0; 5],
             rel_popup_cd: 0.0,
             cahaya_heal_cd: 0.0, tanah_volley: 0, heal_buf: 0.0, dash_t, dash_cd, dash_buf, dash_dir, dash_ghost_t, dash_ghosts }, settings: Settings { mirror, btn_scale, sounds, sprites, tex, wrap_cache, hud_cache: None, chip_cache: None, panic_note, map_open: false, map_just_opened: false, map_confirm: None, map_confirm_tile: None, map_msg: String::new(), shop_open: false, shop_confirm: None, shop_msg: String::new(), social_open: None, social_msg: String::new(), social_lines: Vec::new(), minimap_tex: None, render3d: Render3d::new(),
@@ -1007,6 +1011,7 @@ impl Game {
         self.world.restock_t = RESTOCK_SECS;
         self.world.escort = None;
         self.world.resident = None;
+        self.world.resident_up = None;
         self.progress.quest = None;
         self.progress.quest_cds.clear();
         self.progress.loot_claimed.clear();
@@ -1188,7 +1193,8 @@ impl Game {
         self.player.leader = d.leader;
         let pos = vec2(d.pos.0, d.pos.1);
         let pos_ok = !blocked(pos)
-            && !is_water((pos.x / T) as i32, (pos.y / T) as i32);
+            && !is_water((pos.x / T).floor() as i32,
+                         (pos.y / T).floor() as i32);
         let leader_pos = if pos_ok { pos } else { spawn_pos() };
         self.player.hero_pos[d.leader] = leader_pos;
         let mate = leader_pos - vec2(42.0, 0.0);
@@ -1197,9 +1203,23 @@ impl Game {
         self.player.cam = leader_pos - vec2(VIEW_W, VIEW_H) / 2.0;
         // perahu: posisi tersimpan hanya bila masih di air
         let bp = vec2(d.boat.0, d.boat.1);
-        if is_water((bp.x / T) as i32, (bp.y / T) as i32) {
+        let boat_water = is_water((bp.x / T).floor() as i32,
+                                  (bp.y / T).floor() as i32);
+        if boat_water {
             self.world.boat.pos = bp;
-            self.world.boat.aboard = d.boat.2 && pos_ok;
+            // arah haluan tidak tersimpan: pilih arah pertama
+            // yang lambungnya utuh di air (bukan parkir di bank)
+            for d8 in [vec2(0.0, 1.0), vec2(1.0, 0.0),
+                       vec2(0.0, -1.0), vec2(-1.0, 0.0),
+                       vec2(0.71, 0.71), vec2(-0.71, 0.71),
+                       vec2(0.71, -0.71), vec2(-0.71, -0.71)] {
+                if boat_water_ok(bp, d8) {
+                    self.world.boat.dir = d8;
+                    break;
+                }
+            }
+            self.world.boat.aboard = boat_restore(
+                d.boat.2, boat_water, (pos - bp).length());
             if self.world.boat.aboard {
                 self.player.hero_pos[d.leader] = bp;
                 self.player.hero_pos[1 - d.leader] = bp;
@@ -1241,6 +1261,8 @@ impl Game {
         self.guard.blocking = false;
         self.guard.block_armed = false;
         self.guard.parry_t = 0.0;
+        self.player.jump_z = [0.0; 2]; self.player.jump_v = [0.0; 2];
+        self.player.jump_buf = 0.0;
         // counter parry tidak menyeberang pintu masuk: bonus
         // counter luar tidak boleh dipakai di dalam ruangan
         switch_counter_reset(&mut self.guard.counter_t,
@@ -1251,6 +1273,7 @@ impl Game {
         self.combat.slash = 0.0; self.guard.skill_t = 0.0;
         self.guard.combo_step = 0; self.guard.combo_t = 0.0;
         self.combat.atk_buf = 0.0;
+        self.combat.atk_gate = true; // Serang ditahan != serangan masuk
         self.player.hero_pos[self.player.leader] =
             vec2(mat.0 as f32 * T + 16.0, (mat.1 + 1) as f32 * T - 4.0);
         self.player.hero_pos[1 - self.player.leader] =
@@ -1261,7 +1284,10 @@ impl Game {
         self.player.trail.clear();
         let resident = with_world(|w|
             resident_for(self.world.seed, &self.world.shops, w, &b));
-        self.show_banner(match (b.kind, resident) { (_, Some(r)) if r.shop => format!( "Warung {} — dekati pedagangnya, tekan Toko. Keluar dari keset pintu.", RESIDENT_NAMES[r.name]), (TK_CAMPUS, _) => "Masuk gedung kampus. Ketuk Keluar di keset pintu untuk keluar.".into(), (TK_LANDMARK, _) => "Masuk masjid. Ketuk Keluar di keset pintu untuk keluar.".into(), (_, Some(r)) => format!( "Rumah {} ({}). Dekati untuk Bicara, keluar dari keset pintu.", RESIDENT_NAMES[r.name], RESIDENT_ROLES[r.role]), _ => "Masuk rumah warga. Ketuk Keluar di keset pintu untuk keluar.".into(), }, 2.4, BANNER_NORMAL);
+        self.world.resident_up = with_world(|w|
+            upper_resident_for(self.world.seed,
+                               &self.world.shops, w, &b));
+        self.show_banner(match (b.kind, resident) { (_, Some(r)) if r.shop => format!( "Warung {} — dekati pedagangnya, tekan Toko. Keluar dari keset pintu.", RESIDENT_NAMES[r.name]), (TK_CAMPUS, _) if has_upper_floor(&b) => "Masuk gedung kampus. Tangga barat-laut ke lantai dua, Keluar di keset pintu.".into(), (TK_CAMPUS, _) => "Masuk gedung kampus. Ketuk Keluar di keset pintu untuk keluar.".into(), (TK_LANDMARK, _) if has_upper_floor(&b) => "Masuk masjid. Tangga barat-laut ke lantai dua, Keluar di keset pintu.".into(), (TK_LANDMARK, _) => "Masuk masjid. Ketuk Keluar di keset pintu untuk keluar.".into(), (_, Some(r)) => format!( "Rumah {} ({}). Dekati untuk Bicara, keluar dari keset pintu.", RESIDENT_NAMES[r.name], RESIDENT_ROLES[r.role]), _ => "Masuk rumah warga. Ketuk Keluar di keset pintu untuk keluar.".into(), }, 2.4, BANNER_NORMAL);
         self.world.resident = resident;
         set_interior(Some(interior.clone()));
         self.world.interior = Some(interior);
@@ -1280,6 +1306,10 @@ impl Game {
         self.guard.combo_step = 0; self.guard.combo_t = 0.0;
         self.guard.dash_t = 0.0; self.guard.dash_buf = 0.0;
         self.clear_spear_dash();
+        self.companion.dash_t = 0.0;
+        self.guard.blocking = false; self.guard.block_armed = false;
+        self.guard.parry_t = 0.0;
+        self.player.jump_z = [0.0; 2]; self.player.jump_v = [0.0; 2];
         self.guard.heal_buf = 0.0;
                                 reset_skill_buffers(&mut self.guard.skill_buf,
                             &mut self.guard.skill2_buf);
@@ -1328,6 +1358,59 @@ impl Game {
             }
         }
         self.world.resident = None;
+        self.world.resident_up = None;
+    }
+
+    // naik/turun tangga lantai dua: transisi bersih sama pintu
+    // (proyektil/FX/tarikan/dash/combo tidak menyeberang lantai),
+    // mendarat di pendekatan selatan tangga, pendamping ikut.
+    fn switch_floor(&mut self) {
+        let Some(interior) = self.world.interior.as_mut() else { return };
+        if !interior.switch_floor() { return; }
+        let floor = interior.floor;
+        let kind = interior.building.kind;
+        let stair = interior.stair_tile().unwrap_or((2, 3));
+        let cloned = interior.clone();
+        set_interior(Some(cloned));
+        self.cancel_bow_draw();
+        self.entities.world.clear_projs();
+        self.entities.world.clear_fx();
+        self.companion.volley = 0;
+        self.combat.slash = 0.0; self.guard.skill_t = 0.0;
+        switch_counter_reset(&mut self.guard.counter_t,
+                             &mut self.guard.counter_swing);
+        self.guard.combo_step = 0; self.guard.combo_t = 0.0;
+        self.guard.dash_t = 0.0; self.guard.dash_buf = 0.0;
+        self.clear_spear_dash();
+        self.companion.dash_t = 0.0;
+        self.guard.blocking = false; self.guard.block_armed = false;
+        self.guard.parry_t = 0.0;
+        self.guard.heal_buf = 0.0;
+        reset_skill_buffers(&mut self.guard.skill_buf,
+                            &mut self.guard.skill2_buf);
+        self.combat.atk_buf = 0.0; self.player.jump_buf = 0.0;
+        self.combat.atk_gate = true;
+        self.player.jump_z = [0.0; 2]; self.player.jump_v = [0.0; 2];
+        let land = vec2((stair.0 + 1) as f32 * T - 16.0,
+                        6.0 * T - 4.0);
+        self.player.hero_pos[self.player.leader] = land;
+        let back = land - vec2(36.0, 0.0);
+        self.player.hero_pos[1 - self.player.leader] =
+            if blocked(back) { land } else { back };
+        self.player.hero_dir = [vec2(0.0, -1.0), vec2(0.0, -1.0)];
+        self.player.vel = vec2(0.0, 0.0);
+        self.player.follower_vel = vec2(0.0, 0.0);
+        self.player.trail.clear();
+        self.play_sfx(SND_BLIP, 0.7);
+        self.show_banner(if floor == 1 && kind == TK_LANDMARK {
+            "Lantai dua masjid: balkon, ruang baca, ruang selatan. Tangga untuk turun.".into()
+        } else if floor == 1 {
+            "Lantai dua: perpustakaan, kantor, ruang selatan. Tangga untuk turun.".into()
+        } else {
+            "Lantai satu. Keset pintu untuk keluar.".into()
+        }, 2.4, BANNER_NORMAL);
+        // tanpa autosave: posisi save sama di kedua lantai
+        // (capture_save = luar pintu), autosave periodik cukup
     }
 
     // geometri panel peta: (x, y, ukuran peta persegi) piksel layar
@@ -1350,8 +1433,13 @@ impl Game {
         self.guard.heal_buf = 0.0;
                                 reset_skill_buffers(&mut self.guard.skill_buf,
                             &mut self.guard.skill2_buf);
-        self.world.boat.aboard = false; // jaring pengaman
-        self.world.boat.vel = Vec2::ZERO;
+        // perahu pulang ke dermaga desa: fast travel dari pulau
+        // tidak boleh meninggalkan satu-satunya perahu terdampar
+        // tanpa jalan kembali (tidak ada renang/recall lain)
+        let boat_home = boat_spawn(self.world.seed);
+        let boat_moved = (self.world.boat.pos - boat_home.pos)
+            .length() > 1.0;
+        self.world.boat = boat_home;
         let pos = vec2(tile.0 as f32 * T + 16.0, (tile.1 + 1) as f32 * T - 2.0);
         self.player.hero_pos[self.player.leader] = pos;
         self.player.hero_pos[1 - self.player.leader] = pos - vec2(42.0, 0.0);
@@ -1378,7 +1466,9 @@ impl Game {
         self.settings.map_confirm = None;
         self.settings.map_confirm_tile = None;
         self.settings.map_msg.clear();
-        self.show_banner(banner, 2.4, BANNER_NORMAL);
+        self.show_banner(if boat_moved {
+            format!("{banner} Perahu kembali ke dermaga desa.")
+        } else { banner }, 2.4, BANNER_NORMAL);
         self.play_sfx(SND_BLIP, 0.9);
     }
     fn player_tile(&self) -> (i32, i32) {
@@ -1984,6 +2074,7 @@ impl Game {
     fn death_cleanup(&mut self) {
             self.world.escort = None; // penghuni pulang; quest tetap
             self.world.resident = None;
+            self.world.resident_up = None;
             self.world.interior = None;
             set_interior(None);
             self.settings.map_open = false;
@@ -3267,9 +3358,14 @@ impl Game {
         let (btns, btn_r, joy_home, joy_r) =
             button_layout(view_w, s, oy, self.settings.btn_scale, self.settings.mirror);
         // konteks tombol tengah: Bicara dekat warga, Pancing/Tarik dekat air
-        let near_npc = NPCS.iter().position(|&(nx, ny)| {
+        // di perahu konteks hanya Turun/Pancing: pintu/warga/NPC
+        // pantai tidak boleh menyalip label (masuk bangunan dari
+        // perahu = interior + aboard korup, soft-lock sesi)
+        let near_npc = if self.world.boat.aboard { None } else {
+            NPCS.iter().position(|&(nx, ny)| {
             (vec2(nx as f32 * T + 16.0, ny as f32 * T + 16.0) - self.player.hero_pos[self.player.leader]).length() < 68.0
-        });
+            })
+        };
         let near_water = {
             let (cx, cy) = ((self.player.hero_pos[self.player.leader].x / T).floor() as i32,
                             (self.player.hero_pos[self.player.leader].y / T).floor() as i32);
@@ -3281,6 +3377,7 @@ impl Game {
         // pindai pintu hanya saat Play luar ruangan: di judul/dialog/
         // dialog label Masuk tidak dipakai, scan 1.700+ bangunan sia-sia
         let near_door = if self.world.interior.is_some()
+            || self.world.boat.aboard
             || self.progress.state != State::Play { None } else {
             with_world(|w| w.buildings.iter().copied()
                 .filter(|b| {
@@ -3294,9 +3391,31 @@ impl Game {
                         + (d.1 as f32 * T - self.player.hero_pos[self.player.leader].y).powi(2)) as i32
                 }))
         };
+        let near_upper = self.world.interior.as_ref()
+            .map_or(false, |i| i.floor == 1);
+        let near_stair = self.world.interior.as_ref()
+            .and_then(|i| i.stair_tile()).map_or(false, |st| {
+                (vec2((st.0 + 1) as f32 * T - 16.0,
+                      (st.1 + 1) as f32 * T)
+                    - self.player.hero_pos[self.player.leader])
+                    .length() < 84.0
+            });
+        let wardrobe_dist = self.world.interior.as_ref()
+            .filter(|i| i.building.kind == TK_HOUSE && i.floor == 0
+                && !self.world.resident.map_or(false, |r| r.shop))
+            .map(|i| { let (wx, wy) = i.wardrobe_pos();
+                (vec2(wx * T, wy * T)
+                 - self.player.hero_pos[self.player.leader])
+                    .length() });
+        // radius 52: samping/diagonal lemari saja, bukan tembus
+        // partisi (55) atau dari keset keluar rumah 8x7 (62)
+        let near_wardrobe = wardrobe_dist.map_or(false, |d| d < 52.0);
         let near_resident = self.world.interior.as_ref().and_then(|i| {
-            let r = self.world.resident?; // cache: tanpa pindai geografi
-            let rt = i.resident_tile(r.shop);
+            // cache: tanpa pindai geografi; lantai menentukan orangnya
+            let r = if i.floor == 1 { self.world.resident_up? }
+                    else { self.world.resident? };
+            let rt = if i.floor == 1 { i.upper_resident_tile() }
+                     else { i.resident_tile(r.shop) };
             let pos = vec2(rt.0 as f32 * T + 16.0,
                            (rt.1 + 1) as f32 * T - 4.0);
             let d_res = (pos - self.player.hero_pos[self.player.leader]).length();
@@ -3305,7 +3424,11 @@ impl Game {
                 - self.player.hero_pos[self.player.leader]).length();
             // ruangan kecil: berdiri di keset = Keluar menang atas
             // Bicara/Toko, supaya tidak pernah terkunci di dalam
-            if d_res < 84.0 && d_mat >= d_res - 10.0 {
+            // lemari yang jelas lebih dekat menang atas Bicara
+            // (rumah kecil: penghuni selalu dalam radius)
+            if d_res < if i.floor == 1 { 79.0 } else { 84.0 }
+                && d_mat >= d_res - 10.0
+                && wardrobe_dist.map_or(true, |d| d >= d_res - 10.0) {
                 Some(r)
             } else { None }
         });
@@ -3316,12 +3439,17 @@ impl Game {
             && !self.world.boat.aboard
             && (self.world.boat.pos
                 - self.player.hero_pos[self.player.leader]).length()
-                < BOAT_BOARD_R;
+                < BOAT_BOARD_R
+            // naik hanya dari darat setinggi air, sama aturan
+            // turun (BOAT_STEP_MAX): bukan teleport dari tebing
+            && ground_y(self.player.hero_pos[self.player.leader])
+                <= ground_y(self.world.boat.pos) + BOAT_STEP_MAX;
         let boat_landing = if self.world.boat.aboard {
             boat_landing(self.world.boat.pos)
         } else { None };
         // warga aktif terdekat dalam jangkauan sapa (luar ruangan)
         let near_villager = if self.world.interior.is_some()
+            || self.world.boat.aboard
             || self.progress.state != State::Play { None } else {
             self.world.villagers.iter().enumerate()
                 .filter(|(_, v)| v.state != 2 && !v.bandit
@@ -3380,18 +3508,17 @@ impl Game {
         }
         if let Some(r) = near_resident {
             labels[1] = if r.shop { "Toko" }
+                else if near_upper { "Bicara" }
                 else if self.progress.quest.is_none() { "Quest" }
                 else { "Bicara" };
+        } else if near_stair {
+            labels[1] = if near_upper { "Turun" } else { "Naik" };
         } else if self.world.interior.is_some() {
             // dekat lemari pakaian rumah (hanya rumah, bukan
             // masjid/kampus/warung): ganti pakaian pemimpin
-            let wardrobe = vec2(1.6 * T, 2.6 * T);
-            let is_house = self.world.interior.as_ref()
-                .map_or(false, |i| i.building.kind == TK_HOUSE);
-            labels[1] = if is_house && (wardrobe
-                - self.player.hero_pos[self.player.leader]).length() < 76.0 {
+            labels[1] = if near_wardrobe {
                 "Pakaian"
-            } else { "Keluar" };
+            } else if near_upper { "Tangga" } else { "Keluar" };
         }
         else if self.progress.fish_state != FishState::Idle { labels[1] = "Tarik!"; }
         else if self.world.boat.aboard {
@@ -3604,7 +3731,9 @@ impl Game {
         Frame { dt, raw_dt, time, s, view_w, oy, btns, btn_r, joy_home,
             joy_r, labels, top_btns, held, pressed, joy,
             advance, tap_pos, taps, near_door, parry_edge, near_npc,
-            near_villager, near_resident, near_water, near_boat,
+            near_villager, near_resident, near_upper, near_stair,
+            near_wardrobe,
+            near_water, near_boat,
             boat_landing, near_loot }
     }
 
@@ -5060,7 +5189,13 @@ impl Game {
             self.player.follower_speed = 0.0;
             if (self.player.hero_pos[follower] - self.player.hero_pos[self.player.leader]).length() > 340.0 {
                 // ketinggalan jauh: muncul lagi di belakang pemain
-                self.player.hero_pos[follower] = self.player.hero_pos[self.player.leader] - self.player.hero_dir[self.player.leader] * 42.0;
+                let catch = self.player.hero_pos[self.player.leader]
+                    - self.player.hero_dir[self.player.leader] * 42.0;
+                // jangan mendarat di dalam partisi lantai dua
+                self.player.hero_pos[follower] =
+                    if blocked(catch) {
+                        self.player.hero_pos[self.player.leader]
+                    } else { catch };
                 self.player.follower_vel = vec2(0.0, 0.0);
                 self.companion.dash_t = 0.0;
             } else {
@@ -7616,7 +7751,15 @@ impl Game {
                         let mut lines = resident_lines(
                             name, r.role, r.pick, r.place);
                         self.progress.talk_action = TalkAction::None;
-                        match (self.progress.quest, giver) {
+                        // penghuni lantai dua dialog saja: quest
+                        // tetap dari penghuni bawah (escort utuh)
+                        if fr.near_upper {
+                            lines.push(format!(
+                                "{}: Di atas lebih tenang untuk membaca dan beristirahat.",
+                                name));
+                        }
+                        match if fr.near_upper { (None, None) }
+                              else { (self.progress.quest, giver) } {
                             (Some(q), Some(g)) if q.giver == g => {
                                 if quest_ready_at_giver(&q,
                                         self.progress.bahan,
@@ -7673,15 +7816,13 @@ impl Game {
                         self.guard.combo_step = 0; self.guard.combo_t = 0.0;
                         self.progress.state = State::Talk;
                     }
+                } else if self.world.interior.is_some()
+                    && fr.near_stair {
+                    self.switch_floor();
                 } else if self.world.interior.is_some() {
                     // keluar hanya dari keset pintu; tombol di tempat
                     // lain memberi petunjuk, bukan teleport diam-diam
-                    let wardrobe = vec2(1.6 * T, 2.6 * T);
-                    let is_house = self.world.interior.as_ref()
-                        .map_or(false, |i| i.building.kind == TK_HOUSE);
-                    if is_house && (wardrobe
-                        - self.player.hero_pos[self.player.leader])
-                        .length() < 76.0 {
+                    if fr.near_wardrobe {
                         // lemari pakaian rumah: siklus pakaian yang
                         // dimiliki pemimpin (beli baru di warung)
                         let hero = self.player.leader;
@@ -7697,9 +7838,11 @@ impl Game {
                         (vec2(m.0 as f32 * T + 16.0, m.1 as f32 * T + 16.0)
                             - self.player.hero_pos[self.player.leader]).length() < 64.0
                     });
-                    if near_mat {
+                    if near_mat && !fr.near_upper {
                         self.play_sfx(SND_BLIP, 0.8);
                         self.exit_building();
+                    } else if fr.near_upper {
+                        self.show_banner("Pergi ke tangga barat-laut untuk turun.".into(), 1.8, BANNER_NORMAL);
                     } else {
                         self.show_banner("Pergi ke keset pintu di bawah untuk keluar.".into(), 1.8, BANNER_NORMAL);
                     }
@@ -7720,6 +7863,8 @@ impl Game {
                     self.player.vel = Vec2::ZERO;
                     self.player.follower_vel = Vec2::ZERO;
                     self.player.trail.clear();
+                    self.combat.atk_gate = true;
+                    self.combat.atk_buf = 0.0;
                     self.play_sfx(SND_SPLASH, 0.7);
                     self.show_banner( "Turun dari perahu. Perahu menunggu di sini.".into(), 2.2, BANNER_NORMAL);
                 } else if fr.near_boat {
@@ -7740,6 +7885,16 @@ impl Game {
                         self.guard.combo_step = 0;
                         self.guard.combo_t = 0.0;
                         self.combat.atk_buf = 0.0;
+                        self.combat.atk_gate = true;
+                        self.guard.blocking = false;
+                        self.guard.block_armed = false;
+                        self.guard.parry_t = 0.0;
+                        self.player.jump_buf = 0.0;
+                        self.player.jump_z = [0.0; 2];
+                        self.player.jump_v = [0.0; 2];
+                        switch_counter_reset(
+                            &mut self.guard.counter_t,
+                            &mut self.guard.counter_swing);
                         self.player.jump_z = [0.0; 2];
                         self.player.jump_v = [0.0; 2];
                         self.world.boat.aboard = true;
@@ -7944,8 +8099,9 @@ impl Game {
     fn grind_line(&self) -> String {
         let (htx, hty) = self.player_tile();
         let bi = biome(htx, hty);
-        let zone = if self.world.interior.is_some() {
-            "Dalam bangunan".to_string()
+        let zone = if let Some(i) = &self.world.interior {
+            if i.floor == 1 { "Dalam bangunan lantai 2".to_string() }
+            else { "Dalam bangunan".to_string() }
         } else {
             format!("{} Zona Lv{}", BIOME_NAMES[bi.min(BIOME_COUNT - 1)],
                 zone_level(self.player.hero_pos[self.player.leader]
