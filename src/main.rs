@@ -18,6 +18,7 @@ mod combat;
 mod content;
 mod draw;
 mod grind;
+mod input;
 mod ecs;
 mod pcg;
 mod render3d;
@@ -33,6 +34,7 @@ pub(crate) use combat::*;
 pub(crate) use content::*;
 pub(crate) use draw::*;
 pub(crate) use grind::*;
+pub(crate) use input::*;
 pub(crate) use ecs::*;
 pub(crate) use pcg::*;
 pub(crate) use render3d::*;
@@ -54,6 +56,22 @@ fn enter_pressed() -> bool {
     is_key_pressed(KeyCode::Enter)
         && !is_key_down(KeyCode::LeftAlt)
         && !is_key_down(KeyCode::RightAlt)
+}
+// teks panel tidak boleh meluber: ukur, kecilkan, dan bila
+// masih terlalu panjang potong dengan "..." (game-ui-ux)
+fn draw_text_fit(text: &str, x: f32, y: f32, size: f32,
+                 avail: f32, color: Color) {
+    let w0 = measure_text(text, None,
+        size.max(1.0).ceil() as u16, 1.0).width;
+    let fs = size * text_fit_scale(w0, avail);
+    let mut t = text.to_string();
+    while measure_text(&t, None, fs.max(1.0).ceil() as u16, 1.0).width
+        > avail && t.chars().count() > 4 {
+        if t.ends_with("...") { t.truncate(t.len() - 3); }
+        t.pop();
+        t += "...";
+    }
+    draw_text(&t, x, y, fs, color);
 }
 
 #[derive(PartialEq, Clone, Copy)]
@@ -332,7 +350,7 @@ struct Settings {
                         String, String, f32)>,
     panic_note: Option<String>, // log crash terakhir, tampil di judul sampai dihapus user
     map_open: bool, // overlay minimap (pause lembut saat Play)
-    map_just_opened: bool, // ketuk pembuka tidak ikut memilih node
+    panel_guard: bool, // frame pertama panel baru buka: semua input dibuang
     map_confirm: Option<usize>, // tujuan fast travel menunggu konfirmasi
     map_confirm_tile: Option<(i32, i32)>, // titik bebas menunggu konfirmasi
     map_msg: String, // pesan penolakan di overlay peta
@@ -351,6 +369,7 @@ struct Settings {
     vol: [f32; 4], // slider bus master/musik/efek/suara 0..1 (sesi)
     muted: bool, // mute master (tersimpan di save)
     sound_open: bool, // panel suara (pause lembut seperti toko)
+    sound_dirty: bool, // volume berubah, autosave saat tutup
     settings_open: bool, // panel Pengaturan pojok atas (pause lembut)
     bag_open: bool, // panel Tas/equipment (pause lembut)
     bag_msg: String, // pesan Tas (alat belum punya dll)
@@ -358,6 +377,21 @@ struct Settings {
     menu_sel: usize, // baris terpilih Pengaturan/Tas/Toko (keyboard)
     map_sel: usize, // tujuan terpilih peta (Tab + Enter, keyboard)
     help_open: bool, // panel bantuan kontrol keyboard (F1)
+    bindings: Bindings, // rebind keyboard (save `keys=`)
+    pad: PadState, // gamepad Linux joydev (input.rs)
+    pad_reader: PadReader,
+    pad_edge: u32, // tombol gamepad baru ditekan frame ini
+    pad_down: u32, // tombol gamepad ditahan (joydev + Android)
+    pad_nav_prev: [bool; 4], // hysteresis stik menu
+    nav_repeat: NavRepeat, // repeat navigasi menu saja
+    nav_edge: [bool; 4], // atas/bawah/kiri/kanan frame ini
+    pad_active: bool, // perangkat terakhir: gamepad (petunjuk)
+    bind_open: bool, // subpanel Kontrol/Rebinding di Pengaturan
+    bind_sel: usize, // baris aksi terpilih (0..ACT_N, ACT_N=reset)
+    bind_capture: bool, // menunggu tombol berikutnya
+    bind_pending_mod: Option<KeyCode>, // modifier capture
+    bind_reset_confirm: bool,
+    bind_msg: String,
     delete_confirm: bool, // konfirmasi hapus save di Pengaturan
     fullscreen: bool, // desktop: F11 / Alt+Enter
     sfx_pending: Vec<usize>, // suara tertunda, digenerasi per frame
@@ -842,6 +876,8 @@ impl Game {
         let n_nodes = with_world(|w| w.nodes.len());
         let rep = vec![0i32; n_nodes + 1];
         let villagers = make_villagers(seed, &shops, &pois, clock, &rep);
+        let bindings = saved.as_ref()
+            .map_or(Bindings::default(), |d| d.keys);
         let (mirror, btn_scale, perf_on, cam_sens, cam_invert) =
             match &saved {
             Some(d) => (d.mirror, d.btn_scale, d.perf_on,
@@ -851,12 +887,21 @@ impl Game {
         Game { world: TileWorld { edits, seed, visited, interior: None, shops, stocks, restock_t, escort: None, resident: None, resident_up: None, door_grace: 0.0, villagers, pois, clock, rep, boat }, player: Player { hero_pos, hero_dir, hero_walk, leader, vel, trail, follower_speed, follower_vel, cam, cam_yaw: 0.0, cam_pitch: CAM_PITCH_DEFAULT, cam_yaw_s: 0.0, cam_pitch_s: CAM_PITCH_DEFAULT, cam_dist_s: CAM_DIST, last_view_w, orbit_id: None, orbit_last: vec2(0.0, 0.0), orbit2_id: None, orbit2_last: vec2(0.0, 0.0), mouse_orbit: None, mouse_last: vec2(0.0, 0.0), mouse_dragging: false, joy_id, joy_origin, joy_pos, anim_speed, hurt_t, hurt, jump_z: [0.0; 2], jump_v: [0.0; 2], jump_buf: 0.0 }, progress: Progress { state, weapon, hp, invuln, kills, level: 1, xp: 0, inti: 0, weapon_up: [0; 4], boss_cd: 0.0, ponggo_cd: 0.0, golem_kills: 0, ponggo_kills: 0, save_t: 0.0, fear_t: 0.0, saved, title_confirm: false, popups: Vec::new(), bahan, ikan, koin, fish_state, fish_t, bobber, talk_npc, talk_line, talk_text: Vec::new(), talk_name: String::new(), quest, quest_cds, loot_claimed: Vec::new(), talk_action: TalkAction::None, outfit_sel, outfit_owned, tool_owned: tool_owned_m, tool_equipped, title_seed: seed, keypad: None, splash_t: 0.0, splash_sting: 0 }, entities: Entities { world: World::new(), spawn_timer }, combat: Combat { cooldown, slash, slash_dur, atk_buf, banner, banner_timer, banner_prio, banner_queue, trauma, hit_stop, atk_gate, cue_cd, contact_cue_cd }, companion: Companion { comp_cd, cmd_cd, comp_atk, volley, volley_t, callout, callout_t, callout_cd, low_hp_warned, dash_t: comp_dash_t, dash_cd: comp_dash_cd, dash_dir: comp_dash_dir, dash_ghost_t: comp_dash_ghost_t, target_id: u64::MAX }, guard: Guard { parry_t, parry_cd, counter_t, parry_fx_t, counter_swing, block_armed, blocking, block_hit, prev_parry_held, block_held_t, block_recover, stamina, stamina_idle, guard_break_t, combo_step, swing_step, combo_t, skill_cd, sword_buff_t, sword_skill_cd, rage_t, rage_cd, spear_dash: false, spear_dash_dmg: 0, spear_dash_hit: Vec::new(), spear_dash_npc: Vec::new(), skill_buf, skill2_buf, skill_t, bow_draw_t, bow_fire_t: 0.0, bow_gap_t: 0.0, bow_gap_max: 1.0, bow_volley_seq: 0, mage_element: 0, mage_switch_cd: 0.0,
             mage_heal_cd: 0.0, mage_skill_cd: [0.0; 5],
             rel_popup_cd: 0.0,
-            cahaya_heal_cd: 0.0, tanah_volley: 0, heal_buf: 0.0, dash_t, dash_cd, dash_buf, dash_dir, dash_ghost_t, dash_ghosts }, settings: Settings { mirror, btn_scale, cam_sens, cam_invert, sounds, sprites, tex, wrap_cache, hud_cache: None, chip_cache: None, panic_note, map_open: false, map_just_opened: false, map_confirm: None, map_confirm_tile: None, map_msg: String::new(), shop_open: false, shop_confirm: None, shop_msg: String::new(), social_open: None, social_msg: String::new(), social_lines: Vec::new(), minimap_tex: None, render3d: Render3d::new(),
+            cahaya_heal_cd: 0.0, tanah_volley: 0, heal_buf: 0.0, dash_t, dash_cd, dash_buf, dash_dir, dash_ghost_t, dash_ghosts }, settings: Settings { mirror, btn_scale, cam_sens, cam_invert, sounds, sprites, tex, wrap_cache, hud_cache: None, chip_cache: None, panic_note, map_open: false, panel_guard: false, map_confirm: None, map_confirm_tile: None, map_msg: String::new(), shop_open: false, shop_confirm: None, shop_msg: String::new(), social_open: None, social_msg: String::new(), social_lines: Vec::new(), minimap_tex: None, render3d: Render3d::new(),
             perf_on, perf_ms: 16.7, perf_t: 0.0,
             perf_samples: VecDeque::new(),
-            vol, muted, sound_open: false, settings_open: false,
+            vol, muted, sound_open: false, sound_dirty: false,
+            settings_open: false,
             bag_open: false, bag_msg: String::new(), sound_sel: 0,
             menu_sel: 0, map_sel: 0, help_open: false, delete_confirm: false,
+            bindings, pad: PadState::default(),
+            pad_reader: PadReader::new(), pad_edge: 0,
+            pad_down: 0, pad_nav_prev: [false; 4],
+            nav_repeat: NavRepeat::default(),
+            nav_edge: [false; 4],
+            pad_active: false, bind_open: false, bind_sel: 0,
+            bind_capture: false, bind_pending_mod: None,
+            bind_reset_confirm: false, bind_msg: String::new(),
             fullscreen: false,
             sfx_pending: sfx_deferred(),
             amb_vol: [0.0; AMB_LAYERS], amb_applied: [0.0; AMB_LAYERS],
@@ -1179,6 +1224,57 @@ impl Game {
         if save { self.autosave(); }
     }
 
+    // aksi bernama: binding utama + cadangan lama + gamepad.
+    // Semua situs gameplay membaca ini, bukan KeyCode mentah.
+    fn act_pressed(&self, a: usize) -> bool {
+        is_key_pressed(self.settings.bindings.0[a])
+            || self.settings.bindings.alt_active(a)
+                .map_or(false, is_key_pressed)
+            || (a == ACT_BAG
+                && !self.settings.bindings.0.contains(&KeyCode::Tab)
+                && is_key_pressed(KeyCode::Tab))
+            || pad_button(a).map_or(false,
+                |b| self.settings.pad_edge & (1u32 << b) != 0)
+    }
+    fn act_down(&self, a: usize) -> bool {
+        is_key_down(self.settings.bindings.0[a])
+            || self.settings.bindings.alt_active(a)
+                .map_or(false, is_key_down)
+            || pad_button(a).map_or(false,
+                |b| self.settings.pad_down & (1u32 << b) != 0)
+    }
+    // toggle panel sadar sumber: saat panel terbuka, tombol
+    // navigasi/konfirmasi panel (Space/Tab/Y/N, Dpad pad)
+    // tidak ikut menutup panel; tombol toggle polos tetap bisa
+    fn toggle_pressed(&self, a: usize, open: bool) -> bool {
+        if !open { return self.act_pressed(a); }
+        let k = self.settings.bindings.0[a];
+        // tombol panel per aksi: Peta Tab/Y/N, lain Space saja
+        let panel_key = k == KeyCode::Space
+            || (a == ACT_MAP && matches!(k, KeyCode::Tab
+                | KeyCode::Y | KeyCode::N));
+        (!panel_key && is_key_pressed(k))
+            || self.settings.bindings.alt_active(a)
+                .map_or(false, is_key_pressed)
+            || pad_button(a).map_or(false, |b|
+                !(11..=14).contains(&b)
+                && self.settings.pad_edge & (1u32 << b) != 0)
+    }
+    // navigasi menu: panah/dpad/stik, tepi + repeat berkala
+    // (dihitung sekali di begin_frame, nav saja)
+    fn nav_up(&self) -> bool { self.settings.nav_edge[0] }
+    fn nav_down(&self) -> bool { self.settings.nav_edge[1] }
+    fn nav_left(&self) -> bool { self.settings.nav_edge[2] }
+    fn nav_right(&self) -> bool { self.settings.nav_edge[3] }
+    fn menu_confirm(&self) -> bool {
+        enter_pressed() || is_key_pressed(KeyCode::Space)
+            || self.settings.pad_edge & 1 != 0 // A
+    }
+    fn menu_back(&self) -> bool {
+        is_key_pressed(KeyCode::Escape)
+            || is_key_pressed(KeyCode::Back) // Back Android
+            || self.settings.pad_edge & (1u32 << 1) != 0 // B pad
+    }
     // tangkap state grinding + pengaturan jadi data save polos
     fn capture_save(&self) -> SaveData {
         let leader = self.player.leader;
@@ -1228,6 +1324,7 @@ impl Game {
             cam_invert: self.settings.cam_invert,
             vol: self.settings.vol, muted: self.settings.muted,
             perf_on: self.settings.perf_on,
+            keys: self.settings.bindings,
         }
     }
     // autosave atomik; gagal tulis = banner jujur, game jalan terus
@@ -1310,6 +1407,7 @@ impl Game {
         self.settings.vol = d.vol;
         self.settings.muted = d.muted;
         self.settings.perf_on = d.perf_on;
+        self.settings.bindings = d.keys;
         self.player.leader = d.leader;
         let pos = vec2(d.pos.0, d.pos.1);
         let pos_ok = !blocked(pos)
@@ -1806,6 +1904,16 @@ impl Game {
                     Color::new(0.85, 0.60, 1.0, 1.0));
             }
         }
+        // tujuan terpilih Tab/Dpad: cincin putih + nama kaki
+        {
+            let sel = self.settings.map_sel % (nodes.len() + 1);
+            let p = if sel == 0 { hub } else {
+                to_map(nodes[sel - 1].0 as f32,
+                       nodes[sel - 1].1 as f32)
+            };
+            draw_circle_lines(p.x, p.y, 15.0 * fr.s,
+                3.5 * fr.s, WHITE);
+        }
         // warung desa terunjungi: kotak emas + label Toko (landmark
         // layanan; desa belum ditemukan tidak dibocorkan posisinya)
         for b in self.world.shops.clone() {
@@ -1942,10 +2050,17 @@ impl Game {
                     21.0 * fr.s, WHITE);
             }
         } else {
+            let sel = self.settings.map_sel % (nodes.len() + 1);
+            let sel_name = if sel == 0 { "Kampus Hikari".into() }
+                else if self.world.visited & (1u32 << sel) != 0 {
+                    format!("Desa {}", village_name(sel - 1))
+                } else { "Desa belum ditemukan".into() };
             let msg = if self.settings.map_msg.is_empty() {
-                "Ketuk desa/titik mana pun. Daerah dijelajahi gratis, jauh berbayar. X = tutup."
-            } else { &self.settings.map_msg };
-            draw_text(msg, mx, foot_y, 19.0 * fr.s, Color::new(0.88, 0.93, 1.0, 1.0));
+                format!("Tujuan: {} - Tab/Dpad pilih, Enter/A konfirmasi. Ketuk titik bebas juga bisa.",
+                        sel_name)
+            } else { self.settings.map_msg.clone() };
+            draw_text_fit(&msg, mx, foot_y, 19.0 * fr.s,
+                size, Color::new(0.88, 0.93, 1.0, 1.0));
         }
     }
     fn map_confirm_rects(&self, fr: &Frame) -> ((f32, f32, f32, f32), (f32, f32, f32, f32)) {
@@ -2208,7 +2323,7 @@ impl Game {
                 else { Color::new(0.10, 0.30, 0.55, 0.95) });
             draw_rectangle_lines(r.0, r.1, r.2, r.3, 2.5 * fr.s,
                 Color::new(1.0, 0.92, 0.55, 1.0));
-            if DESKTOP && self.settings.menu_sel % 11 == i {
+            if self.settings.menu_sel % 11 == i {
                 draw_rectangle_lines(r.0 - 3.0 * fr.s, r.1 - 3.0 * fr.s,
                     r.2 + 6.0 * fr.s, r.3 + 6.0 * fr.s, 3.0 * fr.s, WHITE);
             }
@@ -2709,7 +2824,7 @@ impl Game {
                 Color::new(0.10, 0.30, 0.55, 0.95) }
             );
             draw_rectangle_lines(r.0, r.1, r.2, r.3, 2.5 * fr.s, Color::new(1.0, 0.92, 0.55, 1.0));
-            if DESKTOP && self.settings.menu_sel % 4 == i {
+            if self.settings.menu_sel % 4 == i {
                 draw_rectangle_lines(r.0 - 3.0 * fr.s, r.1 - 3.0 * fr.s, r.2 + 6.0 * fr.s, r.3 + 6.0 * fr.s, 3.0 * fr.s, WHITE);
             }
             draw_text(label, r.0 + 16.0 * fr.s, r.1 + r.3 / 2.0 + 7.0 * fr.s, 21.0 * fr.s, WHITE);
@@ -2752,7 +2867,7 @@ impl Game {
                 self.progress.splash_sting |= 2;
                 self.play_sfx(SND_LEVELUP, 0.7);
             }
-            let pressed = !fr.taps.is_empty() || get_last_key_pressed().is_some();
+            let pressed = !fr.taps.is_empty() || get_last_key_pressed().is_some() || self.settings.pad_edge != 0;
             draw_splash(&self.settings.sprites, fr.s, t);
             if splash_done(t) || splash_skip(t, pressed) {
                 self.progress.state = State::Title;
@@ -2835,7 +2950,7 @@ impl Game {
                     }
                     next = Some(None);
                 }
-                if is_key_pressed(KeyCode::Escape) {
+                if self.menu_back() {
                     next = Some(None);
                 }
                 if let Some(n) = next {
@@ -2879,19 +2994,23 @@ impl Game {
                     act = Some("new");
                 }
             }
-            if enter_pressed() {
+            // prioritas: back > konfirmasi > repeat navigasi;
+            // satu aksi per frame, tidak ditimpa berikutnya
+            if self.progress.title_confirm && self.menu_back() {
+                self.progress.title_confirm = false;
+                act = None;
+            } else if act.is_none() && (enter_pressed()
+                || self.settings.pad_edge & 1 != 0) { // A
                 act = Some("primary");
-            }
-            if is_key_pressed(KeyCode::N) {
+            } else if act.is_none() && (is_key_pressed(KeyCode::N)
+                || self.settings.pad_edge & (1 << 3) != 0) { // Y
                 act = Some("new");
-            }
-            if is_key_pressed(KeyCode::R) {
+            } else if act.is_none() && (is_key_pressed(KeyCode::R)
+                || self.settings.pad_edge & (1 << 2) != 0) { // X
                 act = Some("random");
-            }
-            if is_key_pressed(KeyCode::Left) {
+            } else if act.is_none() && self.nav_left() {
                 act = Some("minus");
-            }
-            if is_key_pressed(KeyCode::Right) {
+            } else if act.is_none() && self.nav_right() {
                 act = Some("plus");
             }
             match act {
@@ -2969,23 +3088,29 @@ impl Game {
             return;
         }
         // toggle peta (M): hanya Play di luar bangunan
-        if self.progress.state == State::Play && is_key_pressed(KeyCode::V) && !self.settings.map_open && !self.settings.shop_open && !self.settings.settings_open && !self.settings.bag_open && self.settings.social_open.is_none() {
+        if self.progress.state == State::Play && !self.settings.bind_open && self.toggle_pressed(ACT_SOUND, self.settings.sound_open) && !self.settings.help_open && !self.settings.map_open && !self.settings.shop_open && !self.settings.settings_open && !self.settings.bag_open && self.settings.social_open.is_none() {
             if !self.settings.sound_open {
                 self.cancel_bow_draw();
                 self.settings.sound_sel = 0;
+                self.settings.panel_guard = true;
             }
             else {
                 self.combat.atk_gate = true;
+                if self.settings.sound_dirty {
+                    self.settings.sound_dirty = false;
+                    self.autosave();
+                }
             }
             self.settings.sound_open = !self.settings.sound_open;
             self.player.joy_id = None;
         }
-        if self.progress.state == State::Play && is_key_pressed(KeyCode::P) && !self.settings.map_open && !self.settings.shop_open && !self.settings.sound_open && !self.settings.bag_open && self.settings.social_open.is_none() {
+        if self.progress.state == State::Play && !self.settings.bind_open && self.toggle_pressed(ACT_SETTINGS, self.settings.settings_open) && !self.settings.help_open && !self.settings.map_open && !self.settings.shop_open && !self.settings.sound_open && !self.settings.bag_open && self.settings.social_open.is_none() {
             // Pengaturan (P / roda gigi pojok atas): Kidal, FPS,
             // Tombol, Suara, info grinding
             if !self.settings.settings_open {
                 self.cancel_bow_draw();
                 self.settings.menu_sel = 0;
+                self.settings.panel_guard = true;
             }
             else {
                 self.combat.atk_gate = true;
@@ -2995,38 +3120,88 @@ impl Game {
             self.settings.delete_confirm = false;
             self.player.joy_id = None;
         }
-        if self.progress.state == State::Play && is_key_pressed(KeyCode::M) && self.world.interior.is_none() && !self.settings.shop_open && !self.settings.sound_open && !self.settings.settings_open && !self.settings.bag_open && self.settings.social_open.is_none() {
+        if self.progress.state == State::Play && !self.settings.bind_open && self.toggle_pressed(ACT_MAP, self.settings.map_open) && !self.settings.help_open && self.world.interior.is_none() && !self.settings.shop_open && !self.settings.sound_open && !self.settings.settings_open && !self.settings.bag_open && self.settings.social_open.is_none() {
             // overlay membekukan update: tarikan panah yang dilepas
             // selama peta terbuka tidak boleh menembak saat ditutup
             if !self.settings.map_open {
                 self.cancel_bow_draw();
+                self.settings.panel_guard = true;
             }
             else {
                 self.combat.atk_gate = true;
                 self.player.joy_id = None;
             }
             self.settings.map_open = !self.settings.map_open;
-            self.settings.map_just_opened = self.settings.map_open;
             self.settings.map_confirm = None;
             self.settings.map_confirm_tile = None;
             self.settings.map_msg.clear();
         }
+        // panel baru buka frame ini (toggle/ketuk/update):
+        // SEMUA input frame pembuka dibuang (nav/konfirmasi/
+        // ketuk/Y-N/back), panel hanya digambar sekali
+        if self.settings.panel_guard {
+            self.settings.panel_guard = false;
+            let any_panel = self.settings.map_open
+                || self.settings.shop_open
+                || self.settings.social_open.is_some()
+                || self.settings.bind_open
+                || self.settings.settings_open
+                || self.settings.bag_open
+                || self.settings.sound_open
+                || self.settings.help_open;
+            if any_panel && self.progress.state == State::Play {
+                self.update_ambient(&fr, false);
+                self.draw(&fr);
+                if self.settings.map_open { self.draw_map(&fr); }
+                else if self.settings.shop_open {
+                    self.draw_shop(&fr);
+                } else if self.settings.social_open.is_some() {
+                    self.draw_social(&fr);
+                } else if self.settings.bind_open {
+                    self.draw_bindings(&fr);
+                } else if self.settings.settings_open {
+                    self.draw_settings(&fr);
+                } else if self.settings.bag_open {
+                    self.draw_bag(&fr);
+                } else if self.settings.sound_open {
+                    self.draw_sound(&fr);
+                } else if self.settings.help_open {
+                    self.draw_controls(&fr);
+                }
+                next_frame().await;
+                return;
+            }
+        }
         if self.settings.map_open && self.progress.state == State::Play {
             // overlay peta = pause lembut: dunia membeku, hanya UI peta
             // yang menerima input (tidak ada fast travel saat dialog)
-            if is_key_pressed(KeyCode::Escape) {
-                self.settings.map_open = false;
-                self.settings.map_confirm = None;
-                self.settings.map_confirm_tile = None;
-                self.combat.atk_gate = true;
-                self.player.joy_id = None;
+            if self.menu_back() {
+                if self.settings.map_confirm.is_some()
+                    || self.settings.map_confirm_tile.is_some() {
+                    self.settings.map_confirm = None;
+                    self.settings.map_confirm_tile = None;
+                } else {
+                    self.settings.map_open = false;
+                    self.combat.atk_gate = true;
+                    self.player.joy_id = None;
+                }
+                // back menang frame ini: konfirmasi/ketuk
+                // frame sama tidak membuka lagi
+                self.update_ambient(&fr, false);
+                self.draw(&fr);
+                if self.settings.map_open { self.draw_map(&fr); }
+                next_frame().await;
+                return;
             }
             // keyboard: Tab/Shift+Tab pilih tujuan (hub+desa),
             // Enter konfirmasi, Y/N jawab konfirmasi
             {
                 let n_dest = with_world(|w| w.nodes.len()) + 1;
-                if is_key_pressed(KeyCode::Tab) {
-                    self.settings.map_sel = if is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift) {
+                if is_key_pressed(KeyCode::Tab) || self.nav_right()
+                    || self.nav_left() || self.nav_down()
+                    || self.nav_up() {
+                    self.settings.map_sel = if is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift)
+                        || self.nav_left() || self.nav_up() {
                         (self.settings.map_sel + n_dest - 1) % n_dest }
                     else {
                         (self.settings.map_sel + 1) % n_dest }
@@ -3034,7 +3209,7 @@ impl Game {
                     self.play_sfx(SND_BLIP, 0.5);
                 }
                 if self.settings.map_confirm.is_some() || self.settings.map_confirm_tile.is_some() {
-                    if is_key_pressed(KeyCode::Y) || enter_pressed() {
+                    if is_key_pressed(KeyCode::Y) || self.menu_confirm() {
                         if let Some(dest) = self.settings.map_confirm {
                             self.fast_travel(dest);
                         }
@@ -3042,12 +3217,12 @@ impl Game {
                             self.free_travel(tile);
                         }
                     }
-                    else if is_key_pressed(KeyCode::N) {
+                    else if is_key_pressed(KeyCode::N) || self.menu_back() {
                         self.settings.map_confirm = None;
                         self.settings.map_confirm_tile = None;
                     }
                 }
-                else if enter_pressed() {
+                else if self.menu_confirm() {
                     self.settings.map_confirm = Some(self.settings.map_sel % n_dest);
                     self.settings.map_confirm_tile = None;
                     self.settings.map_msg.clear();
@@ -3055,12 +3230,8 @@ impl Game {
                 }
             }
             let (mx, my, size) = self.map_rect(&fr);
-            let taps = if self.settings.map_just_opened {
-                self.settings.map_just_opened = false;
-                Vec::new() }
-            else {
-                fr.taps.iter().take(1).copied().collect() }
-            ;
+            let taps: Vec<Vec2> =
+                fr.taps.iter().take(1).copied().collect();
             for &tap in &taps {
                 if self.settings.map_confirm.is_some() || self.settings.map_confirm_tile.is_some() {
                     let (yes, no) = self.map_confirm_rects(&fr);
@@ -3128,32 +3299,40 @@ impl Game {
         if self.settings.shop_open && self.progress.state == State::Play {
             // overlay toko = pause lembut seperti peta: hanya UI
             // toko yang menerima input, dunia interior membeku
-            if is_key_pressed(KeyCode::Escape) {
-                self.settings.shop_open = false;
-                self.settings.shop_confirm = None;
-                self.combat.atk_gate = true;
-                self.player.joy_id = None;
+            if self.menu_back() {
+                if self.settings.shop_confirm.is_some() {
+                    self.settings.shop_confirm = None;
+                } else {
+                    self.settings.shop_open = false;
+                    self.combat.atk_gate = true;
+                    self.player.joy_id = None;
+                }
+                self.update_ambient(&fr, false);
+                self.draw(&fr);
+                if self.settings.shop_open { self.draw_shop(&fr); }
+                next_frame().await;
+                return;
             }
             let (x, y, w) = self.shop_rect(&fr);
             {
                 let n = ShopAction::ALL.len();
-                if is_key_pressed(KeyCode::Up) {
+                if self.nav_up() {
                     self.settings.menu_sel = (self.settings.menu_sel + n - 1) % n;
                 }
-                if is_key_pressed(KeyCode::Down) {
+                else if self.nav_down() {
                     self.settings.menu_sel = (self.settings.menu_sel + 1) % n;
                 }
                 if self.settings.shop_confirm.is_some() {
-                    if is_key_pressed(KeyCode::Y) || enter_pressed() {
+                    if is_key_pressed(KeyCode::Y) || self.menu_confirm() {
                         if let Some(a) = self.settings.shop_confirm {
                             self.apply_shop(a);
                         }
                     }
-                    else if is_key_pressed(KeyCode::N) {
+                    else if is_key_pressed(KeyCode::N) || self.menu_back() {
                         self.settings.shop_confirm = None;
                     }
                 }
-                else if enter_pressed() || is_key_pressed(KeyCode::Space) {
+                else if self.menu_confirm() {
                     self.settings.shop_confirm = Some( ShopAction::ALL[self.settings.menu_sel % n]);
                     self.settings.shop_msg.clear();
                     self.play_sfx(SND_BLIP, 0.6);
@@ -3197,13 +3376,22 @@ impl Game {
             // overlay sosial = pause lembut seperti toko: dunia
             // membeku, hanya pilihan interaksi yang menerima input
             let idx = self.settings.social_open.unwrap_or(0);
-            let mut close = is_key_pressed(KeyCode::Escape);
+            let mut close = self.menu_back();
+            if self.nav_up() {
+                self.settings.menu_sel = (self.settings.menu_sel + 3) % 4;
+            }
+            else if self.nav_down() {
+                self.settings.menu_sel = (self.settings.menu_sel + 1) % 4;
+            }
             let actions = [SocialAction::Greet, SocialAction::Ask, SocialAction::Help, SocialAction::Antagonize];
             let mut pick: Option<SocialAction> = None;
             for (i, key) in [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3, KeyCode::Key4].iter().enumerate() {
                 if is_key_pressed(*key) {
                     pick = Some(actions[i]);
                 }
+            }
+            if self.menu_confirm() {
+                pick = Some(actions[self.settings.menu_sel % 4]);
             }
             let (x, y, w) = self.social_rect(&fr);
             for &tap in fr.taps.iter().take(1) {
@@ -3215,6 +3403,7 @@ impl Game {
                     pick = Some(actions[i]);
                 }
             }
+            if close { pick = None; }
             if let Some(a) = pick {
                 self.apply_social(idx, a);
             }
@@ -3236,21 +3425,186 @@ impl Game {
             next_frame().await;
             return;
         }
+        if self.settings.bind_open && self.progress.state == State::Play {
+            // Kontrol/Rebinding: klik/Enter/A = tangkap tombol
+            // berikutnya; Esc/B batal tangkap atau kembali;
+            // bentrok = TUKAR; reserved ditolak berpesan;
+            // baris terakhir reset bawaan. Tersimpan autosave.
+            let (panel, rows, close_r, _msg_r) =
+                bind_layout(fr.view_w, fr.s, fr.oy);
+            let _ = panel;
+            if self.settings.bind_capture {
+                // jalan keluar capture selalu ada: Esc/Back/B
+                // pad, atau ketuk/klik di mana pun (termasuk X)
+                let pressed: Vec<KeyCode> = CAPTURE_KEYS.iter()
+                    .copied().filter(|k| is_key_pressed(*k))
+                    // Android: sentinel pad bukan kandidat
+                    // keyboard; cabang pad_edge di bawah yang
+                    // berpesan, capture tetap menunggu
+                    .filter(|k| !cfg!(target_os = "android")
+                        || android_pad_button(*k).is_none())
+                    .collect();
+                // modifier berurutan: Shift lalu F mengikat F;
+                // Shift dilepas sendirian baru mengikat Shift
+                let mut chosen = capture_pick(&pressed);
+                if let Some(k) = chosen {
+                    if is_modifier(k)
+                        && key_bindable(k) {
+                        self.settings.bind_pending_mod = Some(k);
+                        chosen = None;
+                    }
+                }
+                if chosen.is_none() {
+                    if let Some(m) = self.settings.bind_pending_mod {
+                        if !is_key_down(m) {
+                            chosen = Some(m);
+                            self.settings.bind_pending_mod = None;
+                        }
+                    }
+                } else {
+                    self.settings.bind_pending_mod = None;
+                }
+                // Dpad Android = panah/Enter: tombol pad tetap,
+                // capture menunggu seperti tombol pad lain
+                let android_dpad = cfg!(target_os = "android")
+                    && matches!(chosen, Some(KeyCode::Up
+                        | KeyCode::Down | KeyCode::Left
+                        | KeyCode::Right | KeyCode::Enter
+                        | KeyCode::Unknown));
+                if self.menu_back() || !fr.taps.is_empty() {
+                    self.settings.bind_capture = false;
+                    self.settings.bind_pending_mod = None;
+                    self.settings.bind_msg = "Dibatalkan.".into();
+                } else if android_dpad {
+                    self.settings.bind_msg =
+                        "Tombol gamepad tetap, tidak di-rebind. Tekan tombol keyboard, atau Esc/ketuk batal."
+                            .into();
+                    self.play_sfx(SND_HIT, 0.4);
+                } else if let Some(k) = chosen {
+                    self.settings.bind_capture = false;
+                    let a = self.settings.bind_sel % ACT_N;
+                    if key_bindable(k) {
+                        let swapped = self.settings.bindings
+                            .rebind(a, k);
+                        self.settings.bind_msg = match swapped {
+                            Some(o) => format!(
+                                "{} = {}; bentrok: {} kini {} (tukar).",
+                                ACT_NAMES[a], key_name(k),
+                                ACT_NAMES[o],
+                                key_name(self.settings.bindings.0[o])),
+                            None => format!("{} = {}.",
+                                ACT_NAMES[a], key_name(k)),
+                        };
+                        self.autosave();
+                        self.play_sfx(SND_BLIP, 0.7);
+                    } else {
+                        self.settings.bind_msg = format!(
+                            "{} ditolak: tombol cadangan menu/sistem.",
+                            key_name(k));
+                        self.play_sfx(SND_HIT, 0.4);
+                    }
+                } else if self.settings.pad_edge != 0 {
+                    // tombol gamepad tetap (tidak di-rebind):
+                    // tolak berpesan, capture tetap menunggu
+                    // tombol keyboard / batal
+                    self.settings.bind_msg =
+                        "Tombol gamepad tetap, tidak di-rebind. Tekan tombol keyboard, atau Esc/ketuk batal."
+                            .into();
+                    self.play_sfx(SND_HIT, 0.4);
+                }
+            } else {
+                let mut back = self.menu_back();
+                // navigasi dua kolom: atas/bawah dalam kolom,
+                // kiri/kanan pindah kolom, reset di bawah
+                // atas/bawah dalam kolom; dasar kolom -> reset
+                let sel = self.settings.bind_sel % 22;
+                // satu sumbu per frame: diagonal stik tidak
+                // melompat dua langkah ke Reset
+                if self.nav_up() {
+                    self.settings.bind_sel = match sel {
+                        0 => 10, 11 => 20, 21 => 10, s => s - 1,
+                    };
+                } else if self.nav_down() {
+                    self.settings.bind_sel = match sel {
+                        10 | 20 => 21, 21 => 0, s => s + 1,
+                    };
+                } else if self.nav_left() {
+                    self.settings.bind_sel = match sel {
+                        11..=20 => sel - 11, 21 => 10, s => s,
+                    };
+                } else if self.nav_right() {
+                    self.settings.bind_sel = match sel {
+                        0..=9 => sel + 11, 10 => 21,
+                        21 => 11, s => s,
+                    };
+                }
+                if self.settings.bind_sel != 21 {
+                    self.settings.bind_reset_confirm = false;
+                }
+                let mut pick: Option<usize> = None;
+                if self.menu_confirm() {
+                    pick = Some(self.settings.bind_sel % 22);
+                }
+                for &tap in fr.taps.iter().take(1) {
+                    if rect_hit(close_r, tap) { back = true; }
+                    else if let Some(i) = (0..22)
+                        .find(|&i| rect_hit(rows[i], tap)) {
+                        self.settings.bind_sel = i;
+                        pick = Some(i);
+                    }
+                }
+                if back { pick = None; }
+                if let Some(i) = pick {
+                    if i == 21 && !self.settings.bind_reset_confirm {
+                        self.settings.bind_reset_confirm = true;
+                        self.settings.bind_msg =
+                            "Reset semua binding? Tekan lagi untuk konfirmasi.".into();
+                        self.play_sfx(SND_BLIP, 0.6);
+                    } else if i == 21 {
+                        self.settings.bind_reset_confirm = false;
+                        self.settings.bindings = Bindings::default();
+                        self.settings.bind_msg =
+                            "Binding kembali bawaan.".into();
+                        self.autosave();
+                        self.play_sfx(SND_BLIP, 0.7);
+                    } else {
+                        self.settings.bind_reset_confirm = false;
+                        self.settings.bind_capture = true;
+                        self.settings.bind_msg = format!(
+                            "Tekan tombol untuk {}... (Esc/ketuk batal)",
+                            ACT_NAMES[i]);
+                    }
+                }
+                if back {
+                    self.settings.bind_open = false;
+                    self.settings.bind_capture = false;
+                    self.settings.bind_reset_confirm = false;
+                    self.combat.atk_gate = true;
+                    self.player.joy_id = None;
+                }
+            }
+            self.update_ambient(&fr, false);
+            self.draw(&fr);
+            if self.settings.bind_open { self.draw_bindings(&fr); }
+            next_frame().await;
+            return;
+        }
         if self.settings.settings_open && self.progress.state == State::Play {
             // panel Pengaturan = pause lembut: Kidal/Tombol/FPS/
             // kamera/Suara/simpan/hapus + grinding, tanpa bocor
             let lay = settings_layout(fr.view_w, fr.s, fr.oy);
-            let mut close = is_key_pressed(KeyCode::Escape);
-            if is_key_pressed(KeyCode::Up) {
-                self.settings.menu_sel = (self.settings.menu_sel + 7) % 8;
+            let mut close = self.menu_back();
+            if self.nav_up() {
+                self.settings.menu_sel = (self.settings.menu_sel + 8) % 9;
             }
-            if is_key_pressed(KeyCode::Down) {
-                self.settings.menu_sel = (self.settings.menu_sel + 1) % 8;
+            else if self.nav_down() {
+                self.settings.menu_sel = (self.settings.menu_sel + 1) % 9;
             }
             // Enter/Space = ketuk baris terpilih (satu jalur aksi)
             let mut taps: Vec<Vec2> = fr.taps.iter().take(1).copied().collect();
-            if enter_pressed() || is_key_pressed(KeyCode::Space) {
-                let r = lay.rows[self.settings.menu_sel % 8];
+            if close { taps.clear(); }
+            if !close && self.menu_confirm() {
+                let r = lay.rows[self.settings.menu_sel % 9];
                 taps = vec![vec2(r.0 + r.2 / 2.0, r.1 + r.3 / 2.0)];
             }
             for &tap in taps.iter() {
@@ -3293,19 +3647,30 @@ impl Game {
                     self.play_sfx(SND_BLIP, 0.6);
                 }
                 else if rect_hit(lay.rows[5], tap) {
+                    // subpanel Kontrol/Rebinding + gamepad
+                    self.settings.bind_open = true;
+                    self.settings.panel_guard = true;
+                    self.settings.bind_reset_confirm = false;
+                    self.settings.bind_sel = 0;
+                    self.settings.bind_capture = false;
+                    self.settings.bind_msg.clear();
+                    self.play_sfx(SND_BLIP, 0.6);
+                }
+                else if rect_hit(lay.rows[6], tap) {
                     self.settings.settings_open = false;
                     self.settings.sound_open = true;
+                    self.settings.panel_guard = true;
                     self.settings.sound_sel = 0;
                     self.player.joy_id = None;
                 }
-                else if rect_hit(lay.rows[6], tap) {
+                else if rect_hit(lay.rows[7], tap) {
                     // simpan sekarang (di luar autosave 15 dtk)
                     self.settings.delete_confirm = false;
                     if self.autosave() {
                         self.show_banner("Progres tersimpan.".into(), 2.0, BANNER_NORMAL);
                         self.play_sfx(SND_COIN, 0.7);
                     } // gagal: banner gagal dari autosave tetap
-                } else if rect_hit(lay.rows[7], tap) {
+                } else if rect_hit(lay.rows[8], tap) {
                     if self.settings.delete_confirm {
                         // hapus save + cadangan; progres sesi jalan
                         // terus, autosave berikutnya menulis baru
@@ -3340,13 +3705,12 @@ impl Game {
             // Tas/equipment = pause lembut, satu-satunya tempat
             // ganti senjata + pasang alat gali + lihat pakaian
             let lay = bag_layout(fr.view_w, fr.s, fr.oy);
-            let mut close = is_key_pressed(KeyCode::Escape)
-                || is_key_pressed(KeyCode::B)
-                || is_key_pressed(KeyCode::Q);
-            if is_key_pressed(KeyCode::Up) {
+            let mut close = self.menu_back()
+                || self.act_pressed(ACT_BAG);
+            if self.nav_up() {
                 self.settings.menu_sel = (self.settings.menu_sel + 7) % 8;
             }
-            if is_key_pressed(KeyCode::Down) {
+            else if self.nav_down() {
                 self.settings.menu_sel = (self.settings.menu_sel + 1) % 8;
             }
             for (i, key) in [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3,
@@ -3355,8 +3719,14 @@ impl Game {
                 if is_key_pressed(*key) { self.settings.menu_sel = i; }
             }
             let mut taps: Vec<Vec2> = fr.taps.iter().take(1).copied().collect();
-            if enter_pressed()
-                || is_key_pressed(KeyCode::Space) {
+            // Space = binding Tas: menutup, bukan konfirmasi baris
+            let confirm = enter_pressed()
+                || (is_key_pressed(KeyCode::Space)
+                    && self.settings.bindings.0[ACT_BAG]
+                        != KeyCode::Space)
+                || self.settings.pad_edge & 1 != 0;
+            if close { taps.clear(); }
+            if !close && confirm {
                 let r = lay.rows[self.settings.menu_sel % 8];
                 taps = vec![vec2(r.0 + r.2 / 2.0, r.1 + r.3 / 2.0)];
             }
@@ -3442,13 +3812,13 @@ impl Game {
             // timer tempur membeku (dt=0 di begin_frame), hanya
             // stepper/mute yang menerima input, tidak ada bocor
             let lay = sound_layout(fr.view_w, fr.s, fr.oy);
-            let mut close = is_key_pressed(KeyCode::Escape);
+            let mut close = self.menu_back();
             let mut changed = false;
-            if is_key_pressed(KeyCode::Up) {
+            if self.nav_up() {
                 self.settings.sound_sel =
                     (self.settings.sound_sel + 4) % 5;
             }
-            if is_key_pressed(KeyCode::Down) {
+            else if self.nav_down() {
                 self.settings.sound_sel =
                     (self.settings.sound_sel + 1) % 5;
             }
@@ -3458,8 +3828,11 @@ impl Game {
             // atau langkah mentok clamp = tidak berubah)
             let mut probe_bus: Option<usize> = None;
             let mut step = 0i32;
-            if is_key_pressed(KeyCode::Left) { step = -1; }
-            if is_key_pressed(KeyCode::Right) { step = 1; }
+            if !self.nav_up() && !self.nav_down() {
+                if self.nav_left() { step = -1; }
+                else if self.nav_right() { step = 1; }
+            }
+            if close { step = 0; }
             if step != 0 && sel < 4 {
                 let v = vol_step(self.settings.vol[sel],
                                  step as f32 * 0.1);
@@ -3469,8 +3842,7 @@ impl Game {
                     probe_bus = Some(sel);
                 }
             }
-            if sel == 4 && (enter_pressed()
-                || is_key_pressed(KeyCode::Space)) {
+            if !close && sel == 4 && self.menu_confirm() {
                 self.settings.muted = !self.settings.muted;
                 changed = true;
                 // unmute wajib terdengar; mute senyap by design
@@ -3479,6 +3851,7 @@ impl Game {
                 }
             }
             for &tap in fr.taps.iter().take(1) {
+                if close { break; }
                 if rect_hit(lay.close, tap) { close = true; }
                 else if rect_hit(lay.rows[4], tap) {
                     self.settings.muted = !self.settings.muted;
@@ -3507,15 +3880,19 @@ impl Game {
                 }
             }
             if changed {
-                // panel janji "tersimpan otomatis": tulis sekarang,
-                // bukan menunggu autosave 15 dtk / keluar panel
-                self.autosave();
+                // autosave sekali saat panel tutup, bukan tiap
+                // langkah repeat volume (sync file beruntun)
+                self.settings.sound_dirty = true;
                 if let Some(bus) = probe_bus {
                     let (probe, pv) = sound_probe(bus);
                     self.play_sfx(probe, pv);
                 }
             }
             if close {
+                if self.settings.sound_dirty {
+                    self.settings.sound_dirty = false;
+                    self.autosave();
+                }
                 self.settings.sound_open = false;
                 self.combat.atk_gate = true;
                 self.player.joy_id = None;
@@ -3527,7 +3904,7 @@ impl Game {
             return;
         }
         if self.settings.help_open && self.progress.state == State::Play {
-            if is_key_pressed(KeyCode::Escape) {
+            if self.menu_back() {
                 self.settings.help_open = false;
                 self.combat.atk_gate = true;
             }
@@ -3546,6 +3923,86 @@ impl Game {
     // (berkurang di semua state, termasuk Title: urutan lama dipertahankan)
     fn begin_frame(&mut self) -> Frame {
         let frame_t = get_frame_time();
+        // gamepad: poll joydev Linux (tepi terakumulasi,
+        // init = baseline) + sentinel tombol Android; nav
+        // menu hysteresis+repeat; aktivitas nyata menentukan
+        // petunjuk dinamis, putus membersihkan pad_active
+        {
+            let poll = self.settings.pad_reader
+                .poll(&mut self.settings.pad, frame_t.min(0.05));
+            #[cfg_attr(not(target_os = "android"),
+                        allow(unused_mut))]
+            let (mut pressed, mut down, mut active) =
+                (poll.pressed, self.settings.pad.buttons,
+                 poll.active);
+            #[cfg(target_os = "android")]
+            for bit in [0u8, 1, 2, 3, 4, 5, 6, 7, 9, 10, 16, 17] {
+                if let Some(k) = android_pad_key(bit) {
+                    if is_key_pressed(k) {
+                        pressed |= 1u32 << bit;
+                        active = true;
+                        self.settings.pad.connected = true;
+                    }
+                    if is_key_down(k) {
+                        down |= 1u32 << bit;
+                        self.settings.pad.connected = true;
+                    }
+                }
+            }
+            self.settings.pad_edge = pressed;
+            self.settings.pad_down = down;
+            let pad_nav = self.settings.pad
+                .nav_hyst(self.settings.pad_nav_prev);
+            self.settings.pad_nav_prev = pad_nav;
+            let held = [pad_nav[0] || is_key_down(KeyCode::Up),
+                        pad_nav[1] || is_key_down(KeyCode::Down),
+                        pad_nav[2] || is_key_down(KeyCode::Left),
+                        pad_nav[3] || is_key_down(KeyCode::Right)];
+            let menu_ctx = self.progress.state == State::Title
+                || self.settings.map_open || self.settings.shop_open
+                || self.settings.sound_open
+                || self.settings.settings_open
+                || self.settings.bag_open || self.settings.help_open
+                || self.settings.bind_open
+                || self.settings.social_open.is_some();
+            if poll.just_connected || poll.disconnected
+                || poll.device_lost {
+                // X ditahan saat colok/cabut tidak menyerang/
+                // melepas panah tanpa tekan di dalam game
+                self.combat.atk_gate = true;
+                self.cancel_bow_draw();
+            }
+            self.settings.nav_edge = if !menu_ctx
+                || self.settings.panel_guard
+                || poll.just_connected {
+                // baseline: arah ditahan tidak menembak palsu
+                self.settings.nav_repeat.reset(held);
+                [false; 4]
+            } else if poll.disconnected {
+                // hanya arah pad hilang; repeat panah keyboard
+                // yang ditahan tetap jalan
+                self.settings.nav_repeat.step(
+                    [is_key_down(KeyCode::Up),
+                     is_key_down(KeyCode::Down),
+                     is_key_down(KeyCode::Left),
+                     is_key_down(KeyCode::Right)],
+                    frame_t.min(0.05))
+            } else {
+                self.settings.nav_repeat
+                    .step(held, frame_t.min(0.05))
+            };
+            if poll.disconnected {
+                self.settings.pad_active = false;
+                self.settings.pad_nav_prev = [false; 4];
+            } else if active {
+                self.settings.pad_active = true;
+            } else if get_last_key_pressed().map_or(false,
+                            |k| !cfg!(target_os = "android")
+                                || android_pad_button(k).is_none())
+                || is_mouse_button_pressed(MouseButton::Left) {
+                self.settings.pad_active = false;
+            }
+        }
         let raw_dt = frame_t.min(0.05);
         // overlay performa: EMA + sampel jendela tetap 1 detik;
         // ms dari waktu frame TANPA cap supaya hitch >50 ms jujur
@@ -3561,10 +4018,10 @@ impl Game {
         while self.settings.perf_samples.len() > 240 {
             self.settings.perf_samples.pop_front();
         }
-        if is_key_pressed(KeyCode::F3) {
+        if !self.settings.bind_capture && is_key_pressed(KeyCode::F3) {
             self.settings.perf_on = !self.settings.perf_on;
         }
-        if DESKTOP && (is_key_pressed(KeyCode::F11)
+        if DESKTOP && !self.settings.bind_capture && (is_key_pressed(KeyCode::F11)
             || (is_key_pressed(KeyCode::Enter)
                 && (is_key_down(KeyCode::LeftAlt)
                     || is_key_down(KeyCode::RightAlt)))) {
@@ -3580,7 +4037,10 @@ impl Game {
                     && !self.settings.bag_open
                     && self.settings.social_open.is_none())) {
             self.settings.help_open = !self.settings.help_open;
-            if self.settings.help_open { self.cancel_bow_draw(); }
+            if self.settings.help_open {
+                self.settings.panel_guard = true;
+                self.cancel_bow_draw();
+            }
             else { self.combat.atk_gate = true; }
             self.player.joy_id = None;
         }
@@ -3801,8 +4261,23 @@ impl Game {
         }
         // Home: reset kamera ke utara (tidak ada konflik tombol
         // lain; panel/dialog tidak menerima reset)
-        if orbit_ok && is_key_pressed(KeyCode::Home) {
+        if orbit_ok && self.act_pressed(ACT_CAMRESET) {
             self.reset_camera();
+        }
+        // stik kanan gamepad: orbit analog (sensitivitas +
+        // balik Y sama seret mouse; 240 unit/dtk pilihan agent)
+        if orbit_ok {
+            let rs = self.settings.pad.right_stick();
+            if rs.length_squared() > 0.0 {
+                let d = rs * 240.0 * raw_dt;
+                let (y, pi) = cam_drag(self.player.cam_yaw,
+                    self.player.cam_pitch, d,
+                    self.settings.cam_sens,
+                    self.settings.cam_invert,
+                    self.world.interior.is_some());
+                self.player.cam_yaw = y;
+                self.player.cam_pitch = pi;
+            }
         }
         let top_at = |p: Vec2| -> Option<usize> {
             (0..2).find(|&i| self.progress.state == State::Play
@@ -4018,7 +4493,14 @@ impl Game {
                 joy *= joy.length().powf(0.25);
             }
         }
-        let advance = tap || is_key_pressed(KeyCode::Space) || enter_pressed();
+        // stik kiri gamepad bila joystick sentuh tidak aktif
+        if self.player.joy_id.is_none() {
+            let ls = self.settings.pad.left_stick();
+            if ls.length_squared() > 0.0 { joy = ls; }
+        }
+        let advance = tap || is_key_pressed(KeyCode::Space)
+            || enter_pressed()
+            || self.settings.pad_edge & 1 != 0; // A gamepad
         // self.combat.trauma meluruh pakai waktu nyata supaya shake tidak membeku di hit-stop
         self.combat.trauma = (self.combat.trauma - raw_dt * 1.6).max(0.0);
         // overlay peta/toko/sosial = pause lembut: timer tempur membeku,
@@ -4028,6 +4510,7 @@ impl Game {
             || self.settings.map_open || self.settings.shop_open
             || self.settings.sound_open || self.settings.settings_open
             || self.settings.bag_open || self.settings.help_open
+            || self.settings.bind_open
             || self.settings.social_open.is_some();
         if overlay {
             // buffer skill tidak boleh membeku lalu menyala basi
@@ -4110,7 +4593,7 @@ impl Game {
                     self.show_banner("Keluar bangunan dulu untuk membuka peta.".into(), 1.8, BANNER_NORMAL);
                 } else {
                     self.settings.map_open = true;
-                    self.settings.map_just_opened = true;
+                    self.settings.panel_guard = true;
                     self.settings.map_confirm = None;
                     self.settings.map_confirm_tile = None;
                     self.settings.map_msg.clear();
@@ -4119,6 +4602,7 @@ impl Game {
             }
             Some(_) => { // Pengaturan: Kidal/FPS/Tombol/Suara/grinding
                 self.settings.settings_open = true;
+                self.settings.panel_guard = true;
                 self.settings.menu_sel = 0;
                 self.settings.delete_confirm = false;
                 self.player.joy_id = None;
@@ -4620,8 +5104,8 @@ impl Game {
                     if rect_hit(yes, tap) { pick = Some(true); }
                     else if rect_hit(no, tap) { pick = Some(false); }
                 }
-                if is_key_pressed(KeyCode::Y) { pick = Some(true); }
-                if is_key_pressed(KeyCode::N) { pick = Some(false); }
+                if is_key_pressed(KeyCode::Y) || self.settings.pad_edge & 1 != 0 { pick = Some(true); }
+                if is_key_pressed(KeyCode::N) || self.settings.pad_edge & 2 != 0 { pick = Some(false); }
                 if let Some(yes_pick) = pick {
                     self.play_sfx(SND_BLIP, 0.8);
                     let action = self.progress.talk_action;
@@ -5456,11 +5940,9 @@ impl Game {
             // membuka Tas, bukan mengganti senjata. Tas pause
             // lembut; tidak bisa dibuka di tengah tebasan/dash/
             // block/guard-break, membuka membatalkan tarikan panah.
-            if fr.pressed[0] || is_key_pressed(KeyCode::Q)
-                || is_key_pressed(KeyCode::Tab)
-                || is_key_pressed(KeyCode::B) {
+            if fr.pressed[0] || self.act_pressed(ACT_BAG) {
                 let blocking = self.guard.block_armed
-                    && (fr.held[5] || is_key_down(KeyCode::L));
+                    && (fr.held[5] || self.act_down(ACT_PARRY));
                 if can_open_bag(if self.guard.bow_draw_t > 0.0 { 0.0 }
                                 else { self.combat.slash },
                                 self.guard.dash_t,
@@ -5474,14 +5956,16 @@ impl Game {
                                 reset_skill_buffers(&mut self.guard.skill_buf,
                                         &mut self.guard.skill2_buf);
                     self.settings.bag_open = true;
+                    self.settings.panel_guard = true;
                     self.settings.bag_msg.clear();
                     self.player.joy_id = None;
                     self.play_sfx(SND_BLIP, 0.6);
+                    return; // aksi frame pembuka tidak bocor
                 } else {
                     self.show_banner( "Tidak bisa membuka Tas di tengah aksi!".into(), 1.4, BANNER_NORMAL);
                 }
             }
-            if is_key_pressed(KeyCode::O) {
+            if self.act_pressed(ACT_OUTFIT) {
                 // ganti pakaian pemimpin yang sudah dimiliki
                 let hero = self.player.leader;
                 let next = outfit_next_owned(
@@ -5491,7 +5975,7 @@ impl Game {
                 self.show_banner(format!("{} memakai {}", HEROES[hero], OUTFITS[hero][next].name), 1.8, BANNER_NORMAL);
                 self.play_sfx(SND_BLIP, 0.6);
             }
-            if fr.pressed[3] || is_key_pressed(KeyCode::C) {
+            if fr.pressed[3] || self.act_pressed(ACT_CHAR) {
                 self.play_sfx(SND_BLIP, 0.6);
                 self.player.leader = 1 - self.player.leader;
                 self.player.trail.clear();
@@ -5529,8 +6013,8 @@ impl Game {
             // keyboard = L saja, sentuh tetap tombol Parry.
             let parry_pressed = !aboard && self.guard.dash_t <= 0.0
                 && (fr.pressed[5] || fr.parry_edge
-                || is_key_pressed(KeyCode::L));
-            let parry_held = fr.held[5] || is_key_down(KeyCode::L);
+                || self.act_pressed(ACT_PARRY));
+            let parry_held = fr.held[5] || self.act_down(ACT_PARRY);
             if parry_pressed && self.guard.parry_cd <= 0.0 && self.guard.block_recover <= 0.0
                 && self.guard.guard_break_t <= 0.0 {
                 self.guard.parry_t = PARRY_WINDOW;
@@ -5567,10 +6051,10 @@ impl Game {
                 self.guard.guard_break_t > 0.0);
             // gerak segala arah (joystick/keyboard) dengan akselerasi halus
             let mut input = fr.joy;
-            if is_key_down(KeyCode::Left) || is_key_down(KeyCode::A) { input.x = -1.0; }
-            if is_key_down(KeyCode::Right) || is_key_down(KeyCode::D) { input.x = 1.0; }
-            if is_key_down(KeyCode::Up) || is_key_down(KeyCode::W) { input.y = -1.0; }
-            if is_key_down(KeyCode::Down) || is_key_down(KeyCode::S) { input.y = 1.0; }
+            if is_key_down(KeyCode::Left) || self.act_down(ACT_LEFT) { input.x = -1.0; }
+            if is_key_down(KeyCode::Right) || self.act_down(ACT_RIGHT) { input.x = 1.0; }
+            if is_key_down(KeyCode::Up) || self.act_down(ACT_UP) { input.y = -1.0; }
+            if is_key_down(KeyCode::Down) || self.act_down(ACT_DOWN) { input.y = 1.0; }
             if input.length() > 1.0 { input = input.normalize(); }
             // gerak relatif kamera orbit: atas joystick/W selalu
             // menjauhi kamera, kanan selalu kanan layar. Dash,
@@ -5583,7 +6067,7 @@ impl Game {
             // dash/dodge: buffer singkat, arah joystick atau hadap;
             // membatalkan recovery serangan/skill, tidak bisa saat block
             // ditahan atau guard break stagger. Cooldown saja, tanpa stamina.
-            if !aboard && (fr.pressed[7] || is_key_pressed(KeyCode::I)) {
+            if !aboard && (fr.pressed[7] || self.act_pressed(ACT_DASH)) {
                 self.guard.dash_buf = dash_queue(self.guard.dash_cd);
             }
             if self.guard.dash_buf > 0.0 && dash_ready(self.guard.dash_cd,
@@ -5621,7 +6105,7 @@ impl Game {
             // tidak sampai sini: was_play). Pendamping ikut
             // melompat mengikuti pemimpin.
             if !aboard && (fr.pressed[8]
-                || is_key_pressed(KeyCode::Space)) {
+                || self.act_pressed(ACT_JUMP)) {
                 self.player.jump_buf = 0.12;
             }
             self.player.jump_buf =
@@ -5699,8 +6183,7 @@ impl Game {
                 * if self.progress.fear_t > 0.0 { 0.55 } else { 1.0 };
             // sprint: joystick mentok tepi (>0,9) atau Shift ditahan;
             // tidak saat block/tarik panah/guard break, tanpa drain stamina
-            let sprint_key = is_key_down(KeyCode::LeftShift)
-                || is_key_down(KeyCode::RightShift);
+            let sprint_key = self.act_down(ACT_SPRINT);
             let can_sprint = !self.guard.blocking && self.guard.bow_draw_t <= 0.0
                 && self.guard.guard_break_t <= 0.0;
             let scaled = scaled_move_input(input, sprint_key, can_sprint)
@@ -6253,7 +6736,7 @@ impl Game {
                     self.play_sfx(if comp_magic { SND_ORB } else { SND_VOLLEY }, 0.30);
                 }
             }
-            if fr.pressed[4] || is_key_pressed(KeyCode::E) || is_key_pressed(KeyCode::K) {
+            if fr.pressed[4] || self.act_pressed(ACT_HELP) {
                 if self.companion.cmd_cd <= 0.0 {
                     // gerbang perintah juga harus terlihat dari pendamping,
                     // kalau tidak self.combat.cooldown 7 dtk terbakar untuk tembok
@@ -6317,15 +6800,15 @@ impl Game {
             let mage_cast_blocked = self.progress.weapon == 3
                 && (self.progress.fish_state != FishState::Idle
                     || self.player.jump_z[self.player.leader] > 0.0);
-            if !aboard && !mage_cast_blocked && (fr.pressed[6] || is_key_pressed(KeyCode::R) || is_key_pressed(KeyCode::U)) {
+            if !aboard && !mage_cast_blocked && (fr.pressed[6] || self.act_pressed(ACT_SKILL)) {
                 self.guard.skill_buf = skill_buffer_step(self.guard.skill_buf, 0.0, true);
             }
             if !aboard && !mage_cast_blocked
-                && (fr.pressed[9] || is_key_pressed(KeyCode::T)) {
+                && (fr.pressed[9] || self.act_pressed(ACT_SKILL2)) {
                 self.guard.skill2_buf = skill_buffer_step(self.guard.skill2_buf, 0.0, true);
             }
             if !aboard && !mage_cast_blocked && self.progress.weapon == 3
-                && (fr.pressed[10] || is_key_pressed(KeyCode::H)) {
+                && (fr.pressed[10] || self.act_pressed(ACT_HEAL)) {
                 self.guard.heal_buf = skill_buffer_step(self.guard.heal_buf, 0.0, true);
             }
             // mage TANPA Rage: tombol Elemen/T siklus Api->Air->
@@ -6862,20 +7345,20 @@ impl Game {
             }
 
             // serang ke arah hadap pemimpin (buffer 0.15 dtk + tahan = berulang)
-            if !aboard && (fr.pressed[2] || is_key_pressed(KeyCode::F) || is_key_pressed(KeyCode::J)) {
+            if !aboard && (fr.pressed[2] || self.act_pressed(ACT_ATTACK)) {
                 self.combat.atk_buf = 0.15;
                 if self.progress.fish_state != FishState::Idle {
                     self.progress.fish_state = FishState::Idle;
                 }
             }
-            if self.combat.atk_gate && !fr.held[2] && !is_key_down(KeyCode::F) && !is_key_down(KeyCode::J) {
+            if self.combat.atk_gate && !fr.held[2] && !self.act_down(ACT_ATTACK) {
                 self.combat.atk_gate = false;
             }
             // PANAH: TAHAN Serang menarik tali dulu, LEPAS menembak.
             // Tap = tembakan lemah, tarikan penuh = damage tier panah.
             // Auto-aim dikunci saat lepas, lalu lurus tanpa homing.
             // Tahan-berulang tidak berlaku untuk panah (siklus tarik-lepas).
-            let atk_held = !aboard && (fr.held[2] || is_key_down(KeyCode::F) || is_key_down(KeyCode::J));
+            let atk_held = !aboard && (fr.held[2] || self.act_down(ACT_ATTACK));
             if self.progress.weapon == 2 {
                 let can_draw = !aboard && self.guard.bow_gap_t <= 0.0 && !self.guard.blocking
                     && self.guard.block_recover <= 0.0 && self.guard.dash_t <= 0.0
@@ -8685,7 +9168,7 @@ impl Game {
             // tombol tersembunyi (revisi user).
             // stagger guard break tidak bisa kabur lewat dialog warga /
             // tarik kail / gali: tombol konteks ikut terkunci
-            let ctx_pressed = (fr.pressed[1] || is_key_pressed(KeyCode::G))
+            let ctx_pressed = (fr.pressed[1] || self.act_pressed(ACT_CONTEXT))
                 && self.guard.guard_break_t <= 0.0
                 && self.guard.dash_t <= 0.0; // tak ada konteks di tengah dash/Terjang
             if self.progress.fish_state != FishState::Idle
@@ -8752,6 +9235,7 @@ impl Game {
                         self.cancel_bow_draw(); // lepas tali di overlay
                         // toko tidak menembak saat toko ditutup
                         self.settings.shop_open = true;
+                        self.settings.panel_guard = true;
                         self.settings.shop_confirm = None;
                         self.settings.shop_msg.clear();
                     } else {
@@ -8948,6 +9432,7 @@ impl Game {
                     self.player.vel = vec2(0.0, 0.0);
                     self.guard.combo_step = 0; self.guard.combo_t = 0.0;
                     self.settings.social_open = Some(idx);
+                    self.settings.panel_guard = true;
                     self.settings.social_lines.clear();
                     self.settings.social_msg.clear();
                     if idx < self.world.villagers.len() {
@@ -9151,27 +9636,115 @@ impl Game {
         draw_rectangle(0.0, 0.0, screen_width(), screen_height(),
             Color::new(0.02, 0.03, 0.12, 0.66));
         ff_panel(x, y, w, h, fr.s);
-        draw_text("Kontrol Keyboard", x + 20.0 * fr.s,
+        draw_text(if self.settings.pad_active {
+                "Kontrol Gamepad + Keyboard" } else { "Kontrol Keyboard" },
+                  x + 20.0 * fr.s,
                   y + 38.0 * fr.s, 26.0 * fr.s, WHITE);
         draw_text("F1 / Esc: tutup", x + w - 170.0 * fr.s,
                   y + 38.0 * fr.s, 17.0 * fr.s,
                   Color::new(0.85, 0.90, 1.0, 0.95));
-        // R/U skill, T ganti elemen mage, H Heal: eksplisit
-        // per tombol (KEY_HELP_* di draw.rs, dites)
-        let left = KEY_HELP_LEFT;
-        let right = KEY_HELP_RIGHT;
-        draw_text("Seret mouse di dunia kosong: orbit kamera - Pengaturan: sensitivitas + balik Y",
-                  x + 20.0 * fr.s, y + h - 16.0 * fr.s,
-                  16.0 * fr.s, Color::new(0.85, 0.95, 0.85, 0.95));
+        // satu sumber key_help (draw.rs): binding nyata +
+        // cadangan aktif; gamepad di kaki panel
+        let (left, right) = key_help(&self.settings.bindings);
+        let foot = if self.settings.pad.connected {
+                "Gamepad: stik kiri gerak - X serang - RB/RT skill - LB parry - B dash/kembali - A lompat/konfirmasi - Y konteks - stik kanan kamera"
+            } else if self.settings.pad_reader.permission_denied {
+                "Gamepad belum terbaca: beri izin /dev/input/js* (grup input), lalu colok ulang"
+            } else {
+                "Seret mouse di dunia kosong: orbit kamera - Pengaturan: sensitivitas + balik Y + rebind"
+            };
+        draw_text_fit(foot, x + 20.0 * fr.s, y + h - 16.0 * fr.s,
+                      16.0 * fr.s, w - 40.0 * fr.s,
+                      Color::new(0.85, 0.95, 0.85, 0.95));
+        let col_w = (w - 40.0 * fr.s) / 2.0;
         for (col, rows) in [left, right].iter().enumerate() {
-            let cx = x + (20.0 + col as f32 * 380.0) * fr.s;
+            let cx = x + 20.0 * fr.s + col as f32 * col_w;
             for (i, (key, what)) in rows.iter().enumerate() {
                 let ry = y + (76.0 + i as f32 * 33.0) * fr.s;
-                draw_text(key, cx, ry, 18.0 * fr.s,
-                          Color::new(1.0, 0.92, 0.55, 1.0));
-                draw_text(what, cx + 128.0 * fr.s, ry, 17.0 * fr.s,
-                          WHITE);
+                draw_text_fit(key, cx, ry, 18.0 * fr.s,
+                              118.0 * fr.s,
+                              Color::new(1.0, 0.92, 0.55, 1.0));
+                draw_text_fit(what, cx + 124.0 * fr.s, ry,
+                              17.0 * fr.s, col_w - 128.0 * fr.s,
+                              WHITE);
             }
+        }
+    }
+    // subpanel Kontrol/Rebinding (Codixel: panel FF sama,
+    // baris datar, bingkai emas pilihan, tanpa gradien)
+    fn draw_bindings(&mut self, fr: &Frame) {
+        let (panel, rows, _close, msg_r) =
+            bind_layout(fr.view_w, fr.s, fr.oy);
+        let (x, y, w, h) = panel;
+        draw_rectangle(0.0, 0.0, screen_width(), screen_height(),
+            Color::new(0.02, 0.03, 0.12, 0.66));
+        ff_panel(x, y, w, h, fr.s);
+        pixel_icon(11, x + 30.0 * fr.s, y + 30.0 * fr.s,
+                   fr.s * 0.8, WHITE);
+        draw_text("Kontrol / Rebinding", x + 52.0 * fr.s,
+                  y + 38.0 * fr.s, 26.0 * fr.s, WHITE);
+        draw_text("X", x + w - 34.0 * fr.s, y + 38.0 * fr.s,
+                  26.0 * fr.s, Color::new(1.0, 0.75, 0.65, 1.0));
+        // kepala jujur per platform; cadangan aktif tampil
+        // per baris lewat key_label
+        let head = if !DESKTOP {
+            "Ketuk/Enter: ganti tombol - bentrok tukar - Esc/Back/ketuk batal - pad Android: tombol tetap, Dpad gerak/navigasi, stik analog belum".to_string()
+        } else if self.settings.pad_reader.permission_denied
+            && !self.settings.pad.connected {
+            "Gamepad belum terbaca: izin /dev/input/js* (grup input) lalu colok ulang - Esc/ketuk batal".to_string()
+        } else if self.settings.pad.connected {
+            "Klik/Enter/A: ganti tombol - bentrok tukar - Esc/B/ketuk batal - gamepad terhubung, tombol pad tetap".to_string()
+        } else {
+            "Klik/Enter: ganti tombol - bentrok tukar - Esc/ketuk batal - cadangan per baris + panah".to_string()
+        };
+        draw_text_fit(&head, x + 20.0 * fr.s, y + 64.0 * fr.s,
+                      16.0 * fr.s, w - 40.0 * fr.s,
+                      Color::new(0.85, 0.90, 1.0, 0.95));
+        for i in 0..22 {
+            let r = rows[i];
+            let capturing = self.settings.bind_capture
+                && self.settings.bind_sel % 22 == i;
+            draw_rectangle(r.0, r.1, r.2, r.3,
+                if capturing { Color::new(0.55, 0.32, 0.08, 0.98) }
+                else if i == 21 { Color::new(0.35, 0.16, 0.20, 0.95) }
+                else { Color::new(0.10, 0.30, 0.55, 0.95) });
+            draw_rectangle_lines(r.0, r.1, r.2, r.3, 2.0 * fr.s,
+                Color::new(1.0, 0.92, 0.55, 1.0));
+            if self.settings.bind_sel % 22 == i {
+                draw_rectangle_lines(r.0 - 3.0 * fr.s,
+                    r.1 - 3.0 * fr.s, r.2 + 6.0 * fr.s,
+                    r.3 + 6.0 * fr.s, 3.0 * fr.s, WHITE);
+            }
+            let label = if i == 21 {
+                if self.settings.bind_reset_confirm {
+                    "Yakin reset? Tekan lagi untuk konfirmasi".into()
+                } else {
+                    "Reset semua binding ke bawaan".into()
+                }
+            } else if capturing {
+                format!("{}: tekan tombol...", ACT_NAMES[i])
+            } else {
+                // label pad hanya tombol yang ada di platform
+                let pad = if i == ACT_SPRINT && DESKTOP {
+                    " [Stik Mentok]".to_string()
+                } else {
+                    pad_button(i)
+                        .filter(|b| pad_label_available(*b, !DESKTOP))
+                        .map_or(String::new(),
+                            |b| format!(" [{}]", pad_button_name(b)))
+                };
+                format!("{}: {}{}", ACT_NAMES[i],
+                        key_label(&self.settings.bindings, i), pad)
+            };
+            draw_text_fit(&label, r.0 + 12.0 * fr.s,
+                          r.1 + r.3 / 2.0 + 6.0 * fr.s,
+                          17.0 * fr.s, r.2 - 20.0 * fr.s, WHITE);
+        }
+        if !self.settings.bind_msg.is_empty() {
+            draw_text_fit(&self.settings.bind_msg,
+                          msg_r.0, msg_r.1 + 15.0 * fr.s,
+                          16.0 * fr.s, msg_r.2,
+                          Color::new(1.0, 0.92, 0.55, 1.0));
         }
     }
     // panel Pengaturan: grinding + Kidal/Tombol/FPS/Suara
@@ -9212,6 +9785,13 @@ impl Game {
             format!("Balik Y kamera: {}",
                     if self.settings.cam_invert { "Nyala" }
                     else { "Mati" }),
+            format!("Kontrol / Rebinding{} >",
+                    if !DESKTOP { " (pad: tombol tetap)" }
+                    else if self.settings.pad.connected {
+                        " (gamepad terhubung)" }
+                    else if self.settings.pad_reader
+                        .permission_denied {
+                        " (gamepad: izin js*)" } else { "" }),
             "Suara (volume + mute) >".to_string(),
             "Simpan progres sekarang".to_string(),
             if self.settings.delete_confirm {
@@ -9230,7 +9810,7 @@ impl Game {
                 Color::new(1.0, 0.92, 0.55, 1.0));
             // bingkai pilihan keyboard (sama Tas/Toko): tanpa
             // ini Up/Down+Enter di Pengaturan buta
-            if DESKTOP && self.settings.menu_sel % 8 == i {
+            if self.settings.menu_sel % 9 == i {
                 draw_rectangle_lines(r.0 - 3.0 * fr.s,
                     r.1 - 3.0 * fr.s, r.2 + 6.0 * fr.s,
                     r.3 + 6.0 * fr.s, 3.0 * fr.s, WHITE);
@@ -9244,6 +9824,18 @@ impl Game {
             draw_text("Seret dunia kosong: orbit kamera - ketuk kompas: reset utara",
                       lay.hint.0, lay.hint.1 + 14.0 * fr.s,
                       15.0 * fr.s,
+                      Color::new(0.85, 0.95, 0.85, 0.95));
+        } else {
+            draw_text_fit(if self.settings.pad.connected {
+                    "Gamepad terhubung: stik kiri gerak, stik kanan kamera, Start Pengaturan"
+                } else if self.settings.pad_reader
+                    .permission_denied {
+                    "Gamepad belum terbaca: izin /dev/input/js* (grup input), lalu colok ulang"
+                } else {
+                    "Seret dunia kosong: orbit kamera - F1 bantuan - Kontrol: rebind tombol"
+                },
+                      lay.hint.0, lay.hint.1 + 14.0 * fr.s,
+                      15.0 * fr.s, lay.hint.2,
                       Color::new(0.85, 0.95, 0.85, 0.95));
         }
     }
@@ -9315,7 +9907,7 @@ impl Game {
                 else { Color::new(0.10, 0.30, 0.55, 0.95) });
             draw_rectangle_lines(r.0, r.1, r.2, r.3, 2.5 * fr.s,
                 Color::new(1.0, 0.92, 0.55, 1.0));
-            if DESKTOP && self.settings.menu_sel % 8 == i {
+            if self.settings.menu_sel % 8 == i {
                 draw_rectangle_lines(r.0 - 3.0 * fr.s, r.1 - 3.0 * fr.s,
                     r.2 + 6.0 * fr.s, r.3 + 6.0 * fr.s, 3.0 * fr.s, WHITE);
             }
@@ -9942,20 +10534,30 @@ impl Game {
             if DESKTOP {
                 // HUD desktop: tanpa joystick/tombol sentuh;
                 // bilah petunjuk tombol + prompt konteks [G]
-                let hint = desktop_hint(self.progress.weapon);
-                let hw0 = measure_text(hint, None, (16.0 * fr.s) as u16, 1.0).width;
-                let hfs = 16.0 * fr.s * text_fit_scale(
-                    hw0, fr.view_w * fr.s - 56.0 * fr.s);
+                let hint = desktop_hint_for(self.progress.weapon,
+                    &self.settings.bindings,
+                    self.settings.pad_active
+                        && self.settings.pad.connected);
+                let hw0 = measure_text(&hint, None, (16.0 * fr.s) as u16, 1.0).width;
+                let hfs = 16.0 * fr.s * ((fr.view_w * fr.s
+                    - 56.0 * fr.s) / hw0.max(1.0)).clamp(0.35, 1.0);
                 let hw = hw0 * hfs / (16.0 * fr.s);
                 let hx2 = (fr.view_w * fr.s - hw) / 2.0;
                 let hy = fr.oy + VIEW_H * fr.s - 34.0 * fr.s;
                 draw_rectangle(hx2 - 14.0 * fr.s, hy - 20.0 * fr.s,
                     hw + 28.0 * fr.s, 28.0 * fr.s,
                     Color::new(0.05, 0.08, 0.30, 0.78));
-                draw_text(hint, hx2, hy, hfs,
+                draw_text(&hint, hx2, hy, hfs,
                           Color::new(0.88, 0.93, 1.0, 0.95));
                 if !fr.labels[1].is_empty() {
-                    let ctx = format!("[G] {}", fr.labels[1]);
+                    let ctx = if self.settings.pad_active
+                        && self.settings.pad.connected {
+                        format!("[Y] {}", fr.labels[1])
+                    } else {
+                        format!("[{}] {}",
+                            key_name(self.settings.bindings.0[ACT_CONTEXT]),
+                            fr.labels[1])
+                    };
                     let cw = measure_text(&ctx, None,
                         (20.0 * fr.s) as u16, 1.0).width;
                     let cx2 = (fr.view_w * fr.s - cw) / 2.0;
