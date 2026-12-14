@@ -10674,10 +10674,13 @@ impl Game {
                 draw_text(&format!("worst {:.1} ms/1dtk", worst),
                           px + 10.0 * fr.s, py + 36.0 * fr.s,
                           15.0 * fr.s, Color::new(1.0, 0.92, 0.65, 1.0));
-                draw_text(&format!("chunk {} vtx {} draw ~{}",
+                draw_text(&format!("chunk{} v{}k d~{} w{} q{} u{}",
                                    self.settings.render3d.last_chunks,
-                                   self.settings.render3d.last_verts,
-                                   draw_est),
+                                   self.settings.render3d.last_verts / 1000,
+                                   draw_est,
+                                   self.settings.render3d.job_workers,
+                                   self.settings.render3d.job_inflight,
+                                   self.settings.render3d.job_pending),
                           px + 10.0 * fr.s, py + 54.0 * fr.s,
                           14.0 * fr.s, Color::new(0.85, 0.93, 1.0, 1.0));
                 // budget subsystem Fase 2: ms/budget, merah

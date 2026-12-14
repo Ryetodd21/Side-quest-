@@ -14,6 +14,8 @@
 use crate::*;
 use macroquad::miniquad::{BlendFactor, BlendState, BlendValue, CullFace, Equation};
 use std::collections::HashMap;
+use std::sync::mpsc::{Receiver, SyncSender, TryRecvError};
+use std::sync::Arc;
 
 pub(crate) const CHUNK: i32 = 32; // meter per sisi chunk
 #[cfg_attr(not(test), allow(dead_code))]
@@ -4066,6 +4068,164 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
     MeshData { vertices: b.v, indices: b.i, dropped_quads: b.dropped }
 }
 
+// ---- Fase 3: job system chunk ----
+// Worker thread bangun MeshData murni (build_chunk), main
+// thread aktivasi/upload berbudget. Kanal std mpsc, antrean
+// TERBATAS: main hanya dispatch sampai cap in-flight urut
+// prioritas optim.rs, jadi antrean tidak menumpuk hasil basi
+// saat pemain berbalik arah/teleport. Hasil basi dibuang
+// lewat generation (seed/transisi) + fingerprint (galian/
+// loot berubah selagi job jalan). Worker panic tertangkap
+// catch_unwind: chunk itu ditandai gagal untuk fp yang sama
+// (tidak di-retry tiap frame, tidak crash game). Spawn
+// gagal / kanal putus = jobs None, jatuh ke bangun sinkron
+// lama persis. Worker hanya membaca Arc<PcgWorld> + snapshot
+// edits/loot per chunk + Arc shops: tidak menyentuh save,
+// state game, atau GPU, jadi tidak ada race save/transisi.
+pub(crate) fn chunk_worker_count(cores: usize,
+                                  android: bool) -> usize {
+    // sisakan core main+audio; Android thermal: maks 2
+    // (pilihan agent, gate HP yang memutuskan naik/turun)
+    let cap = if android { 2 } else { 4 };
+    cores.saturating_sub(1).clamp(1, cap)
+}
+fn chunk_workers() -> usize {
+    chunk_worker_count(
+        std::thread::available_parallelism()
+            .map(|n| n.get()).unwrap_or(1),
+        cfg!(target_os = "android"))
+}
+pub(crate) struct ChunkJob {
+    pub(crate) generation: u64, pub(crate) cx: i32,
+    pub(crate) cy: i32, pub(crate) fp: u64,
+    pub(crate) world: Arc<PcgWorld>,
+    pub(crate) shops: Arc<Vec<Building>>,
+    pub(crate) edits: Vec<(i32, i32)>,
+    pub(crate) loot: Vec<(i32, i32)>,
+    #[cfg(test)]
+    pub(crate) panic_test: bool,
+}
+pub(crate) struct ChunkDone {
+    pub(crate) generation: u64, pub(crate) cx: i32,
+    pub(crate) cy: i32, pub(crate) fp: u64,
+    pub(crate) data: Option<MeshData>, // None = worker panic
+}
+pub(crate) struct ChunkJobs {
+    pub(crate) tx: SyncSender<ChunkJob>,
+    pub(crate) rx: Receiver<ChunkDone>,
+    // (cx,cy) -> (gen, fp) job yang sedang jalan/antre
+    pub(crate) inflight: HashMap<(i32, i32), (u64, u64)>,
+    // fp yang worker-nya panic: jangan retry fp sama
+    pub(crate) failed: HashMap<(i32, i32), u64>,
+    pub(crate) pending: Vec<ChunkDone>, // selesai, menunggu budget upload
+    pub(crate) generation: u64,
+    // generation bersama: worker melewati job antre lama
+    // sesudah transisi seed tanpa membangun mesh basi
+    generation_shared: Arc<std::sync::atomic::AtomicU64>,
+    pub(crate) workers: usize,
+}
+impl ChunkJobs {
+    pub(crate) fn spawn(workers: usize) -> Option<ChunkJobs> {
+        let (job_tx, job_rx) =
+            std::sync::mpsc::sync_channel::<ChunkJob>(workers * 4);
+        let (done_tx, done_rx) =
+            std::sync::mpsc::channel::<ChunkDone>();
+        // penerima job dibagi antar worker lewat Mutex:
+        // std mpsc Receiver tidak Clone; lock hanya saat
+        // mengambil job, bukan saat membangun mesh
+        let job_rx = Arc::new(std::sync::Mutex::new(job_rx));
+        let generation_shared =
+            Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let mut spawned = 0usize;
+        for i in 0..workers {
+            let (rx, tx) = (Arc::clone(&job_rx), done_tx.clone());
+            let gen_shared = Arc::clone(&generation_shared);
+            let ok = std::thread::Builder::new()
+                .name(format!("chunk-job-{i}"))
+                .spawn(move || loop {
+                    let job = {
+                        let guard = match rx.lock() {
+                            Ok(g) => g,
+                            Err(p) => p.into_inner(),
+                        };
+                        guard.recv()
+                    };
+                    let Ok(job) = job else { return };
+                    if job.generation != gen_shared.load(
+                        std::sync::atomic::Ordering::Relaxed) {
+                        continue; // antrean seed lama: lewati
+                    }
+                    let data = std::panic::catch_unwind(
+                        std::panic::AssertUnwindSafe(|| {
+                            #[cfg(test)]
+                            if job.panic_test {
+                                panic!("job tes panic");
+                            }
+                            let edits: HashSet<(i32, i32)> =
+                                job.edits.iter().copied().collect();
+                            build_chunk(&job.world, &edits,
+                                        &job.shops, &job.loot,
+                                        job.cx, job.cy)
+                        })).ok();
+                    if tx.send(ChunkDone {
+                        generation: job.generation, cx: job.cx, cy: job.cy,
+                        fp: job.fp, data,
+                    }).is_err() { return; }
+                }).is_ok();
+            if ok { spawned += 1; }
+        }
+        if spawned == 0 { return None; }
+        Some(ChunkJobs { tx: job_tx, rx: done_rx,
+            inflight: HashMap::new(), failed: HashMap::new(),
+            pending: Vec::new(), generation: 0,
+            generation_shared, workers: spawned })
+    }
+    // cap in-flight: worker sibuk + antre pendek saja;
+    // sisanya tetap di daftar ingin main thread yang
+    // diurutkan ulang prioritasnya tiap frame
+    pub(crate) fn inflight_cap(&self) -> usize { self.workers * 3 }
+    pub(crate) fn inflight_len(&self) -> usize {
+        self.inflight.len()
+    }
+    pub(crate) fn pending_len(&self) -> usize {
+        self.pending.len()
+    }
+    // satu hasil worker: lepas inflight yang cocok persis,
+    // panic generation sekarang -> failed (fp sama tidak
+    // retry), sukses generation sekarang -> antre upload.
+    // Hasil generation basi dibuang seluruhnya: panic lama
+    // tidak boleh meracuni failed dunia baru (fp chunk
+    // kosong sama di semua seed).
+    pub(crate) fn on_done(&mut self, done: ChunkDone) {
+        if self.inflight.get(&(done.cx, done.cy))
+            == Some(&(done.generation, done.fp)) {
+            self.inflight.remove(&(done.cx, done.cy));
+        }
+        if done.generation != self.generation { return; }
+        if done.data.is_none() {
+            self.failed.insert((done.cx, done.cy), done.fp);
+        } else {
+            self.pending.push(done);
+        }
+    }
+    // generation baru (seed/transisi): hasil job lama basi
+    pub(crate) fn bump_generation(&mut self) {
+        self.generation = self.generation.wrapping_add(1);
+        self.generation_shared.store(self.generation,
+            std::sync::atomic::Ordering::Relaxed);
+        self.inflight.clear();
+        self.failed.clear();
+        self.pending.clear();
+    }
+}
+// hasil job diterima hanya bila generation + fingerprint
+// masih yang diminta sekarang dan cache belum punya fp itu
+pub(crate) fn chunk_job_accept(generation: u64, fp: u64,
+                               cur_gen: u64, cur_fp: u64,
+                               cached_fp: Option<u64>) -> bool {
+    generation == cur_gen && fp == cur_fp && cached_fp != Some(fp)
+}
+
 // ---- cache chunk + material fog ----
 pub(crate) struct Render3d {
     chunks: HashMap<(i32, i32), (u64, Mesh)>,
@@ -4085,6 +4245,14 @@ pub(crate) struct Render3d {
     pub(crate) last_chunks: usize,
     pub(crate) last_verts: usize,
     pub(crate) build_ms: f32,
+    // Fase 3: pool worker chunk (None = sinkron lama);
+    // jobs_tried mencegah spawn diulang tiap frame bila gagal
+    jobs: Option<ChunkJobs>,
+    jobs_tried: bool,
+    shops_arc: Option<(u64, Arc<Vec<Building>>)>,
+    pub(crate) job_workers: usize,
+    pub(crate) job_inflight: usize,
+    pub(crate) job_pending: usize,
     pub(crate) cam_y: f32, // elevasi fokus terhalus
     pub(crate) cam_lift_y: f32, // lift penghalang terhalus turun
 }
@@ -4095,7 +4263,10 @@ impl Render3d {
             chunk_order: Vec::new(), chunk_fps_buf: Vec::new(),
             room: None, seed: u64::MAX,
                    material: None, last_chunks: 0, last_verts: 0,
-                   build_ms: 0.0, cam_y: f32::NAN, cam_lift_y: f32::NAN }
+                   build_ms: 0.0, jobs: None, jobs_tried: false,
+                   shops_arc: None, job_workers: 0,
+                   job_inflight: 0, job_pending: 0,
+                   cam_y: f32::NAN, cam_lift_y: f32::NAN }
     }
     fn material(&mut self) -> Option<Material> {
         if self.material.is_none() {
@@ -6549,6 +6720,12 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
     if g.settings.render3d.seed != g.world.seed {
         g.settings.render3d.chunks.clear();
         g.settings.render3d.seed = g.world.seed;
+        // transisi seed: hasil job dunia lama basi (gen naik),
+        // shops Arc dunia lama dibuang
+        if let Some(j) = &mut g.settings.render3d.jobs {
+            j.bump_generation();
+        }
+        g.settings.render3d.shops_arc = None;
     }
     let (fcx, fcy) = ((focus.x as i32).div_euclid(CHUNK),
                       (focus.z as i32).div_euclid(CHUNK));
@@ -6614,7 +6791,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
         bt.clear();
     }
     let (mut n_chunks, mut n_verts) = (0usize, 0usize);
-    let mut build_total_ms = 0.0f32;
+    let build_total_ms: f32;
     // fingerprint galian sekali per frame untuk semua chunk
     let cr = preset.chunk_radius;
     let mut fps = std::mem::take(
@@ -6627,45 +6804,172 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
         { let v = cam_forward2(cam_yaw); (v.x, v.y) },
         (g.player.vel.x / T, g.player.vel.y / T),
         CHUNK as f32, cr, &mut order);
-    // budget bangun 4 ms/frame (gamedev-performance: time-slice;
-    // chunk radius 1 yang belum bermesh selalu dibangun supaya
-    // dekat fokus tidak berlubang, sisanya terdekat dulu
-    // menyusul frame berikut). Deadline ini LUNAK (soft):
-    // dicek sebelum tiap chunk, bangun satu chunk tidak bisa
-    // dipotong di tengah, dan near_missing melewatinya --
-    // frame bisa lewat 4 ms sebesar satu chunk padat (atau
-    // beberapa near_missing sesudah teleport).
+    // Fase 3 job system: worker bangun MeshData, main
+    // thread dispatch + upload dalam budget chunk 4 ms
+    // yang sama (build_ms overlay = biaya MAIN thread
+    // sekarang: dispatch+insert, bukan bangun mesh).
+    // Pengecualian lama dipertahankan: chunk radius 1 yang
+    // belum bermesh dibangun sinkron sekarang supaya dekat
+    // fokus tidak berlubang sesudah teleport/dash; chunk
+    // basi bermesh lama + cincin luar lewat worker urut
+    // prioritas optim.rs. Spawn gagal/kanal putus = semua
+    // sinkron seperti sebelum Fase 3.
+    if !g.settings.render3d.jobs_tried {
+        g.settings.render3d.jobs_tried = true;
+        g.settings.render3d.jobs =
+            ChunkJobs::spawn(chunk_workers());
+    }
+    // shops snapshot Arc sekali per seed untuk worker
+    if g.settings.render3d.jobs.is_some()
+        && g.settings.render3d.shops_arc.as_ref()
+            .map_or(true, |(seed, _)| *seed != g.world.seed) {
+        g.settings.render3d.shops_arc = Some((g.world.seed,
+            Arc::new(g.world.shops.clone())));
+    }
+    // deadline sesudah spawn/clone shops sekali-jalan:
+    // build_ms tidak lonjak merah frame pertama/ganti seed
     let build_deadline = get_time() + 0.004;
+    let job_t0 = get_time();
+    // 1) terima hasil worker -> antre upload; kanal putus
+    // (semua worker mati) = matikan pool, sinkron lagi
+    let mut pool_dead = false;
+    if let Some(jobs) = &mut g.settings.render3d.jobs {
+        loop {
+            match jobs.rx.try_recv() {
+                Ok(done) => jobs.on_done(done),
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    pool_dead = true; break;
+                }
+            }
+        }
+    }
+    if pool_dead {
+        g.settings.render3d.jobs = None;
+        g.settings.render3d.jobs_tried = true;
+    }
+    // 2) upload hasil pending urut prioritas frame ini,
+    // dalam budget; item pertama selalu maju (progres),
+    // basi (fp/gen berubah, di luar radius, cache sudah
+    // fp sama) dibuang tanpa insert
+    if g.settings.render3d.jobs.is_some() {
+        let mut pending = std::mem::take(
+            &mut g.settings.render3d.jobs.as_mut().unwrap().pending);
+        let prio = |c: &(i32, i32)| order.iter()
+            .position(|o| o == c).unwrap_or(usize::MAX);
+        pending.sort_by_key(|d| prio(&(d.cx, d.cy)));
+        let mut uploaded = 0usize;
+        let mut rest = Vec::new();
+        for done in pending {
+            let in_radius = (done.cx - fcx).abs() <= cr
+                && (done.cy - fcy).abs() <= cr;
+            let cur_fp = in_radius.then(|| fps[
+                ((done.cy - fcy + cr) * (2 * cr + 1)
+                 + done.cx - fcx + cr) as usize]);
+            let cached_fp = g.settings.render3d.chunks
+                .get(&(done.cx, done.cy)).map(|(f, _)| *f);
+            let generation = g.settings.render3d.jobs.as_ref()
+                .map(|j| j.generation).unwrap_or(0);
+            if !cur_fp.map_or(false, |cf| chunk_job_accept(
+                    done.generation, done.fp, generation, cf, cached_fp)) {
+                continue; // basi: buang
+            }
+            if uploaded > 0 && get_time() >= build_deadline {
+                rest.push(done); continue;
+            }
+            if let Some(data) = done.data {
+                let mesh = Mesh { vertices: data.vertices,
+                    indices: data.indices,
+                    texture: Some(tex.clone()) };
+                g.settings.render3d.chunks
+                    .insert((done.cx, done.cy), (done.fp, mesh));
+                uploaded += 1;
+            }
+        }
+        if let Some(jobs) = &mut g.settings.render3d.jobs {
+            jobs.pending = rest;
+        }
+    }
+    // 3) dispatch/sinkron urut prioritas
     for &(cx, cy) in order.iter() {
         let fp = fps[((cy - fcy + cr) * (2 * cr + 1)
                       + cx - fcx + cr) as usize];
         let cached = g.settings.render3d.chunks.get(&(cx, cy));
         let stale = cached.map_or(true, |(f, _)| *f != fp);
-        // deadline dihormati juga untuk chunk pertama: dulu satu
-        // chunk padat selalu dibangun+di-upload di frame dash
-        // menyeberang batas chunk = hitch/freeze sesaat di HP.
-        // Pengecualian: chunk radius 1 sekitar fokus yang belum
-        // punya mesh sama sekali selalu dibangun sekarang
-        // (lubang tanah dekat pemain saat teleport/dash
-        // menyeberang batas terbaca platform berubah); chunk
-        // basi bermesh lama + cincin luar ikut budget 4 ms
+        if !stale { continue; }
+        // chunk yang worker-nya panic fp ini: jangan bangun
+        // sinkron saat mendekat (panic sama crash main);
+        // lubang dekat lebih baik dari crash
+        let failed_fp = g.settings.render3d.jobs.as_ref()
+            .map_or(false, |j| j.failed.get(&(cx, cy)) == Some(&fp));
+        if failed_fp { continue; }
         let near_missing = cached.is_none()
             && (cx - fcx).abs() <= 1 && (cy - fcy).abs() <= 1;
-        if stale && (near_missing || get_time() < build_deadline) {
-            let t0 = get_time();
-            let data = with_world(|w| build_chunk(
-                w, &g.world.edits, &g.world.shops,
-                &g.progress.loot_claimed, cx, cy));
-            let mesh = Mesh { vertices: data.vertices,
-                              indices: data.indices,
-                              texture: Some(tex.clone()) };
-            g.settings.render3d.chunks.insert((cx, cy), (fp, mesh));
-            // build_ms = bangun mesh + buat/insert Mesh
-            // (upload GPU terjadi di draw_mesh, baris submit)
-            build_total_ms +=
-                ((get_time() - t0) * 1000.0) as f32;
+        let has_pool = g.settings.render3d.jobs.is_some();
+        if near_missing || !has_pool {
+            // sinkron: near_missing selalu, tanpa pool ikut
+            // budget lama (chunk pertama pun menghormatinya)
+            if near_missing || get_time() < build_deadline {
+                let data = with_world(|w| build_chunk(
+                    w, &g.world.edits, &g.world.shops,
+                    &g.progress.loot_claimed, cx, cy));
+                let mesh = Mesh { vertices: data.vertices,
+                                  indices: data.indices,
+                                  texture: Some(tex.clone()) };
+                g.settings.render3d.chunks
+                    .insert((cx, cy), (fp, mesh));
+            }
+            continue;
         }
+        // lewat worker: cap in-flight + belum jalan/gagal
+        let jobs = g.settings.render3d.jobs.as_mut().unwrap();
+        if jobs.inflight.len() >= jobs.inflight_cap()
+            || jobs.inflight.contains_key(&(cx, cy))
+            || jobs.failed.get(&(cx, cy)) == Some(&fp)
+            || get_time() >= build_deadline {
+            continue;
+        }
+        // invariant: shops_arc diisi sebelum dispatch bila
+        // pool ada; fallback kosong = mesh tanpa warung
+        // ter-cache permanen, jadi gagal keras di sini
+        let shops = Arc::clone(&g.settings.render3d.shops_arc
+            .as_ref().expect("shops_arc sebelum dispatch").1);
+        let job = ChunkJob {
+            generation: jobs.generation, cx, cy, fp,
+            world: world_arc(), shops,
+            // snapshot hanya tile chunk ini: build_chunk
+            // hanya membaca edits/loot di dalam chunk
+            edits: g.world.edits.iter().copied()
+                .filter(|&(tx, ty)| tx.div_euclid(CHUNK) == cx
+                    && ty.div_euclid(CHUNK) == cy).collect(),
+            loot: g.progress.loot_claimed.iter().copied()
+                .filter(|&(tx, ty)| tx.div_euclid(CHUNK) == cx
+                    && ty.div_euclid(CHUNK) == cy).collect(),
+            #[cfg(test)]
+            panic_test: false,
+        };
+        match jobs.tx.try_send(job) {
+            Ok(()) => { jobs.inflight.insert((cx, cy),
+                                             (jobs.generation, fp)); }
+            Err(std::sync::mpsc::TrySendError::Full(_)) => {}
+            Err(std::sync::mpsc::TrySendError::Disconnected(_)) => {
+                pool_dead = true;
+            }
+        }
+        if pool_dead { break; }
     }
+    if pool_dead {
+        g.settings.render3d.jobs = None;
+    }
+    // build_ms = biaya main thread dispatch+upload+sinkron
+    // near_missing frame ini (subset render, budget 4 ms)
+    build_total_ms = ((get_time() - job_t0) * 1000.0) as f32;
+    let (jw, ji, jp) = g.settings.render3d.jobs.as_ref()
+        .map(|j| (j.workers, j.inflight_len(), j.pending_len()))
+        .unwrap_or((0, 0, 0));
+    g.settings.render3d.job_workers = jw;
+    g.settings.render3d.job_inflight = ji;
+    g.settings.render3d.job_pending = jp;
     // gambar 7x7 simetris (orbit segala arah) dengan cull
     // frustum pitch/yaw + fog Euclidean nyata (chunk_visible,
     // margin 6 m): cincin ke-3 hanya tergambar bila titik

@@ -39,10 +39,11 @@ Sasaran rancangan, diterjemahkan ke game ini:
    kecepatan, dan simulation LOD warga sudah (§5, §7); verdict
    HP-nya belum.
 4. Satu basis engine, kualitas beda per platform. **Sebagian**: satu
-   basis Android/Linux sudah; preset kualitas per perangkat **Belum** (§10).
+   basis Android/Linux sudah; preset kualitas Fase 2 **Sudah** (§10), gate HP belum.
 5. PCG tidak menyebabkan stutter saat menjelajah. **Sebagian**: PCG dunia
-   jalan sekali saat mulai/seed baru; bangun mesh chunk di-*time-slice*
-   4 ms/frame; worker thread **Belum** (§6).
+   jalan sekali saat mulai/seed baru; bangun mesh chunk oleh worker
+   thread Fase 3, main thread dispatch/upload budget 4 ms (§6);
+   verdict HP belum.
 6. Simulasi logis tetap jalan di area yang tidak dirender.
    **Sebagian**: jadwal warga dan jam dunia berbasis waktu absolut;
    simulasi statistik area jauh **Belum** (§7).
@@ -111,11 +112,10 @@ Prinsip Rust yang menggantikan pola C++ rancangan:
 
 - **Data-oriented tanpa framework**: komponen sebagai struct data polos di
   storage kolom bertipe (`ecs.rs`), grid dunia sebagai `Vec<u8>` datar.
-- **Ownership sebagai job system masa depan**: data yang dikirim ke
-  worker nanti harus `Send`; `PcgWorld` saat ini disimpan di
-  `thread_local!` + `Rc`/`RefCell` (`pcg.rs`) sehingga **belum** bisa
-  dibagikan antar-thread. Ini hutang yang dicatat terang-terangan di §6,
-  bukan disembunyikan.
+- **Ownership sebagai job system**: data yang dikirim ke worker
+  harus `Send`; `PcgWorld` data polos `Send + Sync` dibagikan
+  `Arc<PcgWorld>` (`world_arc()`, Fase 3), thread-local hanya
+  memegang Arc dunia aktif untuk query lama.
 - **Tanpa dependensi baru untuk pekerjaan kecil**: satu dependensi
   langsung (macroquad; 49 transitif) + patch miniquad lokal utuh. ECS,
   PCG, save, audio sintesis hand-rolled karena ukurannya kecil.
@@ -224,7 +224,7 @@ Pemetaan ke rancangan:
 |---|---|
 | Region 16 km / Sector 2 km / Chunk 256 m / Subchunk 32 m | Dunia 1 km = satu sector; chunk kita 32 m adalah subchunk rancangan. Hierarki di atasnya tidak ada karena tidak ada yang di-streaming pada skala itu. |
 | Loaded vs Active vs HLOD vs belum dimuat | Mesh ada/belum + terlihat ter-cull/tidak. HLOD **Ditunda**: fog + skirt sudah menutup jarak pandang maksimum; HLOD membuka lagi bila jarak pandang naik jauh. |
-| Pipeline IO → dekompresi → PCG worker → aktivasi main thread | Tidak ada IO/PCG per chunk; bangun mesh di main thread dengan time-slice 4 ms. Worker **Belum** (§6). |
+| Pipeline IO → dekompresi → PCG worker → aktivasi main thread | Tidak ada IO/PCG per chunk; worker bangun `MeshData`, main thread aktivasi/upload budget 4 ms (Fase 3, §6). |
 | Prioritas `P = w_d·D + w_v·V + w_m·M + w_g·G` | **Sudah** bentuk kecilnya: `chunk_priority_score(dx, dy, view, vel_mps, chunk_m)` murni di `optim.rs`, dites batas/seri; state chunk ditangani pemanggil (stale/fingerprint + pengecualian `near_missing`), bukan skor. |
 
 Cache 49 chunk span 224 m padahal fog normal lebih pendek: biaya
@@ -257,33 +257,53 @@ Tidak memakai bevy_ecs/hecs/legion: build vendored/offline dan jumlah
 entitas kecil membuat framework penuh tidak sebanding. Membuka lagi bila
 entitas dinamis naik orde (ribuan) atau query majemuk jadi pola dominan.
 
-### Job system — Belum, dengan prasyarat jujur
+### Job system — Sudah (chunk), gate HP belum
 
-Belum ada thread worker; semua main thread. Chunk time-slice 4 ms,
-tetapi generasi suara tertunda satu/frame tanpa budget ms dan bisa
-hitch. Cukup sampai pengukuran bilang tidak.
+Fase 3 (2026-12-14, atas perintah user sesudah Fase 2):
+worker thread bangun `MeshData` chunk, main thread
+dispatch + aktivasi/upload. Kanal `std::sync::mpsc`,
+tanpa dependensi baru.
 
-Prasyarat sebelum job system, urut:
+- `PcgWorld` data polos `Send + Sync` dibagikan
+  `Arc<PcgWorld>` (`world_arc()`); thread-local lama hanya
+  memegang Arc dunia aktif. Worker membaca grid yang sama
+  + snapshot edits/loot tile chunk itu + `Arc` shops per
+  seed. Worker tidak menyentuh save, state game, atau GPU:
+  tidak ada race save/transisi.
+- Worker dibatasi: core−1, maks 2 Android (thermal),
+  maks 4 Linux (pilihan agent). Antrean terbatas: main
+  hanya dispatch sampai in-flight 3×worker urut prioritas
+  `optim.rs`, sisanya diurutkan ulang tiap frame, jadi
+  berbalik arah/teleport tidak menumpuk job basi.
+- Hasil basi dibuang lewat generation (seed/transisi
+  menaikkan generation bersama `AtomicU64`, worker
+  melewati job antre lama tanpa membangunnya, cache+shops
+  dibersihkan; panic generation basi tidak mengisi
+  `failed` dunia baru) dan
+  fingerprint (galian/loot berubah selagi job jalan;
+  chunk bermesh lama tetap tergambar sampai hasil baru).
+- Worker panic tertangkap `catch_unwind`: chunk ditandai
+  gagal untuk fingerprint yang sama (tidak retry tiap
+  frame), pool tetap hidup, panic hook tidak menulis log
+  crash palsu untuk thread `chunk-job-*`; chunk gagal
+  tidak dibangun sinkron saat mendekat. Spawn gagal =
+  jatuh ke bangun sinkron lama persis (kematian worker
+  di luar `catch_unwind` praktis mustahil di safe Rust,
+  tidak diawasi watchdog).
+- Chunk radius 1 belum bermesh tetap dibangun sinkron
+  (anti lubang dekat fokus sesudah teleport/dash).
+  `build_ms` overlay kini biaya main thread
+  dispatch+upload+sinkron near, lawan budget chunk 4 ms;
+  baris chunk overlay juga menampilkan `w<worker>
+  q<inflight> u<pending-upload>`.
+- Ukur host (4 core, release, 49 chunk hub Sedang, 3 run):
+  sinkron 8,07–8,16 ms main thread; job 3 worker wall
+  3,33–3,98 ms dan main thread hanya dispatch/upload.
+  Host bukan HP: gate keluar tetap checklist HP
+  (hitch/pop-in, panas, FPS preset Rendah/Sedang/Tinggi).
 
-1. `PcgWorld` lepas dari `thread_local!`/`Rc`/`RefCell` menjadi data
-   `Send + Sync` yang dibagikan `Arc<PcgWorld>` atau snapshot grid yang
-   dibutuhkan `build_chunk`. Tanpa ini worker tidak bisa membaca dunia
-   dengan aman, dan Rust akan menolaknya di compile time — itu fitur.
-2. `build_chunk` sudah murni (grid + edits + shops + loot → `MeshData`);
-   yang belum murni adalah upload mesh ke GPU, yang tetap di main
-   thread. Bentuk target persis rancangan: worker menghasilkan
-   `MeshData`, main thread aktivasi.
-3. Snapshot `edits/shops/loot`, invalidasi seed/fingerprint, batas
-   antrean, pembatalan hasil basi, worker panic, lifecycle Android
-   dirancang dulu. Kanal `std::sync::mpsc` dulu; crate job hanya bila
-   terbukti perlu.
-4. Jumlah worker dibatasi core perangkat dan diukur di HP target;
-   Android thermal adalah batas nyata, bukan jumlah core di kertas.
-
-Gerbang masuk: hitch chunk terukur di HP. Prasyarat menampilkan
-`build_ms` terpenuhi Fase 2 (overlay perf baris chunk lawan budget
-4 ms). Tanpa bukti hitch itu, thread hanya menambah kompleksitas dan risiko
-race di save/transisi.
+Generasi suara tertunda satu/frame tanpa budget ms masih
+di luar job system ini.
 
 ## 7. Simulation LOD
 
@@ -457,7 +477,7 @@ ringan atau belum.
 | Physics engine umum | fisika tile/kapsul cukup dan adil | objek rigid body bebas masuk scope |
 | Save binary | teks kecil dan migrasi terbukti | ukuran/waktu muat save terukur bermasalah |
 | Networking | satu pemain | keputusan produk baru |
-| Job system, profiler eksternal, instancing/tessellation game utama | fondasi ada, bukti belum (sim LOD + prioritas streaming §5/§7, preset + budget subsystem Fase 2, gate HP belum) | gerbang fase 1–3 |
+| Profiler eksternal, instancing/tessellation game utama | job system chunk Fase 3 kode selesai (§6), gate HP belum | verdict HP Fase 1–3 |
 
 ## 12. Roadmap fase dan gerbang ukur
 
@@ -498,11 +518,13 @@ review akurasi dokumen terhadap kode.
 
 ### Fase 3 — job system chunk
 
-- Prasyarat §6: `PcgWorld` jadi `Arc` `Send + Sync`, worker bangun
-  `MeshData`, main thread upload, kanal std, worker dibatasi + diukur.
-- Gerbang masuk: hitch/pop-in terukur sesudah fase 1 (`build_ms`
-  sudah ditampilkan Fase 2). Keluar: build ms main turun, antrean/hasil
-  basi/panic aman, tanpa race save/transisi, checklist HP.
+- **Kode selesai, gate HP belum**: `Arc<PcgWorld>`, worker
+  terbatas (Android maks 2, Linux maks 4) bangun `MeshData`,
+  main upload budget 4 ms, generation+fingerprint anti-basi,
+  panic aman, fallback sinkron (§6). Preset Fase 2 utuh.
+- Ukur host 49 chunk: sinkron 8,1 ms main; job 3 worker
+  wall 3,3–4,0 ms. Keluar: checklist HP hitch/pop-in/
+  panas + baris `chunk.. w q u` overlay terbaca.
 
 ### Fase 4 — dunia lebih besar (hanya bila diputuskan)
 

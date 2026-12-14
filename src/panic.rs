@@ -53,8 +53,15 @@ pub(crate) fn panic_log_clear(path: &std::path::Path) {
 pub(crate) fn install_panic_hook() {
     let prev = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        if let Some(p) = panic_log_path() {
-            panic_log_write(&p, &format!("{}", info));
+        // panic worker chunk Fase 3 tertangkap catch_unwind
+        // dan game jalan terus: bukan crash, jangan tulis
+        // log/strip merah palsu di layar judul
+        let worker = std::thread::current().name()
+            .map_or(false, |n| n.starts_with("chunk-job-"));
+        if !worker {
+            if let Some(p) = panic_log_path() {
+                panic_log_write(&p, &format!("{}", info));
+            }
         }
         prev(info);
     }));
