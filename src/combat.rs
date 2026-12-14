@@ -10,6 +10,83 @@ pub(crate) const AGGRO_R: f32 = 440.0; // radius slime menyadari pemain
 pub(crate) const LEASH_R: f32 = 760.0; // lepas aggro (hysteresis, jauh di atas AGGRO_R)
 pub(crate) const WINDUP_R: f32 = 96.0; // 3 m: mulai ancang-ancang menerjang
 pub(crate) fn windup_time(kind: u8) -> f32 { monster_spec(kind).windup }
+// Otak per karakter monster (game-ai: perceive->decide->steer;
+// rpg: level zona menaikkan kecerdasan, bukan cuma HP/damage).
+// tier 0..3 dari level zona (elite +1): prediksi gerak pemain,
+// strafe/kite, mundur saat HP rendah, ingatan pencarian, dan
+// jeda reaksi membaik per tier; windup TIDAK dipendekkan supaya
+// telegraph + denting parry tetap adil di semua level.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct MonsterBrain {
+    pub(crate) predict: f32, // detik lead target terjangan
+    pub(crate) strafe: f32,  // kekuatan gerak menyamping saat kejar
+    pub(crate) kite: f32,    // jarak jaga (0 = melee nempel)
+    pub(crate) retreat_hp: f32, // fraksi HP mulai hit-and-run (0 = tidak)
+    pub(crate) search: f32,  // ingatan posisi terakhir terlihat
+    pub(crate) react: f32,   // jeda Alert->Chase
+    pub(crate) recover: f32, // pengali atk_cd sesudah serangan
+    pub(crate) pack: bool,   // koordinasi kawanan (flank lebar)
+}
+pub(crate) fn monster_brain(kind: u8, lvl: i32, elite: bool)
+    -> MonsterBrain {
+    let tier = (((lvl.max(1) - 1) / 5) + elite as i32).clamp(0, 3);
+    let (predict, strafe, kite, retreat_hp, pack) = match kind {
+        MON_BRUTE => (0.05, 0.05, 0.0, 0.0, false),
+        MON_BOAR => (0.30, 0.0, 0.0, 0.0, false),
+        MON_SNAKE => (0.35, 0.55, 215.0, 0.30, false),
+        MON_GOLEM => (0.0, 0.0, 0.0, 0.0, false),
+        MON_CRAB => (0.15, 1.0, 0.0, 0.20, false),
+        MON_LEECH => (0.10, 0.15, 0.0, 0.0, false),
+        MON_HYENA => (0.30, 0.70, 0.0, 0.35, true),
+        MON_WOLF => (0.45, 0.85, 0.0, 0.25, true),
+        MON_BAT => (0.20, 1.15, 0.0, 0.30, false),
+        MON_JELLY => (0.25, 0.35, 205.0, 0.25, false),
+        MON_BOSS => (0.10, 0.05, 0.0, 0.0, false),
+        MON_PONGGO => (0.50, 0.80, 0.0, 0.0, false),
+        _ => (0.0, 0.10, 0.0, 0.0, false), // slime
+    };
+    let smart = [0.35f32, 0.65, 1.0, 1.25][tier as usize];
+    MonsterBrain {
+        predict: predict * smart,
+        strafe: strafe * (0.6 + 0.2 * tier as f32),
+        kite,
+        // mundur hanya monster licik level menengah+: zona awal
+        // tetap lurus supaya pemain belajar ritme dasar dulu
+        retreat_hp: if tier >= 1 { retreat_hp } else { 0.0 },
+        search: 1.8 + 0.5 * tier as f32,
+        react: (0.48 - 0.08 * tier as f32
+            - if pack { 0.04 } else { 0.0 }).max(0.20),
+        recover: 1.0 - 0.07 * tier as f32,
+        pack,
+    }
+}
+// arah kejar otak monster (murni, dites): kite menjaga jarak,
+// HP rendah + licik = mundur menjauh sampai jarak aman lalu
+// kembali (hit-and-run), strafe menyamping berosilasi per
+// indeks supaya kawanan tidak bergerak serempak.
+// kembalikan (arah, menghindar?) -- menghindar = retreat/kite,
+// pemanggil melewatkan campuran flank kawanan saat itu.
+// Retreat hanya selama atk_cd berjalan (baru menyerang):
+// tanpa gerbang ini monster berosilasi di batas jarak dan
+// tidak pernah kembali menyerang pemain yang diam.
+pub(crate) fn monster_chase_dir(brain: MonsterBrain, pos: Vec2,
+        target: Vec2, dist: f32, hp_frac: f32, idx: usize,
+        phase: f32, atk_ready: bool) -> (Vec2, bool) {
+    let to = (target - pos).normalize_or_zero();
+    if to == Vec2::ZERO { return (to, false); }
+    let side = vec2(-to.y, to.x)
+        * if idx % 2 == 0 { 1.0 } else { -1.0 };
+    if brain.retreat_hp > 0.0 && hp_frac <= brain.retreat_hp
+        && dist < 280.0 && !atk_ready {
+        return ((-to + side * brain.strafe * 0.6)
+            .normalize_or_zero(), true);
+    }
+    if brain.kite > 0.0 && dist < brain.kite {
+        return ((-to + side * brain.strafe).normalize_or_zero(), true);
+    }
+    ((to + side * brain.strafe * (phase + idx as f32 * 1.7).sin() * 0.55)
+        .normalize_or_zero(), false)
+}
 // jarak mulai ancang: ranged meludah dari jauh, babi charge dari
 // jarak menengah, sisanya terjangan dekat
 pub(crate) fn windup_range(kind: u8) -> f32 {
@@ -18,12 +95,12 @@ pub(crate) fn windup_range(kind: u8) -> f32 {
     else if kind == MON_PONGGO { 200.0 } // menukik dari jauh
     else if kind == MON_BOSS { 130.0 } else { WINDUP_R }
 }
-pub(crate) fn slime_transition(state: SlimeState, state_t: f32, dist: f32, atk_ready: bool, windup_t: f32, windup_r: f32) -> SlimeState {
+pub(crate) fn slime_transition(state: SlimeState, state_t: f32, dist: f32, atk_ready: bool, windup_t: f32, windup_r: f32, react_t: f32) -> SlimeState {
     use SlimeState::*;
     match state {
         Wander if dist < AGGRO_R => Alert,
         Alert if dist > LEASH_R => Wander,
-        Alert if state_t >= 0.35 => Chase, // jeda reaksi: pemain sempat bersiap
+        Alert if state_t >= react_t => Chase, // jeda reaksi per otak/level
         Chase if dist > LEASH_R => Wander,
         Chase if dist < windup_r && atk_ready => Windup,
         Windup if state_t >= windup_t => Lunge,

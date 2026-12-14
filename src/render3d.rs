@@ -3963,6 +3963,19 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                        z + 1.15, TX_GRASS_DARK,
                        Color::new(1.05, 1.1, 0.9, 1.0));
             }
+            IP_PONGGO => {
+                // penanda desa Ponggo: dua lentera batu ungu
+                // mengapit peti hadiah (terbaca bahaya + reward)
+                for dx in [-1.6f32, 1.6] {
+                    b.cube(x + dx - 0.22, 0.0, z + 0.8,
+                           x + dx + 0.22, 0.75, z + 1.24,
+                           TX_STONE, shade(WHITE, 0.85));
+                    b.cube(x + dx - 0.3, 0.75, z + 0.72,
+                           x + dx + 0.3, 1.05, z + 1.32,
+                           TX_EMBER,
+                           Color::new(1.35, 0.55, 1.8, 1.0));
+                }
+            }
             _ => { // kolam: alang-alang tepi + batu duduk
                 for k in 0..6 {
                     let a = k as f32 * 1.05;
