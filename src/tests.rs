@@ -1135,6 +1135,15 @@ fn layout_tombol_remake_tidak_tumpang_tindih_dan_kidal_cermin() {
     assert_eq!(btn_r[7], 36.0);
     assert_eq!(btns[3], (66.0 * 2.0, 10.0 + 148.0 * 2.0)); // Karakter bawah HP
     assert_eq!(btn_r[3], 38.0);
+    // Tas kecil radius tetap 21 di baris pojok, kiri Peta,
+    // dekat Pengaturan; kidal cermin ke kanan Peta/Pengaturan
+    assert_eq!(btn_r[0], 21.0);
+    assert_eq!(btns[0].1, 10.0 + 33.0 * 2.0);
+    let top = top_corner_layout(900.0, 2.0, 10.0, false);
+    assert!(btns[0].0 + btn_r[0] * 2.0 <= top[0].0,
+            "Tas tidak menabrak Peta");
+    assert!(top[1].0 - (btns[0].0 + btn_r[0] * 2.0) < 200.0 * 2.0,
+            "Tas dekat Pengaturan");
     let (mbtns, _, mjoy, _) = button_layout(900.0, 2.0, 10.0, 1.0, true);
     for i in 0..11 { if i != 3 { assert_eq!(mbtns[i].0, 900.0 * 2.0 - btns[i].0); } assert_eq!(mbtns[i].1, btns[i].1); }
     assert_eq!(mjoy.x, 900.0 * 2.0 - joy.x);
@@ -1162,7 +1171,10 @@ fn layout_tombol_remake_tidak_tumpang_tindih_dan_kidal_cermin() {
                     assert!(b[i].0 - r[i] >= SAFE_MARGIN - 1.0
                             && b[i].0 + r[i] <= view_w - SAFE_MARGIN + 1.0,
                             "tombol {i} keluar layar {view_w} s={scale}");
-                    let top_min = if i == 3 { 102.0 } else { 140.0 };
+                    // Tas kecil di baris pojok (atas 12),
+                    // Karakter bawah HP, sisanya bawah info
+                    let top_min = match i { 0 => 12.0, 3 => 102.0,
+                                            _ => 140.0 };
                     assert!(b[i].1 - r[i] >= top_min
                             && b[i].1 + r[i] <= VIEW_H,
                             "tombol {i} menyentuh HUD/bawah {view_w}");
@@ -1191,6 +1203,83 @@ fn layout_tombol_remake_tidak_tumpang_tindih_dan_kidal_cermin() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn tangan_senjata_selaras_grip_dan_gerakan() {
+    // semua senjata/langkah/fase: tangan dalam jangkauan
+    // lengan dari bahu (0,34 samping, 1,30 tinggi) dan
+    // tidak melayang jauh dari badan
+    for weapon in 0..4 {
+        for combo in 0..9u8 {
+            for atk in [-1.0f32, 0.0, 0.5, 1.0] {
+                let (r, l) = hand_anchors(weapon, atk, -1.0,
+                    false, if weapon == 2 { 0.55 } else { 0.0 },
+                    1.0, 0.0, 2.0, true, false, combo);
+                for (h, sgn) in [(r, 1.0f32), (l, -1.0)] {
+                    let d = ((h.0 - sgn * 0.34).powi(2)
+                        + h.1.powi(2) + (h.2 - 1.30).powi(2)).sqrt();
+                    assert!(d < 0.90, // regangan puncak tusukan
+                        "senjata {weapon} langkah {combo} atk {atk} tangan {h:?} jauh {d}");
+                    assert!(h.2 > 0.55 && h.2 < 1.85);
+                }
+            }
+        }
+    }
+    // busur ditarik penuh: grip kiri jauh di depan, tangan
+    // kanan mundur ke dekat wajah (nock), sejajar tinggi
+    let (r, l) = hand_anchors(2, -1.0, -1.0, false, 0.55,
+                               0.0, 0.0, 0.0, false, false, 0);
+    assert!(l.1 > 0.55 && r.1 < l.1 - 0.35 && (r.2 - l.2).abs() < 0.01);
+    // tombak: tangan kiri selalu di depan kanan sepanjang
+    // poros (dua tangan memegang), termasuk putaran penuh
+    for atk in [0.0f32, 0.25, 0.5, 0.75, 1.0] {
+        let (r, l) = hand_anchors(1, atk, -1.0, false, 0.0,
+                                   0.0, 0.0, 0.0, false, false, 5);
+        let d = ((l.0 - r.0).powi(2) + (l.1 - r.1).powi(2)).sqrt();
+        assert!((d - 0.40).abs() < 0.01, "jarak tangan tombak {d}");
+    }
+    // pedang langkah pertama bergerak mengikuti busur:
+    // tangan awal dan akhir di sisi berlawanan
+    let (r0, _) = hand_anchors(0, 0.0, -1.0, false, 0.0,
+                                0.0, 0.0, 0.0, false, false, 0);
+    let (r1, _) = hand_anchors(0, 1.0, -1.0, false, 0.0,
+                                0.0, 0.0, 0.0, false, false, 0);
+    assert!(r0.0 < r1.0 && r0.1 > 0.2 && r1.1 > 0.2);
+    // busur lepas tali: follow-through kontinu dari tarikan
+    // penuh, tidak teleport ke idle dalam satu frame
+    let (rd, ld) = hand_anchors(2, -1.0, -1.0, false, 0.55,
+                                0.0, 0.0, 0.0, false, false, 0);
+    let (ra, la) = hand_anchors(2, 0.0, -1.0, false, 0.0,
+                                0.0, 0.0, 0.0, false, false, 0);
+    assert!((ra.1 - rd.1).abs() < 0.15 && (la.1 - ld.1).abs() < 0.01,
+            "follow-through busur kontinu");
+    // pasangan nyata caller saat menarik penuh: atk 0,7
+    // (slash pose) + bow_draw 0,55 = pose tarik, bukan
+    // follow-through
+    let (rp, lp) = hand_anchors(2, 0.7, -1.0, false, 0.55,
+                                0.0, 0.0, 0.0, false, false, 0);
+    assert!((lp.1 - 0.62).abs() < 0.001 && (rp.1 - 0.18).abs() < 0.001
+            && (lp.2 - rd.2).abs() < 0.001, "pose tarik penuh");
+    // jump masuk tinggi tangan tepat sekali (badan tidak
+    // menambah lagi): selisih = tinggi lompat persis
+    let (g0, _) = hand_anchors(0, -1.0, -1.0, false, 0.0,
+                               0.0, 0.0, 0.0, false, false, 0);
+    let (g1, _) = hand_anchors(0, -1.0, -1.0, false, 0.0,
+                               0.0, 0.89, 0.0, false, false, 0);
+    assert!((g1.2 - g0.2 - 0.89).abs() < 0.001);
+    // panel HP tidak menabrak Tas kecil di aspek tersempit
+    for mirror in [false, true] {
+        let (b, r, _, _) = button_layout(640.0, 1.0, 0.0, 1.18, mirror);
+        let (pw, ..) = hud_panel_layout(640.0, 1.0, 200.0, 80.0,
+                                        300.0, 90.0);
+        let panel = if mirror { (640.0 - SAFE_MARGIN - pw, 10.0, pw, 44.0) }
+                    else { (SAFE_MARGIN, 10.0, pw, 44.0) };
+        let tas = (b[0].0 - r[0], b[0].1 - r[0], r[0] * 2.0, r[0] * 2.0);
+        let hit = panel.0 < tas.0 + tas.2 && tas.0 < panel.0 + panel.2
+            && panel.1 < tas.1 + tas.3 && tas.1 < panel.1 + panel.3;
+        assert!(!hit, "panel vs Tas 640 {mirror}");
     }
 }
 

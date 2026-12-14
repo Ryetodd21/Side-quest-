@@ -139,7 +139,12 @@ Kredit tidak wajib, dicantumkan sukarela.
   4 senjata x 9 langkah sintesis orisinal -- pitch ladder
   naik per langkah (pedang 0,92-1,16, tombak 0,88-1,10,
   panah 0,94-1,14, mage 0,90-1,14) + denting metal mulai
-  langkah 3 + dentum mulai langkah 6 + finisher langkah 8.
+  langkah 3 + dentum mulai langkah 6 + finisher langkah 8
+  (panah dikecualikan sejak audit selarasan 2026-12-13:
+  denting/dentum di lepas panah terdengar aneh menurut
+  user -- varian panah kini snap tali + desis kipas saja,
+  tarik busur derit kayu tanpa dengung nada, volley tanpa
+  siulan, Rage panah tanpa denting).
   Sebelumnya langkah combo hanya beda volume satu suara.
   Pedang/tombak/panah: varian = suara primer combo (dasar
   non-combo tetap rekaman Kenney); mage: orb elemen primer
