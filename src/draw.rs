@@ -6,43 +6,70 @@ use crate::*;
 // saat immersive fullscreen; dunia/dekorasi tetap bleed penuh.
 pub(crate) const SAFE_MARGIN: f32 = 28.0;
 
-// bantuan keyboard F1 (dua kolom 10 baris): pemetaan mage
-// eksplisit R/U = skill elemen, T = ganti elemen, H = Heal
-// (bukan "Skill 1/2" generik yang terbaca T juga skill).
-pub(crate) const KEY_HELP_LEFT: [(&str, &str); 10] = [
-    ("WASD / Panah", "Gerak relatif kamera"),
-    ("Shift", "Sprint"),
-    ("F / J", "Serang (tahan: tarik panah)"),
-    ("R / U", "Skill (mage: skill elemen)"),
-    ("T", "Skill 2 (mage: ganti elemen)"),
-    ("Space", "Lompat (lewati pagar rendah)"),
-    ("L / I", "Parry/block / Dash"),
-    ("E / K", "Bantu (volley pendamping)"),
-    ("G", "Konteks: bicara/masuk/pancing/gali"),
-    ("C", "Ganti karakter"),
-];
-pub(crate) const KEY_HELP_RIGHT: [(&str, &str); 10] = [
-    ("B / Q / Tab", "Tas / equipment"),
-    ("M", "Peta (Tab pilih, Enter jalan)"),
-    ("P", "Pengaturan"),
-    ("V / O", "Suara / ganti pakaian"),
-    ("H", "Heal mage"),
-    ("1-4 / 1-8", "Pilihan sosial / baris Tas"),
-    ("Panah+Enter", "Navigasi panel"),
-    ("Y / N", "Ya / tidak (quest/toko/peta)"),
-    ("Home", "Reset kamera ke utara"),
-    ("F3 / F11", "FPS / layar penuh"),
-];
-// bilah petunjuk desktop per senjata: mage menyebut R/U
-// skill, T ganti elemen, H heal, DAN M peta seperti senjata
-// lain (dulu mage satu-satunya tanpa petunjuk peta).
-pub(crate) fn desktop_hint(weapon: usize) -> &'static str {
-    match weapon {
-        0 => "WASD gerak - F serang - R/U Tameng - T Anti-Sihir - L parry - I dash - B tas - M peta - seret: kamera - Home utara - F1",
-        1 => "WASD gerak - F serang - R/U Terjang - T Rage - L parry - I dash - B tas - M peta - seret: kamera - Home utara - F1",
-        2 => "WASD gerak - F tahan/lepas panah - R/U Api - T Rage - L parry - I dash - B tas - M peta - seret: kamera - Home utara - F1",
-        _ => "WASD gerak - F orb - R/U skill elemen - T ganti elemen - H heal - L parry - I dash - B tas - M peta - seret: kamera - Home utara - F1",
+// bantuan keyboard F1 (dua kolom 10 baris), SATU sumber
+// untuk panel + tes: label mengikuti binding nyata dan
+// cadangan yang masih aktif (key_label), bukan teks tetap.
+// Mage eksplisit: skill = skill elemen, skill2 = ganti
+// elemen, Heal terpisah.
+pub(crate) fn key_help(b: &Bindings)
+    -> (Vec<(String, &'static str)>, Vec<(String, &'static str)>) {
+    let k = |a: usize| key_label(b, a);
+    let ks = |a: usize| key_name_short(b.0[a]);
+    let left = vec![
+        (format!("{}/{}/{}/{} / Panah", ks(ACT_UP),
+                 ks(ACT_LEFT), ks(ACT_DOWN), ks(ACT_RIGHT)),
+         "Gerak relatif kamera"),
+        (k(ACT_SPRINT), "Sprint"),
+        (k(ACT_ATTACK), "Serang (tahan: tarik panah)"),
+        (k(ACT_SKILL), "Skill (mage: skill elemen)"),
+        (k(ACT_SKILL2), "Skill 2 (mage: ganti elemen)"),
+        (k(ACT_JUMP), "Lompat (lewati pagar rendah)"),
+        (format!("{} / {}", key_name(b.0[ACT_PARRY]),
+                 key_name(b.0[ACT_DASH])), "Parry/block / Dash"),
+        (k(ACT_HELP), "Bantu (volley pendamping)"),
+        (k(ACT_CONTEXT), "Konteks: bicara/masuk/pancing/gali"),
+        (k(ACT_CHAR), "Ganti karakter"),
+    ];
+    let right = vec![
+        (k(ACT_BAG), "Tas / equipment"),
+        (format!("{} (Tab/panah+Enter)", key_name(b.0[ACT_MAP])),
+         "Peta"),
+        (k(ACT_SETTINGS), "Pengaturan (rebind di Kontrol)"),
+        (format!("{} / {}", key_name(b.0[ACT_SOUND]),
+                 key_name(b.0[ACT_OUTFIT])),
+         "Suara / ganti pakaian"),
+        (k(ACT_HEAL), "Heal mage"),
+        ("1-4 / 1-8".into(), "Pilihan sosial / baris Tas"),
+        ("Panah+Enter".into(), "Navigasi panel"),
+        ("Y / N".into(), "Ya / tidak (quest/toko/peta)"),
+        (k(ACT_CAMRESET), "Reset kamera ke utara"),
+        ("F3 / F11".into(), "FPS / layar penuh"),
+    ];
+    (left, right)
+}
+// bilah petunjuk mengikuti binding nyata + cadangan aktif +
+// perangkat terakhir (input-systems: prompt ganti glyph
+// tanpa restart). Mage menyebut skill elemen/ganti elemen/
+// heal, DAN peta seperti senjata lain.
+pub(crate) fn desktop_hint_for(weapon: usize, b: &Bindings,
+                               pad: bool) -> String {
+    if pad {
+        return "Stik kiri gerak (mentok sprint) - X serang - RB skill - RT skill 2 - LB parry - B dash - A lompat - Y konteks - Back tas - Dpad kanan peta - Start pengaturan - stik kanan kamera".into();
     }
+    let k = |a: usize| key_name_short(b.0[a]);
+    let (skill, skill2) = match weapon {
+        0 => ("Tameng", "Anti-Sihir"), 1 => ("Terjang", "Rage"),
+        2 => ("Api", "Rage"), _ => ("skill elemen", "ganti elemen"),
+    };
+    let heal = if weapon == 3 {
+        format!(" - {} heal", k(ACT_HEAL)) } else { String::new() };
+    format!("{}/{}/{}/{} gerak - {}{} serang - {}{} {} - {} {}{} - {} parry - {} dash - {} tas - {} peta - seret: kamera - {} utara - F1",
+        k(ACT_UP), k(ACT_LEFT), k(ACT_DOWN), k(ACT_RIGHT),
+        k(ACT_ATTACK), alt_suffix(b, ACT_ATTACK),
+        k(ACT_SKILL), alt_suffix(b, ACT_SKILL), skill,
+        k(ACT_SKILL2), skill2,
+        heal, k(ACT_PARRY), k(ACT_DASH), k(ACT_BAG), k(ACT_MAP),
+        k(ACT_CAMRESET))
 }
 
 pub(crate) fn shadow(cx: f32, gy: f32, rx: f32, s: f32, a: f32) {
@@ -1086,7 +1113,7 @@ pub(crate) fn hud_chip_layout(view_w: f32, s: f32, mirror: bool,
 // Murni, dites layout.
 pub(crate) struct SettingsLayout {
     pub(crate) panel: (f32, f32, f32, f32),
-    pub(crate) rows: [(f32, f32, f32, f32); 8],
+    pub(crate) rows: [(f32, f32, f32, f32); 9],
     pub(crate) close: (f32, f32, f32, f32),
     // baris petunjuk orbit Android di bawah baris terakhir
     pub(crate) hint: (f32, f32, f32, f32),
@@ -1096,19 +1123,47 @@ pub(crate) fn settings_layout(view_w: f32, s: f32, oy: f32)
     let w = (560.0 * s).min(view_w * s - 24.0 * s);
     let x = (view_w * s - w) / 2.0;
     let y = oy + 8.0 * s;
-    // 8 baris ringkas (42 tinggi, langkah 44) + kepala 88
-    // + petunjuk orbit 18 di bawahnya: panel 464 muat
-    // VIEW_H 480 di semua aspek, target sentuh tetap 42
+    // 9 baris (Kontrol/Rebinding baru) 37 tinggi langkah 39
+    // + kepala 86 + petunjuk 18: panel 464 tetap muat
+    // VIEW_H 480 di semua aspek
     let h = 464.0 * s;
-    let mut rows = [(0.0, 0.0, 0.0, 0.0); 8];
-    for i in 0..8 {
-        rows[i] = (x + 16.0 * s, y + (88.0 + i as f32 * 44.0) * s,
-                   w - 32.0 * s, 42.0 * s);
+    let mut rows = [(0.0, 0.0, 0.0, 0.0); 9];
+    for i in 0..9 {
+        rows[i] = (x + 16.0 * s, y + (86.0 + i as f32 * 39.0) * s,
+                   w - 32.0 * s, 37.0 * s);
     }
     SettingsLayout { panel: (x, y, w, h), rows,
         close: (x + w - 52.0 * s, y, 52.0 * s, 52.0 * s),
-        hint: (x + 16.0 * s, y + 442.0 * s, w - 32.0 * s,
+        hint: (x + 16.0 * s, y + 440.0 * s, w - 32.0 * s,
                18.0 * s) }
+}
+
+// Subpanel Kontrol/Rebinding: 21 aksi dua kolom (11+10) +
+// baris pesan + baris reset; murni, dites layout. Pesan
+// punya ruang sendiri di antara baris aksi dan reset,
+// tidak menimpa keduanya.
+pub(crate) fn bind_layout(view_w: f32, s: f32, oy: f32)
+    -> ((f32, f32, f32, f32), [(f32, f32, f32, f32); 22],
+        (f32, f32, f32, f32), (f32, f32, f32, f32)) {
+    // margin aman 28 dua sisi (notch/gestur)
+    let w = (760.0 * s).min(view_w * s - 56.0 * s);
+    let x = (view_w * s - w) / 2.0;
+    let y = oy + 8.0 * s;
+    let h = 464.0 * s;
+    let cw = (w - 48.0 * s) / 2.0;
+    let mut rows = [(0.0, 0.0, 0.0, 0.0); 22];
+    for i in 0..21 {
+        let (col, row) = (i / 11, i % 11);
+        rows[i] = (x + 16.0 * s + col as f32 * (cw + 16.0 * s),
+                   y + (78.0 + row as f32 * 29.0) * s, cw, 27.0 * s);
+    }
+    // baris aksi terakhir berakhir y+395; pesan y+400..420;
+    // reset y+424..454, semua di dalam panel 464
+    let msg = (x + 16.0 * s, y + 400.0 * s, w - 32.0 * s,
+               20.0 * s);
+    rows[21] = (x + 16.0 * s, y + 424.0 * s, w - 32.0 * s, 30.0 * s);
+    ((x, y, w, h), rows,
+     (x + w - 52.0 * s, y, 52.0 * s, 52.0 * s), msg)
 }
 
 // Panel Tas/Equipment (modal pause lembut): 4 senjata +

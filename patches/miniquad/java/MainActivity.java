@@ -152,7 +152,10 @@ class QuadSurface
     @Override
     public boolean onKey(View v, int keyCode, KeyEvent event) {
         if (event.getAction() == KeyEvent.ACTION_DOWN && keyCode != 0) {
-            QuadNative.surfaceOnKeyDown(keyCode);
+            // repeat diteruskan: macroquad tidak menghitung
+            // repeat sebagai tekan baru (nav menu repeat sendiri)
+            QuadNative.surfaceOnKeyDown(keyCode,
+                event.getRepeatCount() > 0 ? 1 : 0);
         }
 
         if (event.getAction() == KeyEvent.ACTION_UP && keyCode != 0) {
@@ -279,11 +282,11 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        Log.w("SAPP", "onBackPressed");
-
-        // TODO: here is the place to handle request_quit/order_quit/cancel_quit
-
-        super.onBackPressed();
+        // Back = tombol game (batal capture / kembali panel),
+        // bukan keluar aplikasi: teruskan sebagai KEYCODE_BACK
+        // ke native, sama seperti jalur onKey.
+        QuadNative.surfaceOnKeyDown(KeyEvent.KEYCODE_BACK, 0);
+        QuadNative.surfaceOnKeyUp(KeyEvent.KEYCODE_BACK);
     }
 
     @Override

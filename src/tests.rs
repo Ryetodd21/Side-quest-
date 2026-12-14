@@ -3114,7 +3114,7 @@ fn shader_fog_color0_dinormalisasi_dan_hud_tidak_tumpang_tindih() {
                     && set.panel.0 + set.panel.2 <= view_w
                     && set.panel.1 + set.panel.3 <= VIEW_H,
                     "panel Pengaturan muat {view_w}");
-            for i in 0..8 {
+            for i in 0..9 {
                 let r = set.rows[i];
                 assert!(r.0 >= set.panel.0
                         && r.0 + r.2 <= set.panel.0 + set.panel.2
@@ -4426,7 +4426,7 @@ fn save_progres_roundtrip_korup_dan_versi_baru() {
         ponggo_kills: 1, clock: 615.0, mirror: true,
         btn_scale: 1.18, cam_sens: 1.4, cam_invert: true,
         vol: [0.8, 0.6, 1.0, 0.4],
-        muted: true, perf_on: true,
+        muted: true, perf_on: true, keys: Bindings::default(),
         quest: Some(SideQuest { kind: QUEST_SLAY, stage: QUEST_ACTIVE,
             giver: (10, 20), target: (10, 20), need: 3, progress: 1,
             reward_koin: 20, reward_bahan: 2 }),
@@ -6379,20 +6379,26 @@ fn mage_review_round9_lod_counter_aoe_tombol_upgrade_suara_bantuan() {
 
     // 7) bantuan keyboard eksplisit R/U skill, T ganti
     // elemen, H Heal; hint desktop semua senjata ada M peta
-    assert!(KEY_HELP_LEFT.contains(
-        &("R / U", "Skill (mage: skill elemen)")));
-    assert!(KEY_HELP_LEFT.contains(
-        &("T", "Skill 2 (mage: ganti elemen)")));
-    assert!(KEY_HELP_RIGHT.contains(&("H", "Heal mage")));
-    assert!(KEY_HELP_RIGHT.iter()
-                .any(|(k, v)| *k == "M" && v.contains("Peta")));
+    let (help_l, help_r) = key_help(&Bindings::default());
+    assert!(help_l.iter().any(|(k, v)| k == "R / U"
+        && *v == "Skill (mage: skill elemen)"));
+    assert!(help_l.iter().any(|(k, v)| k == "T"
+        && *v == "Skill 2 (mage: ganti elemen)"));
+    assert!(help_r.iter().any(|(k, v)| k == "H"
+        && *v == "Heal mage"));
+    assert!(help_r.iter()
+                .any(|(k, v)| k.starts_with('M')
+                     && v.contains("Peta")));
     for weapon in 0..4 {
-        assert!(desktop_hint(weapon).contains("M peta"),
+        let hint = desktop_hint_for(weapon,
+                                    &Bindings::default(), false);
+        assert!(hint.contains("M peta"),
                 "hint senjata {weapon} tanpa M peta");
-        assert!(desktop_hint(weapon).contains("R/U"),
+        assert!(hint.contains("R/U"),
                 "hint senjata {weapon} tanpa R/U");
     }
-    let mage_hint = desktop_hint(3);
+    let mage_hint = desktop_hint_for(3, &Bindings::default(),
+                                     false);
     assert!(mage_hint.contains("R/U skill elemen"));
     assert!(mage_hint.contains("T ganti elemen"));
     assert!(mage_hint.contains("H heal"));
@@ -7511,12 +7517,12 @@ fn audio_round3_bus_deferred_autosave_katak() {
                (SND_ANIMAL..SND_ECHO).collect::<Vec<_>>()[..],
                "ekor terpisah tanpa echo/hujan");
     // 3) panel volume/mute autosave saat berubah
-    let panel = main_src.split("if self.settings.sound_open")
+    let panel = main_src.split("if self.settings.sound_open && self.progress.state")
         .nth(1).unwrap()
-        .split("if self.settings.help_open").next().unwrap();
-    assert!(panel.contains("if changed {")
-            && panel.contains("self.autosave();"),
-            "panel suara autosave saat berubah");
+        .split("if self.settings.help_open && self.progress.state").next().unwrap();
+    assert!(panel.contains("sound_dirty = true")
+            && panel.contains("if self.settings.sound_dirty"),
+            "panel suara autosave sekali saat tutup");
     // 4) katak: batas petang persis (17.00 bunyi, sebelum
     // diam, 19.00 malam tetap bunyi)
     assert!(!animal_audible(5, phase_of(17.0 * 30.0 - 1.0)));
@@ -7574,9 +7580,9 @@ fn audio_round4_play_sound_allowlist_clamp_probe_docs() {
     assert_eq!(vol_step(0.5, 0.1), 0.6);
     assert_eq!(vol_step(0.5, -0.1), 0.4);
     assert_eq!(vol_step(f32::NAN, 0.1), 0.1);
-    let panel = main_src.split("if self.settings.sound_open")
+    let panel = main_src.split("if self.settings.sound_open && self.progress.state")
         .nth(1).unwrap()
-        .split("if self.settings.help_open").next().unwrap();
+        .split("if self.settings.help_open && self.progress.state").next().unwrap();
     assert!(panel.contains("if v != self.settings.vol[sel]")
             && panel.contains("if v != self.settings.vol[i]"),
             "clamp tak berubah tidak boleh changed");
@@ -9663,7 +9669,7 @@ fn kamera_orbit_review_r8_puncak_bangunan_selatan_hint_mouse() {
     // teks + gerbang !DESKTOP ada di sumber draw_settings
     for view_w in [640.0f32, 853.0, 1067.0] {
         let set = settings_layout(view_w, 1.0, 0.0);
-        assert!(set.hint.1 >= set.rows[7].1 + set.rows[7].3
+        assert!(set.hint.1 >= set.rows[8].1 + set.rows[8].3
                 && set.hint.1 + set.hint.3
                     <= set.panel.1 + set.panel.3
                 && set.hint.0 >= set.panel.0
@@ -9947,4 +9953,361 @@ fn ai_monster_karakter_level_dan_ponggo_dua_desa() {
         poi_loot(1, 0, 0, IP_PONGGO)), None);
     assert_eq!(poi_claim(KOIN_MAKS - 60, false,
         poi_loot(1, 0, 0, IP_PONGGO)), Some((60, 5)));
+}
+
+#[test]
+fn rebinding_gamepad_batas_konflik_deadzone_save() {
+    // bawaan unik + semua bindable; reserved ditolak
+    let mut b = Bindings::default();
+    for i in 0..ACT_N {
+        assert!(key_bindable(b.0[i]));
+        assert_eq!(b.0.iter().filter(|k| **k == b.0[i]).count(), 1);
+    }
+    for k in [KeyCode::Escape, KeyCode::Enter, KeyCode::F1,
+              KeyCode::F3, KeyCode::F11, KeyCode::Up,
+              KeyCode::Key1, KeyCode::LeftAlt] {
+        assert!(!key_bindable(k), "{k:?} reserved");
+        assert_eq!(b.rebind(ACT_ATTACK, k), None);
+        assert_eq!(b.0[ACT_ATTACK], KeyCode::F);
+    }
+    // bentrok = tukar persis; tombol sama = diam
+    assert_eq!(b.rebind(ACT_ATTACK, KeyCode::R), Some(ACT_SKILL));
+    assert_eq!(b.0[ACT_ATTACK], KeyCode::R);
+    assert_eq!(b.0[ACT_SKILL], KeyCode::F);
+    assert_eq!(b.rebind(ACT_ATTACK, KeyCode::R), None);
+    // cadangan J mati saat J jadi binding utama aksi lain
+    assert_eq!(b.alt_active(ACT_ATTACK), Some(KeyCode::J));
+    b.rebind(ACT_DASH, KeyCode::J);
+    assert_eq!(b.alt_active(ACT_ATTACK), None);
+    // serialize/parse pulang persis, termasuk modifier/tanda
+    b.rebind(ACT_SPRINT, KeyCode::RightControl);
+    b.rebind(ACT_JUMP, KeyCode::Semicolon);
+    assert_eq!(Bindings::parse(&b.serialize()), b);
+    // token rusak/reserved/duplikat edit-tangan: unik, per
+    // aksi jatuh ke bawaan, tidak panik
+    let bad = Bindings::parse("Esc,??,F,F,Enter");
+    for i in 0..ACT_N {
+        assert_eq!(bad.0.iter().filter(|k| **k == bad.0[i]).count(), 1,
+                   "unik {i}");
+    }
+    assert_eq!(Bindings::parse(""), Bindings::default());
+    // save lama tanpa keys= = bawaan; save baru pulang persis
+    let mut d = SaveData::default();
+    d.keys = b;
+    assert_eq!(save_parse(&save_serialize(&d)).unwrap().keys, b);
+    let old = save_serialize(&d).lines()
+        .filter(|l| !l.starts_with("keys="))
+        .collect::<Vec<_>>().join("\n");
+    assert_eq!(save_parse(&old).unwrap().keys, Bindings::default());
+    // deadzone radial: di dalam/tepi nol, tepat di atas kecil,
+    // penuh 1, diagonal dicap 1, nilai rusak nol
+    assert_eq!(deadzone(vec2(0.1, 0.0), 0.18), vec2(0.0, 0.0));
+    assert_eq!(deadzone(vec2(0.18, 0.0), 0.18), vec2(0.0, 0.0));
+    let just = deadzone(vec2(0.19, 0.0), 0.18);
+    assert!(just.x > 0.0 && just.x < 0.02, "{just:?}");
+    assert!((deadzone(vec2(1.0, 0.0), 0.18).x - 1.0).abs() < 1e-6);
+    assert!(deadzone(vec2(1.0, 1.0), 0.18).length() <= 1.0001);
+    assert_eq!(deadzone(vec2(f32::NAN, 0.0), 0.18), vec2(0.0, 0.0));
+    assert_eq!(deadzone(vec2(1.0, 0.0), 1.0), vec2(0.0, 0.0));
+    // event joydev: tombol, sumbu penuh/-penuh, trigger
+    // virtual di batas 0,5, nomor liar diabaikan
+    let mut pad = PadState { connected: true, ..Default::default() };
+    let ev = |v: i16, t: u8, n: u8| {
+        let mut e = [0u8; 8];
+        e[4..6].copy_from_slice(&v.to_le_bytes());
+        e[6] = t; e[7] = n; e
+    };
+    assert!(pad.apply_event(ev(1, 1, 2))); // X
+    assert!(pad.down(2));
+    assert!(pad.apply_event(ev(0, 1, 2)));
+    assert!(!pad.down(2));
+    assert!(pad.apply_event(ev(32767, 2, 0)));
+    assert_eq!(pad.axes[0], 1.0);
+    assert!(pad.apply_event(ev(-32768, 2, 0)));
+    assert_eq!(pad.axes[0], -1.0);
+    pad.apply_event(ev(18021, 2, 5)); // RT ~0,55 persis bawah
+    assert!(!pad.down(17), "di bawah ambang tekan trigger");
+    pad.apply_event(ev(18022, 2, 5)); // RT >0,55
+    assert!(pad.down(17), "di atas ambang tekan trigger");
+    pad.apply_event(ev(16384, 2, 5)); // ~0,50 hysteresis tahan
+    assert!(pad.down(17), "hysteresis trigger tidak flicker");
+    pad.apply_event(ev(13106, 2, 5)); // ~0,40 persis bawah
+    assert!(!pad.down(17), "di bawah ambang lepas trigger");
+    assert!(!pad.apply_event(ev(1, 1, 99)));
+    assert!(!pad.apply_event(ev(1, 9, 0)));
+    // pemetaan tombol aksi inti lengkap + unik
+    let core = [ACT_ATTACK, ACT_SKILL, ACT_SKILL2, ACT_DASH,
+                ACT_JUMP, ACT_PARRY, ACT_CONTEXT, ACT_BAG,
+                ACT_MAP, ACT_SETTINGS, ACT_CHAR];
+    let btns: Vec<u8> = core.iter()
+        .map(|a| pad_button(*a).expect("tombol pad")).collect();
+    for btn in &btns {
+        assert_eq!(btns.iter().filter(|x| *x == btn).count(), 1);
+    }
+    // bit virtual dpad/sprint di batasnya
+    let mut p2 = PadState { connected: true, ..Default::default() };
+    p2.axes[7] = -0.5;
+    assert_eq!(pad_virtual_bits(&p2) & (1 << 11), 0);
+    p2.axes[7] = -0.51;
+    assert_ne!(pad_virtual_bits(&p2) & (1 << 11), 0);
+    // sprint stik bukan tombol virtual: rim bertahap
+    assert_eq!(pad_button(ACT_SPRINT), None);
+    p2.axes[0] = 1.0; p2.axes[7] = 0.0;
+    assert_eq!(pad_virtual_bits(&p2) & (1 << 15), 0);
+    // hint dinamis: binding baru + gamepad terbaca
+    let mut b2 = Bindings::default();
+    b2.rebind(ACT_ATTACK, KeyCode::Z);
+    assert!(desktop_hint_for(0, &b2, false).contains("Z/J serang"));
+    assert!(desktop_hint_for(0, &b2, true).contains("X serang"));
+    // layout subpanel muat semua aspek
+    for view_w in [640.0f32, 853.0, 1067.0] {
+        let (panel, rows, _, _msg) = bind_layout(view_w, 1.0, 0.0);
+        assert!(panel.0 >= 0.0 && panel.0 + panel.2 <= view_w
+                && panel.1 + panel.3 <= VIEW_H);
+        for r in rows {
+            assert!(r.0 >= panel.0
+                    && r.0 + r.2 <= panel.0 + panel.2
+                    && r.1 + r.3 <= panel.1 + panel.3,
+                    "baris bind muat {view_w}");
+        }
+        let set = settings_layout(view_w, 1.0, 0.0);
+        assert!(set.hint.1 >= set.rows[8].1 + set.rows[8].3);
+    }
+}
+
+#[test]
+fn review18_input_nav_baseline_reserved_guide() {
+    // baseline ditahan tidak menembak repeat; lepas+tekan bisa
+    let mut nav = NavRepeat::default();
+    nav.reset([false, true, false, false]);
+    for _ in 0..10 {
+        assert_eq!(nav.step([false, true, false, false], 0.05),
+                   [false; 4]);
+    }
+    nav.step([false; 4], 0.016);
+    assert!(nav.step([false, true, false, false], 0.016)[1]);
+    // reserved bernama, bukan "?"
+    for k in [KeyCode::F1, KeyCode::Key1, KeyCode::LeftAlt,
+              KeyCode::Menu, KeyCode::CapsLock, KeyCode::Kp0] {
+        assert_ne!(key_name(k), "?", "{k:?}");
+        assert!(CAPTURE_KEYS.contains(&k), "{k:?} capture");
+    }
+    assert_eq!(key_name(KeyCode::F13), "F13");
+    // Guide + tombol fisik 11..15 diabaikan
+    let ev = |v: i16, t: u8, n: u8| {
+        let mut e = [0u8; 8];
+        e[4..6].copy_from_slice(&v.to_le_bytes());
+        e[6] = t; e[7] = n; e
+    };
+    let mut pad = PadState { connected: true, ..Default::default() };
+    assert!(!pad.apply_event(ev(1, 1, 8)));
+    assert!(!pad.apply_event(ev(1, 1, 11)));
+    assert_eq!(pad.buttons, 0);
+    // panel bind margin aman 28 di 640
+    let (panel, ..) = bind_layout(640.0, 1.0, 0.0);
+    assert!(panel.0 >= 28.0 && panel.0 + panel.2 <= 612.0);
+}
+
+#[test]
+fn review17_input_batas_semua_temuan() {
+    // 1) Comma (dan semua tanda baca) pulang persis lewat
+    // serialize/parse + save utuh; token simpan bukan ","
+    for k in [KeyCode::Comma, KeyCode::Period, KeyCode::Slash,
+              KeyCode::Semicolon, KeyCode::Apostrophe,
+              KeyCode::Minus, KeyCode::Equal,
+              KeyCode::LeftBracket, KeyCode::Backslash,
+              KeyCode::RightBracket, KeyCode::GraveAccent] {
+        let mut b = Bindings::default();
+        b.rebind(ACT_ATTACK, k);
+        assert_eq!(Bindings::parse(&b.serialize()), b, "{k:?}");
+        assert!(!b.serialize().contains(",,"));
+    }
+    let mut bc = Bindings::default();
+    bc.rebind(ACT_ATTACK, KeyCode::Comma);
+    assert!(bc.serialize().contains("Comma"));
+    let mut d = SaveData::default();
+    d.keys = bc;
+    assert_eq!(save_parse(&save_serialize(&d)).unwrap().keys, bc);
+    // 15) parse: token sah unik pertama menang; duplikat/
+    // rusak jatuh ke bawaan/sisa bawaan, selalu unik
+    let dup = Bindings::parse("F,F");
+    assert_eq!(dup.0[ACT_UP], KeyCode::F);
+    assert_eq!(dup.0[ACT_DOWN], KeyCode::S);
+    assert_eq!(dup.0[ACT_ATTACK], KeyCode::W);
+    let bad = Bindings::parse("Esc,??");
+    assert_eq!(bad.0[ACT_UP], KeyCode::W);
+    assert_eq!(bad.0[ACT_DOWN], KeyCode::S);
+    // 2) sentinel Android: bit berbeda, tidak bindable,
+    // B = bit 1 (kembali), label dpad/sprint tidak dijanjikan
+    let bits = [0u8, 1, 2, 3, 4, 5, 6, 7, 9, 10, 16, 17];
+    for bit in bits {
+        let k = android_pad_key(bit).unwrap();
+        assert_eq!(android_pad_button(k), Some(bit));
+        assert!(!key_bindable(k), "{k:?}");
+        assert!(pad_label_available(bit, true));
+    }
+    assert_eq!(android_pad_button(KeyCode::F14), Some(1));
+    for bit in [11u8, 12, 13, 14, 15] {
+        assert!(!pad_label_available(bit, true), "bit {bit}");
+        assert!(pad_label_available(bit, false));
+    }
+    assert_eq!(capture_pick(&[KeyCode::F13]), Some(KeyCode::F13)); // reserved bernama
+    // 14) capture: modifier kalah dari non-modifier frame
+    // sama, modifier sendiri tetap bisa, Esc/Back menang
+    assert_eq!(capture_pick(&[KeyCode::LeftShift, KeyCode::F]),
+               Some(KeyCode::F));
+    assert_eq!(capture_pick(&[KeyCode::LeftShift]),
+               Some(KeyCode::LeftShift));
+    assert_eq!(capture_pick(&[KeyCode::F, KeyCode::Escape]),
+               Some(KeyCode::Escape));
+    assert_eq!(capture_pick(&[KeyCode::F, KeyCode::Back]),
+               Some(KeyCode::Back));
+    assert_eq!(capture_pick(&[]), None);
+    // 9) hint/label alt mengikuti alt_active: J/U mati saat
+    // jadi binding utama aksi lain
+    let mut b = Bindings::default();
+    assert_eq!(key_label(&b, ACT_ATTACK), "F / J");
+    assert_eq!(key_label(&b, ACT_BAG), "B / Q / Tab");
+    b.rebind(ACT_DASH, KeyCode::J);
+    b.rebind(ACT_HEAL, KeyCode::U);
+    assert_eq!(key_label(&b, ACT_ATTACK), "F");
+    assert!(!desktop_hint_for(0, &b, false).contains("/U"));
+    assert!(!desktop_hint_for(0, &b, false).contains("/J"));
+    let (hl, _) = key_help(&b);
+    assert!(hl.iter().any(|(k, _)| k == "F"));
+    // 5+6+10) joydev: init = baseline tanpa tepi/aktivitas;
+    // tekan+lepas cepat terakumulasi; drift di bawah/sama
+    // deadzone tidak aktif, di atasnya aktif
+    let ev = |v: i16, t: u8, n: u8| {
+        let mut e = [0u8; 8];
+        e[4..6].copy_from_slice(&v.to_le_bytes());
+        e[6] = t; e[7] = n; e
+    };
+    let mut pad = PadState { connected: true,
+                             ..Default::default() };
+    let (mut pressed, mut active) = (0u32, false);
+    apply_pad_event(&mut pad, ev(1, 0x81, 0), &mut pressed,
+                    &mut active); // init A ditahan saat colok
+    assert_eq!((pressed, active), (0, false));
+    assert!(pad.down(0));
+    apply_pad_event(&mut pad, ev(0, 1, 0), &mut pressed,
+                    &mut active);
+    apply_pad_event(&mut pad, ev(1, 1, 2), &mut pressed,
+                    &mut active); // X tekan
+    apply_pad_event(&mut pad, ev(0, 1, 2), &mut pressed,
+                    &mut active); // X lepas, poll sama
+    assert_eq!(pressed, 1 << 2);
+    assert!(active && !pad.down(2));
+    let (mut p2, mut a2) = (0u32, false);
+    apply_pad_event(&mut pad, ev(3000, 2, 0), &mut p2, &mut a2);
+    assert!(!a2, "drift 0,09 di bawah deadzone");
+    apply_pad_event(&mut pad, ev(5898, 2, 0), &mut p2, &mut a2);
+    assert!(!a2, "tepat di bawah deadzone 0,18");
+    apply_pad_event(&mut pad, ev(7000, 2, 0), &mut p2, &mut a2);
+    assert!(a2, "di atas deadzone aktif");
+    // dpad cepat: virtual bit ikut terakumulasi
+    let (mut p3, mut a3) = (0u32, false);
+    apply_pad_event(&mut pad, ev(32767, 2, 6), &mut p3, &mut a3);
+    apply_pad_event(&mut pad, ev(0, 2, 6), &mut p3, &mut a3);
+    assert_eq!(p3 & (1 << 12), 1 << 12);
+    // 7) drain terbatas + sisa parsial tidak geser alignment
+    let mut pending: Vec<u8> = Vec::new();
+    for i in 0..3 { pending.extend_from_slice(&ev(1, 1, i)); }
+    pending.extend_from_slice(&[9, 9, 9]);
+    let got = drain_pad_events(&mut pending, 2);
+    assert_eq!(got.len(), 2);
+    assert_eq!(pending.len(), 8 + 3);
+    let got = drain_pad_events(&mut pending, 64);
+    assert_eq!(got.len(), 1);
+    assert_eq!(pending, vec![9, 9, 9]);
+    pending.extend_from_slice(&[0, 0, 0, 0, 0]);
+    assert_eq!(drain_pad_events(&mut pending, 64).len(), 1);
+    assert!(pending.is_empty());
+    // 8) gabung device: tombol OR, trigger max, stik abs
+    // terbesar, akselerometer ditolak
+    let mut s1 = PadState { connected: true,
+                            ..Default::default() };
+    s1.buttons = 1; s1.axes[0] = -0.9; s1.axes[5] = -1.0;
+    let mut s2 = PadState { connected: true,
+                            ..Default::default() };
+    s2.buttons = 1 << 2; s2.axes[0] = 0.3; s2.axes[5] = 0.8;
+    let m = merge_pad_states(&[s1, s2]);
+    assert!(m.connected && m.down(0) && m.down(2));
+    assert_eq!(m.axes[0], -0.9);
+    assert_eq!(m.axes[5], 0.8);
+    assert!(!merge_pad_states(&[]).connected);
+    assert!(!pad_name_ok("Bosch Accelerometer"));
+    assert!(pad_name_ok("Xbox 360 Controller"));
+    // 11) repeat nav: tepi, diam selama jeda, lalu berkala;
+    // lepas = berhenti; hysteresis stik 0,55 masuk/0,40 lepas
+    let mut nr = NavRepeat::default();
+    assert_eq!(nr.step([true, false, false, false], 0.016),
+               [true, false, false, false]);
+    for _ in 0..20 {
+        assert_eq!(nr.step([true, false, false, false], 0.016),
+                   [false; 4], "jeda repeat");
+    }
+    let mut repeats = 0;
+    for _ in 0..30 {
+        if nr.step([true, false, false, false], 0.016)[0] {
+            repeats += 1;
+        }
+    }
+    assert!(repeats >= 3, "repeat berkala {repeats}");
+    assert_eq!(nr.step([false; 4], 0.016), [false; 4]);
+    assert_eq!(nr.step([true, false, false, false], 0.016)[0],
+               true);
+    nr.reset([true, false, false, false]);
+    assert_eq!(nr.step([true, false, false, false], 0.016),
+               [false; 4], "baseline tanpa tepi palsu");
+    let mut np = PadState { connected: true,
+                            ..Default::default() };
+    np.axes[1] = -0.55;
+    assert!(!np.nav_hyst([false; 4])[0], "tepat 0,55 belum");
+    np.axes[1] = -0.56;
+    assert!(np.nav_hyst([false; 4])[0]);
+    np.axes[1] = -0.45;
+    assert!(np.nav_hyst([true, false, false, false])[0],
+            "hysteresis tahan di 0,45");
+    assert!(!np.nav_hyst([false; 4])[0]);
+    np.axes[1] = -0.39;
+    assert!(!np.nav_hyst([true, false, false, false])[0]);
+    // 12) layout bind: ruang pesan tidak menimpa baris/reset
+    for view_w in [640.0f32, 853.0, 1067.0] {
+        let (panel, rows, _close, msg) =
+            bind_layout(view_w, 1.0, 0.0);
+        assert!(msg.1 >= rows[10].1 + rows[10].3,
+                "pesan sesudah baris {view_w}");
+        assert!(msg.1 + msg.3 <= rows[21].1,
+                "pesan sebelum reset {view_w}");
+        assert!(msg.0 >= panel.0
+                && msg.0 + msg.2 <= panel.0 + panel.2
+                && msg.1 + msg.3 <= panel.1 + panel.3);
+    }
+    // 3+4+13+16+17) jalur main/patch: guard panel sentral,
+    // capture ketuk batal, Back, retry reset, tanpa clone
+    // HashSet per frame, repeat Android diteruskan
+    let main_src = include_str!("main.rs");
+    assert!(main_src.matches("panel_guard = true").count() >= 11,
+            "semua pembuka panel memasang guard");
+    assert!(main_src.contains("if self.settings.panel_guard"));
+    assert!(main_src.contains("self.menu_back() || !fr.taps.is_empty()"),
+            "capture batal via Back/B/ketuk");
+    assert!(main_src.contains("KeyCode::Back"));
+    assert!(!main_src.contains("get_keys_pressed()"),
+            "tanpa clone HashSet");
+    assert!(main_src.contains("get_last_key_pressed()"));
+    let input_src = include_str!("input.rs");
+    assert!(input_src.contains("if young { 2.0 } else { 0.0 }"),
+            "retry reset saat putus");
+    assert!(input_src.contains("permission_denied"));
+    let java = include_str!(
+        "../patches/miniquad/java/MainActivity.java");
+    assert!(java.contains("event.getRepeatCount() > 0"));
+    assert!(java.contains("onBackPressed"));
+    let keycodes = include_str!(
+        "../patches/miniquad/src/native/android/keycodes.rs");
+    assert!(keycodes.contains("0x60 => KeyCode::F13"));
+    assert!(keycodes.contains("0x61 => KeyCode::F14"));
+    assert!(!keycodes.contains("BUTTON_A = Lompat"));
 }

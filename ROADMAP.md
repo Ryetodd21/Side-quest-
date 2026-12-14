@@ -2151,3 +2151,21 @@ Proyek: `~/workspace/your_files/pixel/` — APK hasil build: `~/workspace/your_f
   (gen_ai_npc.js). 122 tes release lulus, 2 ignored,
   0 warning bin. Belum build APK/Linux, menunggu review
   + cek HP (berteduh badai, strafe bandit, token kawanan).
+- Rebinding + gamepad (2026-12-14): aksi bernama 21
+  (input.rs), Pengaturan>Kontrol/Rebinding dua kolom,
+  bentrok tukar otomatis, reserved Esc/Enter/F1-F24/
+  panah/angka/Alt/Super ditolak bernama, modifier
+  berurutan, reset konfirmasi dua langkah, tersimpan
+  save `keys=` (lama=bawaan), cadangan J/U/K/Q/Tab/panah
+  hidup selama bebas, hint/F1 dinamis nama pendek.
+  Gamepad Linux joydev js0-js3 digabung (std saja):
+  deadzone radial 0,18, stik kiri gerak (mentok sprint
+  bertahap rim), stik kanan orbit, X/RB/RT/LB/B/A/Y/LT/
+  Back/Start/R3/L3 + Dpad Heal/Peta/Suara/pakaian,
+  trigger hysteresis 0,55/0,40, menu dpad/stik repeat
+  baseline anti-tepi-palsu, izin /dev/input/js* disebut
+  di panel. Android tombol pad via sentinel F13-F24
+  patch miniquad (B dash/kembali, Dpad gerak/navigasi;
+  stik analog + C/Z/Mode belum). Preview Codixel
+  art-preview/rebinding-gamepad.png
+  (gen_rebinding_gamepad.js).

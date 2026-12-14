@@ -48,6 +48,7 @@ pub(crate) struct SaveData {
     pub(crate) vol: [f32; 4],
     pub(crate) muted: bool,
     pub(crate) perf_on: bool,
+    pub(crate) keys: Bindings, // rebind (save lama: bawaan)
     pub(crate) quest: Option<SideQuest>,
     pub(crate) quest_cds: Vec<((i32, i32), f32)>,
     pub(crate) social: Vec<(i32, i32)>, // greet/help day per warga
@@ -69,7 +70,8 @@ impl Default for SaveData {
             ponggo_kills: 0, clock: CLOCK_START, mirror: false,
             btn_scale: 1.0, cam_sens: 1.0, cam_invert: false,
             vol: [1.0; 4], muted: false,
-            perf_on: false, quest: None, quest_cds: Vec::new(),
+            perf_on: false, keys: Bindings::default(),
+            quest: None, quest_cds: Vec::new(),
             social: Vec::new(), loot: Vec::new(),
         }
     }
@@ -106,7 +108,7 @@ pub(crate) fn save_serialize(d: &SaveData) -> String {
          boat={:.1},{:.1},{}\nboss_cd={:.1}\nponggo_cd={:.1}\n\
          golem_kills={}\nponggo_kills={}\nclock={:.1}\n\
          mirror={}\nbtn_scale={:.3}\ncam_sens={:.3}\ncam_invert={}\nvol={}\nmuted={}\nperf={}\n\
-         quest={}\nquest_cds={}\nsocial={}\nloot={}\n",
+         quest={}\nquest_cds={}\nsocial={}\nloot={}\nkeys={}\n",
         SAVE_VERSION, d.seed, d.level, d.xp, d.hp, d.kills,
         d.koin, d.bahan, d.ikan, d.inti, d.weapon,
         csv_i32(&d.weapon_up), d.mage_element,
@@ -122,7 +124,8 @@ pub(crate) fn save_serialize(d: &SaveData) -> String {
         d.ponggo_cd, d.golem_kills, d.ponggo_kills, d.clock,
         d.mirror as i32, d.btn_scale, cam_sens_clamp(d.cam_sens),
         d.cam_invert as i32, csv_f32(&d.vol),
-        d.muted as i32, d.perf_on as i32, quest, quest_cds, social, loot)
+        d.muted as i32, d.perf_on as i32, quest, quest_cds, social, loot,
+        d.keys.serialize())
 }
 
 // parse defensif: field hilang = default, nilai di luar rentang
@@ -335,6 +338,9 @@ pub(crate) fn save_parse(text: &str) -> Option<SaveData> {
                 }
                 d.loot = loot;
             }
+            // rebind: token rusak/reserved per aksi = bawaan
+            // aksi itu, bentrok ditukar (Bindings::parse)
+            "keys" => d.keys = Bindings::parse(v),
             _ => {} // field tak dikenal: abaikan (kompatibel maju)
         }
     }

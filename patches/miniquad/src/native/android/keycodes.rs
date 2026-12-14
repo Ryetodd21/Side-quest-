@@ -64,6 +64,8 @@ pub fn translate_keycode(keycode: u32) -> KeyCode {
         // Backspace icon + behaviour.
         0x43 => KeyCode::Backspace,
         0x44 => KeyCode::GraveAccent,  // KEYCODE_GRAVE
+        0x45 => KeyCode::Minus,        // KEYCODE_MINUS
+        0x4b => KeyCode::Apostrophe,   // KEYCODE_APOSTROPHE
         0x46 => KeyCode::Equal,        // KEYCODE_EQUALS
         0x47 => KeyCode::LeftBracket,  // KEYCODE_LEFT_BRACKET
         0x48 => KeyCode::RightBracket, // KEYCODE_RIGHT_BRACKET
@@ -73,6 +75,25 @@ pub fn translate_keycode(keycode: u32) -> KeyCode {
         0x52 => KeyCode::Menu,         // KEYCODE_MENU
         0x5c => KeyCode::PageUp,       // KEYCODE_PAGE_UP
         0x5d => KeyCode::PageDown,     // KEYCODE_PAGE_DOWN
+        // Gamepad Android (KEYCODE_BUTTON_* 96..109) dipetakan
+        // ke sentinel F13..F24, BUKAN tombol bawaan aksi: game
+        // menerjemahkannya ke bit gamepad sendiri, jadi aksi
+        // mengikuti pemetaan pad apa pun rebind keyboard-nya,
+        // capture rebind bisa menolak tombol pad, dan B =
+        // kembali di menu. Stik analog tidak punya jalur
+        // MotionEvent di glue ini (sentuh tetap penuh).
+        0x60 => KeyCode::F13,          // BUTTON_A
+        0x61 => KeyCode::F14,          // BUTTON_B
+        0x63 => KeyCode::F15,          // BUTTON_X
+        0x64 => KeyCode::F16,          // BUTTON_Y
+        0x66 => KeyCode::F17,          // BUTTON_L1
+        0x67 => KeyCode::F18,          // BUTTON_R1
+        0x68 => KeyCode::F19,          // BUTTON_L2
+        0x69 => KeyCode::F20,          // BUTTON_R2
+        0x6a => KeyCode::F23,          // BUTTON_THUMBL
+        0x6b => KeyCode::F24,          // BUTTON_THUMBR
+        0x6c => KeyCode::F22,          // BUTTON_START
+        0x6d => KeyCode::F21,          // BUTTON_SELECT
         0x6f => KeyCode::Escape,       // KEYCODE_ESCAPE
         0x70 => KeyCode::Delete,       // KEYCODE_FORWARD_DEL
         0x71 => KeyCode::LeftControl,  // KEYCODE_CTRL_LEFT
