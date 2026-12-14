@@ -3,9 +3,30 @@
 Game pixel 2D RPG (JRPG) berbahasa Rust + macroquad, untuk Android (landscape).
 Tema: grinding monster pixel open-world. Judul: **Muse N One** (Muse, bukan Miss).
 
-## Keadaan sekarang (2026-12-13, fokus tombak spek user)
-Combo tombak tumbuh tiap 5 level + Terjang + Rage (pedang
-selesai sebelumnya; panah/sihir belum):
+## Keadaan sekarang (2026-12-13, fokus panah spek user)
+Combo panah tumbuh tiap 5 level + Api + Rage (pedang/tombak
+selesai sebelumnya; sihir belum):
+- **Panah anti-spam**: jeda pemulihan 1,0 dtk sesudah lepas
+  tali sebelum tarikan berikut (waktu tarik di luar jeda;
+  tap 1 dmg, tarikan >=0,35 dtk 2 dmg, penuh 0,55 dtk).
+  Combo 9 langkah: basis 3 panah tunggal (penutup +1), Lv5
+  Kembar Bayu 2 panah, Lv10 Segitiga Cahaya 3, Lv15 Hujan
+  Daun 3 + tembus 1, Lv20 Bintang Jatuh tunggal +2 tembus
+  semua, Lv25 Gelombang Danau 4 + tembus 1, Lv30 Mahkota
+  Fajar 5 +1 tembus semua. Panah samping damage dasar saja
+  (kerumunan), utama + bonus langkah/level/upgrade. Kipas
+  terpasang + garis bidik = sudut hitbox persis.
+- **Api** (tombol Skill/R/U): buff 6 dtk, cooldown 18 dtk
+  sejak cast; panah utama damage 2x totalnya, semua panah
+  burn 1 dmg/0,8 dtk selama 3,2 dtk (refresh, tanpa stack)
+  dan menembus lurus musuh di belakangnya (dinding tetap
+  menghalangi, tiap target sekali per panah).
+- **Rage panah** (tombol kedua/T): jeda 0,6 dtk selama
+  10 dtk, cooldown 25 dtk sejak cast. Timer Api/Rage jalan
+  saat ganti senjata, hilang saat tumbang, tidak di save.
+  Chip HUD combo/Api/Rage, ikon panah api, aura Rage.
+  Preview Codixel: art-preview/panah.png.
+Combo tombak tumbuh tiap 5 level + Terjang + Rage:
 - **Combo tombak 3 -> 9 tusukan**: basis Lv1 3/3/4 (lebih
   sakit per tusukan dari pedang 2/2/3); Lv5 Angin Timur (4),
   Lv10 Silang Bambu (4), Lv15 Putaran Lontar (5, AoE
