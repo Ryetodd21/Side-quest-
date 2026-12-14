@@ -3,7 +3,7 @@ pub(crate) const WEAPONS: [(&str, &str); 4] = [
     ("Pedang", "combo tumbuh per 5 Lv; Tameng + Anti-Sihir"),
     ("Tombak", "combo tusuk 3-6 dmg; Terjang + Rage"),
     ("Panah", "combo kipas per 5 Lv; Api + Rage"),
-    ("Sihir", "orb 1 + slow, skill petir AoE"),
+    ("Sihir", "5 elemen, combo orb, heal; tanpa Rage"),
 ];
 // indeks state/save/input ke array tetap: clamp, jangan panic
 // (crash strip HP: len 5 index 14 dari build lama)
@@ -147,7 +147,7 @@ impl ShopAction {
             ShopAction::BeliSekop =>
                 format!("Beli Sekop (alat gali) — {} koin", HARGA_SEKOP),
             ShopAction::UpgradeSenjata =>
-                "Upgrade senjata terpasang (+1 damage)".into(),
+                "Upgrade senjata terpasang (mage: orb 3/4 bonus, skill +1)".into(),
         }
     }
     // label baris toko + stok warung saat ini (game-ui-ux: stok

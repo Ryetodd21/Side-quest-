@@ -6,6 +6,45 @@ use crate::*;
 // saat immersive fullscreen; dunia/dekorasi tetap bleed penuh.
 pub(crate) const SAFE_MARGIN: f32 = 28.0;
 
+// bantuan keyboard F1 (dua kolom 10 baris): pemetaan mage
+// eksplisit R/U = skill elemen, T = ganti elemen, H = Heal
+// (bukan "Skill 1/2" generik yang terbaca T juga skill).
+pub(crate) const KEY_HELP_LEFT: [(&str, &str); 10] = [
+    ("WASD / Panah", "Gerak / kemudi perahu"),
+    ("Shift", "Sprint"),
+    ("F / J", "Serang (tahan: tarik panah)"),
+    ("R / U", "Skill (mage: skill elemen)"),
+    ("T", "Skill 2 (mage: ganti elemen)"),
+    ("Space", "Lompat (lewati pagar rendah)"),
+    ("L / I", "Parry/block / Dash"),
+    ("E / K", "Bantu (volley pendamping)"),
+    ("G", "Konteks: bicara/masuk/pancing/gali"),
+    ("C", "Ganti karakter"),
+];
+pub(crate) const KEY_HELP_RIGHT: [(&str, &str); 10] = [
+    ("B / Q / Tab", "Tas / equipment"),
+    ("M", "Peta (Tab pilih, Enter jalan)"),
+    ("P", "Pengaturan"),
+    ("V / O", "Suara / ganti pakaian"),
+    ("H", "Heal mage"),
+    ("1-4 / 1-8", "Pilihan sosial / baris Tas"),
+    ("Panah+Enter", "Navigasi panel"),
+    ("Y / N", "Ya / tidak (quest/toko/peta)"),
+    ("F3", "Overlay FPS"),
+    ("F11 / Alt+Enter", "Layar penuh"),
+];
+// bilah petunjuk desktop per senjata: mage menyebut R/U
+// skill, T ganti elemen, H heal, DAN M peta seperti senjata
+// lain (dulu mage satu-satunya tanpa petunjuk peta).
+pub(crate) fn desktop_hint(weapon: usize) -> &'static str {
+    match weapon {
+        0 => "WASD gerak - F serang - R/U Tameng - T Anti-Sihir - L parry - I dash - B tas - M peta - F1 bantuan",
+        1 => "WASD gerak - F serang - R/U Terjang - T Rage - L parry - I dash - B tas - M peta - F1 bantuan",
+        2 => "WASD gerak - F tahan/lepas panah - R/U Api - T Rage - L parry - I dash - B tas - M peta - F1 bantuan",
+        _ => "WASD gerak - F orb - R/U skill elemen - T ganti elemen - H heal - L parry - I dash - B tas - M peta - F1 bantuan",
+    }
+}
+
 pub(crate) fn shadow(cx: f32, gy: f32, rx: f32, s: f32, a: f32) {
     draw_ellipse(cx, gy, rx * s, rx * 0.28 * s, 0.0, Color::new(0.05, 0.1, 0.05, a));
 }
@@ -34,7 +73,8 @@ pub(crate) fn ff_panel(x: f32, y: f32, w: f32, h: f32, s: f32) {
 // ikon pixel kecil untuk tombol/HUD (rect cluster, satu bahasa
 // dengan preview Codixel): 0 katana 1 tombak 2 busur 3 tongkat
 // 4 parry 5 skill 6 dash 7 bantu 8 gali 9 karakter 10 tas 11 gigi
-// 12 lompat 13 tameng 14 anti-sihir 15 Terjang 16 Rage
+// 12 lompat 13 tameng 14 anti-sihir 15 Terjang 16 Rage 17 Api
+// panah 18 heal (salib hijau) 19 ganti elemen (5 titik siklus)
 pub(crate) fn pixel_icon(kind: usize, cx: f32, cy: f32, s: f32,
                          col: Color) {
     let r = |dx: f32, dy: f32, w: f32, h: f32, c: Color| {
@@ -132,6 +172,19 @@ pub(crate) fn pixel_icon(kind: usize, cx: f32, cy: f32, s: f32,
                   Color::new(0.88, 0.28, 0.30, 1.0));
                 r(-14.0, 3.0, 5.0, 5.0,
                   Color::new(0.88, 0.28, 0.30, 1.0)); }
+        18 => { // heal: salib hijau di lingkaran emas
+                r(-3.0, -12.0, 6.0, 24.0,
+                  Color::new(0.35, 0.95, 0.50, 1.0));
+                r(-12.0, -3.0, 24.0, 6.0,
+                  Color::new(0.35, 0.95, 0.50, 1.0));
+                r(-3.0, -3.0, 6.0, 6.0, WHITE); }
+        19 => { // ganti elemen: 5 titik warna siklus + panah
+                for k in 0..5 { let a = k as f32
+                        * std::f32::consts::TAU / 5.0 - 1.57;
+                    let c = element_col(k as u8);
+                    r(a.cos() * 10.0 - 3.5, a.sin() * 10.0 - 3.5,
+                      7.0, 7.0, Color::new(c.0, c.1, c.2, 1.0)); }
+                r(-2.5, -2.5, 5.0, 5.0, WHITE); }
         _ => { for k in 0..8 { let a = k as f32
                     * std::f32::consts::FRAC_PI_4;
                     r(a.cos() * 10.0 - 3.0, a.sin() * 10.0 - 3.0,
@@ -858,7 +911,7 @@ pub(crate) fn draw_hero(atlas: &SpriteAtlas, kind: usize, cx: f32, feet_y: f32, 
 // geser tanpa cek perangkat). Kidal mencerminkan sumbu x.
 pub(crate) fn button_layout(view_w: f32, s: f32, oy: f32, btn_scale: f32,
                             mirror: bool)
-    -> ([(f32, f32); 10], [f32; 10], Vec2, f32) {
+    -> ([(f32, f32); 11], [f32; 11], Vec2, f32) {
     // Revisi HUD user: tiga kolom jempol aksi; Tas menggantikan
     // tombol Senjata (ganti senjata hanya dari Tas/equipment),
     // konteks (indeks 1) hanya tampil bila ada konteks/alat gali,
@@ -866,14 +919,16 @@ pub(crate) fn button_layout(view_w: f32, s: f32, oy: f32, btn_scale: f32,
     // panel HP cermin ke kanan, switch ikut di bawahnya).
     // Indeks tetap: 0 Tas 1 Konteks/Gali 2 Serang 3 Karakter
     // 4 Bantu 5 Parry 6 Skill/Tameng 7 Dash 8 Lompat
-    // 9 skill kedua (Anti-Sihir pedang / Rage tombak;
-    // kosong, jadi tidak menggeser tombol lama sama sekali).
+    // 9 skill kedua (Anti-Sihir/Rage/Elemen mage), 10 Heal
+    // mage saja di kolom kiri bawah Karakter (baris atas grid
+    // kanan nabrak panel HP/pojok/quest di aspek sempit;
+    // kolom ini bebas ketiganya, dites semua aspek/kidal).
     // Layout grid 3 kolom jarak tetap (124 x 108): tidak ada
     // lingkaran bersinggungan bahkan di ukuran Besar 1,18x
     // (dulu kolom 116-122 + radius besar = tombol menempel).
     // Baris bawah Serang/Skill/Konteks, tengah Parry/Tas/Dash,
     // atas Bantu saja: tengah layar lebih terbuka.
-    let mut btn_r = [38.0f32, 38.0, 50.0, 38.0, 36.0, 40.0, 40.0, 36.0, 36.0, 36.0]
+    let mut btn_r = [38.0f32, 38.0, 50.0, 38.0, 36.0, 40.0, 40.0, 36.0, 36.0, 36.0, 36.0]
         .map(|r| r * btn_scale);
     btn_r[3] = 38.0; // switch karakter tetap: tidak menabrak panel HP
     let (a, b, c) = (view_w * s - 88.0 * s, view_w * s - 212.0 * s,
@@ -888,7 +943,8 @@ pub(crate) fn button_layout(view_w: f32, s: f32, oy: f32, btn_scale: f32,
         (b, oy + VIEW_H * s - 80.0 * s),  // Skill
         (c, oy + VIEW_H * s - 188.0 * s), // Dash
         (b, oy + VIEW_H * s - 296.0 * s), // Lompat
-        (c, oy + VIEW_H * s - 296.0 * s), // Anti-Sihir (pedang)
+        (c, oy + VIEW_H * s - 296.0 * s), // skill kedua
+        (74.0 * s, oy + 248.0 * s),       // Heal (mage saja)
     ];
     let mut joy_home = vec2(116.0 * s, oy + VIEW_H * s - 112.0 * s);
     if mirror { // layout kidal: joystick kanan, tombol kiri,

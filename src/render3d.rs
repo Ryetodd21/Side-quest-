@@ -2302,9 +2302,11 @@ fn bang_cubes(b: &mut B, x: f32, z: f32, base_y: f32, s: f32, tint: Color) {
 // atk/skill = progres 0..1 atau -1 (pose sama seperti draw_hero
 // 2D); bow_draw = lama menarik tali (detik, penuh 0,55).
 #[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
             atk: f32, skill: f32, guard: bool, bow_draw: f32,
-            time: f32, jump: f32, combo: u8, bow_fire: bool) {
+            time: f32, jump: f32, combo: u8, bow_fire: bool,
+            element: u8, preview: bool) {
     bt.y_off = ground_y(pos);
     let d = dir.normalize_or_zero();
     let d = if d == Vec2::ZERO { vec2(0.0, 1.0) } else { d };
@@ -2501,14 +2503,66 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
             }
         }
         _ => { // tongkat + orb sihir berdenyut di ujung
-            let top = hand + vec3(d.x * 0.10, 0.68, d.y * 0.10);
+            // pose khas per langkah combo: (miring samping,
+            // angkat orb, skala orb) beda tiap langkah, bukan
+            // sekadar miring makin jauh
+            let (side_tilt, lift, orb_scale) = match combo {
+                0 => (0.0, 0.0, 1.0),      // Pembuka lurus
+                1 => (-0.34, 0.10, 0.92),  // Balik ke kiri
+                2 => (0.30, -0.16, 1.22),  // Penutup berat turun
+                3 => (-0.18, 0.22, 1.0),   // Kembar terangkat
+                4 => (0.0, 0.38, 1.08),    // Segitiga tinggi
+                5 => (0.42, 0.14, 1.0),    // Hujan miring kanan
+                6 => (0.0, 0.52, 1.38),    // Bintang di atas kepala
+                7 => (-0.42, -0.06, 1.12), // Gelombang rendah kiri
+                _ => (0.0, 0.66, 1.5),     // Mahkota tertinggi besar
+            };
+            let swing = if atk >= 0.0 {
+                (atk * std::f32::consts::PI).sin()
+            } else { 0.35 }; // idle: pose langkah berikut terbaca
+            let top = hand + vec3(
+                d.x * 0.10 + side.x * side_tilt * swing,
+                0.68 + lift * swing,
+                d.y * 0.10 + side.y * side_tilt * swing);
             beam_cubes(bt, hand - vec3(0.0, 0.72, 0.0), top, 0.085,
                        TX_WOOD, Color::new(0.75, 0.52, 0.34, 1.0));
             let pulse = 1.0 + (time * 5.0).sin() * 0.14
                 + if skill >= 0.0 { 0.55 } else if atk >= 0.0 { 0.30 } else { 0.0 };
-            // orb permata faset + cincin emas + lonceng + streamer
-            cube_at(bt, top + vec3(0.0, 0.18, 0.0), 0.30 * pulse,
-                    TX_GEM, Color::new(1.35, 1.05, 1.75, 1.0));
+            // orb permata warna elemen aktif (pendamping ungu)
+            let ec = if element <= 4 { element_col(element) }
+                else { (0.68, 0.53, 0.88) };
+            let ecol = Color::new(ec.0 * 1.7, ec.1 * 1.7,
+                                  ec.2 * 1.7, 1.0);
+            cube_at(bt, top + vec3(0.0, 0.18, 0.0),
+                    0.30 * pulse * orb_scale, TX_GEM, ecol);
+            // preview kipas orb langkah ini: jumlah + sudut
+            // sama tabel combo, orb utama lebih besar di tengah.
+            // Hanya idle + bisa cast (mage_preview_visible):
+            // selama cooldown/skill/block kipas tidak menjanjikan
+            // orb yang akan ditolak gerbang serangan.
+            if element <= 4 && preview {
+                let mst = mage_step_data(combo);
+                let base_ang = d.y.atan2(d.x);
+                for i in 0..mst.orbs {
+                    if mst.orbs > 1 && i == mage_main_orb(combo) {
+                        continue; // utama = orb tongkat sendiri
+                    }
+                    let a = base_ang + mage_orb_angle(combo, i);
+                    let ad = vec2(a.cos(), a.sin());
+                    cube_at(bt, top + vec3(ad.x * 0.62, 0.18,
+                                           ad.y * 0.62),
+                            0.17, TX_GEM, ecol);
+                }
+            }
+            if element <= 4 { // satelit elemen mengorbit orb
+                for k in 0..3 {
+                    let oa = time * 4.0 + k as f32 * 2.1;
+                    cube_at(bt, top + vec3(oa.cos() * 0.34,
+                                           0.18 + oa.sin() * 0.16,
+                                           oa.sin() * 0.34),
+                            0.09, TX_GEM, ecol);
+                }
+            }
             cube_at(bt, top + vec3(-0.07, 0.27, 0.07), 0.11 * pulse,
                     TX_WALL_WHITE, Color::new(2.0, 1.9, 2.2, 1.0));
             ring_cubes(bt, pos + dir * (0.44 * T), 1.86, 0.24, 0.055,
@@ -2527,13 +2581,87 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
                            0.055, TX_WALL_WHITE,
                            Color::new(1.85, 1.85, 1.85, 1.0));
             }
-            if skill >= 0.0 { // cincin orb saat petir dipanggil
+            if skill >= 0.0 { // cincin orb saat skill elemen
                 ring_cubes(bt, pos, 1.85, 0.55, 0.08, TX_ACCENT_TEAL,
-                           Color::new(1.2, 1.7, 2.2, 1.0));
+                           ecol);
             }
         }
     }
     bt.y_off = 0.0;
+}
+
+// orb elemen: bentuk+warna per elemen, dipakai luar ruangan
+// DAN interior supaya bentuk elemen tidak hilang di dalam
+fn orb3d(bt: &mut B, pos: Vec2, vel: Vec2, elem_b: u8,
+         main_orb: bool, time: f32) {
+    let (x, z) = (pos.x / T, pos.y / T);
+    let d = vel.normalize_or_zero();
+    let el = shot_element(elem_b);
+        let ec = match el {
+            Some(e) => element_col(e),
+            None => (0.75, 0.40, 1.0),
+        };
+        let ecol = Color::new(ec.0 * 1.9, ec.1 * 1.9,
+                              ec.2 * 1.9, 1.0);
+        let sz = if main_orb { 0.38 } else { 0.30 };
+        cube_at(bt, vec3(x, 1.16, z), sz,
+                TX_GEM, ecol);
+        cube_at(bt, vec3(x, 1.16, z), 0.18,
+                TX_WALL_WHITE, Color::new(2.0, 1.95, 2.0, 1.0));
+        match el {
+            Some(0) => { // Api: lidah naik
+                cube_at(bt, vec3(x, 1.48, z), 0.20,
+                        TX_ACCENT_MAROON,
+                        Color::new(2.2, 1.0, 0.35, 1.0));
+                cube_at(bt, vec3(x, 1.72, z), 0.12,
+                        TX_GOLDTRIM,
+                        Color::new(2.2, 1.7, 0.6, 1.0));
+            }
+            Some(1) => { // Air: cincin gelombang samping
+                let sd = vec2(-d.y, d.x);
+                for sgn in [-1.0f32, 1.0] {
+                    cube_at(bt,
+                            vec3(x + sd.x * 0.34 * sgn, 1.16,
+                                 z + sd.y * 0.34 * sgn),
+                            0.16, TX_ACCENT_TEAL, ecol);
+                }
+            }
+            Some(2) => { // Petir: zigzag belakang
+                for k in 1..4 {
+                    let off = if k % 2 == 0 { 0.16 } else { -0.16 };
+                    cube_at(bt,
+                            vec3(x - d.x * 0.22 * k as f32
+                                 - d.y * off, 1.16,
+                                 z - d.y * 0.22 * k as f32
+                                 + d.x * off),
+                            0.13, TX_WALL_WHITE, ecol);
+                }
+            }
+            Some(3) => { // Tanah: kubus batu rendah besar
+                cube_at(bt, vec3(x, 0.92, z), 0.30,
+                        TX_WOOD,
+                        Color::new(1.25, 0.92, 0.55, 1.0));
+            }
+            Some(4) => { // Cahaya: salib emas
+                cube_at(bt, vec3(x, 1.50, z), 0.14,
+                        TX_GOLDTRIM, ecol);
+                cube_at(bt, vec3(x, 0.84, z), 0.14,
+                        TX_GOLDTRIM, ecol);
+            }
+            _ => {}
+        }
+        beam_cubes(bt, vec3(x - d.x * 0.85, 1.16, z - d.y * 0.85),
+                   vec3(x, 1.16, z), 0.10, TX_ACCENT_TEAL,
+                   Color::new(ec.0 * 1.5, ec.1 * 1.5,
+                              ec.2 * 1.5, 0.85));
+        for k in 0..3 { // sparkle emas mengorbit orb
+            let oa = time * 9.0 + k as f32 * 2.1;
+            cube_at(bt,
+                    vec3(x + oa.cos() * 0.34,
+                         1.16 + oa.sin() * 0.22,
+                         z + oa.sin() * 0.34),
+                    0.08, TX_GOLDTRIM, WHITE);
+        }
 }
 
 // mesh senjata murni untuk tes (tanpa GPU)
@@ -2541,7 +2669,7 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
 pub(crate) fn weapon_mesh(weapon: usize) -> MeshData {
     let mut b = B::new();
     weapon3d(&mut b, vec2(0.0, 0.0), vec2(1.0, 0.0), weapon,
-             0.5, -1.0, false, 0.55, 0.0, 0.0, 8, true);
+             0.5, -1.0, false, 0.55, 0.0, 0.0, 8, true, 2, false);
     let gy = ground_y(vec2(0.0, 0.0));
     for v in &mut b.v { v.position.y -= gy; }
     MeshData { vertices: b.v, indices: b.i }
@@ -4101,6 +4229,86 @@ fn boat3d(b: &mut B, boat: &Boat, time: f32, wi: f32) {
         }
     }
 }
+// cincin + partikel ECS (skill/switch/heal/parry/petir):
+// digambar luar ruangan DAN interior -- koordinatnya lokal
+// ruangan saat di dalam, jadi cast mage di interior terlihat
+// sama seperti di luar (ground_y interior rata 0)
+fn draw_fx_rings_particles(bt: &mut B, w: &World) {
+    // cincin ECS (parry emas / skill pedang / petir): radius
+    // dan umur sama seperti 2D, kubus di tanah + inti putih
+    let rings: Vec<(Vec2, f32, f32, Color)> =
+        join3(&w.age, &w.pos, &w.tint)
+            .map(|(_, a, p, t)| (p.0, a.t, a.radius, t.color))
+            .collect();
+    for (pos, age, radius, tint) in &rings {
+        bt.y_off = ground_y(*pos);
+        let f = (age / 0.38).clamp(0.0, 1.0);
+        // berhenti tepat di radius hitbox AoE
+        let rad = ring_radius(*age, *radius) / T;
+        let col = Color::new(tint.r * 1.9, tint.g * 1.9,
+                             tint.b * 1.9, 1.0);
+        ring_cubes(bt, *pos, 0.24, rad,
+                   0.15 * (1.0 - f) + 0.05, TX_ACCENT_TEAL, col);
+        ring_cubes(bt, *pos, 0.30, rad * 0.72, 0.08,
+                   TX_WALL_WHITE,
+                   Color::new(1.9, 1.9, 1.9, 1.0));
+    }
+    // partikel ECS: kubus kecil, tinggi dari kecepatan vertikal
+    // 2D. Baut petir/meteor berpenanda eksplisit (Tint.fx +
+    // anchor target): vertikal tepat di target, tidak ditebak
+    // dari vel/tint/cincin (tebakan lama tak pernah cocok).
+    let parts: Vec<(Vec2, Vec2, f32, Tint)> = w.life.iter()
+    .filter(|(e, _)| w.tint.contains(*e))
+    .map(|(e, l)| (w.pos_of(e), w.vel.get_or_default(e).0,
+                   l.0, w.tint.get_or_default(e)))
+    .collect();
+    for (pos, vel, life, tint) in parts {
+    let is_bolt = tint.fx == FX_BOLT;
+    let is_fx = is_bolt || tint.fx == FX_METEOR;
+    // elevasi tanah di anchor target, bukan di map-y partikel
+    // yang sedang melayang jauh di utara target
+    bt.y_off = ground_y(if is_fx { tint.anchor } else { pos });
+    let (x, z, y) = fx_particle_xyz(tint.fx, pos, tint.anchor,
+                                    vel, T);
+    // meteor pudar+menyusut saat menyentuh tanah anchor
+    let fade = if tint.fx == FX_METEOR {
+        meteor_fade(y) } else { 1.0 };
+    let size = if is_bolt { 0.20 }
+        else if tint.fx == FX_METEOR { 0.24 * fade }
+        else { 0.10 + life.clamp(0.0, 0.5) * 0.14 };
+    cube_at(bt, vec3(x, y, z), size,
+            if is_bolt { TX_BLADE } else { TX_WALL_WHITE },
+            Color::new(tint.color.r * 1.8 * fade,
+                       tint.color.g * 1.8 * fade,
+                       tint.color.b * 1.8 * fade, 1.0));
+    if is_bolt && (y * 2.0) as i32 % 3 == 0 {
+        // cabang petir menyamping (preview Codixel)
+        let sgn = if (y * 2.0) as i32 % 2 == 0 { 1.0 }
+                  else { -1.0 };
+        cube_at(bt, vec3(x + sgn * 0.34, y - 0.22, z),
+                0.13, TX_BLADE,
+                Color::new(1.5, 1.8, 2.2, 1.0));
+        cube_at(bt, vec3(x + sgn * 0.62, y - 0.44, z),
+                0.10, TX_BLADE,
+                Color::new(1.3, 1.6, 2.1, 1.0));
+    }
+    if !is_fx && size > 0.16 { // partikel salib spark
+        cube_at(bt, vec3(x, y + size * 0.8, z),
+                size * 0.55, TX_GOLDTRIM,
+                Color::new(2.0, 1.85, 1.2, 1.0));
+    }
+    }
+    bt.y_off = 0.0;
+}
+
+// preview kipas mage disembunyikan di balik dialog/overlay/
+// judul: cast ditolak pause lembut di keadaan itu
+fn mage_preview_hidden(g: &Game) -> bool {
+    g.progress.state != State::Play || g.settings.map_open
+        || g.settings.shop_open || g.settings.social_open.is_some()
+        || g.settings.sound_open || g.settings.settings_open
+        || g.settings.bag_open || g.settings.help_open
+}
 pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
     let leader = g.player.leader;
     let focus_u = g.player.cam + vec2(fr.view_w, VIEW_H) / 2.0;
@@ -4340,8 +4548,36 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
         }
         if v.flash > 0.0 { // kilat kena senjata
             style.top = Color::new(2.0, 2.0, 2.0, 1.0);
+        } else if slow_remaining(v.slow) > 0.0 { // tint slow biru seperti monster
+            style.top = Color::new(0.8, 1.25, 1.6, 1.0);
         }
-        if v.burn_t > 0.0 { // terbakar panah api: lidah api
+        if v.root_t > 0.0 { // akar Tanah mencengkeram kaki NPC
+            bt.y_off = ground_y(v.pos);
+            for k in 0..5 {
+                let a = k as f32 * std::f32::consts::TAU / 5.0;
+                cube_at(&mut bt,
+                    vec3(v.pos.x / T + a.cos() * 0.42, 0.22,
+                         v.pos.y / T + a.sin() * 0.42),
+                    0.18, TX_WOOD,
+                    Color::new(1.15, 0.85, 0.50, 1.0));
+            }
+        }
+        if slow_remaining(v.slow) > 0.0 { // bintang slow salib berputar di kepala
+            bt.y_off = ground_y(v.pos);
+            let sa = fr.time * 5.0;
+            for k in 0..4 {
+                let a = sa + k as f32 * std::f32::consts::FRAC_PI_2;
+                cube_at(&mut bt,
+                    vec3(v.pos.x / T + a.cos() * 0.22, 2.05,
+                         v.pos.y / T + a.sin() * 0.22),
+                    0.11, TX_ACCENT_TEAL,
+                    Color::new(0.9, 1.7, 2.2, 1.0));
+            }
+            cube_at(&mut bt, vec3(v.pos.x / T, 2.05, v.pos.y / T),
+                    0.14, TX_WALL_WHITE,
+                    Color::new(1.8, 2.0, 2.2, 1.0));
+        }
+        if v.burn_t > 0.0 || v.ember_t > 0.0 { // burn/bara: lidah api
             bt.y_off = ground_y(v.pos);
             for k in 0..4 {
                 let ph = fr.time * 9.0 + k as f32 * 1.7;
@@ -4442,18 +4678,15 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
         let is_leader = f == leader;
         let weapon = if is_leader { g.progress.weapon }
             else if f == 0 { 2 } else { 3 };
-        let atk = if is_leader {
-            if g.combat.slash > 0.0 {
-                (1.0 - g.combat.slash / g.combat.slash_dur).clamp(0.0, 1.0)
-            } else { -1.0 }
+        // pose skill menang atas slash bersamaan (cast menyalakan
+        // keduanya frame yang sama, pose skill harus terlihat)
+        let (atk, skill) = if is_leader {
+            skill_pose_priority(g.combat.slash, g.combat.slash_dur,
+                                g.guard.skill_t)
         } else if g.companion.comp_atk > 0.0 {
-            (1.0 - g.companion.comp_atk / 0.16).clamp(0.0, 1.0)
-        } else { -1.0 };
-        // pose cast buff tidak menimpa ayunan slash yang jalan
-        let skill = if is_leader && g.guard.skill_t > 0.0
-            && g.combat.slash <= 0.0 {
-            (1.0 - g.guard.skill_t / 0.20).clamp(0.0, 1.0)
-        } else { -1.0 };
+            ((1.0 - g.companion.comp_atk / 0.16).clamp(0.0, 1.0),
+             -1.0)
+        } else { (-1.0, -1.0) };
         let dashing = if is_leader { g.guard.dash_t > 0.0 }
             else { g.companion.dash_t > 0.0 };
         let guard = is_leader && g.progress.state == State::Play
@@ -4487,23 +4720,57 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                      alpha);
         if !g.world.boat.aboard {
         // busur+kepas terpasang menghadap arah auto-aim yang
-        // sama dengan garis bidik/panah lepas saat menarik
-        let wdir = if is_leader && weapon == 2
+        // sama dengan garis bidik/panah lepas saat menarik;
+        // tongkat+kepas orb mage idle juga: preview kipas harus
+        // menunjuk arah auto-aim cast berikutnya (parameter
+        // persis cast orb di main), bukan sekadar arah hadap
+        // preview kipas + arah auto-aim hanya idle bisa-cast
+        let preview = is_leader && mage_preview_visible(
+            weapon, atk, skill, g.combat.cooldown,
+            g.guard.skill_t, g.guard.blocking,
+            g.guard.block_recover, g.guard.dash_t,
+            g.guard.guard_break_t, g.world.boat.aboard,
+            mage_preview_hidden(g));
+        let wdir = if preview {
+            let step0 = combo_step_for(g.guard.combo_step,
+                                       g.guard.combo_t,
+                                       g.progress.level);
+            auto_aim_direction(
+                outdoor_candidates(g.world.interior.is_some(),
+                join3(&g.entities.world.ai, &g.entities.world.pos,
+                      &g.entities.world.vel)
+                    .filter(|(e, _, _, _)| g.entities.world
+                        .health.get_or_default(*e).hp > 0)
+                    .map(|(e, _, p, v)| { let fb = g.entities
+                        .world.feedback.get_or_default(e);
+                        (p.0, v.0, aim_speed_factor(fb.slow, fb.root_t)) })
+                    .chain(g.world.villagers.iter()
+                        .filter(|v| v.state >= 5)
+                        .map(|v| (v.pos, v.dir * 60.0,
+                            aim_speed_factor(v.slow,
+                                             v.root_t))))),
+                g.player.hero_pos[f] - vec2(0.0, 14.0), dir,
+                380.0 * mage_step_data(step0).speed_mult,
+                560.0, -0.5)
+        } else if is_leader && weapon == 2
             && g.guard.bow_draw_t > 0.0 {
             let step0 = combo_step_for(g.guard.combo_step,
                                        g.guard.combo_t,
                                        g.progress.level);
             auto_aim_direction(
+                outdoor_candidates(g.world.interior.is_some(),
                 join3(&g.entities.world.ai, &g.entities.world.pos,
                       &g.entities.world.vel)
                     .filter(|(e, _, _, _)| g.entities.world
                         .health.get_or_default(*e).hp > 0)
-                    .map(|(e, _, p, v)| (p.0, v.0,
-                        g.entities.world.feedback
-                            .get_or_default(e).slow_t))
+                    .map(|(e, _, p, v)| { let fb = g.entities
+                        .world.feedback.get_or_default(e);
+                        (p.0, v.0, aim_speed_factor(fb.slow, fb.root_t)) })
                     .chain(g.world.villagers.iter()
                         .filter(|v| v.state >= 5)
-                        .map(|v| (v.pos, v.dir * 60.0, 0.0))),
+                        .map(|v| (v.pos, v.dir * 60.0,
+                            aim_speed_factor(v.slow,
+                                             v.root_t))))),
                 g.player.hero_pos[f] - vec2(0.0, 14.0), dir,
                 bow_speed(g.guard.bow_draw_t)
                     * bow_step_data(step0).speed_mult,
@@ -4513,12 +4780,19 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                  skill, guard,
                  if is_leader { g.guard.bow_draw_t } else { 0.0 },
                  fr.time, g.player.jump_z[f],
-                 if is_leader && weapon == 2 && g.guard.bow_draw_t > 0.0 {
+                 if is_leader && ((weapon == 2
+                         && g.guard.bow_draw_t > 0.0) || preview) {
+                     // preview langkah berikut (panah ditarik /
+                     // mage idle bisa-cast): pose+kipas yang
+                     // benar-benar akan keluar
                      combo_step_for(g.guard.combo_step,
                                     g.guard.combo_t,
                                     g.progress.level)
                  } else if is_leader { g.guard.swing_step } else { 0 },
-                 is_leader && g.guard.bow_fire_t > 0.0);
+                 is_leader && g.guard.bow_fire_t > 0.0,
+                 if is_leader && weapon == 3 {
+                     g.guard.mage_element
+                 } else { 255 }, preview);
         }
     }
     // monster voxel per jenis (Codixel art-preview/monster.png):
@@ -4526,18 +4800,20 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
     // elite emas lebih besar, boss golem raksasa
     let w = &g.entities.world;
     let monsters: Vec<(Vec2, SlimeState, Vec2, Monster, i32, i32,
-                       f32, f32, f32, f32)> =
+                       f32, f32, f32, f32, f32)> =
         join2(&w.ai, &w.pos).map(|(e, ai, p)| {
             let hp = w.health.get_or_default(e);
             (p.0, ai.state, w.vel.get_or_default(e).0,
              w.monster.get_or_default(e), hp.hp, hp.max_hp,
              w.feedback.get_or_default(e).flash,
-             w.feedback.get_or_default(e).slow_t,
+             slow_remaining(w.feedback.get_or_default(e).slow),
              w.feedback.get_or_default(e).cue_mark_t,
-             w.feedback.get_or_default(e).burn_t)
+             w.feedback.get_or_default(e).burn_t
+                .max(w.feedback.get_or_default(e).ember_t),
+             w.feedback.get_or_default(e).root_t)
         }).collect();
     for (pos, state, vel, mon, hp, max_hp, flash, slow_t,
-         cue_mark_t, burn_t) in monsters {
+         cue_mark_t, burn_t, root_t) in monsters {
         bt.y_off = ground_y(pos);
         let spec = monster_spec(mon.kind);
         let sc = spec.scale * if mon.elite { 1.3 } else { 1.0 };
@@ -4956,6 +5232,18 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                         0.13, TX_GOLDTRIM, WHITE);
             }
         }
+        if root_t > 0.0 { // akar Tanah mencengkeram kaki
+            for k in 0..6 {
+                let a2 = k as f32 * std::f32::consts::TAU / 6.0;
+                cube_at(&mut bt,
+                        vec3(x + a2.cos() * size * 0.55, 0.16,
+                             z + a2.sin() * size * 0.55),
+                        0.20, TX_WOOD,
+                        Color::new(1.15, 0.82, 0.48, 1.0));
+            }
+            ring_cubes(&mut bt, pos, 0.10, size * 0.62, 0.10,
+                       TX_WOOD, Color::new(1.0, 0.72, 0.42, 1.0));
+        }
         if slow_t > 0.0 { // bintang slow salib berputar
             let sa = fr.time * 5.0;
             for k in 0..4 {
@@ -4972,30 +5260,16 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
     }
     // proyektil: kubus kecil bercahaya (panah cokelat, orb ungu,
     // pendamping emas) di ketinggian dada
-    let shots: Vec<(Vec2, Vec2, bool, bool, u8)> =
+    let shots: Vec<(Vec2, Vec2, bool, bool, u8, u8, bool)> =
         join3(&w.shot, &w.pos, &w.vel)
-            .map(|(_, s, p, v)| (p.0, v.0, s.magic, s.ally, s.power))
+            .map(|(_, s, p, v)| (p.0, v.0, s.magic, s.ally, s.power,
+                                 s.element, s.main))
             .collect();
-    for (pos, vel, magic, ally, power) in shots {
+    for (pos, vel, magic, ally, power, elem_b, main_orb) in shots {
         bt.y_off = ground_y(pos);
         let (x, z) = (pos.x / T, pos.y / T);
         let d = vel.normalize_or_zero();
-        if magic { // orb sihir: inti ungu + halo + jejak bintang
-            cube_at(&mut bt, vec3(x, 1.16, z), 0.34,
-                    TX_ACCENT_MAROON, Color::new(1.5, 0.8, 2.0, 1.0));
-            cube_at(&mut bt, vec3(x, 1.16, z), 0.18,
-                    TX_WALL_WHITE, Color::new(2.0, 1.8, 2.2, 1.0));
-            beam_cubes(&mut bt, vec3(x - d.x * 0.85, 1.16, z - d.y * 0.85),
-                       vec3(x, 1.16, z), 0.10, TX_ACCENT_TEAL,
-                       Color::new(1.1, 0.8, 1.9, 0.85));
-            for k in 0..3 { // sparkle emas mengorbit orb
-                let oa = fr.time * 9.0 + k as f32 * 2.1;
-                cube_at(&mut bt,
-                        vec3(x + oa.cos() * 0.34,
-                             1.16 + oa.sin() * 0.22,
-                             z + oa.sin() * 0.34),
-                        0.08, TX_GOLDTRIM, WHITE);
-            }
+        if magic { orb3d(&mut bt, pos, vel, elem_b, main_orb, fr.time);
         } else { // panah: poros + mata baja + jejak (volley emas)
             let tint = if ally {
                 Color::new(2.0, 1.6, 0.5, 1.0)
@@ -5291,16 +5565,19 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                                        g.guard.combo_t,
                                        g.progress.level);
             let aim = auto_aim_direction(
+                outdoor_candidates(g.world.interior.is_some(),
                 join3(&g.entities.world.ai, &g.entities.world.pos,
                       &g.entities.world.vel)
                     .filter(|(e, _, _, _)| g.entities.world
                         .health.get_or_default(*e).hp > 0)
-                    .map(|(e, _, p, v)| (p.0, v.0,
-                        g.entities.world.feedback
-                            .get_or_default(e).slow_t))
+                    .map(|(e, _, p, v)| { let fb = g.entities
+                        .world.feedback.get_or_default(e);
+                        (p.0, v.0, aim_speed_factor(fb.slow, fb.root_t)) })
                     .chain(g.world.villagers.iter()
                         .filter(|v| v.state >= 5)
-                        .map(|v| (v.pos, v.dir * 60.0, 0.0))),
+                        .map(|v| (v.pos, v.dir * 60.0,
+                            aim_speed_factor(v.slow,
+                                             v.root_t))))),
                 lpos - vec2(0.0, 14.0), ldir,
                 bow_speed(g.guard.bow_draw_t)
                     * bow_step_data(step0).speed_mult,
@@ -5421,12 +5698,30 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                            TX_ACCENT_MAROON,
                            Color::new(2.2, 1.45, 0.55, 0.85));
             }
-            if g.guard.rage_t > 0.0 {
-                // aura Rage: cincin api tanah + lidah api
-                // mengelilingi badan (preview tombak.png);
-                // redup saat senjata lain (manfaat tombak/panah)
-                let dim = if g.progress.weapon == 1
-                    || g.progress.weapon == 2 { 1.0 } else { 0.35 };
+            if g.progress.weapon == 3 {
+                // aura elemen mage: cincin kaki + satelit orbit
+                let ec = element_col(g.guard.mage_element);
+                let ecol = Color::new(ec.0 * 1.8, ec.1 * 1.8,
+                                      ec.2 * 1.8, 0.95);
+                ring_cubes(&mut bt, lpos, 0.14, 0.92, 0.09,
+                           TX_GEM, ecol);
+                for k in 0..5 {
+                    let a = fr.time * 2.6
+                        + k as f32 * std::f32::consts::TAU / 5.0;
+                    cube_at(&mut bt,
+                            vec3(lpos.x / T + a.cos() * 0.92,
+                                 0.55 + (a * 2.0).sin() * 0.18,
+                                 lpos.y / T + a.sin() * 0.92),
+                            0.13, TX_GEM, ecol);
+                }
+            }
+            if g.guard.rage_t > 0.0
+                && (g.progress.weapon == 1
+                    || g.progress.weapon == 2) {
+                // aura Rage hanya senjata yang memanfaatkannya
+                // (tombak/panah); mage/pedang: sembunyi, timer
+                // tetap terbaca di chip
+                let dim = 1.0;
                 ring_cubes(&mut bt, lpos, 0.22, 0.95, 0.12,
                            TX_ACCENT_MAROON,
                            Color::new(2.1 * dim, 0.75 * dim, 0.35 * dim, 0.95));
@@ -5463,72 +5758,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                         Color::new(2.1, 1.75, 0.6, 1.0));
             }
         }
-        // cincin ECS (parry emas / skill pedang / petir): radius
-        // dan umur sama seperti 2D, kubus di tanah + inti putih
-        let rings: Vec<(Vec2, f32, Color)> =
-            join3(&w.age, &w.pos, &w.tint)
-                .map(|(_, a, p, t)| (p.0, a.0, t.0)).collect();
-        for (pos, age, tint) in &rings {
-            bt.y_off = ground_y(*pos);
-            let f = (age / 0.38).clamp(0.0, 1.0);
-            let rad = (18.0 + f * 105.0) / T;
-            let col = Color::new(tint.r * 1.9, tint.g * 1.9,
-                                 tint.b * 1.9, 1.0);
-            ring_cubes(&mut bt, *pos, 0.24, rad,
-                       0.15 * (1.0 - f) + 0.05, TX_ACCENT_TEAL, col);
-            ring_cubes(&mut bt, *pos, 0.30, rad * 0.72, 0.08,
-                       TX_WALL_WHITE,
-                       Color::new(1.9, 1.9, 1.9, 1.0));
-        }
-        // partikel ECS: kubus kecil, tinggi dari kecepatan vertikal
-        // 2D; baut petir (vel tepat (0,60), tint biru muda) direka
-        // ulang vertikal dari cincin sambarannya
-        let bolt_ring = rings.iter()
-            .find(|(_, _, t)| (t.r - 0.75).abs() < 0.01
-                && (t.g - 0.85).abs() < 0.01)
-            .map(|(p, _, _)| *p);
-        let parts: Vec<(Vec2, Vec2, f32, Color)> = w.life.iter()
-            .filter(|(e, _)| w.tint.contains(*e))
-            .map(|(e, l)| (w.pos_of(e), w.vel.get_or_default(e).0,
-                           l.0, w.tint.get_or_default(e).0))
-            .collect();
-        for (pos, vel, life, tint) in parts {
-            bt.y_off = ground_y(pos);
-            let is_bolt = vel == vec2(0.0, 60.0)
-                && (tint.r - 0.85).abs() < 0.01;
-            let (x, z, y) = if is_bolt {
-                if let Some(rp) = bolt_ring {
-                    (pos.x / T, rp.y / T,
-                     ((rp.y - pos.y) / T).clamp(0.1, 6.0))
-                } else { (pos.x / T, pos.y / T, 1.2) }
-            } else {
-                let y = (1.0 + (-vel.y).max(0.0) / 300.0
-                    - vel.y.max(0.0) / 650.0).clamp(0.15, 2.3);
-                (pos.x / T, pos.y / T, y)
-            };
-            let size = if is_bolt { 0.20 }
-                else { 0.10 + life.clamp(0.0, 0.5) * 0.14 };
-            cube_at(&mut bt, vec3(x, y, z), size,
-                    if is_bolt { TX_BLADE } else { TX_WALL_WHITE },
-                    Color::new(tint.r * 1.8, tint.g * 1.8,
-                               tint.b * 1.8, 1.0));
-            if is_bolt && (y * 2.0) as i32 % 3 == 0 {
-                // cabang petir menyamping (preview Codixel)
-                let sgn = if (y * 2.0) as i32 % 2 == 0 { 1.0 }
-                          else { -1.0 };
-                cube_at(&mut bt, vec3(x + sgn * 0.34, y - 0.22, z),
-                        0.13, TX_BLADE,
-                        Color::new(1.5, 1.8, 2.2, 1.0));
-                cube_at(&mut bt, vec3(x + sgn * 0.62, y - 0.44, z),
-                        0.10, TX_BLADE,
-                        Color::new(1.3, 1.6, 2.1, 1.0));
-            }
-            if !is_bolt && size > 0.16 { // partikel salib spark
-                cube_at(&mut bt, vec3(x, y + size * 0.8, z),
-                        size * 0.55, TX_GOLDTRIM,
-                        Color::new(2.0, 1.85, 1.2, 1.0));
-            }
-        }
+        draw_fx_rings_particles(&mut bt, w);
         if g.progress.fish_state != FishState::Idle
             && g.progress.state == State::Play {
             // pelampung + tali pancing voxel di permukaan air
@@ -5800,9 +6030,16 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
         let weapon = if f == leader { g.progress.weapon }
             else if f == 0 { 2 } else { 3 };
         let moving = g.player.anim_speed[f] > 0.22;
+        // pose tempur pemimpin sama luar ruangan: combo/Terjang/
+        // cast terbaca di interior (badan + senjata), skill menang
+        let (atk, skill) = if f == leader {
+            skill_pose_priority(g.combat.slash, g.combat.slash_dur,
+                                g.guard.skill_t)
+        } else { (-1.0, -1.0) };
         voxel_person(&mut bt, g.player.hero_pos[f], dir,
                      hero_style(f, g.progress.outfit_sel[f]),
                      PersonPose { walk: g.player.hero_walk[f], moving,
+                                  atk, skill,
                                   time: fr.time,
                                   bow_draw: if f == leader {
                                       g.guard.bow_draw_t
@@ -5810,28 +6047,26 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
                                   jump: g.player.jump_z[f],
                                   ..Default::default() },
                      1.0, 1.0);
-        // pose tempur pemimpin sama luar ruangan: combo/Terjang/
-        // cast terbaca di interior, bukan idle
-        let (atk, skill) = if f == leader {
-            (if g.combat.slash > 0.0 {
-                (1.0 - g.combat.slash / g.combat.slash_dur)
-                    .clamp(0.0, 1.0)
-            } else { -1.0 },
-             if g.guard.skill_t > 0.0 && g.combat.slash <= 0.0 {
-                (1.0 - g.guard.skill_t / 0.20).clamp(0.0, 1.0)
-            } else { -1.0 })
-        } else { (-1.0, -1.0) };
+        let preview = f == leader && mage_preview_visible(
+            weapon, atk, skill, g.combat.cooldown,
+            g.guard.skill_t, g.guard.blocking,
+            g.guard.block_recover, g.guard.dash_t,
+            g.guard.guard_break_t, false,
+            mage_preview_hidden(g));
         weapon3d(&mut bt, g.player.hero_pos[f], dir, weapon,
                  atk, skill, false,
                  if f == leader { g.guard.bow_draw_t } else { 0.0 },
                  fr.time, g.player.jump_z[f],
-                 if f == leader && weapon == 2
-                     && g.guard.bow_draw_t > 0.0 {
+                 if f == leader && ((weapon == 2
+                         && g.guard.bow_draw_t > 0.0) || preview) {
                      combo_step_for(g.guard.combo_step,
                                     g.guard.combo_t,
                                     g.progress.level)
                  } else if f == leader { g.guard.swing_step } else { 0 },
-                 f == leader && g.guard.bow_fire_t > 0.0);
+                 f == leader && g.guard.bow_fire_t > 0.0,
+                 if f == leader && weapon == 3 {
+                     g.guard.mage_element
+                 } else { 255 }, preview);
         if f == leader && g.guard.bow_fire_t > 0.0 {
             let lpos = g.player.hero_pos[f];
             ring_cubes(&mut bt, lpos, 0.18, 1.05, 0.10,
@@ -5841,11 +6076,19 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
                        TX_ACCENT_MAROON,
                        Color::new(2.2, 1.45, 0.55, 0.85));
         }
-        if f == leader && g.guard.rage_t > 0.0 {
-            // aura Rage interior: cincin api sama luar ruangan
+        if f == leader && g.progress.weapon == 3 {
             let lpos = g.player.hero_pos[f];
-            let dim = if g.progress.weapon == 1
-                || g.progress.weapon == 2 { 1.0 } else { 0.35 };
+            let ec = element_col(g.guard.mage_element);
+            ring_cubes(&mut bt, lpos, 0.14, 0.92, 0.09, TX_GEM,
+                       Color::new(ec.0 * 1.8, ec.1 * 1.8,
+                                  ec.2 * 1.8, 0.95));
+        }
+        if f == leader && g.guard.rage_t > 0.0
+            && (g.progress.weapon == 1
+                || g.progress.weapon == 2) {
+            // aura Rage interior: hanya tombak/panah
+            let lpos = g.player.hero_pos[f];
+            let dim = 1.0;
             ring_cubes(&mut bt, lpos, 0.22, 0.95, 0.12,
                        TX_ACCENT_MAROON,
                        Color::new(2.1 * dim, 0.75 * dim,
@@ -5949,18 +6192,18 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
     // luar ruangan, supaya tembakan di dalam rumah terlihat
     {
         let w = &g.entities.world;
-        let shots: Vec<(Vec2, Vec2, bool, u8)> =
+        let shots: Vec<(Vec2, Vec2, bool, u8, u8, bool)> =
             join3(&w.shot, &w.pos, &w.vel)
-                .map(|(_, sh, p, v)| (p.0, v.0, sh.magic, sh.power))
+                .map(|(_, sh, p, v)| (p.0, v.0, sh.magic, sh.power,
+                                      sh.element, sh.main))
                 .collect();
-        for (pos, vel, magic, power) in shots {
+        for (pos, vel, magic, power, elem_b, main_orb) in shots {
             bt.y_off = ground_y(pos);
             let (x, z) = (pos.x / T, pos.y / T);
             let d = vel.normalize_or_zero();
             if magic {
-                cube_at(&mut bt, vec3(x, 1.16, z), 0.34,
-                        TX_ACCENT_MAROON,
-                        Color::new(1.5, 0.8, 2.0, 1.0));
+                // bentuk elemen sama persis luar ruangan
+                orb3d(&mut bt, pos, vel, elem_b, main_orb, fr.time);
             } else {
                 let tint = if power == 4 {
                     Color::new(2.1, 1.0, 0.40, 1.0)
@@ -5976,6 +6219,9 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
         }
         bt.y_off = 0.0;
     }
+    // cincin/partikel skill/switch/heal interior (koordinat
+    // lokal ruangan, sama seperti proyektil di atas)
+    draw_fx_rings_particles(&mut bt, &g.entities.world);
     if !bt.v.is_empty() {
         let mesh = Mesh { vertices: std::mem::take(&mut bt.v),
                           indices: std::mem::take(&mut bt.i),
