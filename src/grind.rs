@@ -197,7 +197,7 @@ pub(crate) fn elite_roll(roll: u32, lvl: i32) -> bool {
 // tanpa ikan; nilai jual maks 44 koin + 5 bahan x2 = 54 koin,
 // sekali per save per titik = tidak ada arbitrase/farm ulang) ----
 pub(crate) fn poi_has_loot(kind: u8) -> bool {
-    matches!(kind, IP_BUNGA | IP_KUIL | IP_KEMAH)
+    matches!(kind, IP_BUNGA | IP_KUIL | IP_KEMAH | IP_PONGGO)
 }
 // offset peti dari tengah titik minat (meter), satu sumber untuk
 // render chunk dan jangkauan konteks: hindari prop utama titik itu
@@ -205,6 +205,7 @@ pub(crate) fn poi_chest_offset(kind: u8) -> (f32, f32) {
     match kind {
         IP_KEMAH => (2.1, 0.9),  // timur api unggun, jauh dari tenda
         IP_KUIL => (1.6, 1.3),   // tenggara lentera, di plaza puncak
+        IP_PONGGO => (2.4, 1.4), // tenggara alun-alun desa Ponggo
         _ => (0.0, 0.0),         // tengah clearing bunga
     }
 }
@@ -213,6 +214,10 @@ pub(crate) fn poi_chest_offset(kind: u8) -> (f32, f32) {
 pub(crate) fn poi_loot(seed: u64, x: i32, y: i32, kind: u8)
     -> Option<(i32, i32)> {
     if !poi_has_loot(kind) { return None; }
+    // hadiah desa Ponggo: bagus tapi sekali per desa per save
+    // (60 koin + 5 bahan + 2 inti di main.rs; total dua desa
+    // 4 inti, di bawah biaya upgrade penuh 7 inti/senjata)
+    if kind == IP_PONGGO { return Some((60, 5)); }
     let mut h = seed ^ ((x as i64 as u64) << 32) ^ (y as u32 as u64)
         ^ (kind as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
     h = (h ^ (h >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);

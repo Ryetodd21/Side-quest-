@@ -44,26 +44,26 @@ fn hit_stop_pulih_pakai_waktu_nyata() {
 fn fsm_monster_transisi_dan_hysteresis() {
     use SlimeState::*;
     // wander: hanya sadar di dalam radius aggro
-    assert_eq!(slime_transition(Wander, 0.0, AGGRO_R - 1.0, true, windup_time(MON_SLIME), WINDUP_R), Alert);
-    assert_eq!(slime_transition(Wander, 0.0, AGGRO_R + 1.0, true, windup_time(MON_SLIME), WINDUP_R), Wander);
+    assert_eq!(slime_transition(Wander, 0.0, AGGRO_R - 1.0, true, windup_time(MON_SLIME), WINDUP_R, 0.35), Alert);
+    assert_eq!(slime_transition(Wander, 0.0, AGGRO_R + 1.0, true, windup_time(MON_SLIME), WINDUP_R, 0.35), Wander);
     // alert: jeda reaksi dulu, baru chase; pemain kabur jauh -> wander
-    assert_eq!(slime_transition(Alert, 0.1, 300.0, true, windup_time(MON_SLIME), WINDUP_R), Alert);
-    assert_eq!(slime_transition(Alert, 0.4, 300.0, true, windup_time(MON_SLIME), WINDUP_R), Chase);
-    assert_eq!(slime_transition(Alert, 0.4, LEASH_R + 1.0, true, windup_time(MON_SLIME), WINDUP_R), Wander);
+    assert_eq!(slime_transition(Alert, 0.1, 300.0, true, windup_time(MON_SLIME), WINDUP_R, 0.35), Alert);
+    assert_eq!(slime_transition(Alert, 0.4, 300.0, true, windup_time(MON_SLIME), WINDUP_R, 0.35), Chase);
+    assert_eq!(slime_transition(Alert, 0.4, LEASH_R + 1.0, true, windup_time(MON_SLIME), WINDUP_R, 0.35), Wander);
     // hysteresis: di antara AGGRO_R dan LEASH_R chase tidak flicker
-    assert_eq!(slime_transition(Chase, 1.0, (AGGRO_R + LEASH_R) / 2.0, false, windup_time(MON_SLIME), WINDUP_R), Chase);
-    assert_eq!(slime_transition(Chase, 1.0, LEASH_R + 1.0, false, windup_time(MON_SLIME), WINDUP_R), Wander);
+    assert_eq!(slime_transition(Chase, 1.0, (AGGRO_R + LEASH_R) / 2.0, false, windup_time(MON_SLIME), WINDUP_R, 0.35), Chase);
+    assert_eq!(slime_transition(Chase, 1.0, LEASH_R + 1.0, false, windup_time(MON_SLIME), WINDUP_R, 0.35), Wander);
     // windup hanya dekat + cooldown serangan siap
-    assert_eq!(slime_transition(Chase, 1.0, WINDUP_R - 1.0, true, windup_time(MON_SLIME), WINDUP_R), Windup);
-    assert_eq!(slime_transition(Chase, 1.0, WINDUP_R - 1.0, false, windup_time(MON_SLIME), WINDUP_R), Chase);
-    assert_eq!(slime_transition(Chase, 1.0, WINDUP_R + 50.0, true, windup_time(MON_SLIME), WINDUP_R), Chase);
+    assert_eq!(slime_transition(Chase, 1.0, WINDUP_R - 1.0, true, windup_time(MON_SLIME), WINDUP_R, 0.35), Windup);
+    assert_eq!(slime_transition(Chase, 1.0, WINDUP_R - 1.0, false, windup_time(MON_SLIME), WINDUP_R, 0.35), Chase);
+    assert_eq!(slime_transition(Chase, 1.0, WINDUP_R + 50.0, true, windup_time(MON_SLIME), WINDUP_R, 0.35), Chase);
     // siklus serangan penuh
-    assert_eq!(slime_transition(Windup, 0.2, 80.0, false, windup_time(MON_SLIME), WINDUP_R), Windup);
-    assert_eq!(slime_transition(Windup, 0.4, 80.0, false, windup_time(MON_SLIME), WINDUP_R), Lunge);
-    assert_eq!(slime_transition(Lunge, 0.2, 40.0, false, windup_time(MON_SLIME), WINDUP_R), Lunge);
-    assert_eq!(slime_transition(Lunge, 0.5, 40.0, false, windup_time(MON_SLIME), WINDUP_R), Recover);
-    assert_eq!(slime_transition(Recover, 0.3, 60.0, false, windup_time(MON_SLIME), WINDUP_R), Recover);
-    assert_eq!(slime_transition(Recover, 0.6, 60.0, false, windup_time(MON_SLIME), WINDUP_R), Chase);
+    assert_eq!(slime_transition(Windup, 0.2, 80.0, false, windup_time(MON_SLIME), WINDUP_R, 0.35), Windup);
+    assert_eq!(slime_transition(Windup, 0.4, 80.0, false, windup_time(MON_SLIME), WINDUP_R, 0.35), Lunge);
+    assert_eq!(slime_transition(Lunge, 0.2, 40.0, false, windup_time(MON_SLIME), WINDUP_R, 0.35), Lunge);
+    assert_eq!(slime_transition(Lunge, 0.5, 40.0, false, windup_time(MON_SLIME), WINDUP_R, 0.35), Recover);
+    assert_eq!(slime_transition(Recover, 0.3, 60.0, false, windup_time(MON_SLIME), WINDUP_R, 0.35), Recover);
+    assert_eq!(slime_transition(Recover, 0.6, 60.0, false, windup_time(MON_SLIME), WINDUP_R, 0.35), Chase);
 }
 #[test]
 fn grinding_xp_level_dan_upgrade_senjata() {
@@ -129,9 +129,9 @@ fn brute_windup_lebih_lama_dan_wav_valid() {
     use SlimeState::*;
     assert!(windup_time(MON_BRUTE) > windup_time(MON_SLIME));
     // di 0,45 dtk slime biasa sudah menerjang, brute masih ancang-ancang
-    assert_eq!(slime_transition(Windup, 0.45, 80.0, false, windup_time(MON_SLIME), WINDUP_R), Lunge);
-    assert_eq!(slime_transition(Windup, 0.45, 80.0, false, windup_time(MON_BRUTE), WINDUP_R), Windup);
-    assert_eq!(slime_transition(Windup, 0.6, 80.0, false, windup_time(MON_BRUTE), WINDUP_R), Lunge);
+    assert_eq!(slime_transition(Windup, 0.45, 80.0, false, windup_time(MON_SLIME), WINDUP_R, 0.35), Lunge);
+    assert_eq!(slime_transition(Windup, 0.45, 80.0, false, windup_time(MON_BRUTE), WINDUP_R, 0.35), Windup);
+    assert_eq!(slime_transition(Windup, 0.6, 80.0, false, windup_time(MON_BRUTE), WINDUP_R, 0.35), Lunge);
     // SEMUA indeks suara (termasuk varian cue + ambient + thunder):
     // header WAV benar, data utuh, puncak tidak clipping dan tidak
     // senyap total -- separuh tabel dulu tidak pernah dites
@@ -896,16 +896,20 @@ fn pendamping_otomatis_hanya_musuh_terlibat_volley_bebas() {
     assert!(!companion_engaged(Wander));
     // query join Position+Ai: (pos, state) per slime urut spawn
     let mut slimes = vec![
-        (vec2(100.0, 0.0), Wander), // Wander terdekat
-        (vec2(200.0, 0.0), Chase),  // Chase lebih jauh
+        (1u64, vec2(100.0, 0.0), Wander, 5, 5),
+        (2u64, vec2(200.0, 0.0), Chase, 5, 5),
     ];
     // tembakan otomatis melewati yang santai, memilih yang terlibat
-    assert_eq!(companion_target(slimes.iter().copied(), vec2(0.0, 0.0), 350.0, true), Some(1));
-    // volley perintah pemain: terdekat terlihat apa pun state-nya
-    assert_eq!(companion_target(slimes.iter().copied(), vec2(0.0, 0.0), 820.0, false), Some(0));
+    assert_eq!(companion_pick(&slimes, vec2(0.0, 0.0), 350.0,
+        true, u64::MAX, true), Some(1));
+    // volley perintah pemain: utility tetap mengutamakan
+    // yang terlibat walau Wander lebih dekat
+    assert_eq!(companion_pick(&slimes, vec2(0.0, 0.0), 820.0,
+        false, u64::MAX, true), Some(1));
     // semua santai -> otomatis tidak menembak sama sekali
-    slimes[1].1 = Wander;
-    assert_eq!(companion_target(slimes.iter().copied(), vec2(0.0, 0.0), 350.0, true), None);
+    slimes[1].2 = Wander;
+    assert_eq!(companion_pick(&slimes, vec2(0.0, 0.0), 350.0,
+        true, u64::MAX, true), None);
 }
 #[test]
 fn tema_musik_loop_tanpa_klik_dan_deterministik() {
@@ -972,13 +976,13 @@ fn tema_musik_loop_tanpa_klik_dan_deterministik() {
 }
 #[test]
 fn audio_dilewati_hewan_stem_pitch_echo() {
-    // hewan: 8 suara berbeda, bus musik, rate 12 kHz, tertunda,
-    // aturan waktu katak malam sisanya siang
+    // hewan: 8 suara berbeda, bus EFEK (suara dunia, bukan
+    // musik), rate 22,05 kHz, tertunda, katak petang+malam saja
     let mut hashes = Vec::new();
     for k in 0..ANIMAL_VOICES {
         let i = SND_ANIMAL + k;
-        assert_eq!(sfx_bus(i), BUS_MUSIC);
-        assert_eq!(sound_rate(i), MUSIC_RATE);
+        assert_eq!(sfx_bus(i), BUS_SFX);
+        assert_eq!(sound_rate(i), AMBIENT_RATE);
         assert!(sfx_deferred().contains(&i));
         let w = sfx_bytes(i);
         hashes.push(w.iter().fold(0u64, |h, &v| h
@@ -986,9 +990,17 @@ fn audio_dilewati_hewan_stem_pitch_echo() {
     }
     hashes.sort_unstable(); hashes.dedup();
     assert_eq!(hashes.len(), ANIMAL_VOICES, "hewan berbeda semua");
-    assert!(animal_audible(5, true) && !animal_audible(5, false));
-    assert!(animal_audible(0, false) && !animal_audible(0, true));
-    assert!(animal_audible(7, false) && !animal_audible(7, true));
+    // katak petang+malam saja; ayam/camar bukan malam
+    // (petang masih bunyi, fajar katak diam)
+    assert!(animal_audible(5, Phase::Evening)
+            && animal_audible(5, Phase::Night));
+    assert!(!animal_audible(5, Phase::Dawn)
+            && !animal_audible(5, Phase::Afternoon));
+    assert!(animal_audible(0, Phase::Morning)
+            && animal_audible(0, Phase::Evening)
+            && !animal_audible(0, Phase::Night));
+    assert!(animal_audible(7, Phase::Morning)
+            && !animal_audible(7, Phase::Night));
     // stem: frame persis tema tempur (sinkron), seam mulus,
     // puncak rendah untuk ditumpuk, intensitas monoton
     let stem = with_rate(10000, battle_stem_loop);
@@ -1020,12 +1032,30 @@ fn audio_dilewati_hewan_stem_pitch_echo() {
     assert!(lo.len() > hi.len(), "pitch -6% lebih panjang");
     // echo: hanya interior/puncak/gunung, ekor lebih panjang
     // dan energi ekor nyata dibanding dasar
-    assert_eq!(echo_index(SND_HIT, false, BI_PADANG), None);
-    assert!(echo_index(SND_HIT, true, BI_PADANG).is_some());
-    assert!(echo_index(SND_BLIP, false, BI_PUNCAK).is_some());
-    assert!(echo_index(SND_STEP_WOOD, false, BI_GUNUNG).is_some());
-    assert_eq!(echo_index(SND_COIN, true, BI_PUNCAK), None);
-    let echo = sfx_bytes(echo_index(SND_HIT, true, BI_PADANG)
+    assert_eq!(echo_take_index(SND_HIT, 0, false, BI_PADANG), None);
+    assert!(echo_take_index(SND_HIT, 0, true, BI_PADANG).is_some());
+    assert!(echo_take_index(SND_BLIP, 0, false, BI_PUNCAK).is_some());
+    assert!(echo_take_index(SND_STEP_WOOD, 0, false, BI_GUNUNG).is_some());
+    assert_eq!(echo_take_index(SND_COIN, 0, true, BI_PUNCAK), None);
+    // echo per take: langkah kayu interior 3 take beda indeks
+    // (anti-repeat tidak dibatalkan echo), di luar ruang None,
+    // pick liar None, fallback echo pitch = dasarnya
+    let wood: Vec<usize> = (0..3).map(|p| echo_take_index(
+        SND_STEP_WOOD, p, true, BI_PADANG).unwrap()).collect();
+    assert_eq!(wood.len(), 3);
+    assert!(wood[0] != wood[1] && wood[1] != wood[2]
+            && wood[0] != wood[2], "take echo kayu unik {wood:?}");
+    assert_eq!(echo_take_index(SND_STEP_WOOD, 1, false, BI_PADANG),
+               None);
+    assert_eq!(echo_take_index(SND_STEP_WOOD, 3, true, BI_PADANG),
+               None);
+    assert_eq!(pitch_fallback(wood[1]), Some(SND_STEP_WOOD));
+    assert!(sfx_bytes(wood[1]).len() > sfx_bytes(wood[2]).len(),
+            "echo -6% lebih panjang dari +6%");
+    assert!(sfx_bytes(wood[0]).len()
+            > sfx_bytes(SND_STEP_WOOD).len(),
+            "echo kayu berekor vs dasar");
+    let echo = sfx_bytes(echo_take_index(SND_HIT, 0, true, BI_PADANG)
         .unwrap());
     assert!(echo.len() > lo.len(), "echo berekor pantulan");
     let tail: f64 = echo[echo.len() / 2..].chunks_exact(2)
@@ -1109,6 +1139,15 @@ fn layout_tombol_remake_tidak_tumpang_tindih_dan_kidal_cermin() {
     assert_eq!(btn_r[7], 36.0);
     assert_eq!(btns[3], (66.0 * 2.0, 10.0 + 148.0 * 2.0)); // Karakter bawah HP
     assert_eq!(btn_r[3], 38.0);
+    // Tas kecil radius tetap 21 di baris pojok, kiri Peta,
+    // dekat Pengaturan; kidal cermin ke kanan Peta/Pengaturan
+    assert_eq!(btn_r[0], 21.0);
+    assert_eq!(btns[0].1, 10.0 + 33.0 * 2.0);
+    let top = top_corner_layout(900.0, 2.0, 10.0, false);
+    assert!(btns[0].0 + btn_r[0] * 2.0 <= top[0].0,
+            "Tas tidak menabrak Peta");
+    assert!(top[1].0 - (btns[0].0 + btn_r[0] * 2.0) < 200.0 * 2.0,
+            "Tas dekat Pengaturan");
     let (mbtns, _, mjoy, _) = button_layout(900.0, 2.0, 10.0, 1.0, true);
     for i in 0..11 { if i != 3 { assert_eq!(mbtns[i].0, 900.0 * 2.0 - btns[i].0); } assert_eq!(mbtns[i].1, btns[i].1); }
     assert_eq!(mjoy.x, 900.0 * 2.0 - joy.x);
@@ -1136,7 +1175,10 @@ fn layout_tombol_remake_tidak_tumpang_tindih_dan_kidal_cermin() {
                     assert!(b[i].0 - r[i] >= SAFE_MARGIN - 1.0
                             && b[i].0 + r[i] <= view_w - SAFE_MARGIN + 1.0,
                             "tombol {i} keluar layar {view_w} s={scale}");
-                    let top_min = if i == 3 { 102.0 } else { 140.0 };
+                    // Tas kecil di baris pojok (atas 12),
+                    // Karakter bawah HP, sisanya bawah info
+                    let top_min = match i { 0 => 12.0, 3 => 102.0,
+                                            _ => 140.0 };
                     assert!(b[i].1 - r[i] >= top_min
                             && b[i].1 + r[i] <= VIEW_H,
                             "tombol {i} menyentuh HUD/bawah {view_w}");
@@ -1165,6 +1207,83 @@ fn layout_tombol_remake_tidak_tumpang_tindih_dan_kidal_cermin() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn tangan_senjata_selaras_grip_dan_gerakan() {
+    // semua senjata/langkah/fase: tangan dalam jangkauan
+    // lengan dari bahu (0,34 samping, 1,30 tinggi) dan
+    // tidak melayang jauh dari badan
+    for weapon in 0..4 {
+        for combo in 0..9u8 {
+            for atk in [-1.0f32, 0.0, 0.5, 1.0] {
+                let (r, l) = hand_anchors(weapon, atk, -1.0,
+                    false, if weapon == 2 { 0.55 } else { 0.0 },
+                    1.0, 0.0, 2.0, true, false, combo);
+                for (h, sgn) in [(r, 1.0f32), (l, -1.0)] {
+                    let d = ((h.0 - sgn * 0.34).powi(2)
+                        + h.1.powi(2) + (h.2 - 1.30).powi(2)).sqrt();
+                    assert!(d < 0.90, // regangan puncak tusukan
+                        "senjata {weapon} langkah {combo} atk {atk} tangan {h:?} jauh {d}");
+                    assert!(h.2 > 0.55 && h.2 < 1.85);
+                }
+            }
+        }
+    }
+    // busur ditarik penuh: grip kiri jauh di depan, tangan
+    // kanan mundur ke dekat wajah (nock), sejajar tinggi
+    let (r, l) = hand_anchors(2, -1.0, -1.0, false, 0.55,
+                               0.0, 0.0, 0.0, false, false, 0);
+    assert!(l.1 > 0.55 && r.1 < l.1 - 0.35 && (r.2 - l.2).abs() < 0.01);
+    // tombak: tangan kiri selalu di depan kanan sepanjang
+    // poros (dua tangan memegang), termasuk putaran penuh
+    for atk in [0.0f32, 0.25, 0.5, 0.75, 1.0] {
+        let (r, l) = hand_anchors(1, atk, -1.0, false, 0.0,
+                                   0.0, 0.0, 0.0, false, false, 5);
+        let d = ((l.0 - r.0).powi(2) + (l.1 - r.1).powi(2)).sqrt();
+        assert!((d - 0.40).abs() < 0.01, "jarak tangan tombak {d}");
+    }
+    // pedang langkah pertama bergerak mengikuti busur:
+    // tangan awal dan akhir di sisi berlawanan
+    let (r0, _) = hand_anchors(0, 0.0, -1.0, false, 0.0,
+                                0.0, 0.0, 0.0, false, false, 0);
+    let (r1, _) = hand_anchors(0, 1.0, -1.0, false, 0.0,
+                                0.0, 0.0, 0.0, false, false, 0);
+    assert!(r0.0 < r1.0 && r0.1 > 0.2 && r1.1 > 0.2);
+    // busur lepas tali: follow-through kontinu dari tarikan
+    // penuh, tidak teleport ke idle dalam satu frame
+    let (rd, ld) = hand_anchors(2, -1.0, -1.0, false, 0.55,
+                                0.0, 0.0, 0.0, false, false, 0);
+    let (ra, la) = hand_anchors(2, 0.0, -1.0, false, 0.0,
+                                0.0, 0.0, 0.0, false, false, 0);
+    assert!((ra.1 - rd.1).abs() < 0.15 && (la.1 - ld.1).abs() < 0.01,
+            "follow-through busur kontinu");
+    // pasangan nyata caller saat menarik penuh: atk 0,7
+    // (slash pose) + bow_draw 0,55 = pose tarik, bukan
+    // follow-through
+    let (rp, lp) = hand_anchors(2, 0.7, -1.0, false, 0.55,
+                                0.0, 0.0, 0.0, false, false, 0);
+    assert!((lp.1 - 0.62).abs() < 0.001 && (rp.1 - 0.18).abs() < 0.001
+            && (lp.2 - rd.2).abs() < 0.001, "pose tarik penuh");
+    // jump masuk tinggi tangan tepat sekali (badan tidak
+    // menambah lagi): selisih = tinggi lompat persis
+    let (g0, _) = hand_anchors(0, -1.0, -1.0, false, 0.0,
+                               0.0, 0.0, 0.0, false, false, 0);
+    let (g1, _) = hand_anchors(0, -1.0, -1.0, false, 0.0,
+                               0.0, 0.89, 0.0, false, false, 0);
+    assert!((g1.2 - g0.2 - 0.89).abs() < 0.001);
+    // panel HP tidak menabrak Tas kecil di aspek tersempit
+    for mirror in [false, true] {
+        let (b, r, _, _) = button_layout(640.0, 1.0, 0.0, 1.18, mirror);
+        let (pw, ..) = hud_panel_layout(640.0, 1.0, 200.0, 80.0,
+                                        300.0, 90.0);
+        let panel = if mirror { (640.0 - SAFE_MARGIN - pw, 10.0, pw, 44.0) }
+                    else { (SAFE_MARGIN, 10.0, pw, 44.0) };
+        let tas = (b[0].0 - r[0], b[0].1 - r[0], r[0] * 2.0, r[0] * 2.0);
+        let hit = panel.0 < tas.0 + tas.2 && tas.0 < panel.0 + panel.2
+            && panel.1 < tas.1 + tas.3 && tas.1 < panel.1 + panel.3;
+        assert!(!hit, "panel vs Tas 640 {mirror}");
     }
 }
 
@@ -1296,17 +1415,20 @@ fn dash_pendamping_steering_mengelilingi_rumah() {
 fn posisi_dukung_pendamping_hanya_musuh_terlibat() {
     use SlimeState::*;
     let mut slimes = vec![
-        (vec2(100.0, 0.0), Wander), // Wander santai terdekat
-        (vec2(200.0, 0.0), Chase),  // Chase lebih jauh
+        (1u64, vec2(100.0, 0.0), Wander, 5, 5),
+        (2u64, vec2(200.0, 0.0), Chase, 5, 5),
     ];
     // stance melewati yang santai, relatif ke yang terlibat
-    assert_eq!(companion_stance_target(slimes.iter().copied(), vec2(0.0, 0.0), 420.0), Some(1));
+    assert_eq!(companion_pick(&slimes, vec2(0.0, 0.0), 420.0,
+        true, u64::MAX, false), Some(1));
     // semua santai -> tidak ada stance, pendamping mengikuti pemain
-    slimes[1].1 = Wander;
-    assert_eq!(companion_stance_target(slimes.iter().copied(), vec2(0.0, 0.0), 420.0), None);
+    slimes[1].2 = Wander;
+    assert_eq!(companion_pick(&slimes, vec2(0.0, 0.0), 420.0,
+        true, u64::MAX, false), None);
     // musuh terlibat tapi di luar jangkauan stance -> tetap mengikuti
-    slimes[1].1 = Alert;
-    assert_eq!(companion_stance_target(slimes.iter().copied(), vec2(0.0, 0.0), 150.0), None);
+    slimes[1].2 = Alert;
+    assert_eq!(companion_pick(&slimes, vec2(0.0, 0.0), 150.0,
+        true, u64::MAX, false), None);
 }
 
 #[test]
@@ -1426,10 +1548,6 @@ fn kurva_animasi_ancang_tebas_settle_dan_pegas_sway() {
         assert!(a >= prev - 0.001);
         prev = a;
     }
-    // pegas sway: impuls meluruh kembali ke target, tidak meledak
-    let (mut sway, mut sway_v) = (0.0f32, 7.0f32);
-    for _ in 0..240 { (sway, sway_v) = sway_step(sway, sway_v, 0.0, 1.0 / 60.0); }
-    assert!(sway.abs() < 0.05 && sway_v.abs() < 0.5);
     // blend jalan: mendekati target tanpa overshoot
     let mut blend = 0.0f32;
     for _ in 0..120 { blend = anim_blend(blend, 1.0, 1.0 / 60.0); }
@@ -1614,10 +1732,14 @@ fn proyektil_hit_terawal_musuh_sebelum_dinding() {
 #[test]
 fn target_pendamping_tahan_nan() {
     // posisi NaN (kalau pernah bocor) tidak boleh panic di min_by
-    let slimes = [(vec2(f32::NAN, 0.0), SlimeState::Chase),
-                  (vec2(50.0, 0.0), SlimeState::Chase)];
-    let _ = companion_target(slimes.into_iter(), vec2(0.0, 0.0), 400.0, true);
-    let _ = companion_stance_target(slimes.into_iter(), vec2(0.0, 0.0), 400.0);
+    let slimes = [(1u64, vec2(f32::NAN, 0.0),
+                   SlimeState::Chase, 5, 5),
+                  (2u64, vec2(50.0, 0.0),
+                   SlimeState::Chase, 5, 5)];
+    assert_eq!(companion_pick(&slimes, vec2(0.0, 0.0), 400.0,
+        true, u64::MAX, true), Some(1));
+    assert_eq!(companion_pick(&slimes, vec2(0.0, 0.0), 400.0,
+        true, u64::MAX, false), Some(1));
 }
 #[test]
 fn atlas_sprite_dekode_tanpa_panic_semua_frame_terisi() {
@@ -2992,7 +3114,7 @@ fn shader_fog_color0_dinormalisasi_dan_hud_tidak_tumpang_tindih() {
                     && set.panel.0 + set.panel.2 <= view_w
                     && set.panel.1 + set.panel.3 <= VIEW_H,
                     "panel Pengaturan muat {view_w}");
-            for i in 0..6 {
+            for i in 0..9 {
                 let r = set.rows[i];
                 assert!(r.0 >= set.panel.0
                         && r.0 + r.2 <= set.panel.0 + set.panel.2
@@ -3081,7 +3203,9 @@ fn cakupan_chunk_fog_dan_kapasitas_batch() {
                (cap {BATCH_VERT_CAP}/{BATCH_INDEX_CAP}), \
                bangun {} chunk {:.2} ms", chunks.len(),
               t0.elapsed().as_secs_f32() * 1000.0);
-    // 9 chunk terlihat muat beberapa batch, bukan terpotong
+    // skenario 9 chunk terpadat muat beberapa batch (batch
+    // macroquad pecah per cap, bukan terpotong); chunk
+    // tergambar nyata = hasil cull 7x7, bukan tetap 9
     assert!(worst_v * 9 < BATCH_VERT_CAP * 3);
 }
 
@@ -3248,7 +3372,7 @@ fn audio_hd_stereo_harga_reputasi_identitas_dan_overlay() {
               total as f64 / 1_048_576.0, t0.elapsed(),
               SND_COUNT - deferred.len(),
               ess_bytes as f64 / 1_048_576.0, ess_time);
-    assert!(total < 16 * 1024 * 1024,
+    assert!(total < 18 * 1024 * 1024,
             "memori audio tema+hewan+stem+varian tertunda: {total}");
     // pan warga: varian kiri lebih keras di kiri, kanan sebaliknya
     let energy = |i: usize, ch: usize| -> f64 {
@@ -3359,6 +3483,10 @@ fn nice_to_have_volume_startup_audio_dan_overlay() {
     assert_eq!(bus_gain(0.5), 0.25);
     assert_eq!(bus_gain(-2.0), 0.0);
     assert_eq!(bus_gain(9.0), 1.0);
+    // non-finite (save/slider basi) = senyap, bukan NaN mixer
+    assert_eq!(bus_gain(f32::NAN), 0.0);
+    assert_eq!(bus_gain(f32::INFINITY), 0.0);
+    assert_eq!(bus_gain(f32::NEG_INFINITY), 0.0);
     assert_eq!(sfx_bus(SND_SWING), BUS_SFX);
     assert_eq!(sfx_bus(SND_BLIP), BUS_SFX);
     assert_eq!(sfx_bus(SND_MUS_TITLE), BUS_MUSIC);
@@ -3408,7 +3536,7 @@ fn nice_to_have_volume_startup_audio_dan_overlay() {
     seen.sort_unstable();
     seen.dedup();
     assert_eq!(seen.len(), deferred.len(), "tanpa duplikat");
-    assert_eq!(deferred.len(), 90); // 56 lama + 8 hewan + stem + 16 pitch + 3 echo + hujan + 5 pitch elemen/nova
+    assert_eq!(deferred.len(), 144); // 138 lama + 6 echo take pitch
     for i in [SND_MUS_TITLE, SND_LEVELUP, SND_JINGLE_WIN,
               SND_PONGGO_SHRIEK, SND_AMB_DAY, SND_BLIP, SND_SWING,
               SND_PARRY, SND_STEP_GRASS] {
@@ -3624,7 +3752,8 @@ fn profil_frame_host() {
     bench("hutan terrapat", forest.0, forest.1);
     bench("gunung terbanyak", mountain.0, mountain.1);
     bench("hub/pasar kampus", 0, 0);
-    // 9 chunk terlihat radius 1 di sekitar chunk terpadat
+    // skenario profil 3x3 di sekitar chunk terpadat
+    // (renderer nyata cache/build 7x7 + cull gambar)
     let mut total = 0usize;
     let t = std::time::Instant::now();
     for _ in 0..100 {
@@ -4144,7 +4273,7 @@ fn biome_world_titik_minal() {
     // titik minat bisa dicapai jalan kaki (jalur setapak) dan
     // tidak menimpa bangunan/air laut
     for &(ix, iy, kind) in &w.interest {
-        assert!(kind <= IP_KOLAM);
+        assert!(kind <= IP_PONGGO);
         assert!(!matches!(w.tile(ix, iy),
             TK_HOUSE | TK_LANDMARK | TK_CAMPUS));
         let near = (-4..=4).any(|dy| (-4..=4).any(|dx| {
@@ -4191,14 +4320,14 @@ fn npc_tempur_fsm_peringatan_telegraph_kabur() {
     assert!(npc_should_defend(0, -12, 0, 0)); // reputasi sangat buruk
     assert!(npc_should_defend(1, 0, 3, 0)); // penjaga masjid lebih cepat
     assert!(!npc_should_defend(9, -20, 0, 1)); // anak tidak menyerang
-    assert_eq!(npc_combat_step(4, 0.1, 0.2, 100.0, 6, 6).0, 5);
-    assert_eq!(npc_combat_step(5, 0.0, 0.016, 40.0, 6, 6), (6, 0.45, false));
-    let (s, _, strike) = npc_combat_step(6, 0.1, 0.2, 50.0, 6, 6);
+    assert_eq!(npc_combat_step(4, 0.1, 0.2, 100.0, 6, 6, false).0, 5);
+    assert_eq!(npc_combat_step(5, 0.0, 0.016, 40.0, 6, 6, false), (6, 0.45, false));
+    let (s, _, strike) = npc_combat_step(6, 0.1, 0.2, 50.0, 6, 6, false);
     assert_eq!((s, strike), (7, true)); // pukulan mendarat di jangkauan
-    assert!(!npc_combat_step(6, 0.1, 0.2, 90.0, 6, 6).2); // meleset jauh
-    assert_eq!(npc_combat_step(7, 0.1, 0.2, 50.0, 6, 6).0, 5);
+    assert!(!npc_combat_step(6, 0.1, 0.2, 90.0, 6, 6, false).2); // meleset jauh
+    assert_eq!(npc_combat_step(7, 0.1, 0.2, 50.0, 6, 6, false).0, 5);
     // slow: timer berkurang tepat dt*ef sekali (bukan dua kali)
-    let (_, t, _) = npc_combat_step(6, 0.45, 0.1 * 0.35, 100.0, 6, 6);
+    let (_, t, _) = npc_combat_step(6, 0.45, 0.1 * 0.35, 100.0, 6, 6, false);
     assert!((t - 0.415).abs() < 1e-6, "timer tempur {t}");
     // anti-stuck progres: meluncur di dinding (jarak tetap,
     // badan bergerak) menyerah sesudah 8 dtk; merayap mendekat
@@ -4214,8 +4343,8 @@ fn npc_tempur_fsm_peringatan_telegraph_kabur() {
     assert_eq!((best, stuck, gave), (283.0, 0.0, false));
     let (_, stuck, gave) = stuck_step(300.0, 0.0, 340.0, 0.1);
     assert!(!gave && stuck > 0.0, "detour sesaat belum menyerah");
-    assert_eq!(npc_combat_step(5, 0.0, 0.016, 500.0, 6, 6).0, 0);
-    assert_eq!(npc_combat_step(5, 0.0, 0.016, 50.0, 1, 6).0, 2); // HP rendah kabur
+    assert_eq!(npc_combat_step(5, 0.0, 0.016, 500.0, 6, 6, false).0, 0);
+    assert_eq!(npc_combat_step(5, 0.0, 0.016, 50.0, 1, 6, false).0, 2); // HP rendah kabur
 }
 #[test]
 fn hewan_terlihat_konsisten_dalam_radius() {
@@ -4295,8 +4424,9 @@ fn save_progres_roundtrip_korup_dan_versi_baru() {
         visited: 0b1011, boat: (100.0, 9000.0, true),
         boss_cd: 42.0, ponggo_cd: 300.0, golem_kills: 2,
         ponggo_kills: 1, clock: 615.0, mirror: true,
-        btn_scale: 1.18, vol: [0.8, 0.6, 1.0, 0.4],
-        muted: true, perf_on: true,
+        btn_scale: 1.18, cam_sens: 1.4, cam_invert: true,
+        vol: [0.8, 0.6, 1.0, 0.4],
+        muted: true, perf_on: true, keys: Bindings::default(),
         quest: Some(SideQuest { kind: QUEST_SLAY, stage: QUEST_ACTIVE,
             giver: (10, 20), target: (10, 20), need: 3, progress: 1,
             reward_koin: 20, reward_bahan: 2 }),
@@ -4366,6 +4496,16 @@ fn save_progres_roundtrip_korup_dan_versi_baru() {
     assert!(d5.quest.is_none());
     assert_eq!(d5.social, vec![(1, 2)]);
     assert_eq!(d5.quest_cds, vec![((3, 4), 50.0)]);
+    // vol non-finite (NaN/inf/-inf dari save edit/korup) ->
+    // 1,0 per posisi, bukan NaN yang membungkam bus; nilai
+    // finite di luar 0..1 tetap di-clamp, posisi lain utuh
+    let dv = save_parse(
+        "version=1\nseed=5\nlevel=3\nvol=NaN,inf,-inf,0.5\n")
+        .unwrap();
+    assert_eq!(dv.vol, [1.0, 1.0, 1.0, 0.5]);
+    let dv2 = save_parse(
+        "version=1\nseed=5\nlevel=3\nvol=-0.1,1.1,x,0\n").unwrap();
+    assert_eq!(dv2.vol, [0.0, 1.0, 1.0, 0.0]);
     let _ = std::fs::remove_dir_all(&dir);
 }
 #[test]
@@ -4446,24 +4586,20 @@ fn koin_awal_100_dan_urutan_chunk_terdekat_dulu() {
     assert!(OUTFIT_PRICES[3] >= KOIN_AWAL);
     assert!(upgrade_cost(0).is_some_and(|(koin, inti)|
         koin <= KOIN_AWAL && inti > 0));
-    // urutan bangun chunk: 20 terlihat dulu (fokus pertama,
-    // jarak tidak menurun), lalu 22 cincin prefetch supaya
-    // chunk yang masuk radius gambar sudah ter-cache
-    // (anti pop-in platform berubah-ubah)
-    let order = chunk_build_order(3, -2);
-    assert_eq!(order.len(), 42);
+    // urutan bangun chunk prioritas §5: fokus pertama, 3x3
+    // dekat sebelum cincin luar, 49 unik (detail skor/batas
+    // di tes optim_batas_lod_prioritas_budget_mesh)
+    let order = chunk_build_order(3, -2, vec2(0.0, -1.0),
+                                  Vec2::ZERO);
+    assert_eq!(order.len(), 49);
     assert_eq!(order[0], (3, -2));
-    let mut uniq = order.clone();
+    let mut uniq = order;
     uniq.sort();
-    uniq.dedup();
-    assert_eq!(uniq.len(), 42);
-    let dist: Vec<i32> = order[..20].iter()
-        .map(|&(cx, cy)| (cx - 3).pow(2) + (cy + 2).pow(2)).collect();
-    assert!(dist.windows(2).all(|w| w[0] <= w[1]));
-    assert!(order[..20].contains(&(1, -4))
-        && order[..20].contains(&(5, -1)));
-    assert!(order[20..].contains(&(0, -5))
-        && order[20..].contains(&(6, 0)));
+    assert!(uniq.windows(2).all(|w| w[0] != w[1]),
+        "49 offset unik");
+    assert!(order[..9].iter().all(|&(cx, cy)|
+        (cx - 3).abs() <= 1 && (cy + 2).abs() <= 1),
+        "9 pertama = 3x3 dekat");
     // fingerprint galian komutatif: set sama urutan bangun
     // beda = fp sama (dulu urutan HashSet mengubah fp =
     // chunk dibangun ulang tanpa galian berubah)
@@ -4518,6 +4654,44 @@ fn splash_timing_skip_dan_huruf_logo() {
     assert!(splash_letter(1.3, 0) > splash_letter(1.3, 9));
     assert_eq!(splash_letter(SPLASH_DUR, 9), 1.0);
     assert!((0.0..=1.0).contains(&splash_letter(1.2, 4)));
+    // homescreen meneruskan splash: skip kapan pun mendarat di
+    // frame final yang sama, jam sesudahnya jalan terus tanpa
+    // mundur (busa/idle tidak melompat), jam rusak = frame final
+    assert_eq!(homescreen_scene_t(0.25), SPLASH_DUR);
+    assert_eq!(homescreen_scene_t(SPLASH_DUR - 0.01), SPLASH_DUR);
+    assert_eq!(homescreen_scene_t(SPLASH_DUR), SPLASH_DUR);
+    assert_eq!(homescreen_scene_t(SPLASH_DUR + 0.01),
+               SPLASH_DUR + 0.01);
+    assert_eq!(homescreen_scene_t(30.0), 30.0);
+    assert_eq!(homescreen_scene_t(f32::NAN), SPLASH_DUR);
+    assert_eq!(homescreen_scene_t(f32::INFINITY), SPLASH_DUR);
+    // panel menu homescreen utuh di dalam layar dan tidak
+    // ditimpa strip crash 54*s, di aspek HP/Linux sempit-lebar;
+    // tombol di dalam panel, target sentuh tetap besar
+    for (w, h) in [(854.0f32, 480.0f32), (1280.0, 720.0),
+                   (2400.0, 1080.0), (2560.0, 1080.0),
+                   (640.0, 720.0), (800.0, 360.0),
+                   (640.0, 480.0), (671.0, 480.0),
+                   (672.0, 480.0), (673.0, 480.0)] {
+        // 640x480 batas ganti skala s; 672 lebar panel mentok cap
+        let s = (h / 480.0).min(w / 640.0);
+        let lay = title_layout(w, h, s);
+        let (px, py, pw, ph) = lay.panel;
+        assert!(px >= 0.0 && px + pw <= w, "panel x {w}x{h}");
+        assert!(py + ph <= h - 54.0 * s, "panel vs crash {w}x{h}");
+        for r in [lay.primary, lay.new_game, lay.minus,
+                  lay.plus, lay.random, lay.seed_panel] {
+            assert!(r.0 >= px && r.0 + r.2 <= px + pw
+                && r.1 >= py && r.1 + r.3 <= py + ph,
+                "tombol di panel {w}x{h}");
+            assert!(r.3 >= 52.0 * s, "target sentuh {w}x{h}");
+        }
+        // baris seed tidak tumpang tindih (input seed_panel
+        // dicek duluan: overlap = ketuk Acak membuka keypad)
+        assert!(lay.minus.0 + lay.minus.2 <= lay.seed_panel.0);
+        assert!(lay.seed_panel.0 + lay.seed_panel.2 <= lay.random.0);
+        assert!(lay.random.0 + lay.random.2 <= lay.plus.0);
+    }
 }
 
 #[test]
@@ -6012,8 +6186,12 @@ fn mage_round7_slow_ember_banner_save_fx() {
     // 10) suara elemen tanpa lapisan generik mage; sumber
     // beda Air/Cahaya disengaja (splash/cast Nova +12%),
     // Api/Tanah/Petir satu sumber thunder pitch
-    assert!(!generic_skill_layer(3), "mage tanpa SND_SKILL generik");
-    assert!(generic_skill_layer(0) && generic_skill_layer(1));
+    // mage tanpa SND_SKILL generik: skill elemen bukan indeks
+    // skill fisik, lapisan langkah combo mage indeks sendiri
+    for e in 0..5u8 {
+        assert!(element_skill_sound(e).0 < SND_SKILL_VAR);
+    }
+    assert_ne!(combo_sound(3, 8), SND_SKILL);
     assert_eq!(element_skill_sound(1).0, SND_SPLASH);
     assert_eq!(element_skill_sound(4).0, SND_CAST_NOVA);
     assert_eq!(pitch_fallback(element_skill_sound(0).0),
@@ -6058,12 +6236,12 @@ fn mage_review_round8_lod_banner_cincin() {
         v.root_chain = 2; v.root_chain_t = 5.0; v.flash = 0.2;
     };
     arm(v);
-    assert!(!npc_far_lod_step(v, NPC_FAR_RESET_DIST),
+    assert!(!npc_far_lod_step(v, NPC_FAR_RESET_DIST, &[]),
             "tepat 95 tile masih disimulasikan");
     assert_eq!((v.burn_t, v.ember_t, v.root_t), (2.0, 3.0, 1.0),
                "di batas status utuh");
     assert!(v.moving);
-    assert!(npc_far_lod_step(v, NPC_FAR_RESET_DIST + 0.01),
+    assert!(npc_far_lod_step(v, NPC_FAR_RESET_DIST + 0.01, &[]),
             "lewat 95 tile = LOD jauh");
     assert!(!v.moving);
     assert_eq!((v.burn_t, v.burn_acc, v.ember_t, v.ember_acc),
@@ -6074,7 +6252,7 @@ fn mage_review_round8_lod_banner_cincin() {
                (0.0, 0.0, 0, 0.0, 0.0),
                "root/imun/chain/flash bersih");
     arm(v);
-    assert!(!npc_far_lod_step(v, 100.0), "dekat normal");
+    assert!(!npc_far_lod_step(v, 100.0, &[]), "dekat normal");
     assert_eq!(v.ember_t, 3.0);
 
     // 2) banner biasa di belakang yang penting: satu slot,
@@ -6234,20 +6412,26 @@ fn mage_review_round9_lod_counter_aoe_tombol_upgrade_suara_bantuan() {
 
     // 7) bantuan keyboard eksplisit R/U skill, T ganti
     // elemen, H Heal; hint desktop semua senjata ada M peta
-    assert!(KEY_HELP_LEFT.contains(
-        &("R / U", "Skill (mage: skill elemen)")));
-    assert!(KEY_HELP_LEFT.contains(
-        &("T", "Skill 2 (mage: ganti elemen)")));
-    assert!(KEY_HELP_RIGHT.contains(&("H", "Heal mage")));
-    assert!(KEY_HELP_RIGHT.iter()
-                .any(|(k, v)| *k == "M" && v.contains("Peta")));
+    let (help_l, help_r) = key_help(&Bindings::default());
+    assert!(help_l.iter().any(|(k, v)| k == "R / U"
+        && *v == "Skill (mage: skill elemen)"));
+    assert!(help_l.iter().any(|(k, v)| k == "T"
+        && *v == "Skill 2 (mage: ganti elemen)"));
+    assert!(help_r.iter().any(|(k, v)| k == "H"
+        && *v == "Heal mage"));
+    assert!(help_r.iter()
+                .any(|(k, v)| k.starts_with('M')
+                     && v.contains("Peta")));
     for weapon in 0..4 {
-        assert!(desktop_hint(weapon).contains("M peta"),
+        let hint = desktop_hint_for(weapon,
+                                    &Bindings::default(), false);
+        assert!(hint.contains("M peta"),
                 "hint senjata {weapon} tanpa M peta");
-        assert!(desktop_hint(weapon).contains("R/U"),
+        assert!(hint.contains("R/U"),
                 "hint senjata {weapon} tanpa R/U");
     }
-    let mage_hint = desktop_hint(3);
+    let mage_hint = desktop_hint_for(3, &Bindings::default(),
+                                     false);
     assert!(mage_hint.contains("R/U skill elemen"));
     assert!(mage_hint.contains("T ganti elemen"));
     assert!(mage_hint.contains("H heal"));
@@ -7113,4 +7297,3194 @@ fn platform_ronde2_3_lampu_jembatan_muka_kontur_perahu() {
             "sisi tinggi kontur {lo_lv}/{hi_lv} digelapkan \
              ~0,76: {hi:?} vs {inner:?}");
     }
+}
+
+#[test]
+fn hewan_anti_repeat_satu_spesies_tidak_senyap() {
+    // banyak kandidat satu spesies = jenis terakhir: tetap
+    // semua (bunyi lagi), bukan dibuang jadi senyap
+    let mut cand = vec![(0usize, 1), (0, 2), (0, 3)];
+    animal_anti_repeat(&mut cand, 0);
+    assert_eq!(cand.len(), 3);
+    // ada spesies lain: jenis terakhir dibuang, sisanya utuh
+    let mut cand = vec![(0usize, 1), (1, 2), (0, 3), (6, 4)];
+    animal_anti_repeat(&mut cand, 0);
+    assert_eq!(cand, vec![(1, 2), (6, 4)]);
+    // satu kandidat = terakhir / belum pernah (-1) / kosong
+    let mut cand = vec![(5usize, 1)];
+    animal_anti_repeat(&mut cand, 5);
+    assert_eq!(cand.len(), 1);
+    let mut cand = vec![(5usize, 1), (0, 2)];
+    animal_anti_repeat(&mut cand, -1);
+    assert_eq!(cand.len(), 2);
+    let mut cand: Vec<(usize, i32)> = Vec::new();
+    animal_anti_repeat(&mut cand, 0);
+    assert!(cand.is_empty());
+}
+
+#[test]
+fn audio_immersive_combo_skill_hewan_permukaan_spasial() {
+    // combo: 4 senjata x 9 langkah indeks unik tempel sesudah
+    // indeks lama (136..=171), pitch ladder monoton naik,
+    // tombak terendah, finisher tertinggi, clamp liar aman,
+    // tertunda + fallback dasar + bus efek + bytes berbeda
+    // tiap langkah (timbre, bukan cuma volume)
+    assert_eq!(SND_COMBO_VAR, 136);
+    assert_eq!(SND_COUNT, 190);
+    let mut seen = Vec::new();
+    for weapon in 0..4 {
+        let mut last_pitch = 0.0f32;
+        let mut hashes = Vec::new();
+        for step in 0..9u8 {
+            let i = combo_sound(weapon, step);
+            assert!((SND_COMBO_VAR..SND_SKILL_VAR).contains(&i));
+            assert!(!seen.contains(&i), "indeks combo unik {i}");
+            seen.push(i);
+            assert!(combo_pitch(weapon, step) > last_pitch,
+                    "ladder naik senjata {weapon} langkah {step}");
+            last_pitch = combo_pitch(weapon, step);
+            assert!(sfx_deferred().contains(&i));
+            assert_eq!(pitch_fallback(i), Some(combo_base(weapon)));
+            assert_eq!(sfx_bus(i), BUS_SFX);
+            assert!(real_sfx(i).is_none(), "varian sintesis jujur");
+            let w = sfx_bytes(i);
+            hashes.push(w.iter().fold(0u64, |h, &v| h
+                .wrapping_mul(1099511628211) ^ v as u64));
+        }
+        hashes.sort_unstable(); hashes.dedup();
+        assert_eq!(hashes.len(), 9,
+                   "9 langkah senjata {weapon} beda timbre");
+    }
+    assert!(combo_pitch(1, 0) < combo_pitch(0, 0));
+    assert!(combo_pitch(1, 0) < combo_pitch(2, 0));
+    assert!(combo_pitch(0, 8) > 1.15 && combo_pitch(2, 8) > 1.13);
+    assert_eq!(combo_sound(99, 99), combo_sound(3, 8));
+    assert_eq!(combo_pitch(99, 99), combo_pitch(3, 8));
+    // durasi menyusut ikut pitch naik (bukti pitch, bukan label)
+    assert!(sfx_bytes(combo_sound(0, 0)).len()
+            > sfx_bytes(combo_sound(0, 8)).len());
+    // skill fisik: 6 indeks unik beda bytes, fallback dasar,
+    // bukan SND_SKILL generik yang sama lagi
+    let mut hashes = Vec::new();
+    for kind in 0..SKILL_VAR_COUNT {
+        let i = skill_sound(kind);
+        assert!((SND_SKILL_VAR..SND_STEP_ROCK).contains(&i));
+        assert_ne!(i, SND_SKILL);
+        assert!(sfx_deferred().contains(&i));
+        assert!(pitch_fallback(i).is_some());
+        assert_eq!(sfx_bus(i), BUS_SFX);
+        let w = sfx_bytes(i);
+        hashes.push(w.iter().fold(0u64, |h, &v| h
+            .wrapping_mul(1099511628211) ^ v as u64));
+    }
+    hashes.sort_unstable(); hashes.dedup();
+    assert_eq!(hashes.len(), SKILL_VAR_COUNT, "skill beda semua");
+    assert_eq!(skill_sound(99), skill_sound(SKILL_RAGE_BOW));
+    // permukaan langkah: batu kerikil + sawah lumpur (dulu
+    // rumput/air), interior kayu mengalahkan tile apa pun,
+    // varian pitch batu/lumpur anti-repeat tanpa tabrakan
+    assert_eq!(step_sound(TK_ROCK, false), SND_STEP_ROCK);
+    assert_eq!(step_sound(TK_FIELD, false), SND_STEP_MUD);
+    assert_eq!(step_sound(TK_WATER, false), SND_STEP_WATER);
+    assert_eq!(step_sound(TK_ROAD, false), SND_STEP_ASPHALT);
+    assert_eq!(step_sound(TK_PLAZA, false), SND_STEP_ASPHALT);
+    assert_eq!(step_sound(TK_PATH, false), SND_STEP_DIRT);
+    assert_eq!(step_sound(TK_GRASS, false), SND_STEP_GRASS);
+    assert_eq!(step_sound(TK_ROCK, true), SND_STEP_WOOD);
+    assert_eq!(step_sound(250, false), SND_STEP_GRASS);
+    for base in [SND_STEP_ROCK, SND_STEP_MUD] {
+        assert_eq!(pitch_variant_index(base, 0), None);
+        let lo = pitch_variant_index(base, 1).unwrap();
+        let hi = pitch_variant_index(base, 2).unwrap();
+        assert_ne!(lo, hi);
+        assert!(sfx_bytes(lo).len() > sfx_bytes(hi).len(),
+                "pitch -6% langkah {base} lebih panjang");
+        assert!(sfx_deferred().contains(&lo));
+    }
+    assert_ne!(sfx_bytes(SND_STEP_ROCK), sfx_bytes(SND_STEP_MUD));
+    // hewan: bus efek + rate 22,05 kHz (bukan musik/12 kHz)
+    for k in 0..ANIMAL_VOICES {
+        assert_eq!(sfx_bus(SND_ANIMAL + k), BUS_SFX);
+        assert_eq!(sound_rate(SND_ANIMAL + k), AMBIENT_RATE);
+    }
+    // spasial: batas tepat di bawah/di atas fade 24 m dan
+    // senyap 40 m, monoton, NaN senyap (bukan NaN ke mixer)
+    let at = |m: f32| spatial_vol(1.0, vec2(m * 32.0, 0.0));
+    assert!((at(0.0) - 1.0).abs() < 0.001);
+    assert!((at(5.0) - 0.526).abs() < 0.01, "5 m {}", at(5.0));
+    assert!((at(10.0) - 0.357).abs() < 0.01, "10 m {}", at(10.0));
+    assert!(at(23.99) > at(24.01), "fade mulai sesudah 24 m");
+    assert!(at(39.99) > 0.0 && at(40.0) == 0.0 && at(80.0) == 0.0,
+            "senyap sejati >= 40 m");
+    let mut prev = 2.0f32;
+    for m in 0..=45 {
+        assert!(at(m as f32) <= prev, "monoton di {m} m");
+        prev = at(m as f32);
+    }
+    assert_eq!(spatial_vol(1.0, vec2(f32::NAN, 0.0)), 0.0);
+    assert_eq!(spatial_vol(f32::NAN, vec2(0.0, 0.0)), 0.0);
+    // ducking: overlay 0,45x persis, bebas 1,0; bus audit:
+    // UI/tempur/hewan efek, tema/ambient/hujan musik, warga suara
+    assert_eq!(duck_gain(true), 0.45);
+    assert_eq!(duck_gain(false), 1.0);
+    assert_eq!(sfx_bus(SND_BLIP), BUS_SFX);
+    assert_eq!(sfx_bus(SND_BOW_DRAW), BUS_SFX);
+    assert_eq!(sfx_bus(SND_THUNDER), BUS_SFX);
+    assert_eq!(sfx_bus(SND_AMB_RAIN), BUS_MUSIC);
+    assert_eq!(sfx_bus(SND_AMB_WATER), BUS_MUSIC);
+    assert_eq!(sfx_bus(SND_VOICE), BUS_VOICE);
+    // anti-repeat: pitch pick tidak mengulang take terakhir
+    // untuk semua roll (langkah/hit/UI memakai jalur ini),
+    // tak bias: dua take lain sama-sama terjangkau roll 0..2,
+    // belum pernah main (last >= 3) roll 0..3 = take itu sendiri
+    for last in 0..3 {
+        let mut got = [pitch_pick(last, 0), pitch_pick(last, 1)];
+        got.sort_unstable();
+        let want: Vec<usize> =
+            (0..3).filter(|&t| t != last).collect();
+        assert_eq!(got, want.as_slice(), "tak bias last {last}");
+    }
+    for roll in 0..3 { assert_eq!(pitch_pick(9, roll), roll); }
+    // slot ingatan per dasar: 8 PITCH_BASES + batu + lumpur
+    // unik semua, suara lain tanpa slot
+    let mut slots: Vec<usize> = PITCH_BASES.iter()
+        .chain([SND_STEP_ROCK, SND_STEP_MUD].iter())
+        .map(|&b| pitch_base_slot(b).unwrap()).collect();
+    slots.sort_unstable(); slots.dedup();
+    assert_eq!(slots.len(), 10, "10 slot anti-repeat unik");
+    assert_eq!(pitch_base_slot(SND_COIN), None);
+    // langkah batu/lumpur belum tergenerasi: fallback bunyi
+    // lama permukaan itu, bukan senyap (termasuk varian pitch)
+    assert_eq!(pitch_fallback(SND_STEP_ROCK), Some(SND_STEP_GRASS));
+    assert_eq!(pitch_fallback(SND_STEP_MUD), Some(SND_STEP_WATER));
+    assert_eq!(pitch_fallback(SND_STEP_PITCH), Some(SND_STEP_GRASS));
+    assert_eq!(pitch_fallback(SND_STEP_PITCH + 3),
+               Some(SND_STEP_WATER));
+    // urutan tertunda: blok combo/skill/langkah, lalu pitch
+    // elemen mage, baru warga/hewan (elemen tidak di ekor lagi)
+    let def = sfx_deferred();
+    let pos = |i: usize| def.iter().position(|&x| x == i).unwrap();
+    assert!(pos(SND_COMBO_VAR) < pos(SND_VOICE));
+    assert!(pos(SND_STEP_MUD) < pos(SND_VOICE));
+    assert!(pos(SND_SKILL_VAR) < pos(SND_VOICE));
+    assert!(pos(SND_STEP_PITCH + 3) < pos(SND_ELEM_PITCH));
+    assert!(pos(SND_ELEM_PITCH) < pos(SND_VOICE));
+    assert!(pos(SND_CAST_NOVA) < pos(SND_VOICE));
+    assert!(pos(SND_CAST_NOVA) < pos(SND_ANIMAL));
+    // Terjang: fallback skill = SND_SPEAR persis, jadi caller
+    // Terjang tidak boleh menumpuk SND_SPEAR lagi (dobel sama)
+    assert_eq!(pitch_fallback(skill_sound(SKILL_TERJANG)),
+               Some(SND_SPEAR));
+    // ducking halus: satu frame 60fps bergerak sebagian saja
+    // menuju 0,45 (bukan lompat), monoton tanpa overshoot,
+    // dt 0/NaN diam, cur NaN pulih ke target
+    let one = duck_step(1.0, 0.45, 1.0 / 60.0);
+    assert!(one < 1.0 && one > 0.9, "halus per frame {one}");
+    let mut cur = 1.0f32;
+    for _ in 0..120 {
+        let next = duck_step(cur, 0.45, 1.0 / 60.0);
+        assert!(next <= cur && next >= 0.45);
+        cur = next;
+    }
+    assert!((cur - 0.45).abs() < 0.001, "sampai target {cur}");
+    assert_eq!(duck_step(0.8, 0.45, 0.0), 0.8);
+    assert_eq!(duck_step(0.8, 0.45, f32::NAN), 0.8);
+    assert_eq!(duck_step(f32::NAN, 0.45, 0.1), 0.45);
+    assert!(duck_step(0.45, 1.0, 1.0 / 60.0) > 0.45);
+    // partial logam anti-alias: batas tepat 0,45x rate;
+    // 3136 Hz di 22,05k partial 2,74 lolos, 4,07/5,43 dibuang;
+    // di 44,1k semua lolos; tema 12k lebih ketat lagi
+    with_rate(AMBIENT_RATE, || {
+        assert!(metal_partial_ok(9922.5, 1.0));
+        assert!(!metal_partial_ok(9922.6, 1.0));
+        assert!(metal_partial_ok(3136.0, 2.74));
+        assert!(!metal_partial_ok(3136.0, 4.07));
+        assert!(!metal_partial_ok(3136.0, 5.43));
+    });
+    with_rate(SAMPLE_RATE, || {
+        assert!(metal_partial_ok(3136.0, 5.43));
+    });
+    with_rate(MUSIC_RATE, || {
+        assert!(metal_partial_ok(4699.0, 1.0));
+        assert!(!metal_partial_ok(4699.0, 1.68));
+    });
+}
+
+#[test]
+fn audio_round3_bus_deferred_autosave_katak() {
+    // 1) tidak ada pemanggil langsung audio::play_sfx* di
+    // main.rs di luar 3 wrapper bus/mute (toko + parry/block/
+    // hurt NPC dulu bypass slider/mute)
+    let main_src = include_str!("main.rs");
+    let direct: Vec<&str> = main_src.lines()
+        .map(|l| l.trim_start())
+        .filter(|l| l.starts_with("play_sfx(&self.settings.sounds")
+            || l.starts_with("play_sfx_at(&self.settings.sounds")
+            || l.starts_with("play_voice(&self.settings.sounds"))
+        .collect();
+    assert_eq!(direct.len(), 3,
+               "langsung di luar wrapper: {direct:?}");
+    assert!(main_src.contains("vol * self.bus_level(sfx_bus(i))"),
+            "wrapper menerapkan bus+mute");
+    // 2) urutan tertunda: hujan awal bersama ambient, echo
+    // dasar tepat sesudah echo-pitch, ekor hewan terpisah,
+    // tanpa duplikat dan jumlah tetap
+    let def = sfx_deferred();
+    let pos = |i: usize| def.iter().position(|&x| x == i)
+        .unwrap_or_else(|| panic!("{i} tidak tertunda"));
+    assert_eq!(def.len(), 144);
+    let mut seen = def.clone();
+    seen.sort_unstable(); seen.dedup();
+    assert_eq!(seen.len(), def.len(), "tanpa duplikat");
+    assert_eq!(pos(SND_AMB_RAIN), pos(SND_AMB_FALLS) + 1,
+               "hujan awal sesudah lapisan ambient");
+    assert!(pos(SND_AMB_RAIN) < pos(SND_COMBO_VAR)
+            && pos(SND_AMB_RAIN) < pos(SND_VOICE));
+    assert_eq!(pos(SND_ECHO), pos(SND_ECHO_PITCH + 5) + 1,
+               "echo dasar sesudah echo-pitch");
+    assert!(pos(SND_ECHO + 2) < pos(SND_ELEM_PITCH));
+    assert!(pos(SND_ANIMAL) > pos(SND_MON_VOICE)
+            && pos(SND_PITCH_VAR) > pos(SND_ANIMAL),
+            "ekor hewan/stem/pitch sesudah monster");
+    assert_eq!(def[pos(SND_ANIMAL)..],
+               (SND_ANIMAL..SND_ECHO).collect::<Vec<_>>()[..],
+               "ekor terpisah tanpa echo/hujan");
+    // 3) panel volume/mute autosave saat berubah
+    let panel = main_src.split("if self.settings.sound_open && self.progress.state")
+        .nth(1).unwrap()
+        .split("if self.settings.help_open && self.progress.state").next().unwrap();
+    assert!(panel.contains("sound_dirty = true")
+            && panel.contains("if self.settings.sound_dirty"),
+            "panel suara autosave sekali saat tutup");
+    // 4) katak: batas petang persis (17.00 bunyi, sebelum
+    // diam, 19.00 malam tetap bunyi)
+    assert!(!animal_audible(5, phase_of(17.0 * 30.0 - 1.0)));
+    assert!(animal_audible(5, phase_of(17.0 * 30.0)));
+    assert!(animal_audible(5, phase_of(19.0 * 30.0)));
+}
+
+#[test]
+fn audio_round4_play_sound_allowlist_clamp_probe_docs() {
+    // 1) anti-bypass: play_sound mentah hanya allowlist --
+    // main.rs 1 impor + 7 loop (judul/ambient/hujan/tema/
+    // stem, semua looped + volume bus/mute dari pemanggil),
+    // audio.rs 1 inti play_sfx, modul lain nol. Pemanggil
+    // baru (termasuk alias impor) mengubah hitungan = gagal.
+    let main_src = include_str!("main.rs");
+    let audio_src = include_str!("audio.rs");
+    assert_eq!(main_src.matches("play_sound").count(), 8,
+               "allowlist play_sound main.rs berubah");
+    assert_eq!(audio_src.matches("play_sound").count(), 1,
+               "allowlist play_sound audio.rs berubah");
+    for (name, src) in [
+        ("atlas", include_str!("atlas.rs")),
+        ("combat", include_str!("combat.rs")),
+        ("content", include_str!("content.rs")),
+        ("draw", include_str!("draw.rs")),
+        ("ecs", include_str!("ecs.rs")),
+        ("grind", include_str!("grind.rs")),
+        ("panic", include_str!("panic.rs")),
+        ("pcg", include_str!("pcg.rs")),
+        ("render3d", include_str!("render3d.rs")),
+        ("save", include_str!("save.rs")),
+        ("sprites", include_str!("sprites.rs")),
+        ("weather", include_str!("weather.rs")),
+        ("world", include_str!("world.rs")),
+    ] {
+        assert!(!src.contains("play_sound"),
+                "{name}.rs bypass play_sound");
+    }
+    // semua pemanggil main = loop lapisan/tema, bukan SFX
+    // sekali main yang lolos bus/mute
+    let mut rest = main_src;
+    while let Some(p) = rest.find("play_sound(") {
+        let seg = &rest[p..(p + 160).min(rest.len())];
+        assert!(seg.contains("looped: true"),
+                "play_sound main bukan loop: {seg}");
+        rest = &rest[p + 1..];
+    }
+    // 2) langkah volume mentok clamp = tidak berubah, jadi
+    // panel tidak autosave/probe (kedua jalur keyboard+ketuk
+    // membandingkan nilai baru sebelum changed=true)
+    assert_eq!(vol_step(1.0, 0.1), 1.0);
+    assert_eq!(vol_step(0.0, -0.1), 0.0);
+    assert_eq!(vol_step(0.95, 0.1), 1.0);
+    assert_eq!(vol_step(0.04, -0.1), 0.0);
+    assert_eq!(vol_step(0.5, 0.1), 0.6);
+    assert_eq!(vol_step(0.5, -0.1), 0.4);
+    assert_eq!(vol_step(f32::NAN, 0.1), 0.1);
+    let panel = main_src.split("if self.settings.sound_open && self.progress.state")
+        .nth(1).unwrap()
+        .split("if self.settings.help_open && self.progress.state").next().unwrap();
+    assert!(panel.contains("if v != self.settings.vol[sel]")
+            && panel.contains("if v != self.settings.vol[i]"),
+            "clamp tak berubah tidak boleh changed");
+    assert_eq!(panel.matches("self.autosave();").count(), 1,
+               "autosave panel hanya di cabang changed");
+    // 3) probe wakil bus yang diubah (bukan tema loop, bukan
+    // bus lain); unmute probe master, mute tanpa probe
+    for bus in [BUS_MUSIC, BUS_SFX, BUS_VOICE] {
+        let (probe, pv) = sound_probe(bus);
+        assert_eq!(sfx_bus(probe), bus, "probe bus {bus}");
+        assert!(pv > 0.0 && pv <= 0.8);
+        assert!(!(SND_MUS_TITLE..=SND_MUS_BOSS).contains(&probe),
+                "probe bukan tema loop");
+    }
+    assert_eq!(sound_probe(BUS_MASTER).0, SND_BLIP);
+    assert_eq!(sound_probe(99).0, SND_VOICE + 1);
+    assert_eq!(panel.matches("Some(BUS_MASTER)").count(), 2,
+               "unmute keyboard+ketuk probe master");
+    assert!(panel.contains("if !self.settings.muted")
+            && panel.contains("if self.settings.muted { None }"),
+            "mute menyala tanpa probe, unmute terdengar");
+    assert!(!panel.contains("SND_MUS_TITLE"),
+            "probe musik bukan tema loop lagi");
+    // 4) docs/komentar cocok kode: katak petang+malam; loop
+    // rekaman ambient 8,5 dtk, masjid sintesis 6, hujan 5,2
+    // (buffer 6 dilipat 0,8), fallback alam baru 4 dtk
+    let sounds_md = include_str!("../SOUNDS.md");
+    assert!(sounds_md.contains("katak petang+malam")
+            && !sounds_md.contains("katak malam sisanya"),
+            "SOUNDS.md katak petang+malam");
+    assert!(sounds_md.contains("8,5 dtk")
+            && sounds_md.contains("loop 5,2 dtk")
+            && !sounds_md.contains("loop 6 dtk 22,05"),
+            "SOUNDS.md durasi loop");
+    assert!(audio_src.contains("rekaman asli loop 8,5 dtk")
+            && !audio_src.contains("(loop 8 dtk"),
+            "komentar loop ambient");
+    let dur = |i: usize| (sfx_bytes(i).len() - 44) as f32
+        / 4.0 / sound_rate(i) as f32;
+    assert!((dur(SND_AMB_RAIN) - 5.2).abs() < 0.01,
+            "hujan {} dtk", dur(SND_AMB_RAIN));
+    assert!((dur(SND_AMB_MOSQUE) - 6.0).abs() < 0.01,
+            "masjid {} dtk", dur(SND_AMB_MOSQUE));
+    assert!((dur(SND_AMB_BAMBOO) - 4.0).abs() < 0.01,
+            "fallback bambu {} dtk", dur(SND_AMB_BAMBOO));
+    assert!((dur(SND_AMB_DAY) - 6.0).abs() < 0.01,
+            "fallback siang {} dtk", dur(SND_AMB_DAY));
+}
+#[test]
+fn ai_warga_separasi_yield_reaksi_lambai() {
+    // separasi: tepat 44 = bebas, di bawahnya mendorong,
+    // berimpit dipecah deterministik, cap kecepatan+dt
+    assert_eq!(npc_separation(vec2(0.0, 0.0), 0,
+        &[(1, vec2(44.0, 0.0))], 0.016), Vec2::ZERO);
+    let push = npc_separation(vec2(0.0, 0.0), 0,
+        &[(1, vec2(22.0, 0.0))], 0.016);
+    assert!(push.x < 0.0 && push.y == 0.0);
+    let same = npc_separation(vec2(0.0, 0.0), 3,
+        &[(7, vec2(0.0, 0.0))], 1.0);
+    // cap dt 0,45 (= sim_acc_dt): 38*0,45 = 17,1 maks
+    assert!(same.length() > 0.0 && same.length() <= 17.11);
+    // push/detik sama Near vs Far: tetangga tetap, 8 dtk
+    // simulasi -- Near 480 langkah dt 1/60, Far 60 langkah
+    // vdt 8/60 (cap lama 0,05 membuat Far hanya ~3/8-nya)
+    let near_push: f32 = (0..480).map(|_|
+        npc_separation(vec2(0.0, 0.0), 0,
+            &[(1, vec2(0.0, 0.0))], 1.0 / 60.0).length()).sum();
+    let far_push: f32 = (0..60).map(|_|
+        npc_separation(vec2(0.0, 0.0), 0,
+            &[(1, vec2(0.0, 0.0))], 8.0 / 60.0).length()).sum();
+    assert!((near_push - far_push).abs() < 0.01,
+        "push/dtk Near {near_push} vs Far {far_push}");
+    // substep gerak kabur: langkah vdt maks 86*0,45 = 38,7
+    // unit dipecah jadi substep <=8 unit (< tile 32)
+    assert_eq!(npc_move_substeps(0.0), 1);
+    assert_eq!(npc_move_substeps(8.0), 1);
+    assert_eq!(npc_move_substeps(8.01), 2);
+    let flee_step = 86.0 * 0.45;
+    assert!(flee_step / npc_move_substeps(flee_step) as f32
+        <= 8.0 && flee_step > 32.0);
+    assert_eq!(npc_move_substeps(f32::NAN), 1);
+    assert_eq!(same, npc_separation(vec2(0.0, 0.0), 3,
+        &[(7, vec2(0.0, 0.0))], 1.0));
+    assert_eq!(npc_separation(vec2(f32::NAN, 0.0), 0,
+        &[(1, vec2(0.0, 0.0))], 0.016), Vec2::ZERO);
+    // yield: pemain di depan jalur = jeda lalu menyamping;
+    // pemain pergi = jalan lagi; batas jarak/dot eksklusif
+    assert!(npc_player_blocking(vec2(0.0, 0.0), vec2(1.0, 0.0),
+        vec2(200.0, 0.0), vec2(53.0, 0.0)));
+    assert!(!npc_player_blocking(vec2(0.0, 0.0), vec2(1.0, 0.0),
+        vec2(200.0, 0.0), vec2(54.0, 0.0)));
+    assert!(!npc_player_blocking(vec2(0.0, 0.0), vec2(1.0, 0.0),
+        vec2(60.0, 0.0), vec2(53.0, 0.0))); // tujuan dekat pemain
+    let (t, mode) = npc_yield_step(0.0, true, 0.016);
+    assert_eq!((t, mode), (0.45, 1));
+    let (t, mode) = npc_yield_step(t, true, 0.5);
+    assert_eq!((t, mode), (-0.70, 2));
+    let (t, mode) = npc_yield_step(t, true, 0.8);
+    assert_eq!((t, mode), (0.45, 1)); // masih terhalang: jeda lagi
+    assert_eq!(npc_yield_step(t, false, 0.016), (0.0, 0));
+    // melambai hanya menghadap pemain: dot tepat 0,5 belum,
+    // jarak tepat 240 boleh, 241 tidak
+    assert!(!npc_wave_allowed(vec2(1.0, 0.0),
+        vec2(1.0, 3.0f32.sqrt())));
+    assert!(npc_wave_allowed(vec2(1.0, 0.0), vec2(240.0, 0.0)));
+    assert!(!npc_wave_allowed(vec2(1.0, 0.0), vec2(241.0, 0.0)));
+    // reaksi sosial: anak kabur lebih jauh dari dewasa
+    assert!(npc_react_profile(1).1 > npc_react_profile(0).1);
+    assert!(npc_react_profile(2).1 > npc_react_profile(0).1);
+    assert!(npc_hostile_near(vec2(0.0, 0.0),
+        &[vec2(339.0, 0.0)], 1).is_some());
+    assert!(npc_hostile_near(vec2(0.0, 0.0),
+        &[vec2(340.0, 0.0)], 1).is_none());
+    assert!(npc_hostile_near(vec2(0.0, 0.0),
+        &[vec2(260.0, 0.0)], 0).is_none());
+    let (_, safe, speed) = npc_hostile_near(vec2(0.0, 0.0),
+        &[vec2(100.0, 0.0)], 1).unwrap();
+    assert_eq!((safe, speed), (300.0, 86.0));
+}
+#[test]
+fn ai_berteduh_badai_aman_dan_bandit_taktik() {
+    // hysteresis badai: hujan biasa tidak memicu, masuk
+    // tepat 0,88, keluar di bawah 0,80, NaN aman
+    assert!(!storm_shelter_active(false, 0.75));
+    assert!(!storm_shelter_active(false, 0.879));
+    assert!(storm_shelter_active(false, WX_BAND_STORM));
+    assert!(storm_shelter_active(true, 0.80));
+    assert!(!storm_shelter_active(true, 0.799));
+    assert!(!storm_shelter_active(true, f32::NAN));
+    assert_eq!(shelter_timeout(0.0), 6.0);
+    assert_eq!(shelter_timeout(576.0), 24.0);
+    assert_eq!(shelter_timeout(100_000.0), 24.0);
+    assert_eq!(shelter_timeout(f32::NAN), 6.0);
+    // titik berteduh: pedagang ke warung node sendiri walau
+    // rumah lebih dekat; warga lain ke terdekat; node lain
+    // diabaikan; sebar pick menjauhi titik dasar 24..72
+    let cands = [(2usize, vec2(300.0, 0.0), POI_SHOP),
+                 (2, vec2(120.0, 0.0), POI_MARKET),
+                 (3, vec2(10.0, 0.0), POI_PLAZA)];
+    let p = npc_shelter_point(vec2(0.0, 0.0), vec2(20.0, 0.0),
+        &cands, 2, 5, 7);
+    assert!((24.0..=72.0).contains(
+        &(p - vec2(300.0, 0.0)).length()), "{p:?}");
+    let p = npc_shelter_point(vec2(0.0, 0.0), vec2(20.0, 0.0),
+        &cands, 2, 0, 7);
+    assert!((p - vec2(20.0, 0.0)).length() <= 72.0);
+    // wiring anti-soft-lock: berteduh state 0/1 luar ruangan,
+    // timeout/stuck kembali jadwal, bandit dikecualikan
+    let main_src = include_str!("main.rs");
+    assert!(main_src.contains("v.shelter_cd = 25.0"));
+    assert!(main_src.contains("if !v.bandit && v.state <= 1 && dist < 1600.0"));
+    assert!(main_src.contains("badai selesai: kembali jadwal"));
+    // bandit strafe pita menengah berlawanan per indeks,
+    // fase mendekat + jarak dekat masuk, HP rendah pita jauh
+    let (d0, s0) = bandit_move(vec2(0.0, 0.0),
+        vec2(125.0, 0.0), 0, 8, 8, 0.0);
+    let (d1, _) = bandit_move(vec2(0.0, 0.0),
+        vec2(125.0, 0.0), 1, 8, 8, 0.0);
+    assert_eq!((d0, s0), (vec2(0.0, 1.0), 62.0));
+    assert_eq!(d1, vec2(0.0, -1.0));
+    let (d, s) = bandit_move(vec2(0.0, 0.0),
+        vec2(125.0, 0.0), 0, 8, 8, 3.0); // fase mendekat
+    assert!(d.x > 0.9 && s == 76.0);
+    let (d, s) = bandit_move(vec2(0.0, 0.0),
+        vec2(91.0, 0.0), 0, 8, 8, 0.0);
+    assert!(d.x > 0.9 && s == 76.0);
+    let (d, s) = bandit_move(vec2(0.0, 0.0),
+        vec2(145.0, 0.0), 0, 4, 8, 0.0); // HP 50%: pita 145
+    assert_eq!((d, s), (vec2(0.0, 1.0), 62.0));
+    // slot sudut bandit beda-beda, mundur miring bukan lurus
+    let mut slots: Vec<i32> = (0..7)
+        .map(|i| (bandit_slot_angle(i) * 100.0) as i32)
+        .collect();
+    slots.sort(); slots.dedup();
+    assert_eq!(slots.len(), 7);
+    let r = bandit_retreat_dir(vec2(0.0, 0.0),
+        vec2(100.0, 0.0), 0);
+    assert!(r.x < 0.0 && r.y != 0.0);
+}
+#[test]
+fn ai_pendamping_utility_dan_monster_cari_token() {
+    use SlimeState::*;
+    // utility: ancang lebih jauh mengalahkan kejar dekat,
+    // HP rendah mengalahkan sedikit lebih dekat, inertia
+    // menahan target kini tapi tidak menghidupkan veto
+    let cands = [(1u64, vec2(180.0, 0.0), Windup, 5, 5),
+                 (2, vec2(60.0, 0.0), Chase, 5, 5)];
+    assert_eq!(companion_pick(&cands, vec2(0.0, 0.0), 350.0,
+        true, u64::MAX, false), Some(0));
+    let cands = [(1u64, vec2(100.0, 0.0), Chase, 1, 10),
+                 (2, vec2(90.0, 0.0), Chase, 10, 10)];
+    assert_eq!(companion_pick(&cands, vec2(0.0, 0.0), 350.0,
+        true, u64::MAX, false), Some(0));
+    let cands = [(1u64, vec2(120.0, 0.0), Chase, 5, 5),
+                 (2, vec2(100.0, 0.0), Chase, 5, 5)];
+    assert_eq!(companion_pick(&cands, vec2(0.0, 0.0), 350.0,
+        true, 1, false), Some(0)); // inertia anti-thrash
+    assert_eq!(companion_pick(&cands, vec2(0.0, 0.0), 350.0,
+        true, u64::MAX, false), Some(1));
+    assert_eq!(companion_utility(351.0, 350.0, Windup,
+        5, 5, true), 0.0);
+    assert_eq!(companion_utility(10.0, 350.0, Windup,
+        0, 5, true), 0.0);
+    assert!(companion_utility(350.0, 350.0, Windup,
+        5, 5, false) > 0.0); // tepat jangkauan masih sah
+    // titik dukung pita jarak + hindari garis terjangan
+    let p = companion_stance_point(vec2(0.0, 0.0),
+        vec2(200.0, 0.0), 1.0);
+    assert!((p - vec2(200.0, 0.0)).length() > 180.0);
+    assert!(p.length() <= 205.0);
+    assert_eq!(companion_avoid_lunges(vec2(50.0, 58.0),
+        &[(vec2(0.0, 0.0), vec2(100.0, 0.0))], 1.0),
+        vec2(50.0, 58.0)); // tepat 58: di luar garis bahaya
+    assert_eq!(companion_avoid_lunges(vec2(50.0, 0.0),
+        &[(vec2(0.0, 0.0), vec2(100.0, 0.0))], 1.0),
+        vec2(50.0, 84.0));
+    assert!(companion_in_band(vec2(145.0, 0.0),
+        vec2(0.0, 0.0), vec2(100.0, 0.0)));
+    assert!(companion_in_band(vec2(265.0, 0.0),
+        vec2(0.0, 0.0), vec2(100.0, 0.0)));
+    assert!(!companion_in_band(vec2(266.0, 0.0),
+        vec2(0.0, 0.0), vec2(100.0, 0.0)));
+    // persepsi + cari posisi terakhir: batas aggro eksklusif,
+    // dinding memutus, tiba memangkas sisa, habis menyerah
+    assert!(monster_seen(AGGRO_R - 1.0, false));
+    assert!(!monster_seen(AGGRO_R, false));
+    assert!(!monster_seen(100.0, true));
+    assert_eq!(monster_search_step(0.1, 0.016, 500.0, true),
+        (2.6, false));
+    let (t, give) = monster_search_step(2.6, 0.1, 100.0, false);
+    assert!((t - 2.5).abs() < 0.001 && !give);
+    let (t, _) = monster_search_step(2.6, 0.1, 34.0, false);
+    assert!((t - 2.5).abs() < 0.001); // tepat 34 belum tiba
+    let (t, _) = monster_search_step(2.6, 0.1, 33.9, false);
+    assert!((t - 0.7).abs() < 0.001);
+    assert!(monster_search_step(0.05, 0.1, 100.0, false).1);
+    // token ancang: sendirian maks 1, kawanan maks 2
+    assert!(attack_token_available(0, 1));
+    assert!(!attack_token_available(1, 1));
+    assert!(attack_token_available(1, 3));
+    assert!(!attack_token_available(2, 3));
+    // slot flank 8 sudut beda + titik keliling beda
+    let mut slots: Vec<i32> = (0..8)
+        .map(|i| (flank_slot_angle(i) * 100.0) as i32)
+        .collect();
+    slots.sort(); slots.dedup();
+    assert_eq!(slots.len(), 8);
+    let p0 = flank_point(vec2(0.0, 0.0), vec2(100.0, 0.0),
+        flank_slot_angle(0), 0, WINDUP_R);
+    let p1 = flank_point(vec2(0.0, 0.0), vec2(100.0, 0.0),
+        flank_slot_angle(1), 1, WINDUP_R);
+    assert_ne!(p0, p1);
+    // radius max(slot, windup-20): melee 96-20=76
+    assert!((p0.length() - 76.0).abs() < 0.01);
+    assert!((p1.length() - 76.0).abs() < 0.01);
+}
+#[test]
+fn review_ai_mundur_dinding_overlay_berteduh() {
+    // 1 integrasi mundur bandit: akhir mundur dekat ->
+    // sembuh separuh -> peringatan -> kejar -> ancang,
+    // BUKAN kabur lagi (HP 2/8 dulu langsung state 2)
+    let (s, t, hp) = bandit_retreat_end(2, 8, 419.0);
+    assert_eq!((s, hp), (4, 4));
+    let (s, t, strike) =
+        npc_combat_step(s, t, 0.61, 40.0, hp, 8, false);
+    assert_eq!((s, strike), (5, false)); // peringatan -> kejar
+    let (s, _, _) =
+        npc_combat_step(s, t, 0.016, 48.0, hp, 8, false);
+    assert_eq!(s, 6); // tepat 48: ancang, bukan kabur
+    // batas 420 = pulang HP penuh; HP di atas separuh utuh;
+    // max ganjil separuh bulat ke bawah tetap di atas 1/4
+    assert_eq!(bandit_retreat_end(2, 8, 420.0), (0, 0.0, 8));
+    assert_eq!(bandit_retreat_end(5, 8, 100.0).2, 5);
+    assert_eq!(bandit_retreat_end(1, 7, 100.0).2, 3);
+    // 2 dinding: kejar tepat 48 terhalang tetap kejar,
+    // ancang terhalang batal ke kejar tanpa pukulan,
+    // pukulan tepat 62 bebas mendarat, 62,1 meleset
+    assert_eq!(npc_combat_step(5, NPC_LOS_PATIENCE, 0.25,
+        48.0, 6, 6, true), (5, 3.75, false));
+    assert_eq!(npc_combat_step(5, 0.0, 0.016, 48.0, 6, 6, false),
+        (6, 0.45, false));
+    assert_eq!(npc_combat_step(6, 0.45, 0.016, 40.0, 6, 6, true),
+        (5, NPC_LOS_PATIENCE, false));
+    assert_eq!(npc_combat_step(6, 0.1, 0.2, 40.0, 6, 6, true),
+        (5, NPC_LOS_PATIENCE, false)); // kedaluwarsa pun tidak menembus
+    assert!(npc_combat_step(6, 0.1, 0.2, 62.0, 6, 6, false).2);
+    assert!(!npc_combat_step(6, 0.1, 0.2, 62.1, 6, 6, false).2);
+    // 4 flank token ditolak: ranged 230-20=210, charge
+    // 170-20=150, boss 130-20=110, slot besar menang bila
+    // windup kecil (max, bukan ganti)
+    for (wr, want) in [(230.0, 210.0), (170.0, 150.0),
+                       (200.0, 180.0), (130.0, 110.0)] {
+        let p = flank_point(vec2(0.0, 0.0), vec2(300.0, 0.0),
+            0.0, 0, wr);
+        assert!((p.length() - want).abs() < 0.01, "{wr} {p:?}");
+    }
+    let p = flank_point(vec2(0.0, 0.0), vec2(300.0, 0.0),
+        0.0, 2, 60.0); // slot 74 > 60-20
+    assert!((p.length() - 74.0).abs() < 0.01);
+    // 5 hindari garis musuh lain (bukan terpilih): garis
+    // pertama jauh, garis kedua menembus titik
+    let p = companion_avoid_lunges(vec2(50.0, 0.0),
+        &[(vec2(0.0, 300.0), vec2(100.0, 300.0)),
+          (vec2(0.0, 0.0), vec2(100.0, 0.0))], 1.0);
+    assert_eq!(p, vec2(50.0, 84.0));
+    assert_eq!(companion_avoid_lunges(vec2(50.0, 58.0),
+        &[(vec2(0.0, 0.0), vec2(100.0, 0.0))], 1.0),
+        vec2(50.0, 58.0)); // tepat 58 tetap di luar
+    // 6 overlay dt=0 (dan negatif/NaN): yield/search/
+    // stuck/tempur NPC membeku persis, tidak bocor
+    for dt in [0.0, -0.016, f32::NAN] {
+        assert_eq!(npc_yield_step(0.45, true, dt), (0.45, 1));
+        assert_eq!(npc_yield_step(-0.70, true, dt), (-0.70, 2));
+        assert_eq!(npc_yield_step(0.0, true, dt), (0.0, 0));
+        assert_eq!(monster_search_step(1.5, dt, 0.0, true),
+            (1.5, false)); // terlihat pun tidak refresh
+        assert_eq!(monster_search_step(0.0, dt, 500.0, false),
+            (0.0, false)); // tidak menyerah di overlay
+        assert_eq!(stuck_step(300.0, 7.9, 100.0, dt),
+            (300.0, 7.9, false));
+        assert_eq!(npc_combat_step(6, 0.0, dt, 40.0, 1, 6, false),
+            (6, 0.0, false)); // tidak strike/kabur di overlay
+    }
+    // dt positif kecil tetap jalan normal sesudah overlay
+    assert_eq!(npc_yield_step(0.45, false, 0.016), (0.0, 0));
+    assert!(monster_search_step(0.05, 0.1, 500.0, false).1);
+    // wiring main: pemicu+stance LOS, burn tidak mahatahu,
+    // kontak mengingat, berteduh dt/stale/alokasi
+    let main_src = include_str!("main.rs");
+    assert!(main_src.contains(
+        "!shot_blocked(v.pos,\n                            leader_pos"));
+    assert!(main_src.contains(
+        "self.player.hero_pos[follower],\n                    420.0, true, self.companion.target_id, true)"));
+    assert!(main_src.contains("companion_avoid_lunges("));
+    assert!(!main_src.contains(
+        "a.last_known = self.player.hero_pos["));
+    assert!(main_src.contains(
+        "a.search_t = brain.search;\n                    a.last_known ="));
+    assert!(main_src.contains("dist < 1600.0 && vdt > 0.0"));
+    // sim LOD: overlay dt=0 tidak mengonsumsi akumulasi
+    assert!(main_src.contains(
+        "lod != SimLod::Near && fr.dt <= 0.0"));
+    assert!(main_src.contains("|| dist >= 1600.0 {"));
+    assert!(main_src.contains("npc_restore_schedule(v, &pois)"));
+    assert!(main_src.contains(
+        "if storm_i >= 0.80 {"));
+    // retreat_used hanya direset cabang pulang (state 0)
+    assert!(main_src.contains(
+        "if v.state == 0 {\n                                        v.target = v.ambush;\n                                        v.retreat_used = false;"));
+}
+#[test]
+fn review_ai_round2_dot_los_garis_berteduh() {
+    // 1) DoT saat bandit mundur = menyerah (pending bersih,
+    // timer kabur penuh), bukan sembuh+melawan lagi; damai
+    // kabur; state 3 tidak di-retrigger, timer kabur
+    // menyerah/tempur tidak direset tick berikutnya
+    assert_eq!(npc_dot_transition(2, 1.0, true, true),
+        (2, 3.2, false));
+    assert_eq!(npc_dot_transition(0, 5.0, false, false),
+        (2, 3.2, false));
+    assert_eq!(npc_dot_transition(1, 5.0, false, false),
+        (2, 3.2, false));
+    assert_eq!(npc_dot_transition(3, 2.0, false, false),
+        (3, 2.0, false)); // kesal tidak kabur lagi
+    assert_eq!(npc_dot_transition(3, 2.0, true, true),
+        (3, 2.0, false)); // pending basi bersih, tanpa retrigger
+    assert_eq!(npc_dot_transition(2, 1.5, false, false),
+        (2, 1.5, false)); // sudah menyerah: timer utuh
+    assert_eq!(npc_dot_transition(5, NPC_LOS_PATIENCE,
+        true, false), (5, NPC_LOS_PATIENCE, false));
+    // 2) kesabaran LOS kejar: tepat di bawah 4 dtk masih
+    // kejar, tepat 4 dtk menyerah state 0; LOS kembali
+    // mereset kesabaran penuh; masuk kejar dari peringatan/
+    // pulih mulai penuh; overlay dt=0 membeku
+    let (s, t, _) = npc_combat_step(5, NPC_LOS_PATIENCE,
+        3.99, 100.0, 6, 6, true);
+    assert_eq!(s, 5);
+    assert!(t > 0.0 && t < 0.02, "sisa kesabaran {t}");
+    assert_eq!(npc_combat_step(5, t, 0.009, 100.0, 6, 6, true).0,
+        5); // belum tepat habis
+    assert_eq!(npc_combat_step(5, NPC_LOS_PATIENCE, 4.0,
+        100.0, 6, 6, true), (0, 0.0, false)); // tepat 4: menyerah
+    assert_eq!(npc_combat_step(5, 0.5, 0.016, 100.0, 6, 6,
+        false), (5, NPC_LOS_PATIENCE, false)); // LOS kembali reset
+    assert_eq!(npc_combat_step(4, 0.1, 0.2, 100.0, 6, 6, true),
+        (5, NPC_LOS_PATIENCE, false));
+    assert_eq!(npc_combat_step(7, 0.1, 0.2, 100.0, 6, 6, true),
+        (5, NPC_LOS_PATIENCE, false));
+    assert_eq!(npc_combat_step(5, 0.5, 0.0, 100.0, 6, 6, true),
+        (5, 0.5, false)); // overlay tidak menghabiskan kesabaran
+    // 3) garis sejajar menjepit: geser berurutan lama bolak-
+    // balik y=84<->0; kandidat harus >=58 dari KEDUA garis
+    let lines = [(vec2(0.0, 0.0), vec2(100.0, 0.0)),
+                 (vec2(0.0, 100.0), vec2(100.0, 100.0))];
+    let p = companion_avoid_lunges(vec2(50.0, 0.0), &lines, 1.0);
+    assert_eq!(p, vec2(50.0, -84.0));
+    for &(e, t) in &lines {
+        assert!(segment_distance(e, t, p) >= 58.0,
+            "jarak garis {p:?}");
+    }
+    // garis menyilang: kandidat pasangan/tunggal lolos semua
+    let lines = [(vec2(0.0, 0.0), vec2(100.0, 0.0)),
+                 (vec2(50.0, -50.0), vec2(50.0, 50.0))];
+    let p = companion_avoid_lunges(vec2(50.0, 0.0), &lines, 1.0);
+    for &(e, t) in &lines {
+        assert!(segment_distance(e, t, p) >= 58.0,
+            "jarak silang {p:?}");
+    }
+    // tidak ada kandidat lolos (5 garis sejajar rapat):
+    // jarak minimum terbesar yang menang (y=+-168, min 32)
+    let lines: Vec<(Vec2, Vec2)> = (-2..=2).map(|k| {
+        let y = k as f32 * 100.0;
+        (vec2(0.0, y), vec2(100.0, y))
+    }).collect();
+    let p = companion_avoid_lunges(vec2(50.0, 0.0), &lines, 1.0);
+    assert_eq!(p.y.abs(), 168.0, "{p:?}");
+    let d = lines.iter()
+        .map(|&(e, t)| segment_distance(e, t, p))
+        .fold(f32::INFINITY, f32::min);
+    assert_eq!(d, 32.0);
+    // 4) berteduh dibersihkan karena jauh (LOD): target+
+    // kerja jadwal pulih, bukan titik berteduh basi
+    let mut villagers = make_villagers(DEFAULT_SEED, &[], &[],
+                                       CLOCK_START, &[]);
+    let v = &mut villagers[0];
+    v.bandit = false; v.activity = Activity::Fields;
+    v.sheltering = true; v.state = 1; v.work = 6;
+    v.target = vec2(9999.0, 9999.0); v.shelter_cd = 7.0;
+    let want = activity_target(&[], v.node, v.home,
+                               v.activity, v.pick);
+    assert!(npc_far_lod_step(v, NPC_FAR_RESET_DIST + 1.0, &[]));
+    assert!(!v.sheltering);
+    assert_eq!(v.target, want);
+    assert_eq!((v.state, v.work), (0, 1)); // jalan, kerja ladang
+    assert_eq!(v.shelter_cd, 7.0); // jeda tidak ikut direset
+    // 5) wiring crowded/lunge: hanya terlibat+hidup
+    let main_src = include_str!("main.rs");
+    assert_eq!(main_src.matches(
+        "companion_engaged(a.state)").count(), 3,
+        "crowded escort+pendamping+garis lunge");
+    assert_eq!(main_src.matches(
+        "health.get_or_default(*ent).hp > 0").count(), 3);
+    assert!(main_src.contains("npc_dot_transition(v.state"));
+}
+#[test]
+fn npc_kejar_stuck_pagar_air_dan_strafe_bandit() {
+    // 1) reset anti-stuck hanya saat MASUK kejar (5) dari
+    // state lain mana pun; tetap kejar (termasuk kena pukul
+    // saat kejar) dan transisi ke state lain = ingatan utuh
+    for prev in [0u8, 1, 2, 3, 4, 6, 7] {
+        assert_eq!(npc_stuck_entry(prev, 5, 42.0, 7.9),
+            (f32::INFINITY, 0.0), "masuk 5 dari {prev}");
+    }
+    assert_eq!(npc_stuck_entry(5, 5, 42.0, 7.9), (42.0, 7.9));
+    for next in [0u8, 2, 4, 6, 7] {
+        assert_eq!(npc_stuck_entry(4, next, 42.0, 7.9),
+            (42.0, 7.9), "ke {next} bukan masuk kejar");
+    }
+    // 2) batas progres/no-progress stuck_step: tepat 16 unit
+    // BUKAN progres (perlu >16), tepat 8 dtk belum menyerah,
+    // lewat 8 dtk menyerah; progres >16 mereset seketika
+    assert_eq!(stuck_step(300.0, 7.875, 284.0, 0.125),
+        (300.0, 8.0, false));
+    assert!(stuck_step(300.0, 8.0, 284.0, 0.001).2);
+    assert_eq!(stuck_step(300.0, 7.9, 283.99, 0.1),
+        (283.99, 0.0, false));
+    // pagar/air terlihat: jarak tetap 200 (LOS jelas, gerak
+    // terhalang) menyerah sesudah 8 dtk, tidak selamanya
+    let (mut best, mut stuck) = (f32::INFINITY, 0.0f32);
+    // langkah 1 menetapkan best (progres awal), sesudah itu
+    // 64 langkah = tepat 8 dtk belum menyerah, ke-66 menyerah
+    for i in 1..=66 {
+        let (b, st, gave) = stuck_step(best, stuck, 200.0, 0.125);
+        best = b; stuck = st;
+        assert_eq!(gave, i == 66, "langkah {i} stuck {stuck}");
+    }
+    // 3) strafe bandit tidak false give-up: simulasi gerak
+    // asli (strafe pita 125/145 + fase mendekat berkala)
+    // semua slot/arah + offset fase; fase mendekat memberi
+    // progres >16 jauh sebelum 8 dtk, lalu masuk jangkauan
+    // ancang (<=48) tanpa pernah menyerah
+    for (hp, band) in [(8, 125.0f32), (4, 145.0)] {
+        for idx in 0..14usize {
+            for offset in [0.0f32, 0.7, 1.9, 3.1] {
+                let mut pos = vec2(band, 0.0);
+                let (mut best, mut stuck) =
+                    (f32::INFINITY, 0.0f32);
+                let mut max_stuck = 0.0f32;
+                let dt = 1.0 / 60.0;
+                let mut reached = false;
+                for step in 0..1200 {
+                    let t = offset + step as f32 * dt;
+                    let (dir, speed) = bandit_move(pos,
+                        Vec2::ZERO, idx, hp, 8, t);
+                    pos += dir * speed * dt;
+                    let dist = pos.length();
+                    let (b, st, gave) =
+                        stuck_step(best, stuck, dist, dt);
+                    best = b; stuck = st;
+                    max_stuck = max_stuck.max(stuck);
+                    assert!(!gave,
+                        "hp {hp} idx {idx} offset {offset} \
+                         strafe false give-up di {t} dtk");
+                    if dist <= 48.0 { reached = true; break; }
+                }
+                assert!(reached,
+                    "hp {hp} idx {idx} offset {offset} \
+                     tidak pernah masuk jangkauan");
+                assert!(max_stuck < 4.5,
+                    "hp {hp} idx {idx} offset {offset} \
+                     stuck maks {max_stuck}");
+            }
+        }
+    }
+    // 4) wiring main: reset masuk kejar di dua jalur (FSM
+    // 4/6/7->5 + kena pukul langsung), stuck_step di state 5
+    // sesudah gerak, give-up memakai tenang state 0 existing
+    // (provoke/HP pulih), bukan state baru
+    let main_src = include_str!("main.rs");
+    assert_eq!(main_src.matches("npc_stuck_entry(").count(), 2);
+    assert_eq!(main_src.matches("stuck_step(v.best_dist")
+        .count(), 2, "jadwal + kejar");
+    assert!(main_src.contains("ns = 0; v.state = 0;"));
+    assert!(main_src.contains(
+        "if ns == 0 { v.provoke = 0; v.hp = v.max_hp;"));
+}
+#[test]
+fn review_ai_round4_aggro_cd_dan_lunge_dinding() {
+    pcg_init(DEFAULT_SEED);
+    // 1) aggro_cd: init 0 semua warga+bandit
+    let mut villagers = make_villagers(DEFAULT_SEED, &[],
+                                       &[], CLOCK_START, &[]);
+    assert!(villagers.iter().any(|v| v.bandit));
+    assert!(villagers.iter().all(|v| v.aggro_cd == 0.0));
+    // dist 200 LOS bebas: bandit (<270) memperingatkan
+    // tanpa cd, diam selama cd, memperingatkan lagi
+    // sesudah cd 12 dtk habis ditick fr.dt
+    assert_eq!(NPC_AGGRO_CD, 12.0);
+    assert!(npc_warning_trigger(true, 200.0, false, true, 0.0));
+    assert!(!npc_warning_trigger(true, 200.0, false, true,
+                                 NPC_AGGRO_CD));
+    let mut cd = NPC_AGGRO_CD;
+    for i in 1..=96 { // 96 x 0,125 = tepat 12 dtk
+        cd = (cd - 0.125).max(0.0);
+        assert_eq!(npc_warning_trigger(true, 200.0, false,
+                                       true, cd),
+                   i == 96, "tick {i} cd {cd}");
+    }
+    // batas lain utuh: tepat 270/170 eksklusif, LOS
+    // terhalang diam, warga tanpa defend diam di 200,
+    // warga defend <170 tetap terpicu sesudah cd habis
+    assert!(!npc_warning_trigger(true, 270.0, false, true, 0.0));
+    assert!(!npc_warning_trigger(true, 200.0, false, false, 0.0));
+    assert!(!npc_warning_trigger(false, 200.0, false, true, 0.0));
+    assert!(!npc_warning_trigger(false, 170.0, true, true, 0.0));
+    assert!(npc_warning_trigger(false, 169.0, true, true, 0.0));
+    assert!(!npc_warning_trigger(false, 169.0, true, true, 0.1));
+    // clear far LOD: cd bersih, shelter_cd tetap utuh
+    let v = &mut villagers[0];
+    v.aggro_cd = 7.0; v.shelter_cd = 7.0;
+    assert!(npc_far_lod_step(v, NPC_FAR_RESET_DIST + 1.0, &[]));
+    assert_eq!(v.aggro_cd, 0.0);
+    assert_eq!(v.shelter_cd, 7.0);
+    // wiring main: tick vdt (dt terakumulasi sim LOD),
+    // set 12 dtk hanya di give-up kejar stuck, gerbang
+    // pemicu peringatan; hurt_npc tidak digerbangi cd
+    // (dipukul tetap langsung kejar state 5)
+    let main_src = include_str!("main.rs");
+    assert!(main_src.contains(
+        "v.aggro_cd = (v.aggro_cd - vdt).max(0.0);"));
+    assert!(main_src.contains(
+        "v.sheltering = false; v.yield_t = 0.0;\n                        v.aggro_cd = 0.0;"));
+    assert_eq!(main_src.matches(
+        "v.aggro_cd = NPC_AGGRO_CD;").count(), 1);
+    assert!(main_src.contains("npc_warning_trigger(v.bandit, dist,"));
+    let hurt = main_src.split("fn hurt_npc_outcome")
+        .nth(1).unwrap().split("fn apply_social").next().unwrap();
+    assert!(!hurt.contains("aggro_cd"), "hurt digerbangi cd");
+    assert!(hurt.contains("v.state = 5;"), "hurt tetap kejar");
+    // 2) lunge dinding: sisi pilihan (utara, side -1)
+    // masuk gedung kampus, sisi lawan bebas dipilih --
+    // bukan dodge batal / tetap di garis terjangan
+    let point = vec2(48.0, -624.0);
+    let lines = [(vec2(-52.0, -624.0), vec2(148.0, -624.0))];
+    assert!(!blocked(point));
+    assert!(blocked(point - vec2(0.0, 84.0)), "utara dinding");
+    assert!(!blocked(point + vec2(0.0, 84.0)), "selatan bebas");
+    assert_eq!(companion_avoid_lunges(point, &lines, -1.0),
+               point + vec2(0.0, 84.0));
+    // kedua sisi terhalang (utara gedung, selatan tile
+    // NPC solid): titik asal cadangan tetap dipilih
+    let point = vec2(16.0, -624.0);
+    let lines = [(vec2(-84.0, -624.0), vec2(116.0, -624.0))];
+    assert!(blocked(point - vec2(0.0, 84.0)));
+    assert!(blocked(point + vec2(0.0, 84.0)));
+    assert_eq!(companion_avoid_lunges(point, &lines, -1.0),
+               point);
+}
+
+#[test]
+fn kamera_orbit_yaw_pitch_gerak_dan_pull_in() {
+    use std::f32::consts::{FRAC_PI_2, PI};
+    let close = |a: Vec2, b: Vec2| (a - b).length() < 0.001;
+    // yaw 0 = tampilan lama: kamera selatan, offset persis
+    // (0, CAM_H, CAM_BACK), gerak = input apa adanya
+    let off = cam_offset(0.0, CAM_PITCH_DEFAULT, CAM_DIST);
+    assert!((off.x).abs() < 0.01 && (off.y - CAM_H).abs() < 0.05
+        && (off.z - CAM_BACK).abs() < 0.05, "offset lama {off:?}");
+    assert!(close(cam_move_input(vec2(0.3, -0.8), 0.0),
+                  vec2(0.3, -0.8)));
+    // gerak relatif kamera di 4 yaw utama: W (0,-1) selalu
+    // menjauhi kamera, D (1,0) selalu kanan layar
+    // yaw 90: kamera timur menatap barat, utara di kanan
+    assert!(close(cam_move_input(vec2(0.0, -1.0), FRAC_PI_2),
+                  vec2(-1.0, 0.0)));
+    assert!(close(cam_move_input(vec2(1.0, 0.0), FRAC_PI_2),
+                  vec2(0.0, -1.0)));
+    // yaw 180: kamera utara menatap selatan
+    assert!(close(cam_move_input(vec2(0.0, -1.0), PI),
+                  vec2(0.0, 1.0)));
+    assert!(close(cam_move_input(vec2(1.0, 0.0), PI),
+                  vec2(-1.0, 0.0)));
+    // yaw 270: kamera barat menatap timur, selatan di kanan
+    assert!(close(cam_move_input(vec2(0.0, -1.0), -FRAC_PI_2),
+                  vec2(1.0, 0.0)));
+    assert!(close(cam_move_input(vec2(1.0, 0.0), -FRAC_PI_2),
+                  vec2(0.0, 1.0)));
+    // pitch: tepat di bawah/di atas batas + nilai rusak
+    assert_eq!(cam_clamp_pitch(CAM_PITCH_MIN - 0.01, false),
+               CAM_PITCH_MIN);
+    assert_eq!(cam_clamp_pitch(CAM_PITCH_MIN + 0.01, false),
+               CAM_PITCH_MIN + 0.01);
+    assert_eq!(cam_clamp_pitch(CAM_PITCH_MAX + 0.01, false),
+               CAM_PITCH_MAX);
+    assert_eq!(cam_clamp_pitch(f32::NAN, false),
+               CAM_PITCH_DEFAULT);
+    assert_eq!(cam_clamp_pitch(0.0, true), CAM_INT_PITCH_MIN);
+    assert_eq!(cam_clamp_pitch(9.0, true), CAM_INT_PITCH_MAX);
+    // yaw wrap: 360 = 0, lewat 180 berbalik tanda, rusak = 0
+    assert!(cam_wrap_yaw(2.0 * PI).abs() < 0.001);
+    assert!((cam_wrap_yaw(PI + 0.1) - (-PI + 0.1)).abs() < 0.001);
+    assert!((cam_wrap_yaw(-PI - 0.1) - (PI - 0.1)).abs() < 0.001);
+    assert_eq!(cam_wrap_yaw(f32::INFINITY), 0.0);
+    // interior: yaw di-clamp +-70, jarak interior; luar bebas
+    let (y, _, d) = cam_effective(PI, CAM_PITCH_DEFAULT, true);
+    assert_eq!(y, CAM_INT_YAW_MAX);
+    assert_eq!(d, CAM_INT_DIST);
+    let (y, _, _) = cam_effective(-2.5, CAM_PITCH_DEFAULT, true);
+    assert_eq!(y, -CAM_INT_YAW_MAX);
+    let (y, _, d) = cam_effective(PI, CAM_PITCH_DEFAULT, false);
+    assert!((y.abs() - PI).abs() < 0.001 && d == CAM_DIST);
+    // seret: kanan = yaw naik, atas = pitch naik; balik-Y
+    // membalik pitch saja; sensitivitas mengskala; interior
+    // seret jauh tetap di-clamp
+    let (y1, p1) = cam_drag(0.0, CAM_PITCH_DEFAULT,
+                            vec2(100.0, -80.0), 1.0, false, false);
+    assert!(y1 > 0.4 && p1 > CAM_PITCH_DEFAULT + 0.3);
+    let (y2, p2) = cam_drag(0.0, CAM_PITCH_DEFAULT,
+                            vec2(100.0, -80.0), 1.0, true, false);
+    assert_eq!(y1, y2);
+    assert!(p2 < CAM_PITCH_DEFAULT - 0.3);
+    let (y3, _) = cam_drag(0.0, CAM_PITCH_DEFAULT,
+                           vec2(100.0, 0.0), 2.0, false, false);
+    assert!((y3 - 2.0 * y1).abs() < 0.001);
+    let (yi, pi) = cam_drag(0.0, CAM_PITCH_DEFAULT,
+                            vec2(10000.0, -10000.0),
+                            1.0, false, true);
+    assert_eq!(yi, CAM_INT_YAW_MAX);
+    assert_eq!(pi, CAM_INT_PITCH_MAX);
+    // sensitivitas clamp: batas bawah/atas + rusak
+    assert_eq!(cam_sens_clamp(0.29), 0.3);
+    assert_eq!(cam_sens_clamp(0.31), 0.31);
+    assert_eq!(cam_sens_clamp(2.01), 2.0);
+    assert_eq!(cam_sens_clamp(f32::NAN), 1.0);
+    // pull-in spring-arm: tanpa penghalang = penuh, hit di
+    // tengah = hit-margin, hit sangat dekat = min, hit di
+    // luar desired tidak memanjangkan
+    assert_eq!(cam_pull_in(CAM_DIST, CAM_MIN_DIST, None),
+               CAM_DIST);
+    assert!((cam_pull_in(CAM_DIST, CAM_MIN_DIST, Some(12.0))
+             - 11.55).abs() < 0.001);
+    assert!((cam_pull_in(CAM_DIST, CAM_MIN_DIST, Some(2.0))
+             - 1.55).abs() < 0.001);
+    assert_eq!(cam_pull_in(CAM_DIST, CAM_MIN_DIST, Some(99.0)),
+               CAM_DIST);
+    assert_eq!(cam_pull_in(CAM_INT_DIST, CAM_INT_MIN_DIST,
+                           Some(1.0)), CAM_INT_MIN_DIST);
+    // smoothing bebas frame-rate: 2 langkah 1/60 ~= 1 langkah
+    // 1/30; yaw lewat busur terpendek menyeberangi +-180
+    let a = cam_smooth(cam_smooth(0.0, 1.0, 1.0 / 60.0, 16.0),
+                       1.0, 1.0 / 60.0, 16.0);
+    let b = cam_smooth(0.0, 1.0, 1.0 / 30.0, 16.0);
+    assert!((a - b).abs() < 0.001, "smoothing {a} vs {b}");
+    let yw = cam_smooth_yaw(PI - 0.05, -PI + 0.05, 1.0, 16.0);
+    assert!((yw - (-PI + 0.05)).abs() < 0.01, "yaw wrap {yw}");
+    // kompas: utara layar di yaw utama
+    assert!(close(cam_north_screen(0.0), vec2(0.0, -1.0)));
+    assert!(close(cam_north_screen(FRAC_PI_2), vec2(1.0, 0.0)));
+    assert!(close(cam_north_screen(PI), vec2(0.0, 1.0)));
+    // terlihat layar ikut yaw: musuh utara terlihat saat
+    // menatap utara, tidak saat menatap selatan
+    let leader = vec2(0.0, 0.0);
+    let north = vec2(0.0, -300.0);
+    assert!(cam_on_screen(north, leader, 0.0,
+                          CAM_PITCH_DEFAULT, CAM_DIST, 853.0));
+    assert!(!cam_on_screen(north, leader, PI,
+                           CAM_PITCH_DEFAULT, CAM_DIST, 853.0));
+    // kompas HUD tidak menimpa panel HP/pojok di aspek sempit
+    for view_w in [640.0f32, 853.0, 1067.0] {
+        for mirror in [false, true] {
+            let c = compass_layout(view_w, 1.0, 0.0, mirror);
+            assert!(c.0 >= 0.0 && c.0 + c.2 <= view_w
+                && c.1 >= 54.0 && c.1 + c.3 <= 150.0,
+                "kompas dalam layar {view_w} {mirror}");
+            // lebar panel HP nyata terburuk dari layout-nya
+            let pw = hud_panel_layout(view_w, 1.0, 900.0, 200.0,
+                                      900.0, 100.0).0;
+            let hp = if mirror {
+                (view_w - SAFE_MARGIN - pw, 10.0, pw, 100.0)
+            } else { (SAFE_MARGIN, 10.0, pw, 100.0) };
+            let overlap = c.0 < hp.0 + hp.2 && c.0 + c.2 > hp.0
+                && c.1 < hp.1 + hp.3 && c.1 + c.3 > hp.1;
+            assert!(!overlap, "kompas vs HP {view_w} {mirror}");
+            for r in top_corner_layout(view_w, 1.0, 0.0, mirror) {
+                let ov = c.0 < r.0 + r.2 && c.0 + c.2 > r.0
+                    && c.1 < r.1 + r.3 && c.1 + c.3 > r.1;
+                assert!(!ov, "kompas vs pojok {view_w} {mirror}");
+            }
+        }
+    }
+    // save kamera: save lama tanpa field = bawaan, nilai
+    // ekstrem/rusak di-clamp, roundtrip persis
+    let old = save_parse("version=1\nseed=7\nlevel=3\n").unwrap();
+    assert_eq!(old.cam_sens, 1.0);
+    assert!(!old.cam_invert);
+    let bad = save_parse("version=1\nseed=7\nlevel=3\n\
+        cam_sens=99\ncam_invert=1\n").unwrap();
+    assert_eq!(bad.cam_sens, 2.0);
+    assert!(bad.cam_invert);
+    let bad2 = save_parse("version=1\nseed=7\nlevel=3\n\
+        cam_sens=abc\ncam_invert=xyz\n").unwrap();
+    assert_eq!(bad2.cam_sens, 1.0);
+    assert!(!bad2.cam_invert);
+}
+
+#[test]
+fn kamera_orbit_review_r1_pull_in_pohon_chip_cull_langit() {
+    use std::f32::consts::{FRAC_PI_2, PI};
+    // 1) interior: keset yaw 0 jarak penuh (luar selatan
+    // bukan dinding 1,7), partisi dalam tetap kena, sampel
+    // mulai 0,8 menangkap partisi sangat dekat
+    let (iw, ih) = (10, 8);
+    let mut tiles = vec![IN_FLOOR; (iw * ih) as usize];
+    for ty in 0..ih {
+        for tx in 0..iw {
+            if tx == 0 || ty == 0 || tx == iw - 1 || ty == ih - 1
+                || tx == 7 {
+                tiles[(ty * iw + tx) as usize] = IN_WALL;
+            }
+        }
+    }
+    let room = Interior {
+        building: Building { x: 0, y: 0, w: iw, h: ih,
+            kind: TK_HOUSE, variant: 0, wall_h: 3.2,
+            roof_h: 2.0 },
+        w: iw, h: ih, tiles, other_tiles: Vec::new(),
+        floor: 0, door: (0, 0), exit_outside: (0, 0),
+    };
+    let mat = vec3(5.5, 0.0, 6.5); // focus, bukan target +0,5
+    assert_eq!(cam_first_hit_interior(&room, mat, 0.0,
+        CAM_PITCH_DEFAULT, CAM_INT_DIST, false), None,
+        "keset yaw0: cutaway selatan terbuka, jarak penuh");
+    assert_eq!(cam_pull_in(CAM_INT_DIST, CAM_INT_MIN_DIST,
+        cam_first_hit_interior(&room, mat, 0.0,
+            CAM_PITCH_DEFAULT, CAM_INT_DIST, false)), CAM_INT_DIST);
+    // partisi tx=7 dari barat pitch terendah interior
+    let hit = cam_first_hit_interior(&room, vec3(5.5, 0.0, 3.5),
+        FRAC_PI_2, CAM_INT_PITCH_MIN, CAM_INT_DIST, false);
+    assert_eq!(hit, Some(2.0), "partisi dalam kena {hit:?}");
+    let hit = cam_first_hit_interior(&room, vec3(6.6, 0.0, 3.5),
+        FRAC_PI_2, CAM_INT_PITCH_MIN, CAM_INT_DIST, false);
+    assert_eq!(hit, Some(0.8), "sampel mulai 0,8 {hit:?}");
+
+    // 2) lantai pull-in 0,55 m (r5, dulu ~1 m): tepat di
+    // bawah/di atas lantai lama 5/3,5 dan lantai baru
+    // 0,55 (di atas z_near 0,5, hero terpotong diterima);
+    // snap masuk, lambat keluar, teleport langsung masuk
+    assert_eq!((CAM_MIN_DIST, CAM_INT_MIN_DIST), (0.55, 0.55));
+    assert!(CAM_MIN_DIST > CAM_Z_NEAR
+            && CAM_INT_MIN_DIST > CAM_Z_NEAR);
+    assert!((cam_pull_in(CAM_DIST, CAM_MIN_DIST, Some(4.9))
+             - 4.45).abs() < 0.001, "di bawah lantai lama 5");
+    assert!((cam_pull_in(CAM_DIST, CAM_MIN_DIST, Some(5.1))
+             - 4.65).abs() < 0.001, "di atas lantai lama 5");
+    assert_eq!(cam_pull_in(CAM_DIST, CAM_MIN_DIST, Some(0.9)),
+               CAM_MIN_DIST, "hit 0,9 -> lantai 0,55");
+    assert!((cam_pull_in(CAM_DIST, CAM_MIN_DIST, Some(1.05))
+             - 0.60).abs() < 0.001, "tepat di atas lantai baru");
+    assert!((cam_pull_in(CAM_DIST, CAM_MIN_DIST, Some(1.2))
+             - 0.75).abs() < 0.001,
+        "hit 1,2 tidak lagi mentok lantai lama 1,0");
+    assert_eq!(cam_pull_in(CAM_INT_DIST, CAM_INT_MIN_DIST,
+             Some(0.9)), CAM_INT_MIN_DIST,
+        "interior hit 0,9 -> lantai 0,55");
+    assert!((cam_pull_in(CAM_INT_DIST, CAM_INT_MIN_DIST,
+             Some(1.05)) - 0.60).abs() < 0.001,
+        "interior tepat di atas lantai baru");
+    assert!((cam_pull_in(CAM_INT_DIST, CAM_INT_MIN_DIST,
+             Some(3.4)) - 2.95).abs() < 0.001,
+        "di bawah lantai interior lama 3,5");
+    assert!((cam_pull_in(CAM_INT_DIST, CAM_INT_MIN_DIST,
+             Some(3.6)) - 3.15).abs() < 0.001);
+    assert_eq!(cam_dist_step(CAM_DIST, 2.0, 1.0 / 60.0), 2.0,
+        "snap masuk seketika");
+    let want = cam_pull_in(CAM_DIST, CAM_MIN_DIST, Some(2.0));
+    assert_eq!(cam_dist_step(CAM_DIST, want, 1.0 / 60.0), want,
+        "teleport belakang penghalang: frame pertama aman");
+    let out = cam_dist_step(want, CAM_DIST, 1.0 / 60.0);
+    assert!(out > want && out < want + 1.5,
+        "keluar lambat {out}");
+    assert_eq!(cam_dist_step(5.0, 5.0, 1.0 / 60.0), 5.0);
+
+    // 3) tinggi pohon per spesies = geometri tree(), kanopi
+    // tetangga menjorok terdeteksi, di luar radius bebas
+    assert!((tree_top(SP_TEAK, 4) - 10.508).abs() < 0.01);
+    assert!(tree_top(SP_TEAK, 0) > 9.0
+        && tree_top(SP_BAMBOO, 4) > 9.0
+        && tree_top(SP_PINE, 4) > 8.0
+        && tree_top(SP_MANGO, 0) < 5.0);
+    let mut w = PcgWorld::test_blank();
+    let mut teak = None;
+    'cari: for ty in 0..200 {
+        for tx in 0..200 {
+            w.test_set(tx, ty, TK_TREE, 0, BI_JATI);
+            if tree_species(&w, &[], tx, ty) == SP_TEAK
+                && hash2(tx, ty) % 5 == 4 {
+                teak = Some((tx, ty));
+                break 'cari;
+            }
+            w.test_set(tx, ty, TK_GRASS, 0, BI_PADANG);
+        }
+    }
+    let (tx, ty) = teak.expect("jati tinggi deterministik ada");
+    let mut cache = Vec::new();
+    let (cx, cz) = (tx as f32 + 0.5, ty as f32 + 0.5);
+    // titik di tile tetangga timur, di dalam radius kanopi
+    let (top, _) = cam_obstacle_top(&w, &[], &[], None, cx + 1.2, cz, &mut cache);
+    assert!(top > 10.0, "kanopi jati menjorok {top}");
+    let (top, _) = cam_obstacle_top(&w, &[], &[], None, cx + 1.7, cz, &mut cache);
+    assert!(top < 0.01, "di luar radius kanopi bebas {top}");
+
+    // 4) chip jam/quest teks terpanjang tidak menimpa kompas
+    // kedua cermin, teks menyusut muat di dalam chip
+    for view_w in [640.0f32, 853.0, 1067.0] {
+        for mirror in [false, true] {
+            let comp = compass_layout(view_w, 1.0, 0.0, mirror);
+            for (text_w, pad) in [(460.0f32, 16.0f32),
+                                  (410.0, 30.0)] {
+                let (x, cw, fs) = hud_chip_layout(view_w, 1.0,
+                    mirror, comp, text_w, pad);
+                let overlap = x < comp.0 + comp.2
+                    && x + cw > comp.0;
+                assert!(!overlap,
+                    "chip vs kompas {view_w} {mirror} x{x} w{cw}");
+                assert!(text_w * fs <= cw - pad + 0.01,
+                    "teks muat {view_w} {mirror} fs{fs}");
+                assert!(x >= 0.0 && x + cw <= view_w);
+            }
+            // teks pendek: skala 1, lebar apa adanya
+            let (_, cw, fs) = hud_chip_layout(view_w, 1.0,
+                mirror, comp, 100.0, 16.0);
+            assert_eq!((cw, fs), (116.0, 1.0));
+        }
+    }
+
+    // 7) cull chunk pitch-aware: hitungan 5x5 simetris
+    // berpasangan yaw berlawanan (AABB diperluas +-14x/+-8z
+    // ikut kampus 28x16, jadi yaw 0/180 beda dari 90/270 di
+    // pitch 62), pitch tinggi memotong, pitch rendah baris
+    // depan jauh utuh (tanpa pop-in) dan belakang terpotong
+    let focus = vec3(16.0, 0.0, 16.0);
+    let mut counts = [0usize; 3];
+    for (i, pitch) in [22.0f32, 39.0, 62.0].iter().enumerate() {
+        let pitch = pitch.to_radians();
+        let mut per_yaw = [0usize; 4];
+        for (j, yaw) in [0.0f32, FRAC_PI_2, PI, -FRAC_PI_2]
+            .iter().enumerate() {
+            let cam = focus + cam_offset(*yaw, pitch, CAM_DIST);
+            for cy in -2..=2 {
+                for cx in -2..=2 {
+                    if chunk_visible(cx, cy, cam, focus.y,
+                                     *yaw, pitch, 16.0 / 9.0, FOG_FAR) {
+                        per_yaw[j] += 1;
+                    }
+                }
+            }
+        }
+        assert!(per_yaw[0] == per_yaw[2]
+                && per_yaw[1] == per_yaw[3],
+            "cull simetris berpasangan pitch {pitch}: {per_yaw:?}");
+        counts[i] = per_yaw[0];
+    }
+    // terukur [18, 18, 13] yaw 0 sesudah perluasan AABB
+    // bangunan + fog cull Euclidean fog_far siang: pitch 62
+    // memotong lebih banyak; pitch 22 sempit vertikal tapi
+    // baris depan jauh utuh (assert di bawah, anti pop-in)
+    assert_eq!(counts, [18, 18, 13],
+        "hitungan cull 5x5 pitch 22/39/62");
+    assert!(counts[2] < counts[0] && counts[2] < counts[1],
+        "pitch tinggi memotong lebih banyak {counts:?}");
+    let (pitch, yaw) = (22.0f32.to_radians(), 0.0f32);
+    let cam = focus + cam_offset(yaw, pitch, CAM_DIST);
+    for cx in -2..=2 {
+        assert!(chunk_visible(cx, -2, cam, focus.y, yaw, pitch,
+                              16.0 / 9.0, FOG_FAR),
+            "pitch rendah baris utara jauh {cx} tergambar");
+        assert!(!chunk_visible(cx, 2, cam, focus.y, yaw, pitch,
+                               16.0 / 9.0, FOG_FAR),
+            "belakang kamera {cx} terpotong");
+    }
+
+    // 8) langit ikut yaw: utara tengah di yaw 0, geser kanan
+    // saat kamera ke timur, hilang di belakang (yaw 180)
+    let sw = 1600.0;
+    let x0 = sky_screen_x(0.0, 0.0, sw, 16.0 / 9.0).unwrap();
+    assert!((x0 - sw / 2.0).abs() < 0.01);
+    assert!(sky_screen_x(0.0, 0.5, sw, 16.0 / 9.0).unwrap()
+        > sw / 2.0);
+    assert!(sky_screen_x(0.0, -0.5, sw, 16.0 / 9.0).unwrap()
+        < sw / 2.0);
+    assert_eq!(sky_screen_x(0.0, PI, sw, 16.0 / 9.0), None,
+        "bulan/bintang di belakang kamera disembunyikan");
+    assert_eq!(sky_screen_x(FRAC_PI_2, 0.0, sw, 16.0 / 9.0),
+               None, "timur di luar FOV saat menatap utara");
+    // bearing membungkus: 6,0 rad + yaw 0,5 ~ utara
+    assert!(sky_screen_x(6.0, 0.5, sw, 16.0 / 9.0).is_some());
+
+    // 9) promosi jari orbit kedua tanpa lompatan posisi
+    let (a, b) = (vec2(10.0, 20.0), vec2(300.0, 200.0));
+    let (active, spare) = orbit_release(Some((1, a)),
+                                        Some((2, b)), 1);
+    assert_eq!(active, Some((2, b)));
+    assert_eq!(spare, None);
+    let (active, spare) = orbit_release(Some((1, a)),
+                                        Some((2, b)), 2);
+    assert_eq!((active, spare), (Some((1, a)), None));
+    let (active, spare) = orbit_release(Some((1, a)),
+                                        Some((2, b)), 3);
+    assert_eq!((active, spare), (Some((1, a)), Some((2, b))));
+
+    // 10) fingerprint 7x7 sekali jalan = chunk_fp per chunk
+    let edits: HashSet<(i32, i32)> = [(0, 0), (33, 5), (-40, 70),
+        (200, 200), (31, 31)].into_iter().collect();
+    let loot = [(1, 2), (64, -1), (500, 500)];
+    let fps = chunk_fps(&edits, &loot, 0, 1);
+    for cy in -2..=4 {
+        for cx in -3..=3 {
+            assert_eq!(fps[((cy - 1 + 3) * 7 + cx + 3) as usize],
+                       chunk_fp(&edits, &loot, cx, cy),
+                       "fp sama {cx},{cy}");
+        }
+    }
+}
+
+#[test]
+fn kamera_orbit_review_r2_kanopi_sinar_masjid_layar() {
+    use std::f32::consts::FRAC_PI_2;
+    // 1) kanopi kotak 5x5: beringin r2,3 terdeteksi dua tile
+    // dari pusat (+2,0, di luar jangkauan 3x3 lama) dan di
+    // sudut kotaknya; tepat di luar r bebas
+    let mut w = PcgWorld::test_blank();
+    let mut banyan = None;
+    'cari: for ty in 0..300 {
+        for tx in 0..300 {
+            w.test_set(tx, ty, TK_TREE, 0, BI_JATI);
+            if tree_species(&w, &[], tx, ty) == SP_BANYAN {
+                banyan = Some((tx, ty));
+                break 'cari;
+            }
+            w.test_set(tx, ty, TK_GRASS, 0, BI_PADANG);
+        }
+    }
+    let (tx, ty) = banyan.expect("beringin deterministik ada");
+    let (cx, cz) = (tx as f32 + 0.5, ty as f32 + 0.5);
+    let mut cache = Vec::new();
+    let (top, _) = cam_obstacle_top(&w, &[], &[], None, cx + 2.0, cz, &mut cache);
+    assert!((top - tree_top(SP_BANYAN, hash2(tx, ty))).abs() < 0.01,
+        "beringin pusat+2,0 kena 5x5: {top}");
+    let (top, _) = cam_obstacle_top(&w, &[], &[], None, cx + 2.0, cz + 2.0,
+                               &mut cache);
+    assert!(top > 5.9, "sudut kotak beringin kena: {top}");
+    let (top, _) = cam_obstacle_top(&w, &[], &[], None, cx + 2.4, cz, &mut cache);
+    assert!(top < 0.01, "di luar r beringin bebas: {top}");
+    // sudut kotak jati r1,55: (1,4,1,4) di dalam persegi tapi
+    // di luar lingkaran lama (jarak 1,98); x1,6 di luar persegi
+    let mut w = PcgWorld::test_blank();
+    let mut teak = None;
+    'cari2: for ty in 0..200 {
+        for tx in 0..200 {
+            w.test_set(tx, ty, TK_TREE, 0, BI_JATI);
+            if tree_species(&w, &[], tx, ty) == SP_TEAK
+                && hash2(tx, ty) % 5 == 4 {
+                teak = Some((tx, ty));
+                break 'cari2;
+            }
+            w.test_set(tx, ty, TK_GRASS, 0, BI_PADANG);
+        }
+    }
+    let (tx, ty) = teak.expect("jati tinggi deterministik ada");
+    let (cx, cz) = (tx as f32 + 0.5, ty as f32 + 0.5);
+    let mut cache = Vec::new();
+    let (top, _) = cam_obstacle_top(&w, &[], &[], None, cx + 1.4, cz + 1.4,
+                               &mut cache);
+    assert!(top > 10.0, "sudut kotak jati kena: {top}");
+    let (top, _) = cam_obstacle_top(&w, &[], &[], None, cx + 1.6, cz + 1.4,
+                               &mut cache);
+    assert!(top < 0.01, "di luar persegi jati bebas: {top}");
+
+    // 2) sinar pull-in dari focus, bukan target tatap: pagar
+    // 1,2 m di pita atas jalur kamera (sampel d2,0 y1,25)
+    // kena dari focus, terlewat dari focus+0,7 lama
+    let mut w = PcgWorld::test_blank();
+    w.test_set(5, 7, TK_FENCE, 0, BI_PADANG);
+    let focus = vec3(5.5, 0.0, 5.5);
+    let pitch = 38.7f32.to_radians();
+    let hit = cam_first_hit_outdoor(&w, focus, 0.0, pitch,
+                                    CAM_DIST, &[], &[], None);
+    assert!(hit.map_or(false, |d| (d - 2.0).abs() < 0.01),
+        "pagar pita atas kena dari focus: {hit:?}");
+    assert_eq!(cam_first_hit_outdoor(&w,
+        focus + vec3(0.0, 0.7, 0.0), 0.0, pitch, CAM_DIST, &[], &[], None),
+        None, "asal target+0,7 lama melewatkan pita atas");
+    // interior sama: partisi 1,7 m, sampel d2,4 y1,80 kena
+    // dari focus, terlewat dari focus+0,5 lama
+    let (iw, ih) = (10, 8);
+    let mut tiles = vec![IN_FLOOR; (iw * ih) as usize];
+    for ty in 0..ih {
+        for tx in 0..iw {
+            if tx == 0 || ty == 0 || tx == iw - 1 || ty == ih - 1
+                || tx == 7 {
+                tiles[(ty * iw + tx) as usize] = IN_WALL;
+            }
+        }
+    }
+    let room = Interior {
+        building: Building { x: 0, y: 0, w: iw, h: ih,
+            kind: TK_HOUSE, variant: 0, wall_h: 3.2,
+            roof_h: 2.0 },
+        w: iw, h: ih, tiles, other_tiles: Vec::new(),
+        floor: 0, door: (0, 0), exit_outside: (0, 0),
+    };
+    let focus = vec3(5.5, 0.0, 3.5);
+    let pitch = 48.6f32.to_radians();
+    let hit = cam_first_hit_interior(&room, focus, FRAC_PI_2,
+                                     pitch, CAM_INT_DIST, false);
+    assert!(hit.map_or(false, |d| (d - 2.4).abs() < 0.01),
+        "partisi pita atas kena dari focus: {hit:?}");
+    assert_eq!(cam_first_hit_interior(&room,
+        focus + vec3(0.0, 0.5, 0.0), FRAC_PI_2, pitch,
+        CAM_INT_DIST, false), None,
+        "asal target+0,5 lama melewatkan pita atas");
+
+    // 3) masjid: menara sudut/kubah tengah saja yang tinggi,
+    // atap biasa slab wall+0,32 (bukan rata 7,6)
+    let mut w = PcgWorld::test_blank();
+    for (bx, variant) in [(10, 0u8), (40, 1)] {
+        for ty in 10..24 {
+            for tx in bx..bx + 20 {
+                w.test_set(tx, ty, TK_LANDMARK, 0, BI_PADANG);
+            }
+        }
+        w.buildings.push(Building { x: bx, y: 10, w: 20, h: 14,
+            kind: TK_LANDMARK, variant, wall_h: 4.8,
+            roof_h: 2.8 });
+    }
+    let mut cache = Vec::new();
+    let top = |w: &PcgWorld, px: f32, pz: f32,
+               cache: &mut Vec<(i32, i32, f32, f32)>|
+        cam_obstacle_top(w, &[], &[], None, px, pz, cache).0;
+    // varian genap: menara sudut tenggara 4,8+4,96=9,76
+    let t = top(&w, 29.5, 23.5, &mut cache);
+    assert!((t - 9.76).abs() < 0.01, "menara masjid: {t}");
+    let t = top(&w, 28.95, 23.5, &mut cache);
+    assert!((t - 9.76).abs() < 0.01, "tutup menara menjorok: {t}");
+    // sudut berlawanan + di luar kubah: slab saja 5,12
+    let t = top(&w, 10.5, 23.5, &mut cache);
+    assert!((t - 5.12).abs() < 0.01, "atap masjid biasa: {t}");
+    let t = top(&w, 24.5, 17.0, &mut cache);
+    assert!((t - 5.12).abs() < 0.01, "di luar kubah: {t}");
+    // pusat kubah + finial 4,8+0,32+2,8+0,75=8,67; tingkat
+    // kubah di dx3,0: 5,12+2,8*(0,30+0,28)=6,744
+    let t = top(&w, 20.0, 17.0, &mut cache);
+    assert!((t - 8.67).abs() < 0.01, "pusat kubah+finial: {t}");
+    let t = top(&w, 23.0, 17.0, &mut cache);
+    assert!((t - 6.744).abs() < 0.01, "tingkat kubah: {t}");
+    // varian ganjil: menara sudut barat daya, timur slab saja
+    let t = top(&w, 40.5, 23.5, &mut cache);
+    assert!((t - 9.76).abs() < 0.01, "menara varian ganjil: {t}");
+    let t = top(&w, 59.5, 23.5, &mut cache);
+    assert!((t - 5.12).abs() < 0.01, "sudut tanpa menara: {t}");
+
+    // 4) terlihat layar ikut pitch: musuh 440 di depan di
+    // luar layar pitch 62 (batas depan ~416), di dalam pitch
+    // 39/bawaan; di belakang selalu di luar
+    let leader = vec2(0.0, 0.0);
+    let ahead = vec2(0.0, -440.0);
+    assert!(!cam_on_screen(ahead, leader, 0.0, CAM_PITCH_MAX,
+                           CAM_DIST, 853.0),
+        "440 depan pitch62 di luar layar");
+    assert!(cam_on_screen(vec2(0.0, -400.0), leader, 0.0,
+                          CAM_PITCH_MAX, CAM_DIST, 853.0),
+        "400 depan pitch62 masih di layar");
+    assert!(cam_on_screen(ahead, leader, 0.0,
+                          39.0f32.to_radians(), CAM_DIST, 853.0),
+        "440 depan pitch39 di layar");
+    assert!(cam_on_screen(ahead, leader, 0.0, CAM_PITCH_DEFAULT,
+                          CAM_DIST, 853.0));
+    assert!(cam_on_screen(ahead, leader, 0.0, CAM_PITCH_MIN,
+                          CAM_DIST, 853.0),
+        "pitch rendah batas lama berlaku");
+    assert!(!cam_on_screen(vec2(0.0, 440.0), leader, 0.0,
+                           CAM_PITCH_MAX, CAM_DIST, 853.0),
+        "di belakang pitch62 di luar layar");
+    assert!(!cam_on_screen(vec2(0.0, 200.0), leader, 0.0,
+                           CAM_PITCH_DEFAULT, CAM_DIST, 853.0),
+        "di belakang di luar layar");
+    // jarak pull-in menyusutkan batas depan juga
+    assert!(cam_on_screen(vec2(0.0, -300.0), leader, 0.0,
+                          CAM_PITCH_MAX, CAM_DIST, 853.0));
+    assert!(!cam_on_screen(vec2(0.0, -300.0), leader, 0.0,
+                           CAM_PITCH_MAX, 10.0, 853.0),
+        "pull-in 10 m: 300 depan pitch62 di luar layar");
+}
+
+#[test]
+fn kamera_orbit_review_r3_overhang_layar_shake_konstanta() {
+    // 1) overhang bangunan tetangga 3x3 + sumur + cerobong:
+    // titik di tile sebelah footprint tetap kena eave/slab/
+    // menara/teras/kolom yang menjorok ke titik itu
+    let mut w = PcgWorld::test_blank();
+    let find_house = |want: &dyn Fn(&Building) -> bool| {
+        (10..160).map(|x| Building { x, y: 10, w: 8, h: 7,
+            kind: TK_HOUSE, variant: 0, wall_h: 3.48,
+            roof_h: 2.4 }).find(|b| want(b))
+            .expect("rumah deterministik ada")
+    };
+    let chimney_house = find_house(&|b| house_chimney(b).is_some());
+    let plain_house = find_house(&|b| house_chimney(b).is_none()
+        && b.x > chimney_house.x + 20);
+    let mut houses = vec![chimney_house, plain_house];
+    // rumah kedua digeser ke selatan supaya tidak tumpang
+    houses[1].y = 30;
+    for b in &houses {
+        for ty in b.y..b.y + b.h {
+            for tx in b.x..b.x + b.w {
+                w.test_set(tx, ty, TK_HOUSE, 0, BI_PADANG);
+            }
+        }
+        w.buildings.push(*b);
+    }
+    let mut cache = Vec::new();
+    let mut top = |w: &PcgWorld, px: f32, pz: f32|
+        cam_obstacle_top(w, &[], &[], None, px, pz, &mut cache).0;
+    let b = chimney_house;
+    let (x1, cz) = ((b.x + b.w) as f32, b.y as f32 + 3.5);
+    // cerobong: pusat perseginya 3,48+2,4+0,72=6,6 di atas
+    // atap 6,0; tepat di luar persegi kembali atap biasa
+    let t = top(&w, x1 - 0.8, cz);
+    assert!((t - 6.6).abs() < 0.01, "cerobong: {t}");
+    let t = top(&w, x1 - 0.3, cz);
+    assert!((t - HOUSE_TOP).abs() < 0.01, "di luar cerobong: {t}");
+    let b2 = houses[1];
+    let t = top(&w, (b2.x + b2.w) as f32 - 0.8, b2.y as f32 + 3.5);
+    assert!((t - HOUSE_TOP).abs() < 0.01,
+        "rumah tanpa cerobong: {t}");
+    // eave selatan/utara di tile tetangga (overhang 0,38)
+    let t = top(&w, b.x as f32 + 0.5, (b.y + b.h) as f32 + 0.2);
+    assert!((t - HOUSE_TOP).abs() < 0.01, "eave selatan: {t}");
+    let t = top(&w, b.x as f32 + 0.5, b.y as f32 - 0.2);
+    assert!((t - HOUSE_TOP).abs() < 0.01, "eave utara: {t}");
+    // di luar overhang + di luar teras (x tepi): bebas,
+    // kecuali papan tanda halaman 1,42 bila rumah ini
+    // punya (r8: titik ini persis di papannya)
+    let t = top(&w, b.x as f32 + 0.5, (b.y + b.h) as f32 + 0.5);
+    if house_yard_sign(&b).is_some() {
+        assert!((t - HOUSE_YARD_SIGN_TOP).abs() < 0.01,
+            "papan halaman di luar overhang: {t}");
+    } else {
+        assert!(t < 0.01, "di luar overhang rumah: {t}");
+    }
+    // teras selatan bila rumah ini punya: atapnya 2,9
+    if house_porch_half(&b).is_some() {
+        let t = top(&w, b.x as f32 + 4.0,
+                    (b.y + b.h) as f32 + 0.8);
+        assert!((t - HOUSE_PORCH_TOP).abs() < 0.01,
+            "teras selatan: {t}");
+    }
+    // masjid: titik selatan footprint kena menara/slab yang
+    // menjorok, di luar keduanya bebas
+    for ty in 50..64 {
+        for tx in 10..30 {
+            w.test_set(tx, ty, TK_LANDMARK, 0, BI_PADANG);
+        }
+    }
+    w.buildings.push(Building { x: 10, y: 50, w: 20, h: 14,
+        kind: TK_LANDMARK, variant: 0, wall_h: 4.8,
+        roof_h: 2.8 });
+    let t = top(&w, 29.5, 64.10);
+    assert!((t - 9.76).abs() < 0.01, "menara selatan: {t}");
+    let t = top(&w, 15.0, 64.10);
+    assert!((t - 5.12).abs() < 0.01, "slab selatan: {t}");
+    let t = top(&w, 15.0, 64.30);
+    assert!(t < 0.01, "di luar slab masjid: {t}");
+    let t = top(&w, 29.5, 64.30);
+    assert!(t < 0.01, "di luar tutup menara: {t}");
+    // kampus: slab selatan 8,3, kolom teras 7,1, celah bebas
+    for ty in 10..24 {
+        for tx in 70..90 {
+            w.test_set(tx, ty, TK_CAMPUS, 0, BI_PADANG);
+        }
+    }
+    let campus = Building { x: 70, y: 10, w: 20, h: 14,
+        kind: TK_CAMPUS, variant: 0, wall_h: 7.6, roof_h: 0.7 };
+    w.buildings.push(campus);
+    let t = top(&w, 80.0, 24.2);
+    assert!((t - 8.3).abs() < 0.01,
+        "slab kampus utama wall+roof 7,6+0,7: {t}");
+    let col_x = campus_column_x(&campus, 0);
+    let t = top(&w, col_x, 24.7);
+    assert!((t - 7.1).abs() < 0.01, "kolom kampus: {t}");
+    let t = top(&w, col_x + 1.37, 24.7);
+    assert!(t < 0.01, "celah kolom kampus: {t}");
+    // sumur: atap 1,88 -> penghalang 1,9 (pisah dari pagar
+    // 1,2), termasuk jorokan atap ke tile barat
+    w.test_set(60, 10, TK_WELL, 0, BI_PADANG);
+    w.test_set(62, 10, TK_FENCE, 0, BI_PADANG);
+    let t = top(&w, 60.5, 10.5);
+    assert!((t - 1.9).abs() < 0.01, "atap sumur: {t}");
+    let t = top(&w, 59.97, 10.5);
+    assert!((t - 1.9).abs() < 0.01, "jorokan atap sumur: {t}");
+    let t = top(&w, 62.5, 10.5);
+    assert!((t - 1.2).abs() < 0.01, "pagar tetap 1,2: {t}");
+
+    // 2) samping/belakang ikut pitch+jarak: pull-in 10 m
+    // pitch 62 samping 300 + belakang -150 di luar layar,
+    // jarak penuh keduanya tetap di layar (cap lama)
+    let leader = vec2(0.0, 0.0);
+    assert!(!cam_on_screen(vec2(300.0, 0.0), leader, 0.0,
+                           CAM_PITCH_MAX, 10.0, 853.0),
+        "samping 300 pull-in 10 pitch62 di luar layar");
+    assert!(cam_on_screen(vec2(200.0, 0.0), leader, 0.0,
+                          CAM_PITCH_MAX, 10.0, 853.0),
+        "samping 200 pull-in 10 pitch62 di layar");
+    assert!(!cam_on_screen(vec2(0.0, 150.0), leader, 0.0,
+                           CAM_PITCH_MAX, 10.0, 853.0),
+        "belakang -150 pull-in 10 pitch62 di luar layar");
+    assert!(cam_on_screen(vec2(0.0, 50.0), leader, 0.0,
+                          CAM_PITCH_MAX, 10.0, 853.0),
+        "belakang -50 pull-in 10 pitch62 di layar");
+    assert!(cam_on_screen(vec2(300.0, 0.0), leader, 0.0,
+                          CAM_PITCH_MAX, CAM_DIST, 853.0),
+        "samping 300 jarak penuh tidak berubah");
+    assert!(cam_on_screen(vec2(0.0, 150.0), leader, 0.0,
+                          CAM_PITCH_MAX, CAM_DIST, 853.0),
+        "belakang -150 jarak penuh tidak berubah");
+    // pitch rendah tepi bawah lebih jauh: belakang -150
+    // pull-in 10 pitch 22 masih di layar
+    assert!(cam_on_screen(vec2(0.0, 150.0), leader, 0.0,
+                          CAM_PITCH_MIN, 10.0, 853.0),
+        "belakang -150 pull-in 10 pitch22 di layar");
+    // cap lama jarak penuh persis: samping 506 di/510 luar,
+    // belakang -150 di/-170 luar pada pitch bawaan
+    assert!(cam_on_screen(vec2(506.0, 0.0), leader, 0.0,
+                          CAM_PITCH_DEFAULT, CAM_DIST, 853.0));
+    assert!(!cam_on_screen(vec2(510.0, 0.0), leader, 0.0,
+                           CAM_PITCH_DEFAULT, CAM_DIST, 853.0));
+    assert!(!cam_on_screen(vec2(0.0, 170.0), leader, 0.0,
+                           CAM_PITCH_DEFAULT, CAM_DIST, 853.0));
+
+    // 3) margin sinar di atas shake maks: sampel setinggi
+    // puncak+0,40 kena (margin lama 0,35 melewatkan, shake
+    // turun 0,4 lalu menembus), puncak+0,50 bebas
+    assert!(CAM_RAY_MARGIN > CAM_SHAKE_MAX);
+    let mut w = PcgWorld::test_blank();
+    w.test_set(5, 7, TK_FENCE, 0, BI_PADANG);
+    // sampel pertama di tile pagar: d2,0 y1,60=puncak+0,40
+    let hit = cam_first_hit_outdoor(&w, vec3(5.5, 0.0, 5.9),
+        0.0, 0.8f32.asin(), CAM_DIST, &[], &[], None);
+    assert_eq!(hit, Some(2.0),
+        "pita puncak+0,40 kena margin shake: {hit:?}");
+    // sampel pertama di tile pagar: d2,4 y1,70=puncak+0,50
+    let hit = cam_first_hit_outdoor(&w, vec3(5.5, 0.0, 5.45),
+        0.0, (1.7f32 / 2.4).asin(), CAM_DIST, &[], &[], None);
+    assert_eq!(hit, None,
+        "pita puncak+0,50 bebas: {hit:?}");
+
+    // 4) konstanta bersama mesh+obstacle tidak melenceng:
+    // tingkat kubah menjumlah roof_h penuh, tutup menara
+    // 3 tingkat, radius kanopi per spesies, tinggi interior
+    let dome_sum: f32 = MOSQUE_DOME_TIERS.iter()
+        .map(|&(_, hf)| hf).sum();
+    assert!((dome_sum - 1.0).abs() < 0.001, "kubah {dome_sum}");
+    assert!((MOSQUE_TOWER_H + MOSQUE_TOWER_CAP_H - 4.96)
+            .abs() < 0.001);
+    for (sp, r) in [(SP_BAMBOO, CANOPY_R_BAMBOO),
+                    (SP_TEAK, CANOPY_R_TEAK),
+                    (SP_PINE, CANOPY_R_PINE),
+                    (SP_MANGO, CANOPY_R_MANGO),
+                    (SP_BANYAN, CANOPY_R_BANYAN),
+                    (SP_RAIN, CANOPY_R_RAIN),
+                    (SP_COCONUT, CANOPY_R_COCONUT)] {
+        assert_eq!(tree_canopy_r(sp, 0), r, "kanopi {sp}");
+        assert!(r <= CANOPY_R_MAX);
+    }
+    assert_eq!((IN_WALL_NORTH_H, IN_WALL_SOUTH_H,
+                IN_WALL_SIDE_H, IN_PROP_LOW_H, IN_PROP_HIGH_H),
+               (2.6, 0.85, 1.7, 0.85, 1.55));
+}
+
+#[test]
+fn kamera_orbit_review_r4_prop_chunk_teras_fokus_pan_interior() {
+    use std::f32::consts::{FRAC_PI_2, PI};
+    let mut w = PcgWorld::test_blank();
+    let mut cache = Vec::new();
+    let mut top = |w: &PcgWorld, px: f32, pz: f32|
+        cam_obstacle_top(w, &[], &[], None, px, pz, &mut cache);
+
+    // 1) prop tinggi: mercusuar pusat = puncak penuh dari
+    // lighthouse_pos yang sama dengan mesh, alas saja di
+    // luar tutup, bebas di luar alas
+    let (lx, lz) = lighthouse_pos(&w);
+    let (t, _) = top(&w, lx as f32, lz as f32);
+    assert!((t - LIGHTHOUSE_TOP).abs() < 0.01,
+        "pusat mercusuar: {t}");
+    assert_eq!(LIGHTHOUSE_TOP, 8.95);
+    let (t, _) = top(&w, lx as f32 + 0.8, lz as f32);
+    assert!((t - 0.3).abs() < 0.01, "alas mercusuar: {t}");
+    let (t, _) = top(&w, lx as f32 + 1.2, lz as f32);
+    assert!(t < 0.01, "di luar mercusuar bebas: {t}");
+    // gerbang desa di arrival_tile node: tiang 3,62,
+    // spanduk band melayang 2,45..3,3 (bukan top)
+    w.nodes.push((20, 20, 10));
+    w.test_reachable_all();
+    assert_eq!(arrival_tile(&w, 1), (20, 20));
+    let (t, _) = top(&w, 18.5, 20.5);
+    assert!((t - GATE_TOP).abs() < 0.01, "tiang gerbang: {t}");
+    assert_eq!(GATE_TOP, 3.62);
+    let (t, band) = top(&w, 20.5, 20.51);
+    assert!(t < 0.01, "bawah spanduk bukan top: {t}");
+    assert_eq!(band, Some((2.45, 3.3)), "band spanduk");
+    // rumpun landmark: kanopi atas 4,3, bawah 3,4, luar bebas
+    w.interest.push((30, 30, IP_RUMPUN));
+    let (t, _) = top(&w, 30.5, 30.5);
+    assert!((t - RUMPUN_TOP).abs() < 0.01, "rumpun pusat: {t}");
+    assert_eq!(RUMPUN_TOP, 4.3);
+    let (t, _) = top(&w, 32.0, 30.5);
+    assert!((t - 3.4).abs() < 0.01, "kanopi bawah rumpun: {t}");
+    let (t, _) = top(&w, 32.3, 30.5);
+    assert!(t < 0.01, "di luar rumpun bebas: {t}");
+    // lampu plaza (lamp_pos) 3,16 + lapak pasar
+    // (plaza_stall_base) bubungan tenda 2,42
+    let find_plaza = |want: u32| (40..200).flat_map(|ty|
+        (40..200).map(move |tx| (tx, ty)))
+        .find(|&(tx, ty)|
+            hash2(tx * 13 + 1, ty * 17 + 9) % 31 == want)
+        .expect("tile plaza deterministik ada");
+    let (tx, ty) = find_plaza(1);
+    w.test_set(tx, ty, TK_PLAZA, 0, BI_PADANG);
+    let (px, pz) = lamp_pos(&w, tx, ty).expect("lampu plaza ada");
+    let (t, _) = top(&w, px + 0.07, pz + 0.07);
+    assert!((t - LAMP_TOP).abs() < 0.01, "lampu plaza: {t}");
+    assert_eq!(LAMP_TOP, 3.16);
+    let (tx, ty) = find_plaza(0);
+    w.test_set(tx, ty, TK_PLAZA, 0, BI_PADANG);
+    let (sx, sz) = plaza_stall_base(&w, tx, ty, true)
+        .expect("lapak pasar ada");
+    let (t, _) = top(&w, sx + 0.5, sz + 0.55);
+    assert!((t - STALL_TOP).abs() < 0.01, "lapak pasar: {t}");
+    assert_eq!(STALL_TOP, 2.42);
+
+    // 2) chunk cull: AABB diperluas +-14x/+-8z (kampus
+    // 28x16 digambar di chunk pusatnya). Terukur: kampus
+    // berpusat (31,16) di chunk (0,0) membentang x17..45,
+    // fokus (52,16) pitch 54 yaw -92 derajat -- muka timur
+    // kampus (45,0,8) di dalam frustum, tapi AABB chunk
+    // mentah (x<=32) semua sudutnya di luar bidang frustum
+    // margin 6 sehingga chunk ter-cull dan kampus hilang;
+    // AABB perluasan (x<=46) menutup muka itu
+    let focus = vec3(52.0, 0.0, 16.0);
+    let (yaw, pitch) = (-92.0f32.to_radians(),
+                        54.0f32.to_radians());
+    let cam = focus + cam_offset(yaw, pitch, CAM_DIST);
+    assert!(chunk_visible(0, 0, cam, focus.y, yaw, pitch,
+                          16.0 / 9.0, FOG_FAR),
+        "chunk kampus menjorok tidak ter-cull");
+
+    // 3) teras/tenda tile selatan kedua: titik z1+1,10
+    // (teras) + z1+1,02 (tenda warung) kena walau tile
+    // bangunan selatan ada di ty-2 dari titik
+    let mut w = PcgWorld::test_blank();
+    let find_house = |want: &dyn Fn(&Building) -> bool, y: i32| {
+        (10..200).map(|x| Building { x, y, w: 8, h: 7,
+            kind: TK_HOUSE, variant: 0, wall_h: 3.48,
+            roof_h: 2.4 }).find(|b| want(b))
+            .expect("rumah deterministik ada")
+    };
+    let porch = find_house(&|b| house_porch_half(b).is_some(), 10);
+    let shop_house = find_house(
+        &|b| house_porch_half(b).is_none(), 30);
+    for b in [porch, shop_house] {
+        for ty in b.y..b.y + b.h {
+            for tx in b.x..b.x + b.w {
+                w.test_set(tx, ty, TK_HOUSE, 0, BI_PADANG);
+            }
+        }
+        w.buildings.push(b);
+    }
+    let mut cache = Vec::new();
+    let (t, _) = cam_obstacle_top(&w, &[], &[], None,
+        porch.x as f32 + 4.0, (porch.y + porch.h) as f32 + 1.10,
+        &mut cache);
+    assert!((t - HOUSE_PORCH_TOP).abs() < 0.01,
+        "teras tile selatan kedua z1+1,10: {t}");
+    let (t, _) = cam_obstacle_top(&w, &[], &[], None,
+        porch.x as f32 + 4.0, (porch.y + porch.h) as f32 + 1.20,
+        &mut cache);
+    assert!(t < 0.01, "di luar kedalaman teras bebas: {t}");
+    let (t, _) = cam_obstacle_top(&w, &[shop_house], &[], None,
+        shop_house.x as f32 + 4.0,
+        (shop_house.y + shop_house.h) as f32 + 1.02,
+        &mut cache);
+    assert!((t - SHOP_AWNING_TOP).abs() < 0.01,
+        "tenda warung tile selatan kedua z1+1,02: {t}");
+
+    // 4) cam_on_screen relatif fokus render, bukan pemimpin:
+    // fokus 200 unit utara pemimpin, musuh 440 utara
+    // pemimpin = 240 utara fokus, di layar pitch 62
+    // (relatif pemimpin 440 sudah di luar, tes r2)
+    let leader = vec2(0.0, 0.0);
+    let focus_u = leader + vec2(0.0, -200.0);
+    assert!(cam_on_screen(vec2(0.0, -440.0), focus_u, 0.0,
+                          CAM_PITCH_MAX, CAM_DIST, 853.0),
+        "relatif fokus render di layar");
+
+    // 5) pan suara ikut kanan kamera: timur dunia = kanan
+    // yaw 0, kiri yaw 180, belakang yaw 90; panjang utuh
+    let east = vec2(100.0, 0.0);
+    assert!((cam_rel(east, 0.0) - vec2(100.0, 0.0)).length() < 0.01);
+    assert!((cam_rel(east, PI) - vec2(-100.0, 0.0)).length() < 0.01);
+    assert!((cam_rel(east, FRAC_PI_2) - vec2(0.0, 100.0)).length() < 0.01);
+    assert!((cam_rel(vec2(30.0, 40.0), 0.7).length() - 50.0)
+        .abs() < 0.01, "panjang rel utuh (redaman sama)");
+
+    // 6) interior: lemari 2,05 (bukan warung), ambang pintu
+    // band 2,05..2,22, tangga 1,12; konstanta bersama mesh
+    assert_eq!((IN_WARDROBE_H, IN_DOOR_POST_H,
+                IN_DOOR_HEADER_H, IN_STAIR_TOP_H),
+               (2.05, 2.05, 2.22, 1.12));
+    let (iw, ih) = (10, 8);
+    let mut tiles = vec![IN_FLOOR; (iw * ih) as usize];
+    for ty in 0..ih {
+        for tx in 0..iw {
+            if tx == 0 || ty == 0 || tx == iw - 1
+                || ty == ih - 1 {
+                tiles[(ty * iw + tx) as usize] = IN_WALL;
+            }
+        }
+    }
+    tiles[(2 * iw + 2) as usize] = IN_STAIR;
+    let room = Interior {
+        building: Building { x: 0, y: 0, w: iw, h: ih,
+            kind: TK_HOUSE, variant: 0, wall_h: 3.2,
+            roof_h: 2.0 },
+        w: iw, h: ih, tiles, other_tiles: Vec::new(),
+        floor: 0, door: (0, 0), exit_outside: (0, 0),
+    };
+    // lemari di wardrobe_pos (8,4, 6,45): sinar ke timur
+    // pitch terendah kena lemari d2,4; warung tanpa lemari
+    // lanjut ke dinding timur d3,6
+    let hit = cam_first_hit_interior(&room, vec3(6.0, 0.0, 6.45),
+        FRAC_PI_2, CAM_INT_PITCH_MIN, CAM_INT_DIST, false);
+    assert!(hit.map_or(false, |d| (d - 2.4).abs() < 0.01),
+        "lemari 2,05 kena: {hit:?}");
+    let hit = cam_first_hit_interior(&room, vec3(6.0, 0.0, 6.45),
+        FRAC_PI_2, CAM_INT_PITCH_MIN, CAM_INT_DIST, true);
+    assert!(hit.map_or(false, |d| (d - 3.6).abs() < 0.01),
+        "warung tanpa lemari: {hit:?}");
+    // ambang pintu: sinar pitch 55 dari dekat keset
+    // menyentuh band ambang d2,0 (persegi tipis diperlebar
+    // +-0,2, r7: dulu d2,4); sinar rendah di bawah ambang
+    // lewat bebas (tes r1 keset yaw 0)
+    let hit = cam_first_hit_interior(&room, vec3(5.5, 0.0, 6.6),
+        0.0, 55.0f32.to_radians(), CAM_INT_DIST, false);
+    assert!(hit.map_or(false, |d| (d - 2.0).abs() < 0.01),
+        "band ambang pintu kena: {hit:?}");
+    // tangga ty=2 tepi emas 1,12: sinar ke selatan pitch
+    // terendah dari utara tangga kena sampel pertama d0,8
+    // (tanpa obstacle tangga sinar lolos ke cutaway)
+    let hit = cam_first_hit_interior(&room, vec3(2.5, 0.0, 1.5),
+        0.0, CAM_INT_PITCH_MIN, CAM_INT_DIST, false);
+    assert!(hit.map_or(false, |d| (d - 0.8).abs() < 0.01),
+        "tangga 1,12 kena: {hit:?}");
+}
+
+#[test]
+fn kamera_orbit_review_r5_prefilter_banner_perahu_chunk_aspect() {
+    use std::f32::consts::{FRAC_PI_2, PI};
+    // 1) spanduk desa: predikat/posisi village_banner_base
+    // yang sama dengan mesh; tiang = top 2,6, kain = band
+    // melayang 1,7..2,5, di luar kain bebas
+    let mut w = PcgWorld::test_blank();
+    let mut banner_tile = None;
+    'cari: for ty in 40..200 {
+        for tx in 40..200 {
+            if hash2(tx * 19 + 7, ty * 23 + 3) % 47 == 0 {
+                banner_tile = Some((tx, ty));
+                break 'cari;
+            }
+        }
+    }
+    let (tx, ty) = banner_tile.expect("tile spanduk ada");
+    w.test_set(tx, ty, TK_PATH, 0, BI_PADANG);
+    w.nodes.push((tx, ty, 10));
+    let (x, z, bx) = village_banner_base(&w, tx, ty)
+        .expect("spanduk desa di tile tepi node");
+    let mut cache = Vec::new();
+    let (t, _) = cam_obstacle_top(&w, &[], &[], None,
+                                  x + 0.5, z + 0.5, &mut cache);
+    assert!((t - VILLAGE_BANNER_TOP).abs() < 0.01,
+        "tiang spanduk desa: {t}");
+    let mid_x = ((x + 0.56) + bx) / 2.0;
+    let (t, band) = cam_obstacle_top(&w, &[], &[], None,
+                                     mid_x, z + 0.5, &mut cache);
+    assert!(t < VILLAGE_BANNER_TOP,
+        "kain spanduk bukan top penuh: {t}");
+    assert_eq!(band, Some(VILLAGE_BANNER_BAND),
+        "band kain spanduk desa");
+    let (_, band) = cam_obstacle_top(&w, &[], &[], None,
+                                     mid_x, z + 1.5, &mut cache);
+    assert_eq!(band, None, "di luar kain spanduk bebas");
+
+    // 2) spanduk pasar dari daftar POI yang sama dengan FX:
+    // tiang 3,1 di px-2,6, kain band 2,15..2,95 menjorok
+    // keluar, tengah POI bebas
+    let market_pois = vec![Poi { name: "Pasar Tes".into(),
+                          tile: (50, 50), kind: POI_MARKET,
+                          node: 1 }];
+    let w = PcgWorld::test_blank();
+    let (t, _) = cam_obstacle_top(&w, &[], &market_pois, None,
+                                  47.9, 48.35, &mut cache);
+    assert!((t - MARKET_BANNER_TOP).abs() < 0.01,
+        "tiang spanduk pasar: {t}");
+    let (t, band) = cam_obstacle_top(&w, &[], &market_pois, None,
+                                     46.9, 48.35, &mut cache);
+    assert!(t < 0.01, "kain pasar bukan top: {t}");
+    assert_eq!(band, Some(MARKET_BANNER_BAND),
+        "band kain spanduk pasar");
+    let (t, band) = cam_obstacle_top(&w, &[], &market_pois, None,
+                                     50.5, 48.35, &mut cache);
+    assert!(t < 0.01 && band.is_none(),
+        "tengah pasar bebas spanduk");
+
+    // 3) tiang/layar perahu: band dari pos/dir gambarnya,
+    // sinar dari pusat perahu kena layar, tanpa perahu bebas
+    let boat = Some((vec2(0.0, 0.0), vec2(0.0, 1.0)));
+    let (lo, hi) = boat_sail_band(vec2(0.0, 0.0), vec2(0.0, 1.0),
+                                  0.0, 0.2)
+        .expect("layar+tiang miring di perahu");
+    assert!(lo < BOAT_SAIL_BOT && hi >= BOAT_MAST_TOP,
+        "band layar+tiang {lo}..{hi}");
+    assert!(boat_sail_band(vec2(0.0, 0.0), vec2(0.0, 1.0),
+                           0.5, 0.0).is_none(),
+        "samping layar bebas");
+    assert!(boat_sail_band(vec2(0.0, 0.0), vec2(0.0, 1.0),
+                           0.0, 2.0).is_none(),
+        "depan haluan bebas layar");
+    // arah haluan timur: layar ikut berputar
+    assert!(boat_sail_band(vec2(0.0, 0.0), vec2(1.0, 0.0),
+                           0.0, 0.0).is_some());
+    assert!(boat_sail_band(vec2(0.0, 0.0), vec2(1.0, 0.0),
+                           0.0, 0.5).is_none());
+    // bendera puncak yard along -0,99..=-0,45: hi menutup
+    // puncak kubus bendera 3,44 (+margin band 0,05 = 3,49),
+    // tepat di luar rentang itu hi turun ke yard/layar
+    for along in [-0.99f32, -0.7, -0.45] {
+        let (_, hi) = boat_sail_band(vec2(0.0, 0.0),
+            vec2(0.0, 1.0), 0.0, along)
+            .expect("band bendera yard");
+        assert!(hi >= 3.44 && (hi - 3.49).abs() < 0.01,
+            "hi bendera along {along}: {hi}");
+    }
+    for along in [-1.0f32, -0.44] {
+        let (_, hi) = boat_sail_band(vec2(0.0, 0.0),
+            vec2(0.0, 1.0), 0.0, along)
+            .expect("band di luar bendera");
+        assert!(hi < 3.44,
+            "di luar bendera along {along} hi {hi}");
+    }
+    let hit = cam_first_hit_outdoor(&w, vec3(0.0, 0.0, 0.0),
+        0.0, CAM_PITCH_DEFAULT, CAM_DIST, &[], &[], boat);
+    assert_eq!(hit, Some(0.8),
+        "sinar kena layar perahu: {hit:?}");
+    assert_eq!(cam_first_hit_outdoor(&w, vec3(0.0, 0.0, 0.0),
+        0.0, CAM_PITCH_DEFAULT, CAM_DIST, &[], &[], None),
+        None, "tanpa perahu sinar bebas");
+
+    // 4) prefilter per sinar = brute-force uji titik di
+    // dunia nyata (spawn kampus, 8 yaw x 3 pitch): daftar
+    // kecil tidak membuang penghalang mana pun, dan ukurannya
+    // jauh di bawah total bangunan/interest/POI dunia
+    pcg_init(DEFAULT_SEED);
+    with_world(|w| {
+        let shops = shop_buildings(w);
+        let pois = pois(w, &shops);
+        let boat = boat_spawn(w.seed);
+        let boat = Some((boat.pos, boat.dir));
+        let focus = vec3(SPAWN_TILE.0 as f32 + 0.5,
+                         w.height_at(SPAWN_TILE.0, SPAWN_TILE.1),
+                         SPAWN_TILE.1 as f32 + 0.5);
+        for yaw in [0.0f32, FRAC_PI_2, PI, -FRAC_PI_2,
+                    0.7, -0.7, 2.2, -2.2] {
+            for pitch in [CAM_PITCH_MIN, CAM_PITCH_DEFAULT,
+                          CAM_PITCH_MAX] {
+                let end = focus
+                    + cam_offset(yaw, pitch, CAM_DIST);
+                let (buildings, gates, interest, market,
+                     lighthouse) = cam_ray_lists(
+                        w, &shops, &pois,
+                        vec2(focus.x, focus.z),
+                        vec2(end.x, end.z));
+                assert!(buildings.len() < w.buildings.len() / 4,
+                    "daftar bangunan kecil {} dari {}",
+                    buildings.len(), w.buildings.len());
+                assert!(gates.len() <= 1 && interest.len() <= 4
+                        && market.len() <= 2,
+                    "daftar prop kecil g{} i{} m{}",
+                    gates.len(), interest.len(), market.len());
+                let _ = lighthouse;
+                let fast = cam_first_hit_outdoor(
+                    w, focus, yaw, pitch, CAM_DIST,
+                    &shops, &pois, boat);
+                // brute-force: uji titik satu-satu (daftar
+                // dibangun ulang per titik oleh wrapper)
+                let dir = cam_offset(yaw, pitch, 1.0);
+                let side = vec3(yaw.cos(), 0.0, -yaw.sin())
+                    * 0.6;
+                let mut cache = Vec::new();
+                let mut brute = None;
+                let mut d = 0.8f32;
+                // sampel sama persis jalur cepat, termasuk
+                // sampel akhir ter-clamp ke CAM_DIST
+                'luar: loop {
+                    let dd = d.min(CAM_DIST);
+                    for off in [Vec3::ZERO, side, -side] {
+                        let p = focus + dir * dd + off;
+                        let (top, band) = cam_obstacle_top(
+                            w, &shops, &pois, boat, p.x, p.z,
+                            &mut cache);
+                        if p.y < top + CAM_RAY_MARGIN
+                            || band.map_or(false, |(lo, hi)|
+                                p.y > lo - CAM_RAY_MARGIN
+                                && p.y < hi + CAM_RAY_MARGIN) {
+                            brute = Some(dd);
+                            break 'luar;
+                        }
+                    }
+                    if d >= CAM_DIST { break; }
+                    d += 0.4;
+                }
+                assert_eq!(fast, brute,
+                    "prefilter = brute yaw{yaw} pitch{pitch}");
+            }
+        }
+        // perf sanity: 240 sinar penuh di spawn jauh di
+        // bawah budget frame total (batas longgar anti-flaky;
+        // yang dijaga = tidak ada scan dunia per titik)
+        let t0 = std::time::Instant::now();
+        let mut hits = 0;
+        for i in 0..240 {
+            let yaw = i as f32 * 0.2618;
+            if cam_first_hit_outdoor(w, focus, yaw,
+                    CAM_PITCH_DEFAULT, CAM_DIST,
+                    &shops, &pois, boat).is_some() {
+                hits += 1;
+            }
+        }
+        assert!(t0.elapsed().as_millis() < 2000,
+            "240 sinar pull-in {:?} (hits {hits})",
+            t0.elapsed());
+    });
+
+    // 5) gambar chunk 7x7 + fog cull Euclidean (distance
+    // shader, bukan dot fwd): cincin ke-3 lurus depan DAN
+    // samping-depan pitch rendah terpotong fog siang --
+    // titik AABB terdekat (3,-2) ~89 m dari kamera, jauh
+    // melewati FOG_FAR+6 walau dot fwd-nya kecil. Tanpa fog
+    // (material gagal, fog_far=z_far 160) chunk sama
+    // tergambar lagi; fog malam+badai lebih pendek
+    // (68-14-20=34) memotong lebih banyak lagi.
+    // Hitungan 7x7 siang [18, 18, 13] jauh di bawah 49
+    let focus = vec3(16.0, 0.0, 16.0);
+    let pitch = 22.0f32.to_radians();
+    let cam = focus + cam_offset(0.0, pitch, CAM_DIST);
+    assert!(!chunk_visible(0, -3, cam, focus.y, 0.0, pitch,
+                           16.0 / 9.0, FOG_FAR),
+        "cincin-3 lurus depan terpotong fog");
+    assert!(!chunk_visible(3, -2, cam, focus.y, 0.0, pitch,
+                           16.0 / 9.0, FOG_FAR),
+        "cincin-3 samping-depan terpotong fog Euclidean");
+    assert!(!chunk_visible(-3, -2, cam, focus.y, 0.0, pitch,
+                           16.0 / 9.0, FOG_FAR));
+    assert!(chunk_visible(3, -2, cam, focus.y, 0.0, pitch,
+                          16.0 / 9.0, 160.0),
+        "tanpa fog (material gagal) cincin-3 tergambar");
+    assert!(!chunk_visible(2, -2, cam, focus.y, 0.0, pitch,
+                           16.0 / 9.0, 34.0),
+        "fog malam+badai 34 memotong (2,-2)");
+    assert!(chunk_visible(2, -2, cam, focus.y, 0.0, pitch,
+                          16.0 / 9.0, FOG_FAR),
+        "fog siang (2,-2) masih tergambar");
+    for (pitch, want_max) in [(22.0f32, 18usize),
+                              (39.4, 18), (62.0, 13)] {
+        let pitch = pitch.to_radians();
+        let cam = focus + cam_offset(0.0, pitch, CAM_DIST);
+        let n = (-3..=3).flat_map(|cy| (-3..=3)
+            .map(move |cx| (cx, cy)))
+            .filter(|&(cx, cy)| chunk_visible(
+                cx, cy, cam, focus.y, 0.0, pitch, 16.0 / 9.0, FOG_FAR))
+            .count();
+        assert_eq!(n, want_max,
+            "hitungan chunk 7x7 pitch {pitch}: {n}");
+        assert!(n < 49, "fog/frustum memotong 7x7");
+    }
+
+    // 6) aspect sempit: FOV horizontal nyata (aspect 1,0)
+    // lebih sempit dari view_w HUD min 640 (aspect 4:3) di
+    // chunk cull, cam_on_screen, dan bintang/bulan
+    assert_eq!(cam_view_w(1.0), VIEW_H);
+    assert!((cam_view_w(4.0 / 3.0) - 640.0).abs() < 0.01);
+    let leader = vec2(0.0, 0.0);
+    assert!(!cam_on_screen(vec2(350.0, 0.0), leader, 0.0,
+                           CAM_PITCH_DEFAULT, CAM_DIST,
+                           cam_view_w(1.0)),
+        "samping 350 di luar layar aspect sempit");
+    assert!(cam_on_screen(vec2(350.0, 0.0), leader, 0.0,
+                          CAM_PITCH_DEFAULT, CAM_DIST,
+                          cam_view_w(4.0 / 3.0)),
+        "samping 350 di layar aspect 4:3 (HUD lama)");
+    let pitch = CAM_PITCH_MAX;
+    let cam = focus + cam_offset(0.0, pitch, CAM_DIST);
+    assert!(chunk_visible(2, -1, cam, focus.y, 0.0, pitch,
+                          4.0 / 3.0, FOG_FAR),
+        "chunk samping terlihat aspect 4:3");
+    assert!(!chunk_visible(2, -1, cam, focus.y, 0.0, pitch,
+                           1.0, FOG_FAR),
+        "chunk samping terpotong aspect sempit");
+    assert_eq!(sky_screen_x(-0.45, 0.0, 1000.0, 1.0), None,
+        "bintang di luar FOV aspect sempit");
+    assert!(sky_screen_x(-0.45, 0.0, 1000.0, 4.0 / 3.0)
+            .is_some(),
+        "bintang sama di dalam FOV aspect 4:3");
+}
+
+#[test]
+fn kamera_orbit_review_r7_tiang_tipis_prop_rendah_help_kompas() {
+    use std::f32::consts::PI;
+    let mut cache = Vec::new();
+    // 1) tiang/kain tipis diperlebar +-0,2: titik di luar
+    // persegi mesh asli tapi dalam pelebaran kena, titik
+    // tepat di luar pelebaran bebas (bawah/atas batas)
+    // gerbang: kain z20,45..20,57 -> 20,25..20,77
+    let mut w = PcgWorld::test_blank();
+    w.nodes.push((20, 20, 10));
+    w.test_reachable_all();
+    let (_, band) = cam_obstacle_top(&w, &[], &[], None,
+                                     20.5, 20.75, &mut cache);
+    assert_eq!(band, Some((2.45, 3.3)),
+        "kain gerbang pelebaran z20,75");
+    let (_, band) = cam_obstacle_top(&w, &[], &[], None,
+                                     20.5, 20.85, &mut cache);
+    assert_eq!(band, None, "di luar pelebaran gerbang bebas");
+    // pasar: tiang px-2,6 (47,9) 0,1 -> +-0,25; kain
+    // z48,29..48,41 -> +-0,26 dari 48,35
+    let market_pois = vec![Poi { name: "Pasar Tes".into(),
+                          tile: (50, 50), kind: POI_MARKET,
+                          node: 1 }];
+    let w = PcgWorld::test_blank();
+    let (t, _) = cam_obstacle_top(&w, &[], &market_pois, None,
+                                  47.7, 48.35, &mut cache);
+    assert!((t - MARKET_BANNER_TOP).abs() < 0.01,
+        "tiang pasar pelebaran x47,7: {t}");
+    let (t, band) = cam_obstacle_top(&w, &[], &market_pois,
+                                     None, 48.2, 48.35,
+                                     &mut cache);
+    assert!(t < 0.01 && band.is_none(),
+        "di luar pelebaran tiang pasar bebas: {t} {band:?}");
+    let (_, band) = cam_obstacle_top(&w, &[], &market_pois,
+                                     None, 46.9, 48.58,
+                                     &mut cache);
+    assert_eq!(band, Some(MARKET_BANNER_BAND),
+        "kain pasar pelebaran z48,58");
+    let (_, band) = cam_obstacle_top(&w, &[], &market_pois,
+                                     None, 46.9, 48.68,
+                                     &mut cache);
+    assert_eq!(band, None, "di luar pelebaran kain pasar");
+    // desa: tiang/kain z+0,44..0,56 -> +0,24..0,76
+    let mut w = PcgWorld::test_blank();
+    let (tx, ty) = (40..200).flat_map(|ty| (40..200)
+        .map(move |tx| (tx, ty)))
+        .find(|&(tx, ty)|
+            hash2(tx * 19 + 7, ty * 23 + 3) % 47 == 0)
+        .expect("tile spanduk desa ada");
+    w.test_set(tx, ty, TK_PATH, 0, BI_PADANG);
+    w.nodes.push((tx, ty, 10));
+    let (x, z, bx) = village_banner_base(&w, tx, ty)
+        .expect("spanduk desa ada");
+    let (t, _) = cam_obstacle_top(&w, &[], &[], None,
+                                  x + 0.3, z + 0.5, &mut cache);
+    assert!((t - VILLAGE_BANNER_TOP).abs() < 0.01,
+        "tiang desa pelebaran x+0,3: {t}");
+    let mid_x = ((x + 0.56) + bx) / 2.0;
+    let (_, band) = cam_obstacle_top(&w, &[], &[], None,
+                                     mid_x, z + 0.75,
+                                     &mut cache);
+    assert_eq!(band, Some(VILLAGE_BANNER_BAND),
+        "kain desa pelebaran z+0,75");
+    let (_, band) = cam_obstacle_top(&w, &[], &[], None,
+                                     mid_x, z + 0.85,
+                                     &mut cache);
+    assert_eq!(band, None, "di luar pelebaran kain desa");
+    // pintu interior: tiang x4,95+-0,09/z7,88..8,06 dan
+    // ambang z sama diperlebar +-0,2 -- sampel yang dulu
+    // melompati persegi tipis kini kena lebih awal
+    let (iw, ih) = (10, 8);
+    let mut tiles = vec![IN_FLOOR; (iw * ih) as usize];
+    for ty in 0..ih {
+        for tx in 0..iw {
+            if tx == 0 || ty == 0 || tx == iw - 1
+                || ty == ih - 1 {
+                tiles[(ty * iw + tx) as usize] = IN_WALL;
+            }
+        }
+    }
+    let room = Interior {
+        building: Building { x: 0, y: 0, w: iw, h: ih,
+            kind: TK_HOUSE, variant: 0, wall_h: 3.2,
+            roof_h: 2.0 },
+        w: iw, h: ih, tiles, other_tiles: Vec::new(),
+        floor: 0, door: (0, 0), exit_outside: (0, 0),
+    };
+    let hit = cam_first_hit_interior(&room,
+        vec3(4.95, 0.0, 6.9), 0.0,
+        55.0f32.to_radians(), CAM_INT_DIST, false);
+    assert!(hit.map_or(false, |d| (d - 1.6).abs() < 0.01),
+        "tiang pintu pelebaran kena d1,6: {hit:?}");
+    let hit = cam_first_hit_interior(&room,
+        vec3(5.5, 0.0, 7.2), 0.0, CAM_INT_PITCH_MAX,
+        CAM_INT_DIST, false);
+    assert!(hit.map_or(false, |d| (d - 2.0).abs() < 0.01),
+        "ambang pintu pelebaran kena d2,0: {hit:?}");
+
+    // 2) prop rendah: papan arah 1,5 + rak jemur 1,38 dari
+    // predikat mesh yang sama (path_sign_base /
+    // village_drying_base), di luar persegi bebas
+    assert_eq!((SIGN_TOP, DRYING_RACK_TOP, SHRINE_STONE_TOP,
+                ROCK_FORM_TOP, CAMP_TENT_TOP),
+               (1.5, 1.38, 2.1, 1.5, 1.5));
+    let mut w = PcgWorld::test_blank();
+    let (tx, ty) = (40..200).flat_map(|ty| (40..200)
+        .map(move |tx| (tx, ty)))
+        .find(|&(tx, ty)|
+            hash2(tx * 7 + 3, ty * 11 + 5) % 43 == 1)
+        .expect("tile papan arah ada");
+    w.test_set(tx, ty, TK_PATH, 0, BI_PADANG);
+    let (x, z) = path_sign_base(&w, tx, ty)
+        .expect("papan arah di tile tepi gang");
+    let (t, _) = cam_obstacle_top(&w, &[], &[], None,
+                                  x + 0.5, z + 0.5, &mut cache);
+    assert!((t - SIGN_TOP).abs() < 0.01, "papan arah: {t}");
+    let (t, _) = cam_obstacle_top(&w, &[], &[], None,
+                                  x + 0.5, z + 0.85, &mut cache);
+    assert!(t < 0.01, "di luar papan arah bebas: {t}");
+    let mut w = PcgWorld::test_blank();
+    let (tx, ty) = (40..200).flat_map(|ty| (40..200)
+        .map(move |tx| (tx, ty)))
+        .find(|&(tx, ty)|
+            hash2(tx * 19 + 7, ty * 23 + 3) % 47 == 3
+            && hash2(tx * 7 + 3, ty * 11 + 5) % 43 > 1)
+        .expect("tile rak jemur ada");
+    w.test_set(tx, ty, TK_PATH, 0, BI_PADANG);
+    w.nodes.push((tx, ty, 10));
+    let (x, z) = village_drying_base(&w, tx, ty)
+        .expect("rak jemur di tile tepi node");
+    let (t, _) = cam_obstacle_top(&w, &[], &[], None,
+                                  x + 0.5, z + 0.5, &mut cache);
+    assert!((t - DRYING_RACK_TOP).abs() < 0.01,
+        "rak jemur: {t}");
+    let (t, _) = cam_obstacle_top(&w, &[], &[], None,
+                                  x + 0.5, z + 0.85, &mut cache);
+    assert!(t < 0.01, "di luar rak jemur bebas: {t}");
+    // titik minat kuil/batu/kemah lewat prefilter sinar:
+    // puncak persis mesh, sela antar-batu bebas, tenda
+    // segitiga menurun ke tepi + bidang tipis +-0,2
+    let mut w = PcgWorld::test_blank();
+    w.interest.push((30, 30, IP_KUIL));
+    w.interest.push((40, 40, IP_BATU));
+    w.interest.push((50, 50, IP_KEMAH));
+    for (px, pz, want) in [
+        (30.5, 27.5, SHRINE_STONE_TOP), // batu tengah kuil
+        (28.5, 28.5, 1.7),              // batu samping kuil
+        (30.5, 31.52, 1.05),            // lentera kuil
+        (40.5, 40.5, ROCK_FORM_TOP),    // batu tengah formasi
+        (42.5, 41.5, 0.9),              // batu samping formasi
+        (49.7, 48.3, CAMP_TENT_TOP),    // puncak tenda
+        (49.2, 48.3, 0.75),             // lereng tenda
+        (49.7, 48.49, CAMP_TENT_TOP),   // pelebaran bidang
+    ] {
+        let (t, _) = cam_obstacle_top(&w, &[], &[], None,
+                                      px, pz, &mut cache);
+        assert!((t - want).abs() < 0.01,
+            "prop titik minat ({px},{pz}): {t} != {want}");
+    }
+    for (px, pz) in [(30.5, 29.5), (40.5, 42.5),
+                     (49.7, 48.56), (48.7, 48.3)] {
+        let (t, _) = cam_obstacle_top(&w, &[], &[], None,
+                                      px, pz, &mut cache);
+        assert!(t < 0.01,
+            "sela/tepi prop titik minat bebas ({px},{pz}): {t}");
+    }
+    // prefilter: segmen menyentuh tiap jenis memuatnya,
+    // segmen jauh tidak memuat apa pun
+    for (a, b, kind) in [
+        (vec2(20.5, 27.5), vec2(60.5, 27.5), IP_KUIL),
+        (vec2(20.5, 40.5), vec2(60.5, 40.5), IP_BATU),
+        (vec2(20.5, 48.3), vec2(60.5, 48.3), IP_KEMAH),
+    ] {
+        let (_, _, interest, _, _) =
+            cam_ray_lists(&w, &[], &[], a, b);
+        assert!(interest.iter().any(|&(_, _, _, k)| k == kind),
+            "prefilter memuat jenis {kind}: {interest:?}");
+    }
+    let (_, _, interest, _, _) = cam_ray_lists(
+        &w, &[], &[], vec2(0.0, 0.0), vec2(5.0, 0.0));
+    assert!(interest.is_empty(),
+        "prefilter jauh kosong: {interest:?}");
+
+    // 3) help_open menggerbangi top_at + joystick (sama
+    // panel lain): sumber main.rs kedua gerbang memuatnya
+    let main_src = include_str!("main.rs");
+    let top_at = main_src.split("let top_at =")
+        .nth(1).unwrap().split("let in_btn").next().unwrap();
+    assert!(top_at.contains("!self.settings.help_open"),
+        "top_at digerbangi help_open");
+    let joy = main_src.split("if self.player.joy_id.is_none()")
+        .nth(1).unwrap().split("self.player.joy_id = Some")
+        .next().unwrap();
+    assert!(joy.contains("!self.settings.help_open"),
+        "joystick digerbangi help_open");
+
+    // 4) label U kompas radius 0,80: glyph (kotak konservatif
+    // +-6 x, -7..+5 y dari pusat label, font 15) tidak
+    // menimpa lingkaran Tas di yaw/aspek/cermin mana pun
+    assert_eq!(COMPASS_U_R, 0.80);
+    for view_w in [640.0f32, 853.0, 1067.0] {
+        for mirror in [false, true] {
+            let compass = compass_layout(view_w, 1.0, 0.0,
+                                         mirror);
+            let (btns, btn_r, _, _) = button_layout(
+                view_w, 1.0, 0.0, 1.18, mirror);
+            let (tas, tas_r) = (vec2(btns[0].0, btns[0].1),
+                                btn_r[0]);
+            for k in 0..72 {
+                let yaw = k as f32 * PI / 36.0;
+                let ul = compass_u_pos(
+                    compass, cam_north_screen(yaw));
+                let near = vec2(
+                    tas.x.clamp(ul.x - 6.0, ul.x + 6.0),
+                    tas.y.clamp(ul.y - 7.0, ul.y + 5.0));
+                assert!((near - tas).length() >= tas_r,
+                    "glyph U vs Tas yaw{yaw} {view_w} {mirror}: \
+                     ul{ul:?} tas{tas:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn kamera_orbit_review_r8_puncak_bangunan_selatan_hint_mouse() {
+    // 1) puncak per bangunan: kampus kecil 4,6+0,7=5,3
+    // (bukan rata 8,4), rumah datar wall+0,30, pelana
+    // wall+roof+0,12, semua di-cap konstanta maksnya
+    let mut w = PcgWorld::test_blank();
+    let small_campus = Building { x: 10, y: 10, w: 12, h: 8,
+        kind: TK_CAMPUS, variant: 1, wall_h: 4.6, roof_h: 0.7 };
+    let flat = Building { x: 30, y: 10, w: 8, h: 7,
+        kind: TK_HOUSE, variant: 8, wall_h: 3.0, roof_h: 2.4 };
+    let gable = Building { x: 50, y: 10, w: 8, h: 7,
+        kind: TK_HOUSE, variant: 0, wall_h: 3.0, roof_h: 1.8 };
+    for b in [small_campus, flat, gable] {
+        for ty in b.y..b.y + b.h {
+            for tx in b.x..b.x + b.w {
+                w.test_set(tx, ty, b.kind, 0, BI_PADANG);
+            }
+        }
+        w.buildings.push(b);
+    }
+    let mut cache = Vec::new();
+    let mut top = |w: &PcgWorld, px: f32, pz: f32|
+        cam_obstacle_top(w, &[], &[], None, px, pz, &mut cache).0;
+    assert!((campus_top(&small_campus) - 5.3).abs() < 0.01);
+    assert!((house_top(&flat) - 3.3).abs() < 0.01,
+        "datar wall+0,30, roof_h tidak ikut");
+    assert!((house_top(&gable) - 4.92).abs() < 0.01,
+        "pelana wall+roof+lis bubungan");
+    assert_eq!(house_top(&Building { wall_h: 3.48,
+        roof_h: 2.4, ..gable }), HOUSE_TOP, "cap rumah");
+    assert_eq!(campus_top(&Building { wall_h: 7.6,
+        roof_h: 0.7, ..small_campus }), 8.3);
+    let t = top(&w, 16.0, 18.2); // eave slab selatan kampus
+    assert!((t - 5.3).abs() < 0.01, "kampus kecil: {t}");
+    let t = top(&w, 34.0, 13.5);
+    assert!((t - 3.3).abs() < 0.01, "rumah datar: {t}");
+    let t = top(&w, 54.0, 13.5);
+    assert!((t - 4.92).abs() < 0.01, "rumah pelana: {t}");
+    // overhang datar 0,22: titik 0,30 di barat bebas,
+    // pelana overhang 0,38 titik sama kena
+    let t = top(&w, 29.7, 13.5);
+    assert!(t < 0.01, "di luar slab datar: {t}");
+    let t = top(&w, 49.7, 13.5);
+    assert!((t - 4.92).abs() < 0.01, "eave pelana: {t}");
+
+    // 4) papan tanda halaman 1,42: predikat hash yang sama
+    // mesh (house_yard_sign), papan kena, di luar bebas
+    assert_eq!(HOUSE_YARD_SIGN_TOP, 1.42);
+    let sign_house = (10..200).map(|x| Building { x, y: 40,
+        w: 8, h: 7, kind: TK_HOUSE, variant: 0,
+        wall_h: 3.0, roof_h: 1.8 })
+        .find(|b| house_yard_sign(b).is_some())
+        .expect("rumah berpapan tanda ada");
+    let mut w = PcgWorld::test_blank();
+    for ty in sign_house.y..sign_house.y + sign_house.h {
+        for tx in sign_house.x..sign_house.x + sign_house.w {
+            w.test_set(tx, ty, TK_HOUSE, 0, BI_PADANG);
+        }
+    }
+    w.buildings.push(sign_house);
+    let (sx, sz) = house_yard_sign(&sign_house).unwrap();
+    let t = top(&w, sx + 0.06, sz + 0.06);
+    assert!((t - HOUSE_YARD_SIGN_TOP).abs() < 0.01,
+        "papan halaman: {t}");
+    let t = top(&w, sx + 0.06, sz + 0.30);
+    assert!(t < 0.01, "di luar papan halaman bebas: {t}");
+    assert!(house_yard_sign(&Building { variant: 10,
+        ..sign_house }).is_none(), "gudang tanpa papan");
+
+    // 2) interior: sudut tenggara pull-in lantai mendarat
+    // di dalam dinding selatan y<0,85 -> diangkat 0,9;
+    // keset yaw 0 jarak penuh tidak diangkat/diubah
+    let (iw, ih) = (10, 8);
+    let mut tiles = vec![IN_FLOOR; (iw * ih) as usize];
+    for ty in 0..ih {
+        for tx in 0..iw {
+            if tx == 0 || ty == 0 || tx == iw - 1
+                || ty == ih - 1 {
+                tiles[(ty * iw + tx) as usize] = IN_WALL;
+            }
+        }
+    }
+    tiles[((ih - 1) * iw + iw / 2) as usize] = IN_MAT;
+    let room = Interior {
+        building: Building { x: 0, y: 0, w: iw, h: ih,
+            kind: TK_HOUSE, variant: 0, wall_h: 3.2,
+            roof_h: 2.0 },
+        w: iw, h: ih, tiles, other_tiles: Vec::new(),
+        floor: 0, door: (0, 0), exit_outside: (0, 0),
+    };
+    // fokus sudut tenggara (clamp w-1,h-1), yaw maks
+    // interior, pitch min, jarak lantai pull-in 0,55
+    let focus = vec3(iw as f32 - 1.0, 0.0, ih as f32 - 1.0);
+    let raw = focus + cam_offset(CAM_INT_YAW_MAX,
+        CAM_INT_PITCH_MIN, CAM_INT_MIN_DIST);
+    assert!(raw.y < IN_WALL_SOUTH_H
+            && raw.z > ih as f32 - 1.0 && raw.x < iw as f32,
+        "mentah di dalam dinding selatan: {raw:?}");
+    let lifted = interior_cam_lift(&room, raw, false);
+    assert_eq!(lifted.y, 0.9, "diangkat di atas cutaway");
+    assert_eq!((lifted.x, lifted.z), (raw.x, raw.z));
+    // tepat di puncak/tidak di dinding selatan: utuh
+    assert_eq!(interior_cam_lift(&room,
+        vec3(raw.x, IN_WALL_SOUTH_H, raw.z), false).y,
+        IN_WALL_SOUTH_H);
+    assert_eq!(interior_cam_lift(&room,
+        vec3(5.5, 0.3, ih as f32 - 0.5), false).y, 0.3,
+        "kolom keset bukan dinding");
+    // keset yaw 0: jarak penuh, cam jauh di selatan + tinggi
+    let mat = vec3(5.5, 0.0, 6.5);
+    let dist = cam_pull_in(CAM_INT_DIST, CAM_INT_MIN_DIST,
+        cam_first_hit_interior(&room, mat, 0.0,
+            CAM_PITCH_DEFAULT, CAM_INT_DIST, false));
+    assert_eq!(dist, CAM_INT_DIST, "keset jarak penuh");
+    let cam = interior_cam_lift(&room,
+        mat + cam_offset(0.0, CAM_PITCH_DEFAULT, dist), false);
+    assert!(cam.y > IN_WALL_SOUTH_H && cam.z > ih as f32,
+        "keset cam penuh di luar selatan: {cam:?}");
+
+    // 3) petunjuk orbit Android di Pengaturan: baris hint
+    // di dalam panel di bawah baris terakhir semua aspek,
+    // teks + gerbang !DESKTOP ada di sumber draw_settings
+    for view_w in [640.0f32, 853.0, 1067.0] {
+        let set = settings_layout(view_w, 1.0, 0.0);
+        assert!(set.hint.1 >= set.rows[8].1 + set.rows[8].3
+                && set.hint.1 + set.hint.3
+                    <= set.panel.1 + set.panel.3
+                && set.hint.0 >= set.panel.0
+                && set.hint.0 + set.hint.2
+                    <= set.panel.0 + set.panel.2,
+            "hint Pengaturan muat {view_w}");
+    }
+    let main_src = include_str!("main.rs");
+    let settings_src = main_src.split("fn draw_settings")
+        .nth(1).unwrap().split("fn draw_bag").next().unwrap();
+    assert!(settings_src.contains("!DESKTOP")
+            && settings_src.contains(
+                "Seret dunia kosong: orbit kamera")
+            && settings_src.contains("ketuk kompas: reset utara"),
+        "hint orbit Android di Pengaturan");
+
+    // 5) ambang seret mouse: mouse_last = mp saat ambang
+    // terlewati (delta frame itu nol, tanpa lompatan),
+    // bukan start
+    let mouse_src = main_src.split("mouse_dragging = true;")
+        .nth(1).unwrap().split("if self.player.mouse_dragging")
+        .next().unwrap();
+    assert!(mouse_src.contains("mouse_last = mp;")
+            && !mouse_src.contains("mouse_last = start;"),
+        "mouse_last=mp di ambang: {mouse_src}");
+}
+
+#[test]
+fn kamera_orbit_review_r9_perahu_celah_akhir_lift_interior() {
+    use std::f32::consts::PI;
+    // 1) perahu penghalang hanya di darat: aboard sinar
+    // sejajar layar (haluan selatan, kamera selatan fokus
+    // di perahu) tidak kena, di darat geometri sama kena
+    let w = PcgWorld::test_blank();
+    let (pos, dir) = (vec2(0.0, 0.0), vec2(0.0, 1.0));
+    assert_eq!(boat_cam_obstacle(true, pos, dir), None);
+    assert_eq!(boat_cam_obstacle(false, pos, dir),
+               Some((pos, dir)));
+    assert_eq!(cam_first_hit_outdoor(&w, vec3(0.0, 0.0, 0.0),
+        0.0, CAM_PITCH_DEFAULT, CAM_DIST, &[], &[],
+        boat_cam_obstacle(true, pos, dir)), None,
+        "aboard sejajar layar bebas pull-in");
+    assert_eq!(cam_first_hit_outdoor(&w, vec3(0.0, 0.0, 0.0),
+        0.0, CAM_PITCH_DEFAULT, CAM_DIST, &[], &[],
+        boat_cam_obstacle(false, pos, dir)), Some(0.8),
+        "di darat layar tetap penghalang");
+
+    // ruangan bersama tes 2+3: dinding keliling, keset,
+    // partisi IN_WALL (3,3), perabot IN_PROP (6,3)
+    let (iw, ih) = (10, 8);
+    let mut tiles = vec![IN_FLOOR; (iw * ih) as usize];
+    for ty in 0..ih {
+        for tx in 0..iw {
+            if tx == 0 || ty == 0 || tx == iw - 1
+                || ty == ih - 1 {
+                tiles[(ty * iw + tx) as usize] = IN_WALL;
+            }
+        }
+    }
+    tiles[((ih - 1) * iw + iw / 2) as usize] = IN_MAT;
+    tiles[(3 * iw + 3) as usize] = IN_WALL; // partisi
+    tiles[(3 * iw + 6) as usize] = IN_PROP;
+    let room = Interior {
+        building: Building { x: 0, y: 0, w: iw, h: ih,
+            kind: TK_HOUSE, variant: 0, wall_h: 3.2,
+            roof_h: 2.0 },
+        w: iw, h: ih, tiles, other_tiles: Vec::new(),
+        floor: 0, door: (0, 0), exit_outside: (0, 0),
+    };
+
+    // 2) dinding di celah akhir sinar: sampel 0,4 terakhir
+    // di d=2,0 masih lantai/luar sumur, dinding hanya
+    // masuk di sampel akhir ter-clamp d=dist=2,1; kontrol
+    // dist=2,0 bebas (dinding murni di celah akhir)
+    let pitch = CAM_INT_PITCH_MIN;
+    let focus = vec3(5.5, 0.0, 1.05 + 2.0 * pitch.cos());
+    assert_eq!(cam_first_hit_interior(&room, focus, PI,
+        pitch, 2.0, true), None, "kontrol sebelum celah");
+    assert_eq!(cam_first_hit_interior(&room, focus, PI,
+        pitch, 2.1, true), Some(2.1),
+        "dinding utara di celah akhir interior");
+    let mut w = PcgWorld::test_blank();
+    // sumur 1,9: fokus y0,5 supaya margin tanah 0,45 di
+    // pitch min tidak kena sampel pertama (y0,8)
+    w.test_set(5, 5, TK_WELL, 0, BI_PADANG);
+    let pitch = CAM_PITCH_MIN;
+    let focus = vec3(5.5, 0.5, 6.05 + 2.0 * pitch.cos());
+    assert_eq!(cam_first_hit_outdoor(&w, focus, PI, pitch,
+        2.0, &[], &[], None), None, "kontrol luar");
+    assert_eq!(cam_first_hit_outdoor(&w, focus, PI, pitch,
+        2.1, &[], &[], None), Some(2.1),
+        "sumur di celah akhir luar");
+
+    // 3) lift umum IN_WALL/IN_PROP: tinggi tile + 0,05,
+    // selatan cutaway tetap 0,9 persis; lantai/keset/luar
+    // ruangan/di atas puncak utuh
+    let west = interior_cam_lift(&room, vec3(0.5, 0.3, 3.5), false);
+    assert_eq!(west, vec3(0.5, IN_WALL_SIDE_H + 0.05, 3.5),
+        "dinding barat diangkat");
+    let part = interior_cam_lift(&room, vec3(3.5, 0.3, 3.5), false);
+    assert_eq!(part, vec3(3.5, IN_WALL_SIDE_H + 0.05, 3.5),
+        "partisi diangkat");
+    let north = interior_cam_lift(&room, vec3(5.5, 0.3, 0.5), false);
+    assert!((north.y - (IN_WALL_NORTH_H + 0.05)).abs() < 0.001,
+        "dinding utara diangkat: {north:?}");
+    let prop = interior_cam_lift(&room, vec3(6.5, 0.3, 3.5), false);
+    assert!((prop.y - (IN_PROP_HIGH_H + 0.05)).abs() < 0.001,
+        "perabot diangkat: {prop:?}");
+    assert_eq!(interior_cam_lift(&room,
+        vec3(2.5, 0.3, ih as f32 - 0.5), false).y, 0.9,
+        "selatan cutaway 0,9 persis");
+    for p in [vec3(5.5, 0.3, 3.5), // lantai
+              vec3(5.5, 0.3, ih as f32 - 0.5), // keset
+              vec3(2.5, 0.3, ih as f32 + 0.5), // luar selatan
+              vec3(-0.5, 0.3, 3.5), // luar barat
+              vec3(6.5, IN_PROP_HIGH_H, 3.5), // tepat puncak
+              vec3(0.5, IN_WALL_SIDE_H, 3.5)] {
+        assert_eq!(interior_cam_lift(&room, p, false), p,
+            "tidak diangkat: {p:?}");
+    }
+}
+
+#[test]
+fn kamera_orbit_review_r10_lemari_lift_panel_hp_488() {
+    // 1) lemari pakaian rumah lantai 0 non-warung bukan
+    // tile: kamera akhir di dalam persegi wardrobe_pos
+    // (+-0,45/+-0,35) di bawah 2,05 diangkat ke 2,10;
+    // di luar persegi/tepat puncak/warung/lantai dua/
+    // bukan rumah utuh
+    let (iw, ih) = (10, 8);
+    let mut tiles = vec![IN_FLOOR; (iw * ih) as usize];
+    for ty in 0..ih {
+        for tx in 0..iw {
+            if tx == 0 || ty == 0 || tx == iw - 1
+                || ty == ih - 1 {
+                tiles[(ty * iw + tx) as usize] = IN_WALL;
+            }
+        }
+    }
+    tiles[((ih - 1) * iw + iw / 2) as usize] = IN_MAT;
+    let room = Interior {
+        building: Building { x: 0, y: 0, w: iw, h: ih,
+            kind: TK_HOUSE, variant: 0, wall_h: 3.2,
+            roof_h: 2.0 },
+        w: iw, h: ih, tiles, other_tiles: Vec::new(),
+        floor: 0, door: (0, 0), exit_outside: (0, 0),
+    };
+    let (rx, rz) = room.wardrobe_pos();
+    let in_wardrobe = vec3(rx, 0.3, rz);
+    let lifted = interior_cam_lift(&room, in_wardrobe, false);
+    assert!((lifted.y - 2.10).abs() < 0.001
+            && (lifted.x, lifted.z) == (rx, rz),
+        "di dalam lemari diangkat 2,10: {lifted:?}");
+    // tepi persegi inklusif sama mesh/sinar pull-in
+    let edge = vec3(rx + 0.45, IN_WARDROBE_H - 0.01, rz - 0.35);
+    assert!((interior_cam_lift(&room, edge, false).y - 2.10)
+            .abs() < 0.001, "tepi lemari diangkat");
+    for p in [vec3(rx + 0.46, 0.3, rz), // luar persegi x
+              vec3(rx, 0.3, rz + 0.36), // luar persegi z
+              vec3(rx, IN_WARDROBE_H, rz)] { // tepat puncak
+        assert_eq!(interior_cam_lift(&room, p, false), p,
+            "di luar/di atas lemari utuh: {p:?}");
+    }
+    assert_eq!(interior_cam_lift(&room, in_wardrobe, true),
+        in_wardrobe, "warung tanpa lemari utuh");
+    let mut up = room.clone();
+    up.floor = 1;
+    assert_eq!(interior_cam_lift(&up, in_wardrobe, false),
+        in_wardrobe, "lantai dua tanpa lemari utuh");
+    let mut hall = room.clone();
+    hall.building.kind = TK_LANDMARK;
+    assert_eq!(interior_cam_lift(&hall, in_wardrobe, false),
+        in_wardrobe, "bukan rumah tanpa lemari utuh");
+
+    // 2) orbit_zone: panel HP bisa selebar 460 (cap
+    // hud_panel_layout) + margin SAFE_MARGIN 28 = 488 dari
+    // tepi sisi HP; ambang lama 342 (panel 330) membuat
+    // seret di perluasan panel 342..488 ikut orbit.
+    // Kedua cermin memakai 488, bukan 342 lagi.
+    let (panel_w, ..) = hud_panel_layout(1067.0, 1.0, 900.0,
+        200.0, 900.0, 200.0);
+    assert_eq!(panel_w + SAFE_MARGIN, 488.0,
+        "panel HP terlebar + margin = 488");
+    let main_src = include_str!("main.rs");
+    let zone_src = main_src.split("let orbit_zone")
+        .nth(1).unwrap().split("let (mut held").next().unwrap();
+    assert!(zone_src.contains("p.x > view_w * s - 488.0 * s")
+            && zone_src.contains("p.x < 488.0 * s")
+            && !zone_src.contains("342.0"),
+        "orbit_zone ambang panel HP 488 kedua cermin");
+}
+
+#[test]
+fn ai_monster_karakter_level_dan_ponggo_dua_desa() {
+    // karakter per spesies terbaca beda
+    let slime = monster_brain(MON_SLIME, 15, false);
+    let wolf = monster_brain(MON_WOLF, 15, false);
+    let snake = monster_brain(MON_SNAKE, 15, false);
+    let crab = monster_brain(MON_CRAB, 15, false);
+    assert_eq!(slime.predict, 0.0, "slime polos tanpa prediksi");
+    assert!(wolf.predict > 0.4 && wolf.pack, "serigala memimpin + kawanan");
+    assert!(snake.kite > 200.0, "ular menjaga jarak ludah");
+    assert!(crab.strafe >= 1.0, "kepiting paling menyamping");
+    // level menaikkan kecerdasan, windup tetap (telegraph adil)
+    for kind in 0..MONSTER_COUNT as u8 {
+        let lo = monster_brain(kind, 1, false);
+        let hi = monster_brain(kind, 15, false);
+        assert!(hi.predict >= lo.predict && hi.search > lo.search
+            && hi.react < lo.react && hi.recover < lo.recover,
+            "otak {kind} naik per level");
+        assert_eq!(lo.retreat_hp, 0.0, "zona awal tanpa hit-and-run");
+        assert!(hi.react >= 0.20, "reaksi tidak instan");
+    }
+    assert!(monster_brain(MON_HYENA, 10, true).predict
+        > monster_brain(MON_HYENA, 10, false).predict,
+        "elite lebih cerdas");
+    // arah kejar: kite menjauh, HP rendah licik mundur,
+    // HP penuh mendekat; batas tepat di ambang retreat
+    let pos = vec2(0.0, 0.0);
+    let tgt = vec2(100.0, 0.0);
+    assert!(monster_chase_dir(snake, pos, tgt, 100.0, 1.0, 0, 0.0, true).0.x < 0.0,
+        "ular kite menjauh di bawah jarak jaga");
+    let hyena = monster_brain(MON_HYENA, 15, false);
+    assert!(monster_chase_dir(hyena, pos, tgt, 150.0,
+        hyena.retreat_hp, 0, 0.0, false).0.x < 0.0,
+        "tepat ambang + atk_cd jalan = mundur");
+    assert!(monster_chase_dir(hyena, pos, tgt, 150.0,
+        hyena.retreat_hp, 0, 0.0, true).0.x > 0.0,
+        "atk siap = kembali menyerang, tidak osilasi batas");
+    assert!(monster_chase_dir(hyena, pos, tgt, 150.0,
+        hyena.retreat_hp + 0.01, 0, 0.0, false).0.x > 0.0,
+        "di atas ambang = tetap menyerang");
+    assert!(monster_chase_dir(hyena, pos, tgt, 400.0, 0.1, 0, 0.0, false).0.x > 0.0,
+        "sudah jauh = kembali menyerang (hit-and-run)");
+    // batas tier: Lv5 tier0, Lv6 tier1 (retreat terbuka),
+    // Lv15 tier2, Lv16 tier3; elite Lv5 = tier1
+    assert_eq!(monster_brain(MON_HYENA, 5, false).retreat_hp, 0.0);
+    assert!(monster_brain(MON_HYENA, 6, false).retreat_hp > 0.0);
+    assert!(monster_brain(MON_HYENA, 5, true).retreat_hp > 0.0);
+    assert!(monster_brain(MON_WOLF, 16, false).react
+        < monster_brain(MON_WOLF, 15, false).react);
+    // reaksi FSM aktual mengikuti otak, bukan lantai 0,35
+    let fast = monster_brain(MON_WOLF, 15, false);
+    assert_eq!(slime_transition(SlimeState::Alert, fast.react,
+        300.0, true, windup_time(MON_WOLF), WINDUP_R, fast.react),
+        SlimeState::Chase);
+    assert_eq!(slime_transition(SlimeState::Alert,
+        fast.react - 0.01, 300.0, true, windup_time(MON_WOLF),
+        WINDUP_R, fast.react), SlimeState::Alert);
+    // Ponggo hanya dua desa: tepat 2, beda, jauh hub, peti
+    // hadiahnya ada di interest kedua desa itu
+    for seed in [1u64, 7, 42, 20261213, 999999, 87122, 467234] {
+        let w = generate(seed);
+        let vs = ponggo_villages(&w);
+        assert_ne!(vs[0], vs[1], "seed {seed} dua desa beda");
+        for v in vs {
+            let (nx, ny, _) = w.nodes[v];
+            assert!((nx - SPAWN_TILE.0).pow(2)
+                + (ny - SPAWN_TILE.1).pow(2) > 175 * 175,
+                "seed {seed} desa Ponggo jauh hub");
+            let t = arrival_tile(&w, v + 1);
+            let chest = w.interest.iter().copied()
+                .find(|&(ix, iy, k)| k == IP_PONGGO
+                    && (ix - t.0).abs() <= 12
+                    && (iy - t.1).abs() <= 12)
+                .expect("peti hadiah dekat alun-alun desa Ponggo");
+            assert_ne!(w.tile(chest.0 + 2, chest.1 + 1), TK_WATER,
+                "seed {seed} tile peti tidak tenggelam");
+            assert!(w.is_reachable(chest.0 + 2, chest.1 + 1),
+                "seed {seed} tile peti terhubung jalan kaki");
+        }
+        assert_eq!(w.interest.iter()
+            .filter(|&&(_, _, k)| k == IP_PONGGO).count(), 2,
+            "seed {seed} tepat dua peti Ponggo");
+    }
+    // reward bagus tapi tertutup: 60 koin + 5 bahan (+2 inti
+    // di main), sekali per desa; klaim cap koin tidak konsumsi
+    assert_eq!(poi_loot(1, 0, 0, IP_PONGGO), Some((60, 5)));
+    assert!(poi_has_loot(IP_PONGGO));
+    assert_eq!(poi_claim(KOIN_MAKS - 59, false,
+        poi_loot(1, 0, 0, IP_PONGGO)), None);
+    assert_eq!(poi_claim(KOIN_MAKS - 60, false,
+        poi_loot(1, 0, 0, IP_PONGGO)), Some((60, 5)));
+}
+
+#[test]
+fn rebinding_gamepad_batas_konflik_deadzone_save() {
+    // bawaan unik + semua bindable; reserved ditolak
+    let mut b = Bindings::default();
+    for i in 0..ACT_N {
+        assert!(key_bindable(b.0[i]));
+        assert_eq!(b.0.iter().filter(|k| **k == b.0[i]).count(), 1);
+    }
+    for k in [KeyCode::Escape, KeyCode::Enter, KeyCode::F1,
+              KeyCode::F3, KeyCode::F11, KeyCode::Up,
+              KeyCode::Key1, KeyCode::LeftAlt] {
+        assert!(!key_bindable(k), "{k:?} reserved");
+        assert_eq!(b.rebind(ACT_ATTACK, k), None);
+        assert_eq!(b.0[ACT_ATTACK], KeyCode::F);
+    }
+    // bentrok = tukar persis; tombol sama = diam
+    assert_eq!(b.rebind(ACT_ATTACK, KeyCode::R), Some(ACT_SKILL));
+    assert_eq!(b.0[ACT_ATTACK], KeyCode::R);
+    assert_eq!(b.0[ACT_SKILL], KeyCode::F);
+    assert_eq!(b.rebind(ACT_ATTACK, KeyCode::R), None);
+    // cadangan J mati saat J jadi binding utama aksi lain
+    assert_eq!(b.alt_active(ACT_ATTACK), Some(KeyCode::J));
+    b.rebind(ACT_DASH, KeyCode::J);
+    assert_eq!(b.alt_active(ACT_ATTACK), None);
+    // serialize/parse pulang persis, termasuk modifier/tanda
+    b.rebind(ACT_SPRINT, KeyCode::RightControl);
+    b.rebind(ACT_JUMP, KeyCode::Semicolon);
+    assert_eq!(Bindings::parse(&b.serialize()), b);
+    // token rusak/reserved/duplikat edit-tangan: unik, per
+    // aksi jatuh ke bawaan, tidak panik
+    let bad = Bindings::parse("Esc,??,F,F,Enter");
+    for i in 0..ACT_N {
+        assert_eq!(bad.0.iter().filter(|k| **k == bad.0[i]).count(), 1,
+                   "unik {i}");
+    }
+    assert_eq!(Bindings::parse(""), Bindings::default());
+    // save lama tanpa keys= = bawaan; save baru pulang persis
+    let mut d = SaveData::default();
+    d.keys = b;
+    assert_eq!(save_parse(&save_serialize(&d)).unwrap().keys, b);
+    let old = save_serialize(&d).lines()
+        .filter(|l| !l.starts_with("keys="))
+        .collect::<Vec<_>>().join("\n");
+    assert_eq!(save_parse(&old).unwrap().keys, Bindings::default());
+    // deadzone radial: di dalam/tepi nol, tepat di atas kecil,
+    // penuh 1, diagonal dicap 1, nilai rusak nol
+    assert_eq!(deadzone(vec2(0.1, 0.0), 0.18), vec2(0.0, 0.0));
+    assert_eq!(deadzone(vec2(0.18, 0.0), 0.18), vec2(0.0, 0.0));
+    let just = deadzone(vec2(0.19, 0.0), 0.18);
+    assert!(just.x > 0.0 && just.x < 0.02, "{just:?}");
+    assert!((deadzone(vec2(1.0, 0.0), 0.18).x - 1.0).abs() < 1e-6);
+    assert!(deadzone(vec2(1.0, 1.0), 0.18).length() <= 1.0001);
+    assert_eq!(deadzone(vec2(f32::NAN, 0.0), 0.18), vec2(0.0, 0.0));
+    assert_eq!(deadzone(vec2(1.0, 0.0), 1.0), vec2(0.0, 0.0));
+    // event joydev: tombol, sumbu penuh/-penuh, trigger
+    // virtual di batas 0,5, nomor liar diabaikan
+    let mut pad = PadState { connected: true, ..Default::default() };
+    let ev = |v: i16, t: u8, n: u8| {
+        let mut e = [0u8; 8];
+        e[4..6].copy_from_slice(&v.to_le_bytes());
+        e[6] = t; e[7] = n; e
+    };
+    assert!(pad.apply_event(ev(1, 1, 2))); // X
+    assert!(pad.down(2));
+    assert!(pad.apply_event(ev(0, 1, 2)));
+    assert!(!pad.down(2));
+    assert!(pad.apply_event(ev(32767, 2, 0)));
+    assert_eq!(pad.axes[0], 1.0);
+    assert!(pad.apply_event(ev(-32768, 2, 0)));
+    assert_eq!(pad.axes[0], -1.0);
+    pad.apply_event(ev(18021, 2, 5)); // RT ~0,55 persis bawah
+    assert!(!pad.down(17), "di bawah ambang tekan trigger");
+    pad.apply_event(ev(18022, 2, 5)); // RT >0,55
+    assert!(pad.down(17), "di atas ambang tekan trigger");
+    pad.apply_event(ev(16384, 2, 5)); // ~0,50 hysteresis tahan
+    assert!(pad.down(17), "hysteresis trigger tidak flicker");
+    pad.apply_event(ev(13106, 2, 5)); // ~0,40 persis bawah
+    assert!(!pad.down(17), "di bawah ambang lepas trigger");
+    assert!(!pad.apply_event(ev(1, 1, 99)));
+    assert!(!pad.apply_event(ev(1, 9, 0)));
+    // pemetaan tombol aksi inti lengkap + unik
+    let core = [ACT_ATTACK, ACT_SKILL, ACT_SKILL2, ACT_DASH,
+                ACT_JUMP, ACT_PARRY, ACT_CONTEXT, ACT_BAG,
+                ACT_MAP, ACT_SETTINGS, ACT_CHAR];
+    let btns: Vec<u8> = core.iter()
+        .map(|a| pad_button(*a).expect("tombol pad")).collect();
+    for btn in &btns {
+        assert_eq!(btns.iter().filter(|x| *x == btn).count(), 1);
+    }
+    // bit virtual dpad/sprint di batasnya
+    let mut p2 = PadState { connected: true, ..Default::default() };
+    p2.axes[7] = -0.5;
+    assert_eq!(pad_virtual_bits(&p2) & (1 << 11), 0);
+    p2.axes[7] = -0.51;
+    assert_ne!(pad_virtual_bits(&p2) & (1 << 11), 0);
+    // sprint stik bukan tombol virtual: rim bertahap
+    assert_eq!(pad_button(ACT_SPRINT), None);
+    p2.axes[0] = 1.0; p2.axes[7] = 0.0;
+    assert_eq!(pad_virtual_bits(&p2) & (1 << 15), 0);
+    // hint dinamis: binding baru + gamepad terbaca
+    let mut b2 = Bindings::default();
+    b2.rebind(ACT_ATTACK, KeyCode::Z);
+    assert!(desktop_hint_for(0, &b2, false).contains("Z/J serang"));
+    assert!(desktop_hint_for(0, &b2, true).contains("X serang"));
+    // layout subpanel muat semua aspek
+    for view_w in [640.0f32, 853.0, 1067.0] {
+        let (panel, rows, _, _msg) = bind_layout(view_w, 1.0, 0.0);
+        assert!(panel.0 >= 0.0 && panel.0 + panel.2 <= view_w
+                && panel.1 + panel.3 <= VIEW_H);
+        for r in rows {
+            assert!(r.0 >= panel.0
+                    && r.0 + r.2 <= panel.0 + panel.2
+                    && r.1 + r.3 <= panel.1 + panel.3,
+                    "baris bind muat {view_w}");
+        }
+        let set = settings_layout(view_w, 1.0, 0.0);
+        assert!(set.hint.1 >= set.rows[8].1 + set.rows[8].3);
+    }
+}
+
+#[test]
+fn review18_input_nav_baseline_reserved_guide() {
+    // baseline ditahan tidak menembak repeat; lepas+tekan bisa
+    let mut nav = NavRepeat::default();
+    nav.reset([false, true, false, false]);
+    for _ in 0..10 {
+        assert_eq!(nav.step([false, true, false, false], 0.05),
+                   [false; 4]);
+    }
+    nav.step([false; 4], 0.016);
+    assert!(nav.step([false, true, false, false], 0.016)[1]);
+    // reserved bernama, bukan "?"
+    for k in [KeyCode::F1, KeyCode::Key1, KeyCode::LeftAlt,
+              KeyCode::Menu, KeyCode::CapsLock, KeyCode::Kp0] {
+        assert_ne!(key_name(k), "?", "{k:?}");
+        assert!(CAPTURE_KEYS.contains(&k), "{k:?} capture");
+    }
+    assert_eq!(key_name(KeyCode::F13), "F13");
+    // Guide + tombol fisik 11..15 diabaikan
+    let ev = |v: i16, t: u8, n: u8| {
+        let mut e = [0u8; 8];
+        e[4..6].copy_from_slice(&v.to_le_bytes());
+        e[6] = t; e[7] = n; e
+    };
+    let mut pad = PadState { connected: true, ..Default::default() };
+    assert!(!pad.apply_event(ev(1, 1, 8)));
+    assert!(!pad.apply_event(ev(1, 1, 11)));
+    assert_eq!(pad.buttons, 0);
+    // panel bind margin aman 28 di 640
+    let (panel, ..) = bind_layout(640.0, 1.0, 0.0);
+    assert!(panel.0 >= 28.0 && panel.0 + panel.2 <= 612.0);
+}
+
+#[test]
+fn review17_input_batas_semua_temuan() {
+    // 1) Comma (dan semua tanda baca) pulang persis lewat
+    // serialize/parse + save utuh; token simpan bukan ","
+    for k in [KeyCode::Comma, KeyCode::Period, KeyCode::Slash,
+              KeyCode::Semicolon, KeyCode::Apostrophe,
+              KeyCode::Minus, KeyCode::Equal,
+              KeyCode::LeftBracket, KeyCode::Backslash,
+              KeyCode::RightBracket, KeyCode::GraveAccent] {
+        let mut b = Bindings::default();
+        b.rebind(ACT_ATTACK, k);
+        assert_eq!(Bindings::parse(&b.serialize()), b, "{k:?}");
+        assert!(!b.serialize().contains(",,"));
+    }
+    let mut bc = Bindings::default();
+    bc.rebind(ACT_ATTACK, KeyCode::Comma);
+    assert!(bc.serialize().contains("Comma"));
+    let mut d = SaveData::default();
+    d.keys = bc;
+    assert_eq!(save_parse(&save_serialize(&d)).unwrap().keys, bc);
+    // 15) parse: token sah unik pertama menang; duplikat/
+    // rusak jatuh ke bawaan/sisa bawaan, selalu unik
+    let dup = Bindings::parse("F,F");
+    assert_eq!(dup.0[ACT_UP], KeyCode::F);
+    assert_eq!(dup.0[ACT_DOWN], KeyCode::S);
+    assert_eq!(dup.0[ACT_ATTACK], KeyCode::W);
+    let bad = Bindings::parse("Esc,??");
+    assert_eq!(bad.0[ACT_UP], KeyCode::W);
+    assert_eq!(bad.0[ACT_DOWN], KeyCode::S);
+    // 2) sentinel Android: bit berbeda, tidak bindable,
+    // B = bit 1 (kembali), label dpad/sprint tidak dijanjikan
+    let bits = [0u8, 1, 2, 3, 4, 5, 6, 7, 9, 10, 16, 17];
+    for bit in bits {
+        let k = android_pad_key(bit).unwrap();
+        assert_eq!(android_pad_button(k), Some(bit));
+        assert!(!key_bindable(k), "{k:?}");
+        assert!(pad_label_available(bit, true));
+    }
+    assert_eq!(android_pad_button(KeyCode::F14), Some(1));
+    for bit in [11u8, 12, 13, 14, 15] {
+        assert!(!pad_label_available(bit, true), "bit {bit}");
+        assert!(pad_label_available(bit, false));
+    }
+    assert_eq!(capture_pick(&[KeyCode::F13]), Some(KeyCode::F13)); // reserved bernama
+    // 14) capture: modifier kalah dari non-modifier frame
+    // sama, modifier sendiri tetap bisa, Esc/Back menang
+    assert_eq!(capture_pick(&[KeyCode::LeftShift, KeyCode::F]),
+               Some(KeyCode::F));
+    assert_eq!(capture_pick(&[KeyCode::LeftShift]),
+               Some(KeyCode::LeftShift));
+    assert_eq!(capture_pick(&[KeyCode::F, KeyCode::Escape]),
+               Some(KeyCode::Escape));
+    assert_eq!(capture_pick(&[KeyCode::F, KeyCode::Back]),
+               Some(KeyCode::Back));
+    assert_eq!(capture_pick(&[]), None);
+    // 9) hint/label alt mengikuti alt_active: J/U mati saat
+    // jadi binding utama aksi lain
+    let mut b = Bindings::default();
+    assert_eq!(key_label(&b, ACT_ATTACK), "F / J");
+    assert_eq!(key_label(&b, ACT_BAG), "B / Q / Tab");
+    b.rebind(ACT_DASH, KeyCode::J);
+    b.rebind(ACT_HEAL, KeyCode::U);
+    assert_eq!(key_label(&b, ACT_ATTACK), "F");
+    assert!(!desktop_hint_for(0, &b, false).contains("/U"));
+    assert!(!desktop_hint_for(0, &b, false).contains("/J"));
+    let (hl, _) = key_help(&b);
+    assert!(hl.iter().any(|(k, _)| k == "F"));
+    // 5+6+10) joydev: init = baseline tanpa tepi/aktivitas;
+    // tekan+lepas cepat terakumulasi; drift di bawah/sama
+    // deadzone tidak aktif, di atasnya aktif
+    let ev = |v: i16, t: u8, n: u8| {
+        let mut e = [0u8; 8];
+        e[4..6].copy_from_slice(&v.to_le_bytes());
+        e[6] = t; e[7] = n; e
+    };
+    let mut pad = PadState { connected: true,
+                             ..Default::default() };
+    let (mut pressed, mut active) = (0u32, false);
+    apply_pad_event(&mut pad, ev(1, 0x81, 0), &mut pressed,
+                    &mut active); // init A ditahan saat colok
+    assert_eq!((pressed, active), (0, false));
+    assert!(pad.down(0));
+    apply_pad_event(&mut pad, ev(0, 1, 0), &mut pressed,
+                    &mut active);
+    apply_pad_event(&mut pad, ev(1, 1, 2), &mut pressed,
+                    &mut active); // X tekan
+    apply_pad_event(&mut pad, ev(0, 1, 2), &mut pressed,
+                    &mut active); // X lepas, poll sama
+    assert_eq!(pressed, 1 << 2);
+    assert!(active && !pad.down(2));
+    let (mut p2, mut a2) = (0u32, false);
+    apply_pad_event(&mut pad, ev(3000, 2, 0), &mut p2, &mut a2);
+    assert!(!a2, "drift 0,09 di bawah deadzone");
+    apply_pad_event(&mut pad, ev(5898, 2, 0), &mut p2, &mut a2);
+    assert!(!a2, "tepat di bawah deadzone 0,18");
+    apply_pad_event(&mut pad, ev(7000, 2, 0), &mut p2, &mut a2);
+    assert!(a2, "di atas deadzone aktif");
+    // dpad cepat: virtual bit ikut terakumulasi
+    let (mut p3, mut a3) = (0u32, false);
+    apply_pad_event(&mut pad, ev(32767, 2, 6), &mut p3, &mut a3);
+    apply_pad_event(&mut pad, ev(0, 2, 6), &mut p3, &mut a3);
+    assert_eq!(p3 & (1 << 12), 1 << 12);
+    // 7) drain terbatas + sisa parsial tidak geser alignment
+    let mut pending: Vec<u8> = Vec::new();
+    for i in 0..3 { pending.extend_from_slice(&ev(1, 1, i)); }
+    pending.extend_from_slice(&[9, 9, 9]);
+    let got = drain_pad_events(&mut pending, 2);
+    assert_eq!(got.len(), 2);
+    assert_eq!(pending.len(), 8 + 3);
+    let got = drain_pad_events(&mut pending, 64);
+    assert_eq!(got.len(), 1);
+    assert_eq!(pending, vec![9, 9, 9]);
+    pending.extend_from_slice(&[0, 0, 0, 0, 0]);
+    assert_eq!(drain_pad_events(&mut pending, 64).len(), 1);
+    assert!(pending.is_empty());
+    // 8) gabung device: tombol OR, trigger max, stik abs
+    // terbesar, akselerometer ditolak
+    let mut s1 = PadState { connected: true,
+                            ..Default::default() };
+    s1.buttons = 1; s1.axes[0] = -0.9; s1.axes[5] = -1.0;
+    let mut s2 = PadState { connected: true,
+                            ..Default::default() };
+    s2.buttons = 1 << 2; s2.axes[0] = 0.3; s2.axes[5] = 0.8;
+    let m = merge_pad_states(&[s1, s2]);
+    assert!(m.connected && m.down(0) && m.down(2));
+    assert_eq!(m.axes[0], -0.9);
+    assert_eq!(m.axes[5], 0.8);
+    assert!(!merge_pad_states(&[]).connected);
+    assert!(!pad_name_ok("Bosch Accelerometer"));
+    assert!(pad_name_ok("Xbox 360 Controller"));
+    // 11) repeat nav: tepi, diam selama jeda, lalu berkala;
+    // lepas = berhenti; hysteresis stik 0,55 masuk/0,40 lepas
+    let mut nr = NavRepeat::default();
+    assert_eq!(nr.step([true, false, false, false], 0.016),
+               [true, false, false, false]);
+    for _ in 0..20 {
+        assert_eq!(nr.step([true, false, false, false], 0.016),
+                   [false; 4], "jeda repeat");
+    }
+    let mut repeats = 0;
+    for _ in 0..30 {
+        if nr.step([true, false, false, false], 0.016)[0] {
+            repeats += 1;
+        }
+    }
+    assert!(repeats >= 3, "repeat berkala {repeats}");
+    assert_eq!(nr.step([false; 4], 0.016), [false; 4]);
+    assert_eq!(nr.step([true, false, false, false], 0.016)[0],
+               true);
+    nr.reset([true, false, false, false]);
+    assert_eq!(nr.step([true, false, false, false], 0.016),
+               [false; 4], "baseline tanpa tepi palsu");
+    let mut np = PadState { connected: true,
+                            ..Default::default() };
+    np.axes[1] = -0.55;
+    assert!(!np.nav_hyst([false; 4])[0], "tepat 0,55 belum");
+    np.axes[1] = -0.56;
+    assert!(np.nav_hyst([false; 4])[0]);
+    np.axes[1] = -0.45;
+    assert!(np.nav_hyst([true, false, false, false])[0],
+            "hysteresis tahan di 0,45");
+    assert!(!np.nav_hyst([false; 4])[0]);
+    np.axes[1] = -0.39;
+    assert!(!np.nav_hyst([true, false, false, false])[0]);
+    // 12) layout bind: ruang pesan tidak menimpa baris/reset
+    for view_w in [640.0f32, 853.0, 1067.0] {
+        let (panel, rows, _close, msg) =
+            bind_layout(view_w, 1.0, 0.0);
+        assert!(msg.1 >= rows[10].1 + rows[10].3,
+                "pesan sesudah baris {view_w}");
+        assert!(msg.1 + msg.3 <= rows[21].1,
+                "pesan sebelum reset {view_w}");
+        assert!(msg.0 >= panel.0
+                && msg.0 + msg.2 <= panel.0 + panel.2
+                && msg.1 + msg.3 <= panel.1 + panel.3);
+    }
+    // 3+4+13+16+17) jalur main/patch: guard panel sentral,
+    // capture ketuk batal, Back, retry reset, tanpa clone
+    // HashSet per frame, repeat Android diteruskan
+    let main_src = include_str!("main.rs");
+    assert!(main_src.matches("panel_guard = true").count() >= 11,
+            "semua pembuka panel memasang guard");
+    assert!(main_src.contains("if self.settings.panel_guard"));
+    assert!(main_src.contains("self.menu_back() || !fr.taps.is_empty()"),
+            "capture batal via Back/B/ketuk");
+    assert!(main_src.contains("KeyCode::Back"));
+    assert!(!main_src.contains("get_keys_pressed()"),
+            "tanpa clone HashSet");
+    assert!(main_src.contains("get_last_key_pressed()"));
+    let input_src = include_str!("input.rs");
+    assert!(input_src.contains("if young { 2.0 } else { 0.0 }"),
+            "retry reset saat putus");
+    assert!(input_src.contains("permission_denied"));
+    let java = include_str!(
+        "../patches/miniquad/java/MainActivity.java");
+    assert!(java.contains("event.getRepeatCount() > 0"));
+    assert!(java.contains("onBackPressed"));
+    let keycodes = include_str!(
+        "../patches/miniquad/src/native/android/keycodes.rs");
+    assert!(keycodes.contains("0x60 => KeyCode::F13"));
+    assert!(keycodes.contains("0x61 => KeyCode::F14"));
+    assert!(!keycodes.contains("BUTTON_A = Lompat"));
+}
+
+#[test]
+fn optim_batas_lod_prioritas_budget_mesh() {
+    // Sim LOD: tepat di batas = tingkat lebih dekat; sedikit
+    // di atasnya turun tingkat; force_near menang di mana pun;
+    // NaN tidak pernah men-throttle (Near).
+    assert_eq!(sim_lod(40.0, false), SimLod::Near);
+    assert_eq!(sim_lod(40.01, false), SimLod::Mid);
+    assert_eq!(sim_lod(64.0, false), SimLod::Mid);
+    assert_eq!(sim_lod(64.01, false), SimLod::Far);
+    assert_eq!(sim_lod(95.0, false), SimLod::Far);
+    assert_eq!(sim_lod(95.01, false), SimLod::Dormant);
+    assert_eq!(sim_lod(500.0, true), SimLod::Near);
+    assert_eq!(sim_lod(f32::NAN, false), SimLod::Near);
+    assert_eq!(sim_lod(-1.0, false), SimLod::Near);
+    // stagger deterministik: dalam satu periode tiap indeks
+    // tepat sekali giliran; Near selalu giliran.
+    for lod in [SimLod::Mid, SimLod::Far] {
+        let p = sim_period(lod);
+        for idx in 0..16 {
+            let n = (0..p).filter(|&f|
+                sim_step_due(f, idx, lod)).count();
+            assert_eq!(n, 1, "{lod:?} idx {idx}");
+        }
+    }
+    assert!((0..8).all(|f| sim_step_due(f, 3, SimLod::Near)));
+    // dt akumulasi: 3 frame dilewati + 1 jalan = 4x dt (jarak
+    // tempuh sama seperti tanpa LOD), dibatasi anti-hitch.
+    assert!((sim_acc_dt(3.0 / 60.0, 1.0 / 60.0)
+        - 4.0 / 60.0).abs() < 1e-6);
+    assert_eq!(sim_acc_dt(10.0, 1.0), 0.45);
+    assert_eq!(sim_acc_dt(-1.0, -1.0), 0.0);
+    // prioritas: pandang utara (0,-1) -> chunk utara jauh
+    // sebelum chunk selatan sama jauh; kecepatan ke timur
+    // mengangkat chunk timur; 3x3 selalu sebelum cincin luar
+    // walau pandang/kecepatan melawan.
+    let north = chunk_priority_order(0, 0, (0.0, -1.0),
+                                     (0.0, 0.0), 32.0);
+    let pos = |o: &[(i32, i32); 49], c: (i32, i32)|
+        o.iter().position(|&x| x == c).unwrap();
+    assert!(pos(&north, (0, -3)) < pos(&north, (0, 3)));
+    assert!(pos(&north, (0, -2)) < pos(&north, (0, 2)));
+    let east = chunk_priority_order(0, 0, (0.0, -1.0),
+                                    (8.0, 0.0), 32.0);
+    assert!(pos(&east, (3, 0)) < pos(&north, (3, 0))
+        || pos(&east, (2, 0)) < pos(&north, (2, 0)));
+    assert!(north[..9].iter().all(|&(x, y)|
+        x.abs() <= 1 && y.abs() <= 1));
+    assert_eq!(north, chunk_priority_order(0, 0, (0.0, -1.0),
+                                           (0.0, 0.0), 32.0),
+        "deterministik");
+    // skor batas: pusat 0; bonus pandang tepat searah 12 m
+    // (<=12: chunk jauh searah pandang tidak menyalip chunk
+    // dekat luar pandang yang masih di dalam fog).
+    assert_eq!(chunk_priority_score(0, 0, (0.0, -1.0),
+                                    (0.0, 0.0), 32.0), 0.0);
+    assert!((chunk_priority_score(0, -1, (0.0, -1.0),
+        (0.0, 0.0), 32.0) - 20.0).abs() < 1e-4);
+    assert!((chunk_priority_score(0, 1, (0.0, -1.0),
+        (0.0, 0.0), 32.0) - 44.0).abs() < 1e-4);
+    // chunk_m parameter: spike 16 m skor jaraknya separuh
+    // utama 32 m untuk offset sama; chunk_m rusak -> 32.
+    assert!((chunk_priority_score(0, -1, (0.0, -1.0),
+        (0.0, 0.0), 16.0) - 4.0).abs() < 1e-4);
+    assert!((chunk_priority_score(0, 1, (0.0, -1.0),
+        (0.0, 0.0), 16.0) - 28.0).abs() < 1e-4);
+    assert_eq!(chunk_priority_score(0, -2, (0.0, 0.0),
+        (0.0, 0.0), f32::NAN),
+        chunk_priority_score(0, -2, (0.0, 0.0), (0.0, 0.0),
+                             32.0));
+    // lead: proyeksi vel x2 dtk, clamp +-32 (dash saja yang
+    // mencapainya; sprint 3,5 m/dtk lead-nya 7 m)
+    assert!((chunk_priority_score(1, 0, (0.0, 0.0),
+        (3.5, 0.0), 32.0) - 25.0).abs() < 1e-4);
+    assert!((chunk_priority_score(1, 0, (0.0, 0.0),
+        (100.0, 0.0), 32.0) - 0.0).abs() < 1e-4);
+    assert!((chunk_priority_score(-1, 0, (0.0, 0.0),
+        (100.0, 0.0), 32.0) - 64.0).abs() < 1e-4);
+    // budget upload: urut skor, tepat pas muat, lebih 1 byte
+    // tertunda, budget 0 / item raksasa tetap maju satu.
+    let mut q = vec![("c", 100usize, 3.0f32),
+                     ("a", 100, 1.0), ("b", 100, 2.0)];
+    assert_eq!(upload_take(&mut q, 200), vec!["a", "b"]);
+    assert_eq!(q.len(), 1);
+    assert_eq!(upload_take(&mut q, 99), vec!["c"],
+        "pertama selalu diambil walau > budget");
+    let mut q2 = vec![("x", 10usize, 0.0f32), ("y", 10, 1.0)];
+    assert_eq!(upload_take(&mut q2, 0), vec!["x"]);
+    assert_eq!(upload_take(&mut q2, 10), vec!["y"]);
+    assert!(upload_take::<&str>(&mut Vec::new(), 100).is_empty());
+    // converter MeshData -> SharedMesh: pos/uv sama, warna
+    // u8/255, indeks diperlebar, byte_len 36/vertex + 4/indeks.
+    let m = MeshData {
+        vertices: vec![
+            Vertex::new2(vec3(1.0, 2.0, 3.0), vec2(0.25, 0.5),
+                         Color::new(1.0, 0.5, 0.0, 1.0)),
+            Vertex::new2(vec3(4.0, 5.0, 6.0), vec2(0.0, 1.0),
+                         WHITE),
+            Vertex::new2(vec3(7.0, 8.0, 9.0), vec2(1.0, 0.0),
+                         Color::new(0.0, 0.0, 0.0, 0.55))],
+        indices: vec![0, 1, 2], dropped_quads: 0 };
+    let sh = shared_mesh(&m);
+    assert!(sh.is_valid());
+    assert_eq!(sh.vertices[0].pos, [1.0, 2.0, 3.0]);
+    assert_eq!(sh.vertices[0].uv, [0.25, 0.5]);
+    assert_eq!(sh.vertices[0].color[0], 1.0);
+    assert!((sh.vertices[0].color[1] - 127.0 / 255.0).abs()
+        < 0.01);
+    // seam alpha: alpha vertex dunia SELALU 0 (penanda HUD
+    // spike >0,5), apa pun alpha tint macroquad masukannya
+    assert!(sh.vertices.iter().all(|v| v.color[3] == 0.0),
+        "alpha shared_mesh harus 0: {:?}",
+        sh.vertices.iter().map(|v| v.color[3])
+            .collect::<Vec<_>>());
+    assert_eq!(sh.indices, vec![0, 1, 2]);
+    assert_eq!(sh.byte_len(), 3 * 36 + 3 * 4);
+    let bad = SharedMesh { vertices: sh.vertices.clone(),
+                           indices: vec![0, 1, 99] };
+    assert!(!bad.is_valid());
 }

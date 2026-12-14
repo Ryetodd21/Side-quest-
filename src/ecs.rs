@@ -65,12 +65,15 @@ pub(crate) struct Ai {
     pub(crate) hop: f32,
     pub(crate) ability_t: f32, // timer kemampuan boss (Ponggo)
     pub(crate) phase: u8, // siklus kemampuan boss
+    pub(crate) last_known: Vec2, // posisi pemain terakhir terlihat
+    pub(crate) search_t: f32, // sisa cari sesudah kehilangan pemain
 }
 impl Default for Ai {
     fn default() -> Ai { Ai { state: SlimeState::Wander, state_t: 0.0,
         home: Vec2::ZERO, flank: 0.0, atk_cd: 0.0,
         lunge_target: Vec2::ZERO, hop: 0.0,
-        ability_t: 0.0, phase: 0 } }
+        ability_t: 0.0, phase: 0,
+        last_known: Vec2::ZERO, search_t: 0.0 } }
 }
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Brute(pub(crate) bool); // berat: knockback/drain besar
@@ -243,7 +246,8 @@ impl World {
         self.health.insert(e, Health { hp: max_hp, max_hp });
         self.ai.insert(e, Ai { state: SlimeState::Wander, state_t: 0.0,
             home: pos, flank, atk_cd: 0.6, lunge_target: pos, hop: 0.5,
-            ability_t: 3.0, phase: 0 });
+            ability_t: 3.0, phase: 0,
+            last_known: pos, search_t: 0.0 });
         self.brute.insert(e, Brute(brute));
         self.monster.insert(e, Monster { kind, lvl, elite });
         self.feedback.insert(e, Feedback { flash: 0.0, cue_done: false,
