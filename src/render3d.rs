@@ -1318,13 +1318,16 @@ pub(crate) struct PersonPose {
     pub(crate) bow_draw: f32, pub(crate) jump: f32, // tinggi m
     pub(crate) speed: f32, // 0..1 amplitudo ayunan jalan/lari
     pub(crate) ground_off: f32, // dek perahu di atas permukaan air
+    pub(crate) weapon: i8, // -1 tanpa senjata, 0..3 hero
+    pub(crate) combo: u8, // langkah combo pose senjata
 }
 impl Default for PersonPose {
     fn default() -> Self {
         PersonPose { walk: 0.0, moving: false, atk: -1.0, skill: -1.0,
                      guard: false, dash: false, hurt: 0.0, work: 0,
                      time: 0.0, talk: false, bow_draw: 0.0,
-                     jump: 0.0, speed: 0.5, ground_off: 0.0 }
+                     jump: 0.0, speed: 0.5, ground_off: 0.0, weapon: -1,
+                     combo: 0 }
     }
 }
 // kotak 8 sudut (atas 4, bawah 4) untuk anggota badan miring
@@ -1361,6 +1364,12 @@ fn limb(b: &mut B, joint: Vec3, side: Vec2, fwd: Vec2, ang: f32,
     let end = joint + vec3(fwd.x * ang.sin() * len,
                            -ang.cos() * len,
                            fwd.y * ang.sin() * len);
+    limb_to(b, joint, end, side, fwd, thick, cell, tint)
+}
+// lengan/kaki lurus sendi->ujung persis (tangan senjata tidak
+// lagi ditebak dari sudut terpisah dari grip-nya)
+fn limb_to(b: &mut B, joint: Vec3, end: Vec3, side: Vec2,
+           fwd: Vec2, thick: f32, cell: usize, tint: Color) -> Vec3 {
     let h = thick / 2.0;
     let corner = |c: Vec3, ss: f32, ff: f32| vec3(
         c.x + side.x * ss + fwd.x * ff, c.y,
@@ -1372,6 +1381,118 @@ fn limb(b: &mut B, joint: Vec3, side: Vec2, fwd: Vec2, ang: f32,
           corner(end, h, -h), corner(end, -h, -h)],
          cell, tint);
     end
+}
+
+// SATU sumber pose tangan hero: badan (voxel_person) dan
+// senjata (weapon3d) membaca titik yang sama, jadi grip
+// tidak pernah melayang lepas dari tangan. Koordinat lokal:
+// (samping, depan, tinggi m) relatif kaki, hadap = +depan.
+// Kembali (tangan kanan, tangan kiri).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn hand_anchors(weapon: usize, atk: f32, skill: f32,
+    guard: bool, bow_draw: f32, time: f32, jump: f32,
+    walk: f32, moving: bool, dash: bool, combo: u8)
+    -> ((f32, f32, f32), (f32, f32, f32)) {
+    let bob = if moving { (walk * 2.0).sin().abs() * 0.055 }
+              else { (time * 2.4).sin() * 0.018 + 0.018 };
+    let swing = if moving { walk.sin() * 0.30 }
+                else { (time * 1.8).sin() * 0.04 };
+    let y = |h: f32| h + bob + jump;
+    // tangan kiri bebas berayun lawan langkah
+    let free_l = (-0.34, -swing, y(0.72));
+    if dash {
+        // senjata tertinggal di belakang badan saat dash
+        return ((0.36, -0.30, y(0.92)), (-0.34, 0.28, y(0.95)));
+    }
+    match weapon {
+        0 => { // pedang: tangan mengikuti busur tebasan
+            let st = combo_step_data(combo);
+            let r = if skill >= 0.0 {
+                (0.30, 0.34, y(1.30 + skill * 0.25))
+            } else if atk >= 0.0 {
+                let a = st.sign * (-st.sweep / 2.0
+                                   + st.sweep * atk) * 0.55;
+                let lift = match st.shape {
+                    5 => 0.45 - 0.55 * atk, 6 => -0.10,
+                    7 => 0.22, _ => 0.06 };
+                (a.sin() * 0.52 + 0.10, a.cos() * 0.52,
+                 y(1.08 + lift))
+            } else if guard { (0.16, 0.46, y(1.14)) }
+            else { (0.36, 0.26 + swing * 0.4, y(0.94)) };
+            let l = if guard { (-0.14, 0.44, y(1.10)) }
+                    else if skill >= 0.0 { (-0.28, 0.30, y(1.18)) }
+                    else { free_l };
+            (r, l)
+        }
+        1 => { // tombak: dua tangan di poros yang sama
+            let st = spear_step_data(combo);
+            let (pd_ang, ext, lift) = if skill >= 0.0 {
+                (-0.35 + skill * 0.3, 0.55, 0.30)
+            } else if atk >= 0.0 {
+                let a = match st.shape {
+                    1 => st.sign * (0.55 - atk * 0.9),
+                    4 => st.sign * (atk - 0.5) * 0.8,
+                    5 => atk * std::f32::consts::TAU,
+                    6 => st.sign * (0.3 - atk * 0.5),
+                    _ => 0.0 };
+                let lift = match st.shape {
+                    6 => 0.55 - 0.70 * atk, 7 => -0.28,
+                    8 => 0.16, _ => 0.06 };
+                (a, (atk * std::f32::consts::PI).sin()
+                    * (0.45 + st.reach / 420.0), lift)
+            } else { (0.0, 0.0, 0.04) };
+            let lift = if guard && atk < 0.0 && skill < 0.0 {
+                0.42 } else { lift };
+            // kanan di pangkal poros, kiri 0,40 m di depannya
+            // sepanjang arah poros (rotasi sama weapon3d)
+            let (s, c) = (pd_ang.sin(), pd_ang.cos());
+            let r = (0.05 + s * ext * 0.18, 0.10 + c * ext * 0.18,
+                     y(0.98 + (lift * 0.5).max(-0.06)));
+            let l = (r.0 + s * 0.40, r.1 + c * 0.40,
+                     r.2 + lift * 0.35);
+            (r, l)
+        }
+        2 => { // busur: kiri memegang grip, kanan di nock tali
+            // bow_draw menang atas atk: selama menarik main
+            // menyalakan slash (atk 0..0,7) bersamaan
+            if bow_draw > 0.0 {
+                let pull = (bow_draw / BOW_DRAW_FULL)
+                    .clamp(0.0, 1.0) * 0.34;
+                ((-0.10, 0.62 - 0.10 - pull, y(1.30)),
+                 (-0.10, 0.62, y(1.30)))
+            } else if atk >= 0.0 {
+                // follow-through lepas tali: kiri tetap grip
+                // depan, kanan mundur melewati pipi + getar
+                // meluruh, blend ke idle di atk=1
+                let vib = (atk * 28.0).sin() * 0.02 * (1.0 - atk);
+                ((-0.10 + atk * 0.30, 0.18 - atk * 0.10 + vib,
+                  y(1.30 - atk * 0.34)),
+                 (-0.10 - atk * 0.18, 0.62 - atk * 0.30,
+                  y(1.30 - atk * 0.24)))
+            } else if guard {
+                ((0.20, 0.42, y(1.12)), (-0.22, 0.44, y(1.12)))
+            } else {
+                ((0.34, -swing, y(0.74)),
+                 (-0.36, 0.22 + swing * 0.3, y(0.92)))
+            }
+        }
+        _ => { // mage: kanan tongkat terangkat, kiri gestur cast
+            let swing_a = if atk >= 0.0 {
+                (atk * std::f32::consts::PI).sin() } else { 0.35 };
+            let lift = match combo {
+                2 => -0.16, 4 => 0.38, 6 => 0.52, 8 => 0.66,
+                3 => 0.22, 5 => 0.14, 7 => -0.06, _ => 0.0 };
+            let r = if skill >= 0.0 {
+                (0.30, 0.32, y(1.42))
+            } else if guard { (0.18, 0.44, y(1.14)) }
+            else { (0.36, 0.26, y(0.98 + lift * swing_a * 0.55)) };
+            let l = if skill >= 0.0 || atk >= 0.0 {
+                (-0.26, 0.42, y(1.16))
+            } else if guard { (-0.16, 0.42, y(1.10)) }
+            else { free_l };
+            (r, l)
+        }
+    }
 }
 // gambar satu orang voxel; pos unit game (kaki), dir hadap,
 // scale 1 = 1,7 m. alpha <1 untuk afterimage dash/kedip kebal.
@@ -1451,17 +1572,17 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
             base.x + side.x * ss + d.x * ff, y,
             base.z + side.y * ss + d.y * ff);
         box8(bt,
-             [c(-0.30*s,0.18*s,1.36*s+bob*s), c(0.30*s,0.18*s,1.36*s+bob*s),
-              c(0.30*s,-0.18*s,1.36*s+bob*s), c(-0.30*s,-0.18*s,1.36*s+bob*s)],
-             [c(-0.23*s,0.15*s,0.80*s+bob*s), c(0.23*s,0.15*s,0.80*s+bob*s),
-              c(0.23*s,-0.15*s,0.80*s+bob*s), c(-0.23*s,-0.15*s,0.80*s+bob*s)],
+             [c(-0.30*s,0.18*s,1.36*s+(bob+pose.jump)*s), c(0.30*s,0.18*s,1.36*s+(bob+pose.jump)*s),
+              c(0.30*s,-0.18*s,1.36*s+(bob+pose.jump)*s), c(-0.30*s,-0.18*s,1.36*s+(bob+pose.jump)*s)],
+             [c(-0.23*s,0.15*s,0.80*s+(bob+pose.jump)*s), c(0.23*s,0.15*s,0.80*s+(bob+pose.jump)*s),
+              c(0.23*s,-0.15*s,0.80*s+(bob+pose.jump)*s), c(-0.23*s,-0.15*s,0.80*s+(bob+pose.jump)*s)],
              TX_WALL_WHITE, a(style.top));
         // punggung baju authored + simpul obi belakang
         let bk = |ss: f32, y: f32| vec3(
             base.x + side.x * ss - d.x * 0.185 * s, y,
             base.z + side.y * ss - d.y * 0.185 * s);
-        bt.quad([bk(0.27*s,0.80*s+bob*s), bk(-0.27*s,0.80*s+bob*s),
-                 bk(-0.27*s,1.34*s+bob*s), bk(0.27*s,1.34*s+bob*s)],
+        bt.quad([bk(0.27*s,0.80*s+(bob+pose.jump)*s), bk(-0.27*s,0.80*s+(bob+pose.jump)*s),
+                 bk(-0.27*s,1.34*s+(bob+pose.jump)*s), bk(0.27*s,1.34*s+(bob+pose.jump)*s)],
                 TX_CLOTH_BACK, a(style.top));
     }
     {
@@ -1478,7 +1599,7 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
          0.96 * s + (bob + pose.jump) * s, 1.08 * s + (bob + pose.jump) * s,
          TX_WALL_WHITE, a(style.accent));
     // simpul obi depan + ekor pita kecil (siluet Codixel)
-    cube_at(bt, base + vec3(d.x * 0.22 * s, 1.02 * s + (bob + pose.jump) * s,
+    cube_at(bt, base + vec3(d.x * 0.22 * s, 1.02 * s,
                             d.y * 0.22 * s),
             0.15 * s, TX_GOLDTRIM, a(style.accent));
     if style.apron { // celemek pedagang: bidang depan + saku
@@ -1524,12 +1645,32 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
                 else if pose.work == 4 || pose.work == 6 { -0.8 }
                 else if pose.work == 7 { -0.35 }
                 else { -swing };
+    // hero bersenjata: lengan digambar sendi->tangan persis
+    // titik grip weapon3d (hand_anchors), bukan sudut bebas
+    let anchors = if pose.weapon >= 0 {
+        Some(hand_anchors(pose.weapon as usize, pose.atk,
+             pose.skill, pose.guard, pose.bow_draw, pose.time,
+             pose.jump, pose.walk, pose.moving, pose.dash,
+             pose.combo))
+    } else { None };
     for (sgn, ang) in [(-1.0f32, arm_l), (1.0, arm_r)] {
         let sh = base + vec3(side.x * sgn * 0.34 * s,
                              1.30 * s - bob * s,
                              side.y * sgn * 0.34 * s);
-        let hand = limb(bt, sh, side, d, ang, 0.62 * s, 0.17 * s,
-                        TX_WALL_WHITE, a(style.top));
+        let hand = if let Some((hr, hl)) = anchors {
+            let h = if sgn > 0.0 { hr } else { hl };
+            // TANPA offset base (lean/bob/jump): h.2 sudah
+            // memuat bob+jump, x/z dari kaki -- persis titik
+            // grip weapon3d, tidak dobel saat lompat/dash
+            let end = vec3(
+                x + (side.x * h.0 + d.x * h.1) * s, h.2 * s,
+                z + (side.y * h.0 + d.y * h.1) * s);
+            limb_to(bt, sh, end, side, d, 0.17 * s,
+                    TX_WALL_WHITE, a(style.top))
+        } else {
+            limb(bt, sh, side, d, ang, 0.62 * s, 0.17 * s,
+                 TX_WALL_WHITE, a(style.top))
+        };
         // manset aksen di pergelangan + tangan kulit
         cube_at(bt, hand + vec3(0.0, 0.07 * s, 0.0), 0.19 * s,
                 TX_WALL_WHITE, a(style.accent));
@@ -1538,7 +1679,7 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
     // alat kerja di tangan kanan (cangkul/pancing/buku/sapu)
     if matches!(pose.work, 1 | 2 | 4 | 5) && pose.atk < 0.0 {
         let hand = base + vec3(side.x * 0.34 * s + d.x * 0.42 * s,
-                               0.95 * s + (bob + pose.jump) * s,
+                               0.95 * s,
                                side.y * 0.34 * s + d.y * 0.42 * s);
         match pose.work {
             4 => obox(bt, hand, side, d, 0.20 * s, 0.05 * s,
@@ -1617,7 +1758,7 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
         obox(bt, bk, side, d, 0.17 * s, 0.15 * s,
              0.52 * s + (bob + pose.jump) * s, 0.86 * s + (bob + pose.jump) * s,
              TX_STRAW, a(Color::new(1.15, 0.95, 0.70, 1.0)));
-        cube_at(bt, bk + vec3(0.0, 0.92 * s + (bob + pose.jump) * s, 0.0),
+        cube_at(bt, bk + vec3(0.0, 0.92 * s, 0.0),
                 0.20 * s, TX_BUSH, a(WHITE));
     }
     match style.hat {
@@ -1661,7 +1802,7 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
             for sgn in [-1.0f32, 1.0] {
                 let eye = head_c + vec3(
                     side.x * sgn * 0.09 * s + d.x * 0.29 * s,
-                    1.57 * s + (bob + pose.jump) * s,
+                    1.57 * s,
                     side.y * sgn * 0.09 * s + d.y * 0.29 * s);
                 cube_at(bt, eye, 0.05 * s, TX_ROCK,
                         a(Color::new(0.08, 0.07, 0.10, 1.0)));
@@ -1674,7 +1815,7 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
                  1.66 * s + (bob + pose.jump) * s, 1.74 * s + (bob + pose.jump) * s,
                  TX_WALL_WHITE, a(Color::new(0.85, 0.20, 0.26, 1.0)));
             cube_at(bt, head_c + vec3(d.x * 0.25 * s,
-                                      1.70 * s + (bob + pose.jump) * s,
+                                      1.70 * s,
                                       d.y * 0.25 * s),
                     0.09 * s, TX_WALL_WHITE, a(WHITE));
             for sgn in [-1.0f32, 1.0] {
@@ -2647,21 +2788,23 @@ fn bang_cubes(b: &mut B, x: f32, z: f32, base_y: f32, s: f32, tint: Color) {
 // atk/skill = progres 0..1 atau -1 (pose sama seperti draw_hero
 // 2D); bow_draw = lama menarik tali (detik, penuh 0,55).
 #[allow(clippy::too_many_arguments)]
-#[allow(clippy::too_many_arguments)]
 fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
             atk: f32, skill: f32, guard: bool, bow_draw: f32,
             time: f32, jump: f32, combo: u8, bow_fire: bool,
-            element: u8, preview: bool) {
+            element: u8, preview: bool, walk: f32, moving: bool,
+            dash: bool) {
     bt.y_off = ground_y(pos);
     let d = dir.normalize_or_zero();
     let d = if d == Vec2::ZERO { vec2(0.0, 1.0) } else { d };
     let side = vec2(-d.y, d.x);
-    let carry = if atk < 0.0 && skill < 0.0 {
-        (time * 2.2).sin() * 0.045 // ayunan bawa senjata
-    } else { 0.0 };
-    let hand = vec3(pos.x / T + side.x * 0.34 + d.x * 0.16,
-                    1.02 + jump + carry,
-                    pos.y / T + side.y * 0.34 + d.y * 0.16);
+    // grip = titik tangan yang sama dengan lengan badan
+    let (hr, hl) = hand_anchors(weapon, atk, skill, guard,
+        bow_draw, time, jump, walk, moving, dash, combo);
+    let to_world = |h: (f32, f32, f32)| vec3(
+        pos.x / T + side.x * h.0 + d.x * h.1, h.2,
+        pos.y / T + side.y * h.0 + d.y * h.1);
+    let hand = to_world(hr);
+    let hand_l = to_world(hl);
     let steel = Color::new(1.35, 1.42, 1.55, 1.0);
     let dark = Color::new(0.35, 0.24, 0.30, 1.0);
     match weapon {
@@ -2725,24 +2868,19 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
                     _ => d,
                 }
             } else { d };
-            let lift = if skill >= 0.0 { 0.42 }
-                else if atk >= 0.0 {
-                    match st.shape {
-                        6 => 0.75 - 0.95 * atk, // Jatuh Langit turun
-                        7 => -0.42,             // Arus rendah
-                        8 => 0.22,              // Naga tinggi
-                        _ => 0.10,
-                    }
-                } else { 0.10 };
             let ext = if skill >= 0.0 { 1.1 }
                 else if atk >= 0.0 {
                     (atk * std::f32::consts::PI).sin()
                         * (0.9 + st.reach / 190.0)
                 } else { 0.0 };
-            let back = hand - vec3(pd.x * (0.78 - ext * 0.25), 0.18,
-                                   pd.y * (0.78 - ext * 0.25));
-            let tip = hand + vec3(pd.x * (1.12 + ext), lift,
-                                  pd.y * (1.12 + ext));
+            // poros lewat KEDUA tangan persis: arah garis
+            // tangan kanan->kiri diekstrapolasi, bukan lift
+            // bebas yang melayang di atas/bawah genggaman
+            let shaft = (hand_l - hand).normalize_or_zero();
+            let shaft = if shaft == Vec3::ZERO {
+                vec3(pd.x, 0.0, pd.y) } else { shaft };
+            let back = hand - shaft * (0.78 - ext * 0.25);
+            let tip = hand_l + shaft * (0.72 + ext);
             let d = pd; // mata/rumbai mengikuti arah poros
             beam_cubes(bt, back, tip, 0.085, TX_WOOD,
                        Color::new(0.95, 0.72, 0.48, 1.0));
@@ -2763,12 +2901,12 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
                         0.07, TX_GOLDTRIM, WHITE);
                 }
             }
-            cube_at(bt, tip + vec3(d.x * 0.16, 0.01, d.y * 0.16),
+            cube_at(bt, tip + shaft * 0.16,
                     0.13, TX_BLADE, Color::new(1.6, 1.68, 1.85, 1.0));
-            cube_at(bt, tip + vec3(d.x * 0.30, 0.01, d.y * 0.30),
+            cube_at(bt, tip + shaft * 0.30,
                     0.08, TX_WALL_WHITE, Color::new(1.9, 1.95, 2.05, 1.0));
             // rumbai merah di pangkal mata + cincin emas gagang
-            let base_p = tip - vec3(d.x * 0.22, 0.0, d.y * 0.22);
+            let base_p = tip - shaft * 0.22;
             cube_at(bt, base_p, 0.14, TX_GOLDTRIM, WHITE);
             for k in -1..=1 {
                 beam_cubes(bt, base_p,
@@ -2782,8 +2920,9 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
             }
         }
         2 => { // busur vertikal + tali + anak panah saat menarik
-            let pull = (bow_draw / BOW_DRAW_FULL).clamp(0.0, 1.0) * 0.34;
-            let c = hand + vec3(d.x * 0.30, 0.05, d.y * 0.30);
+            // grip busur persis tangan kiri; pusat busur di
+            // belakangnya sejauh lengkung grip 0,24
+            let c = hand_l - vec3(d.x * 0.24, 0.0, d.y * 0.24);
             let mut prev: Option<Vec3> = None;
             let mut ends = [Vec3::ZERO; 2];
             for i in 0..=8 {
@@ -2805,7 +2944,9 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
             }
             cube_at(bt, c + vec3(d.x * 0.24, 0.0, d.y * 0.24), 0.13,
                     TX_ACCENT_MAROON, Color::new(1.6, 0.42, 0.42, 1.0));
-            let nock = c - vec3(d.x * (0.10 + pull), 0.0, d.y * (0.10 + pull));
+            // nock persis tangan kanan penarik tali
+            let nock = if bow_draw > 0.0 { hand }
+                else { c - vec3(d.x * 0.10, 0.0, d.y * 0.10) };
             beam_cubes(bt, ends[0], nock, 0.035, TX_WALL_WHITE, WHITE);
             beam_cubes(bt, nock, ends[1], 0.035, TX_WALL_WHITE, WHITE);
             if bow_draw > 0.0 {
@@ -2910,7 +3051,7 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
             }
             cube_at(bt, top + vec3(-0.07, 0.27, 0.07), 0.11 * pulse,
                     TX_WALL_WHITE, Color::new(2.0, 1.9, 2.2, 1.0));
-            ring_cubes(bt, pos + dir * (0.44 * T), 1.86, 0.24, 0.055,
+            ring_cubes(bt, pos + dir * (0.44 * T), top.y + 0.18, 0.24, 0.055,
                        TX_GOLDTRIM, WHITE);
             for sgn in [-1.0f32, 1.0] {
                 cube_at(bt, top + vec3(-d.y * sgn * 0.20, -0.02,
@@ -3014,7 +3155,8 @@ fn orb3d(bt: &mut B, pos: Vec2, vel: Vec2, elem_b: u8,
 pub(crate) fn weapon_mesh(weapon: usize) -> MeshData {
     let mut b = B::new();
     weapon3d(&mut b, vec2(0.0, 0.0), vec2(1.0, 0.0), weapon,
-             0.5, -1.0, false, 0.55, 0.0, 0.0, 8, true, 2, false);
+             0.5, -1.0, false, 0.55, 0.0, 0.0, 8, true, 2, false,
+             0.0, false, false);
     let gy = ground_y(vec2(0.0, 0.0));
     for v in &mut b.v { v.position.y -= gy; }
     MeshData { vertices: b.v, indices: b.i, dropped_quads: b.dropped }
@@ -5094,22 +5236,9 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
         let alpha = if is_leader && g.progress.state == State::Play
             && g.progress.invuln > 0.0 && g.guard.counter_t <= 0.0
             && (fr.time * 4.0) as i32 % 2 == 1 { 0.55 } else { 1.0 };
-        voxel_person(&mut bt, g.player.hero_pos[f], dir,
-                     hero_style(f, g.progress.outfit_sel[f]),
-                     PersonPose {
-                         walk: g.player.hero_walk[f], moving,
-                         atk, skill, guard, dash: dashing,
-                         hurt: hurt_e.max(reel), work: 0,
-                         time: fr.time, talk: false,
-                         bow_draw: if is_leader { g.guard.bow_draw_t }
-                                   else { 0.0 },
-                         jump: g.player.jump_z[f],
-                         speed: g.player.anim_speed[f],
-                         ground_off: if g.world.boat.aboard {
-                             0.34 } else { 0.0 },
-                     }, if g.world.boat.aboard { 0.82 } else { 1.0 },
-                     alpha);
-        if !g.world.boat.aboard {
+        // arah bidik dihitung SEBELUM badan: saat menarik
+        // busur/preview mage badan menghadap arah senjata,
+        // bukan arah jalan lama (tangan tidak terpilin)
         // busur+kepas terpasang menghadap arah auto-aim yang
         // sama dengan garis bidik/panah lepas saat menarik;
         // tongkat+kepas orb mage idle juga: preview kipas harus
@@ -5167,23 +5296,40 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                     * bow_step_data(step0).speed_mult,
                     BOW_AIM_RANGE, BOW_AIM_DOT)
         } else { dir };
+        let combo_step = if is_leader && ((weapon == 2
+                && g.guard.bow_draw_t > 0.0) || preview) {
+            combo_step_for(g.guard.combo_step, g.guard.combo_t,
+                           g.progress.level)
+        } else if is_leader { g.guard.swing_step } else { 0 };
+        let face_dir = if g.world.boat.aboard { dir } else { wdir };
+        voxel_person(&mut bt, g.player.hero_pos[f], face_dir,
+                     hero_style(f, g.progress.outfit_sel[f]),
+                     PersonPose {
+                         walk: g.player.hero_walk[f], moving,
+                         weapon: if g.world.boat.aboard { -1 }
+                                 else { weapon as i8 },
+                         combo: combo_step,
+                         atk, skill, guard, dash: dashing,
+                         hurt: hurt_e.max(reel), work: 0,
+                         time: fr.time, talk: false,
+                         bow_draw: if is_leader { g.guard.bow_draw_t }
+                                   else { 0.0 },
+                         jump: g.player.jump_z[f],
+                         speed: g.player.anim_speed[f],
+                         ground_off: if g.world.boat.aboard {
+                             0.34 } else { 0.0 },
+                     }, if g.world.boat.aboard { 0.82 } else { 1.0 },
+                     alpha);
+        if !g.world.boat.aboard {
         weapon3d(&mut bt, g.player.hero_pos[f], wdir, weapon, atk,
                  skill, guard,
                  if is_leader { g.guard.bow_draw_t } else { 0.0 },
-                 fr.time, g.player.jump_z[f],
-                 if is_leader && ((weapon == 2
-                         && g.guard.bow_draw_t > 0.0) || preview) {
-                     // preview langkah berikut (panah ditarik /
-                     // mage idle bisa-cast): pose+kipas yang
-                     // benar-benar akan keluar
-                     combo_step_for(g.guard.combo_step,
-                                    g.guard.combo_t,
-                                    g.progress.level)
-                 } else if is_leader { g.guard.swing_step } else { 0 },
+                 fr.time, g.player.jump_z[f], combo_step,
                  is_leader && g.guard.bow_fire_t > 0.0,
                  if is_leader && weapon == 3 {
                      g.guard.mage_element
-                 } else { 255 }, preview);
+                 } else { 255 }, preview,
+                 g.player.hero_walk[f], moving, dashing);
         }
     }
     // monster voxel per jenis (Codixel art-preview/monster.png):
@@ -5723,7 +5869,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                         7 => 0.38,            // arus rendah
                         8 => 1.25,            // naga tinggi
                         _ => 1.05,
-                    };
+                    } + g.player.jump_z[leader];
                     let from = vec3(lpos.x / T + ldir.x * 0.7, y,
                                     lpos.y / T + ldir.y * 0.7);
                     let to = vec3(lpos.x / T + ldir.x * ext, y,
@@ -5869,10 +6015,11 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                 let (rad, sweep, sign) = (st.reach, st.sweep, st.sign);
                 let y_arc = match st.shape {
                     5 => 1.55 - 1.1 * (1.0 - a), // jatuhan menurun
-                    6 => 0.42,                   // gelombang rendah
+                    6 => 0.42,                   // gelombang tanah
                     7 => 1.30,                   // mahkota tinggi
                     _ => 1.05,
-                };
+                } + if st.shape == 6 { 0.0 }
+                    else { g.player.jump_z[leader] };
                 for ghost in (0..4).rev() {
                     let gp = (1.0 - a - ghost as f32 * 0.13).max(0.0);
                     let (gamt, genv) = swing_curve(gp);
@@ -6033,24 +6180,26 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
             } else {
                 (1.0, 40.0 / T, Color::new(1.1, 1.85, 2.2, 1.0))
             };
-            arc_cubes(&mut bt, lpos, 1.02, rad, base_ang, half,
+            arc_cubes(&mut bt, lpos, 1.02 + g.player.jump_z[leader], rad, base_ang, half,
                       0.16, TX_SHIELD, col, 16);
-            arc_cubes(&mut bt, lpos, 1.34, rad * 0.97, base_ang,
+            arc_cubes(&mut bt, lpos, 1.34 + g.player.jump_z[leader], rad * 0.97, base_ang,
                       half * 0.92, 0.09, TX_GOLDTRIM,
                       Color::new(col.r, col.g, col.b, 1.0), 14);
-            arc_cubes(&mut bt, lpos, 0.45, rad * 0.94, base_ang,
+            arc_cubes(&mut bt, lpos, 0.45 + g.player.jump_z[leader], rad * 0.94, base_ang,
                       half, 0.09, TX_ACCENT_TEAL,
                       Color::new(col.r * 0.75, col.g * 0.75,
                                  col.b * 0.75, 1.0), 14);
             if g.progress.weapon == 3 || leader == 1 {
-                for (yy, rr) in [(0.35, 0.80), (1.55, 0.80)] {
+                for (yy, rr) in [(0.35 + g.player.jump_z[leader], 0.80),
+                             (1.55 + g.player.jump_z[leader], 0.80)] {
                     ring_cubes(&mut bt, lpos, yy, rr, 0.08,
                                TX_ACCENT_TEAL,
                                Color::new(1.0, 1.6, 2.1, 0.85));
                 }
             }
             if leader == 0 && g.progress.weapon == 0 && g.guard.blocking {
-                let c = vec3(lpos.x / T + ldir.x * 0.62, 1.0,
+                let c = vec3(lpos.x / T + ldir.x * 0.62,
+                             1.0 + g.player.jump_z[leader],
                              lpos.y / T + ldir.y * 0.62);
                 let side = vec2(-ldir.y, ldir.x);
                 bt.quad([vec3(c.x - side.x * 0.42, 0.35, c.z - side.y * 0.42),
@@ -6431,38 +6580,50 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
         let (atk, skill) = if f == leader {
             skill_pose_priority(g.combat.slash, g.combat.slash_dur,
                                 g.guard.skill_t)
+        } else if g.companion.comp_atk > 0.0 {
+            ((1.0 - g.companion.comp_atk / 0.16).clamp(0.0, 1.0),
+             -1.0)
         } else { (-1.0, -1.0) };
-        voxel_person(&mut bt, g.player.hero_pos[f], dir,
-                     hero_style(f, g.progress.outfit_sel[f]),
-                     PersonPose { walk: g.player.hero_walk[f], moving,
-                                  atk, skill,
-                                  time: fr.time,
-                                  bow_draw: if f == leader {
-                                      g.guard.bow_draw_t
-                                  } else { 0.0 },
-                                  jump: g.player.jump_z[f],
-                                  ..Default::default() },
-                     1.0, 1.0);
-        let preview = f == leader && mage_preview_visible(
+        let guard_i = f == leader
+            && (g.guard.parry_t > 0.0 || g.guard.blocking);
+        let dash_i = if f == leader { g.guard.dash_t > 0.0 }
+                     else { g.companion.dash_t > 0.0 };
+        let preview_i = f == leader && mage_preview_visible(
             weapon, atk, skill, g.combat.cooldown,
             g.guard.skill_t, g.guard.blocking,
             g.guard.block_recover, g.guard.dash_t,
             g.guard.guard_break_t, false,
             mage_preview_hidden(g));
+        let combo_step = if f == leader && ((weapon == 2
+                && g.guard.bow_draw_t > 0.0) || preview_i) {
+            combo_step_for(g.guard.combo_step, g.guard.combo_t,
+                           g.progress.level)
+        } else if f == leader { g.guard.swing_step } else { 0 };
+        voxel_person(&mut bt, g.player.hero_pos[f], dir,
+                     hero_style(f, g.progress.outfit_sel[f]),
+                     PersonPose { walk: g.player.hero_walk[f], moving,
+                                  weapon: weapon as i8,
+                                  combo: combo_step,
+                                  atk, skill, guard: guard_i,
+                                  dash: dash_i,
+                                  time: fr.time,
+                                  bow_draw: if f == leader {
+                                      g.guard.bow_draw_t
+                                  } else { 0.0 },
+                                  jump: g.player.jump_z[f],
+                                  speed: g.player.anim_speed[f],
+                                  ..Default::default() },
+                     1.0, 1.0);
+        let preview = preview_i;
         weapon3d(&mut bt, g.player.hero_pos[f], dir, weapon,
-                 atk, skill, false,
+                 atk, skill, guard_i,
                  if f == leader { g.guard.bow_draw_t } else { 0.0 },
-                 fr.time, g.player.jump_z[f],
-                 if f == leader && ((weapon == 2
-                         && g.guard.bow_draw_t > 0.0) || preview) {
-                     combo_step_for(g.guard.combo_step,
-                                    g.guard.combo_t,
-                                    g.progress.level)
-                 } else if f == leader { g.guard.swing_step } else { 0 },
+                 fr.time, g.player.jump_z[f], combo_step,
                  f == leader && g.guard.bow_fire_t > 0.0,
                  if f == leader && weapon == 3 {
                      g.guard.mage_element
-                 } else { 255 }, preview);
+                 } else { 255 }, preview,
+                 g.player.hero_walk[f], moving, dash_i);
         if f == leader && g.guard.bow_fire_t > 0.0 {
             let lpos = g.player.hero_pos[f];
             ring_cubes(&mut bt, lpos, 0.18, 1.05, 0.10,
@@ -6495,6 +6656,31 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
                                   0.45 * dim, 0.9));
         }
         if f == leader && g.combat.slash > 0.0
+            && g.progress.weapon == 0 {
+            // busur slash pedang interior sama luar ruangan
+            let st = combo_step_data(g.guard.swing_step);
+            let lpos = g.player.hero_pos[f];
+            arc_cubes(&mut bt, lpos,
+                      1.05 + g.player.jump_z[f], st.reach / T,
+                      dir.y.atan2(dir.x), st.sweep / 2.0, 0.16,
+                      TX_ACCENT_TEAL,
+                      Color::new(st.col.0 * 1.9, st.col.1 * 1.9,
+                                 st.col.2 * 1.9, 1.0), 14);
+        }
+        if f == leader && g.progress.weapon == 0
+            && (g.guard.sword_buff_t[0] > 0.0
+                || g.guard.sword_buff_t[1] > 0.0) {
+            // cincin buff Tameng/Anti-Sihir interior
+            let lpos = g.player.hero_pos[f];
+            let col = if g.guard.sword_buff_t[0] > 0.0 {
+                Color::new(1.9, 1.55, 0.75, 0.95)
+            } else { Color::new(1.1, 1.85, 2.2, 0.95) };
+            ring_cubes(&mut bt, lpos, 0.30, 0.85, 0.09,
+                       TX_SHIELD, col);
+            ring_cubes(&mut bt, lpos, 1.25, 0.80, 0.07,
+                       TX_GOLDTRIM, col);
+        }
+        if f == leader && g.combat.slash > 0.0
             && g.progress.weapon == 1 && !g.guard.spear_dash {
             // garis tusuk / cincin Putaran interior = reach
             // hitbox langkah ini, warna tier (Rage merah)
@@ -6507,14 +6693,15 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
                            st.col.2 * 1.9, 1.0)
             };
             if st.shape == 5 {
-                ring_cubes(&mut bt, lpos, 1.0, st.reach / T, 0.16,
+                ring_cubes(&mut bt, lpos, 1.0 + g.player.jump_z[f],
+                           st.reach / T, 0.16,
                            TX_ACCENT_TEAL, glow);
             } else {
                 beam_cubes(&mut bt,
-                           vec3(lpos.x / T + dir.x * 0.7, 1.05,
+                           vec3(lpos.x / T + dir.x * 0.7, 1.05 + g.player.jump_z[f],
                                 lpos.y / T + dir.y * 0.7),
                            vec3(lpos.x / T + dir.x * st.reach / T,
-                                1.05,
+                                1.05 + g.player.jump_z[f],
                                 lpos.y / T + dir.y * st.reach / T),
                            0.16, TX_ACCENT_TEAL, glow);
             }
@@ -6524,13 +6711,38 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
             let lpos = g.player.hero_pos[f];
             let ext = (SPEAR_DASH_TIP + SPEAR_DASH_TIP_RADIUS) / T;
             beam_cubes(&mut bt,
-                       vec3(lpos.x / T + dir.x * 0.7, 1.05,
+                       vec3(lpos.x / T + dir.x * 0.7, 1.05 + g.player.jump_z[f],
                             lpos.y / T + dir.y * 0.7),
-                       vec3(lpos.x / T + dir.x * ext, 1.05,
+                       vec3(lpos.x / T + dir.x * ext, 1.05 + g.player.jump_z[f],
                             lpos.y / T + dir.y * ext),
                        0.16, TX_ACCENT_TEAL,
                        Color::new(2.1, 0.85, 0.45, 1.0));
         }
+    }
+    // afterimage dash interior sama luar ruangan
+    for &(gpos, gkind, _gw, _gf, gdir, age)
+        in g.guard.dash_ghosts.iter() {
+        let fade = (1.0 - age / 0.24).clamp(0.0, 1.0);
+        voxel_person(&mut bt, gpos, gdir,
+                     hero_style(gkind,
+                                g.progress.outfit_sel[gkind]),
+                     PersonPose { moving: true, dash: true,
+                                  walk: fr.time * 9.0,
+                                  time: fr.time,
+                                  ..Default::default() },
+                     0.7 + 0.3 * fade, 0.55);
+    }
+    if g.companion.dash_t > 0.0 {
+        let f = 1 - leader;
+        let back = g.player.hero_pos[f]
+            - g.companion.dash_dir * 26.0;
+        voxel_person(&mut bt, back, g.player.hero_dir[f],
+                     hero_style(f, g.progress.outfit_sel[f]),
+                     PersonPose { moving: true, dash: true,
+                                  walk: fr.time * 9.0,
+                                  time: fr.time,
+                                  ..Default::default() },
+                     0.92, 0.55);
     }
     // garis bidik kipas + busur guard interior sama luar ruangan
     {
@@ -6578,7 +6790,8 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
             } else {
                 (1.0, 40.0 / T, Color::new(1.1, 1.85, 2.2, 1.0))
             };
-            arc_cubes(&mut bt, lpos, 1.02, rad,
+            arc_cubes(&mut bt, lpos,
+                      1.02 + g.player.jump_z[leader], rad,
                       ldir.y.atan2(ldir.x), half, 0.16,
                       TX_SHIELD, col, 16);
         }

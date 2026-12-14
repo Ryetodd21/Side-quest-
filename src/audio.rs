@@ -1490,35 +1490,39 @@ pub(crate) fn sfx_samples(i: usize) -> (Buf, f32, f32) {
             metal(&mut b, 0.05, 2093.0, 0.16, 0.0, 0.35);
             (b, 0.78, 0.12)
         }
-        // volley pendamping: siulan anak panah cepat
+        // volley pendamping: desis anak panah cepat saja,
+        // tanpa siulan nada (keluarga bunyi panah yang sama)
         SND_VOLLEY => {
             let mut b = buf(0.26);
-            noise(&mut b, 0.0, 0.20, 0.6, 0.3, 0.05, 0.6, 0.9, 1, 167);
-            osc(&mut b, 0.0, 0.18, 1900.0, 1100.0, 0.14, 0.3,
-                &[(1.0, 1.0)], 3.5);
+            noise(&mut b, 0.0, 0.20, 0.6, 0.3, 0.05, 0.5, 0.85,
+                  1, 167);
+            noise(&mut b, 0.05, 0.16, 0.35, -0.3, 0.05, 0.45,
+                  0.85, 1, 169);
             (b, 0.72, 0.08)
         }
-        // tarik busur: kayu berderit + tali menegang naik
+        // tarik busur: derit kayu + gesek tali saja, TANPA
+        // dengung nada (dulu osilator 140-235 Hz berharmonik
+        // terdengar seperti dengungan synth aneh)
         SND_BOW_DRAW => {
             let mut b = buf(0.62);
-            noise(&mut b, 0.0, 0.55, 0.30, -0.15, 0.06, 0.16, 0.35, 2, 173);
-            osc(&mut b, 0.0, 0.58, 140.0, 235.0, 0.20, -0.1,
-                &[(1.0, 1.0), (2.0, 0.4), (3.0, 0.15)], 0.7);
-            for st in [0.12f32, 0.30, 0.45] {
-                noise(&mut b, st, 0.05, 0.22, -0.2, 0.3, 0.1, 0.4, 0,
-                      179 + (st * 100.0) as u32);
+            noise(&mut b, 0.0, 0.55, 0.26, -0.15, 0.05, 0.13,
+                  0.30, 2, 173);
+            for st in [0.10f32, 0.26, 0.40, 0.50] {
+                noise(&mut b, st, 0.06, 0.20, -0.2, 0.25, 0.08,
+                      0.35, 0, 179 + (st * 100.0) as u32);
             }
-            (b, 0.58, 0.06)
+            (b, 0.52, 0.05)
         }
-        // lepas panah: twang tali + whoosh anak panah
+        // lepas panah: snap tali pendek + thock kayu + desis
+        // anak panah menjauh; tanpa siulan nada tinggi dan
+        // tanpa denting logam (bukan pedang)
         SND_BOW_RELEASE => {
-            let mut b = buf(0.42);
-            osc(&mut b, 0.0, 0.30, 196.0, 185.0, 0.55, 0.0,
-                &[(1.0, 1.0), (2.0, 0.5), (3.0, 0.28), (4.0, 0.14)], 9.0);
-            noise(&mut b, 0.02, 0.32, 0.65, 0.25, 0.04, 0.6, 0.9, 1, 181);
-            osc(&mut b, 0.04, 0.30, 2100.0, 1250.0, 0.10, 0.3,
-                &[(1.0, 1.0)], 2.8);
-            (b, 0.82, 0.10)
+            let mut b = buf(0.38);
+            noise(&mut b, 0.0, 0.05, 0.85, 0.0, 0.55, 0.65,
+                  0.80, 0, 181);
+            noise(&mut b, 0.015, 0.30, 0.55, 0.30, 0.05, 0.45,
+                  0.85, 1, 183);
+            (b, 0.80, 0.08)
         }
         // terluka: dentum + napas tersentak (bukan nada kotak)
         SND_HURT => {
@@ -1683,6 +1687,20 @@ fn combo_variant(weapon: usize, step: u8) -> (Buf, f32, f32) {
     let mut b = pitch_shift(&base, combo_pitch(weapon, step));
     let metal_f = [2093.0f32, 1568.0, 2637.0, 1760.0]
         [weapon.min(3)] * (1.0 + step as f32 * 0.05);
+    // panah: langkah naik = desis kipas makin lebar saja;
+    // denting logam/dentum di lepas panah terdengar aneh
+    // (user) -- lapisan itu hanya senjata logam/sihir
+    if weapon == 2 {
+        if step >= 3 {
+            noise(&mut b, 0.03, 0.26, 0.10 + 0.02 * step as f32,
+                  -0.35, 0.05, 0.40, 0.85, 1, 0xb0a0 + step as u32);
+        }
+        if step >= 6 {
+            noise(&mut b, 0.06, 0.24, 0.16, 0.40, 0.05, 0.38,
+                  0.85, 1, 0xb0b0 + step as u32);
+        }
+        return (b, peak, rev);
+    }
     if step >= 3 {
         metal(&mut b, 0.01, metal_f,
               0.10 + 0.018 * step as f32, 0.15, 0.35);
@@ -1732,9 +1750,11 @@ fn skill_variant(kind: usize) -> (Buf, f32, f32) {
             osc(&mut b, 0.0, 0.4, 220.0, 330.0, 0.22, 0.0,
                 &[(1.0, 1.0), (2.0, 0.4)], 3.0);
         }
-        _ => { // Rage panah: twang + denting tali tegang
-            metal(&mut b, 0.01, 1175.0, 0.18, 0.15, 0.35);
-            thump(&mut b, 0.0, 140.0, 75.0, 0.35, 0.0, 0.16);
+        _ => { // Rage panah: snap tali tegang + desis cepat
+            noise(&mut b, 0.0, 0.06, 0.55, 0.0, 0.50, 0.60,
+                  0.80, 0, 0x9a6e);
+            noise(&mut b, 0.02, 0.30, 0.38, 0.25, 0.05, 0.45,
+                  0.85, 1, 0x9a6f);
         }
     }
     (b, peak.max(0.72), rev)

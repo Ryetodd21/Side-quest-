@@ -896,6 +896,9 @@ impl Game {
     // tidak memulai tarikan baru sampai dilepas + ditekan lagi.
     fn cancel_bow_draw(&mut self) {
         if self.guard.bow_draw_t > 0.0 {
+            // derit tarikan berhenti bersama aksinya
+            if let Some(Some(snd)) = self.settings.sounds
+                .get(SND_BOW_DRAW) { stop_sound(snd); }
             self.guard.bow_draw_t = 0.0;
             self.combat.atk_gate = true;
         }
@@ -1246,7 +1249,7 @@ impl Game {
         for v in self.world.villagers.iter_mut() {
             clear_npc_status(v);
         }
-        self.companion.volley = 0;
+        self.companion.volley = 0; self.companion.comp_atk = 0.0;
         self.progress.fish_state = FishState::Idle;
         self.cancel_bow_draw();
         // dash/block/parry tidak menyeberang pintu: dash yang masih
@@ -1295,7 +1298,7 @@ impl Game {
         self.cancel_bow_draw(); // tarikan interior tidak menyeberang pintu
         self.entities.world.clear_projs(); // proyektil lokal tidak menyeberang
         self.entities.world.clear_fx(); // FX ruangan tidak keluar
-        self.companion.volley = 0;
+        self.companion.volley = 0; self.companion.comp_atk = 0.0;
         self.combat.slash = 0.0; self.guard.skill_t = 0.0;
         // counter parry tidak menyeberang pintu keluar juga
         // (counter_t lama tetap hidup walau swing dibersihkan)
@@ -1373,7 +1376,7 @@ impl Game {
         self.cancel_bow_draw();
         self.entities.world.clear_projs();
         self.entities.world.clear_fx();
-        self.companion.volley = 0;
+        self.companion.volley = 0; self.companion.comp_atk = 0.0;
         self.combat.slash = 0.0; self.guard.skill_t = 0.0;
         switch_counter_reset(&mut self.guard.counter_t,
                              &mut self.guard.counter_swing);
@@ -5435,7 +5438,7 @@ impl Game {
                 self.companion.comp_cd = 1.7;
                 self.companion.comp_atk = 0.16;
                 self.player.sway_v[follower] -= self.player.hero_dir[follower].x * 4.0;
-                self.play_sfx(SND_VOLLEY, 0.30);
+                self.play_sfx(if comp_magic { SND_ORB } else { SND_VOLLEY }, 0.30);
             } else if self.companion.comp_cd <= 0.0 {
                 // pendamping membantu melawan NPC yang menyerang
                 let target = outdoor_candidates(
@@ -5457,7 +5460,7 @@ impl Game {
                         dir * speed, 1, comp_magic, 1.2, true, 0);
                     self.companion.comp_cd = 1.7;
                     self.companion.comp_atk = 0.16;
-                    self.play_sfx(SND_VOLLEY, 0.30);
+                    self.play_sfx(if comp_magic { SND_ORB } else { SND_VOLLEY }, 0.30);
                 }
             }
             if fr.pressed[4] || is_key_pressed(KeyCode::E) || is_key_pressed(KeyCode::K) {
@@ -5492,7 +5495,7 @@ impl Game {
                     if comp_fire(&mut self.entities.world, comp_from, 820.0, false) {
                         self.companion.comp_atk = 0.16;
                         self.player.sway_v[follower] -= self.player.hero_dir[follower].x * 4.0;
-                        self.play_sfx(SND_VOLLEY, 0.55);
+                        self.play_sfx(if comp_magic { SND_ORB } else { SND_VOLLEY }, 0.55);
                     }
                     self.companion.volley -= 1;
                     self.companion.volley_t = 0.14;
@@ -6097,6 +6100,9 @@ impl Game {
                         self.guard.blocking || self.guard.guard_break_t > 0.0,
                         fr.dt) {
                     BowStep::Idle => {
+                        // cancel block/guard-break: stop derit
+                        // + gate sama cancel_bow_draw
+                        self.cancel_bow_draw();
                         self.guard.bow_draw_t = 0.0;
                         // buffer tap tidak bocor melewati
                         // block/dash/guard-break/perahu
@@ -6120,6 +6126,8 @@ impl Game {
                             * (t / BOW_DRAW_FULL).clamp(0.0, 1.0));
                     }
                     BowStep::Fire(draw_t) => {
+                    if let Some(Some(snd)) = self.settings.sounds
+                        .get(SND_BOW_DRAW) { stop_sound(snd); }
                     // lepas tali: combo langkah berikut selama
                     // jendela combo hidup, jeda anti-spam 1 dtk
                     // (Rage 0,6) sebelum tarikan berikut

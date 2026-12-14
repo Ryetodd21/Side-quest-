@@ -926,15 +926,21 @@ pub(crate) fn button_layout(view_w: f32, s: f32, oy: f32, btn_scale: f32,
     // Layout grid 3 kolom jarak tetap (124 x 108): tidak ada
     // lingkaran bersinggungan bahkan di ukuran Besar 1,18x
     // (dulu kolom 116-122 + radius besar = tombol menempel).
-    // Baris bawah Serang/Skill/Konteks, tengah Parry/Tas/Dash,
-    // atas Bantu saja: tengah layar lebih terbuka.
-    let mut btn_r = [38.0f32, 38.0, 50.0, 38.0, 36.0, 40.0, 40.0, 36.0, 36.0, 36.0, 36.0]
+    // Baris bawah Serang/Skill/Konteks, tengah Parry/Dash,
+    // atas Bantu saja: tengah layar lebih terbuka. Tas pindah
+    // kecil di baris pojok atas sebelah Peta/Pengaturan
+    // (permintaan user): radius tetap 21 (diameter = tinggi
+    // tombol pojok 42), tidak ikut btn_scale supaya tidak
+    // menabrak Peta di ukuran Besar.
+    let mut btn_r = [21.0f32, 38.0, 50.0, 38.0, 36.0, 40.0, 40.0, 36.0, 36.0, 36.0, 36.0]
         .map(|r| r * btn_scale);
+    btn_r[0] = 21.0; // Tas kecil tetap di semua ukuran tombol
     btn_r[3] = 38.0; // switch karakter tetap: tidak menabrak panel HP
     let (a, b, c) = (view_w * s - 88.0 * s, view_w * s - 212.0 * s,
                      view_w * s - 336.0 * s);
     let mut btns = [
-        (b, oy + VIEW_H * s - 188.0 * s), // Tas
+        (view_w * s - (SAFE_MARGIN + 228.0 + 8.0 + 21.0) * s,
+         oy + 33.0 * s), // Tas kecil kiri Peta, dekat Pengaturan
         (c, oy + VIEW_H * s - 80.0 * s),  // Konteks/Gali
         (a, oy + VIEW_H * s - 80.0 * s),  // Serang
         (66.0 * s, oy + 148.0 * s),       // Karakter di bawah HP
@@ -992,8 +998,9 @@ pub(crate) fn hud_panel_layout(view_w: f32, s: f32, name_w: f32,
     -> (f32, f32, f32, bool, f32) {
     let want = (330.0 * s).max(name_w + hp_w + 44.0 * s)
         .max(inv_w + 60.0 * s);
-    // cap juga menjauhi tombol pojok seberang (240 + margin)
-    let panel_w = want.min((view_w * s - 268.0 * s).max(300.0 * s))
+    // cap menjauhi Tas kecil + Peta + Pengaturan seberang:
+    // 306 dari tepi + gap 8 + margin 28 = 342
+    let panel_w = want.min((view_w * s - 342.0 * s).max(260.0 * s))
         .min(460.0 * s);
     // nama menyusut hanya bila panel mentok lebar layar
     let avail = (panel_w - hp_w - 44.0 * s).max(60.0 * s);
