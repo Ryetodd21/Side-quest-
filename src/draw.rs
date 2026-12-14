@@ -1251,11 +1251,14 @@ pub(crate) struct TitleLayout {
     pub(crate) plus: (f32, f32, f32, f32),
     pub(crate) random: (f32, f32, f32, f32),
     pub(crate) seed_panel: (f32, f32, f32, f32), // ketuk = keypad angka
+    pub(crate) panel: (f32, f32, f32, f32), // panel menu utuh (catatan save di dalam)
 }
 pub(crate) fn title_layout(w: f32, h: f32, s: f32) -> TitleLayout {
     let pw = (640.0 * s).min(w - 32.0 * s);
     let px = (w - pw) / 2.0;
-    let py = h * 0.52;
+    // panel di bawah logo splash, catatan save di dalam panel:
+    // strip crash 54*s di tepi bawah tidak menimpa menu
+    let py = h * 0.46;
     let bw = (pw - 36.0 * s) / 2.0;
     TitleLayout {
         minus: (px + 16.0 * s, py + 14.0 * s, 56.0 * s, 52.0 * s),
@@ -1266,6 +1269,7 @@ pub(crate) fn title_layout(w: f32, h: f32, s: f32) -> TitleLayout {
         // area label seed di antara stepper dan tombol Acak
         seed_panel: (px + 76.0 * s, py + 8.0 * s,
                      (pw * 0.62 - 84.0 * s).max(80.0 * s), 64.0 * s),
+        panel: (px, py, pw, 196.0 * s),
     }
 }
 pub(crate) fn rect_hit(r: (f32, f32, f32, f32), p: Vec2) -> bool {
@@ -1295,67 +1299,33 @@ fn draw_ui_btn(r: (f32, f32, f32, f32), label: &str, s: f32, primary: bool) {
     draw_text(label, r.0 + (r.2 - tw) / 2.0, r.1 + r.3 / 2.0 + fs * 0.36, fs, WHITE);
 }
 
-// Layar judul (gambar saja; transisi state tetap di main).
-pub(crate) fn draw_title(atlas: &SpriteAtlas, s: f32, time: f32,
+// Layar judul/homescreen (gambar saja; transisi state tetap di
+// main). Latar = scene splash yang sama persis (satu fungsi
+// draw_splash_scene, jam scene diteruskan dari splash tanpa
+// reset): langit/matahari/gunung/desa/laut/logo/hero/Ponggo
+// tidak melompat, busa + goyang Ponggo + idle hero tetap hidup
+// halus. Menu melayang translusen di atasnya; tombol opak.
+pub(crate) fn draw_title(atlas: &SpriteAtlas, s: f32, scene_t: f32,
                          seed: u64, saved: Option<(i32, u64)>,
                          confirm_new: bool) {
-    for i in 0..10 {
-        let f = i as f32 / 10.0;
-        draw_rectangle(0.0, screen_height() * f, screen_width(), screen_height() / 10.0 + 1.0,
-            Color::new(0.30 + 0.55 * f, 0.42 + 0.25 * f, 0.85 - 0.25 * f, 1.0));
-    }
-    draw_circle(screen_width() * 0.78, screen_height() * 0.24, 46.0 * s,
-        Color::new(1.0, 0.85, 0.5, 0.35));
-    draw_circle(screen_width() * 0.78, screen_height() * 0.24, 30.0 * s,
-        Color::new(1.0, 0.90, 0.62, 1.0));
-    for i in 0..4 {
-        let hx = screen_width() * (i as f32 / 3.0);
-        draw_triangle(vec2(hx - 260.0 * s, screen_height() * 0.82),
-            vec2(hx + 260.0 * s, screen_height() * 0.82),
-            vec2(hx, screen_height() * 0.82 - 210.0 * s), Color::new(0.32, 0.42, 0.62, 0.8));
-        draw_triangle(vec2(hx - 42.0 * s, screen_height() * 0.82 - 168.0 * s),
-            vec2(hx + 42.0 * s, screen_height() * 0.82 - 168.0 * s),
-            vec2(hx, screen_height() * 0.82 - 210.0 * s), WHITE);
-    }
-    draw_rectangle(0.0, screen_height() * 0.80, screen_width(), screen_height() * 0.20,
-        Color::new(0.24, 0.58, 0.26, 1.0));
-    draw_rectangle(0.0, screen_height() * 0.80, screen_width(), 8.0 * s,
-        Color::new(0.38, 0.78, 0.34, 1.0));
-    draw_house(screen_width() * 0.08, screen_height() * 0.86, s * 1.5, 0, time);
-    draw_house(screen_width() * 0.74, screen_height() * 0.86, s * 1.5, 2, time);
-    draw_tree(screen_width() * 0.30, screen_height() * 0.86, s * 1.4, 0, 7, time);
-    draw_hero(atlas, 0, screen_width() * 0.46, screen_height() * 0.92, s * 2.0,
-        vec2(0.0, 1.0), 0.0, 0.0, -1.0, 0, time, 0.0, 0.0, false, false, 1.0, -1.0, -1.0, 0.0,
-        vec2(0.0, 0.0), 0.0);
-    draw_hero(atlas, 1, screen_width() * 0.56, screen_height() * 0.92, s * 2.0,
-        vec2(0.0, 1.0), 0.0, 0.0, -1.0, 3, time, 0.0, 0.0, false, false, 1.0, -1.0, -1.0, 0.0,
-        vec2(0.0, 0.0), 0.0);
-    let title = "Muse N One";
-    let tw = measure_text(title, None, (76.0 * s) as u16, 1.0).width;
-    draw_text(title, (screen_width() - tw) / 2.0 + 3.0 * s, screen_height() * 0.28 + 3.0 * s,
-        76.0 * s, Color::new(0.1, 0.15, 0.4, 0.9));
-    draw_text(title, (screen_width() - tw) / 2.0, screen_height() * 0.28, 76.0 * s, WHITE);
-    let sub = "Grinding Monster Pixel";
-    let sw2 = measure_text(sub, None, (30.0 * s) as u16, 1.0).width;
-    draw_text(sub, (screen_width() - sw2) / 2.0, screen_height() * 0.28 + 50.0 * s, 30.0 * s,
-        Color::new(1.0, 0.92, 0.55, 1.0));
-    // badge versi (sumber tunggal Cargo.toml) di bawah subjudul,
-    // di atas panel seed (py = 0.52 tinggi layar): tidak tumpang tindih
+    draw_splash_scene(atlas, s, scene_t, false);
+    // badge versi (sumber tunggal Cargo.toml) pojok kanan bawah
+    // di atas laut; strip crash menimpanya hanya bila ada crash
     let ver = concat!("v", env!("CARGO_PKG_VERSION"));
     let vw = measure_text(ver, None, (20.0 * s) as u16, 1.0).width;
-    draw_rectangle((screen_width() - vw) / 2.0 - 10.0 * s,
-        screen_height() * 0.28 + 64.0 * s, vw + 20.0 * s, 28.0 * s,
+    draw_rectangle(screen_width() - vw - 36.0 * s,
+        screen_height() - 40.0 * s, vw + 20.0 * s, 28.0 * s,
         Color::new(0.04, 0.07, 0.26, 0.78));
-    draw_text(ver, (screen_width() - vw) / 2.0,
-        screen_height() * 0.28 + 85.0 * s, 20.0 * s,
+    draw_text(ver, screen_width() - vw - 26.0 * s,
+        screen_height() - 19.0 * s, 20.0 * s,
         Color::new(0.82, 0.90, 1.0, 1.0));
     // panel seed + tombol mulai (seed terbaca untuk dibagikan)
     let lay = title_layout(screen_width(), screen_height(), s);
-    let pw = (640.0 * s).min(screen_width() - 32.0 * s);
-    let px = (screen_width() - pw) / 2.0;
-    let py = screen_height() * 0.52;
-    draw_rectangle(px, py, pw, 156.0 * s, Color::new(0.04, 0.07, 0.26, 0.78));
-    draw_rectangle_lines(px, py, pw, 156.0 * s, 2.5 * s, Color::new(1.0, 1.0, 1.0, 0.65));
+    let (px, py, pw, ph) = lay.panel;
+    // alpha cukup rendah: hero/gunung splash tetap terbaca
+    // menembus panel, teks krem tetap kontras di atasnya
+    draw_rectangle(px, py, pw, ph, Color::new(0.04, 0.07, 0.26, 0.58));
+    draw_rectangle_lines(px, py, pw, ph, 2.5 * s, Color::new(1.0, 1.0, 1.0, 0.65));
     draw_ui_btn(lay.minus, "-", s, false);
     draw_ui_btn(lay.plus, "+", s, false);
     // label seed di antara stepper dan tombol acak tidak tumpang tindih:
@@ -1403,11 +1373,14 @@ pub(crate) fn draw_title(atlas: &SpriteAtlas, s: f32, time: f32,
         }
         (None, _) => "Belum ada save: mulai grinding, progres tersimpan otomatis",
     };
-    let nw = measure_text(note, None, (19.0 * s) as u16, 1.0).width;
-    draw_rectangle((screen_width() - nw) / 2.0 - 12.0 * s,
-        py + 166.0 * s, nw + 24.0 * s, 30.0 * s,
-        Color::new(0.04, 0.07, 0.26, 0.78));
-    draw_text(note, (screen_width() - nw) / 2.0, py + 187.0 * s,
+    // catatan save di baris bawah panel (di dalam, bukan strip
+    // terpisah yang bisa ditimpa strip crash); teks panjang
+    // dipotong pas lebar panel supaya tidak meluber di aspek sempit
+    let mut note_fit = note.to_owned();
+    while measure_text(&note_fit, None, (19.0 * s) as u16, 1.0).width
+            > pw - 24.0 * s && note_fit.pop().is_some() {}
+    let nw = measure_text(&note_fit, None, (19.0 * s) as u16, 1.0).width;
+    draw_text(&note_fit, px + (pw - nw) / 2.0, py + 178.0 * s,
         19.0 * s, Color::new(1.0, 0.96, 0.75, 1.0));
 }
 
@@ -1496,9 +1469,27 @@ fn lerp_col(a: Color, b: Color, u: f32) -> Color {
     Color::new(a.r + (b.r - a.r) * u, a.g + (b.g - a.g) * u,
                a.b + (b.b - a.b) * u, a.a + (b.a - a.a) * u)
 }
+// Jam scene homescreen: tidak pernah mundur dari frame final
+// splash; skip awal mendarat di frame final yang sama, sesudah
+// itu jam jalan terus (busa/goyang/idle tetap hidup).
+pub(crate) fn homescreen_scene_t(t: f32) -> f32 {
+    if t.is_finite() { t.max(SPLASH_DUR) } else { SPLASH_DUR }
+}
 pub(crate) fn draw_splash(atlas: &SpriteAtlas, s: f32, t: f32) {
+    draw_splash_scene(atlas, s, t, true);
+}
+// Satu scene untuk splash (skip_hint=true) dan homescreen
+// (skip_hint=false, seluruh jam scene di-clamp >= frame final,
+// ease fase jenuh sesudahnya): komposisi, palet, dan posisi
+// logo/hero identik, transisi tanpa lompatan.
+fn draw_splash_scene(atlas: &SpriteAtlas, s: f32, t: f32,
+                     skip_hint: bool) {
     let (w, h) = (screen_width(), screen_height());
-    let dawn = splash_ease((t - 0.35) / 0.9);
+    // homescreen: seluruh jam scene (fase + gerak halus) di-clamp,
+    // bukan fasenya saja, supaya frame hasil clamp identik final
+    let t = if skip_hint { t } else { homescreen_scene_t(t) };
+    let ph = t;
+    let dawn = splash_ease((ph - 0.35) / 0.9);
     // langit band datar: navy malam -> biru judul (hue-shift)
     for i in 0..10 {
         let f = i as f32 / 10.0;
@@ -1527,7 +1518,7 @@ pub(crate) fn draw_splash(atlas: &SpriteAtlas, s: f32, t: f32) {
     draw_circle(w * 0.86, sun_y, 27.0 * s,
                 Color::new(1.0, 0.90, 0.62, 1.0));
     // gunung naik bertahap + salju (siluet judul, lebih rendah)
-    let rise = splash_ease((t - 0.3) / 0.8);
+    let rise = splash_ease((ph - 0.3) / 0.8);
     for i in 0..4 {
         let hx = w * (i as f32 / 3.0);
         let peak = h * 0.82 - 165.0 * s * rise;
@@ -1553,15 +1544,15 @@ pub(crate) fn draw_splash(atlas: &SpriteAtlas, s: f32, t: f32) {
     draw_rectangle(0.0, h * 0.80, w, 8.0 * s,
                    Color::new(0.38, 0.78, 0.34, 1.0));
     // rumah + pohon muncul bertahap (skala pop ease-out)
-    let hv = splash_ease((t - 0.55) / 0.6);
+    let hv = splash_ease((ph - 0.55) / 0.6);
     if hv > 0.05 {
         draw_house(w * 0.08, h * 0.86, s * 1.5 * hv, 0, t);
         draw_house(w * 0.74, h * 0.86, s * 1.5 * hv, 2, t);
         draw_tree(w * 0.30, h * 0.86, s * 1.4 * hv, 0, 7, t);
     }
     // partikel pixel emas berkumpul ke titik logo
-    if t < 1.15 {
-        let conv = splash_ease(t / 0.9);
+    if ph < 1.15 {
+        let conv = splash_ease(ph / 0.9);
         for i in 0..70 {
             let a = i as f32 * 2.39996;
             let r0 = 30.0 + ((i * 37) % 130) as f32;
@@ -1577,8 +1568,8 @@ pub(crate) fn draw_splash(atlas: &SpriteAtlas, s: f32, t: f32) {
         }
     }
     // tebasan samurai diagonal menyapu logo
-    if (0.9..1.35).contains(&t) {
-        let p = (t - 0.9) / 0.45;
+    if (0.9..1.35).contains(&ph) {
+        let p = (ph - 0.9) / 0.45;
         let x0 = w * (0.18 + 0.64 * p);
         for i in 0..46 {
             let f = i as f32;
@@ -1598,7 +1589,7 @@ pub(crate) fn draw_splash(atlas: &SpriteAtlas, s: f32, t: f32) {
     let total: f32 = widths.iter().sum();
     let mut lx = (w - total) / 2.0;
     for (i, c) in title.chars().enumerate() {
-        let p = splash_letter(t, i);
+        let p = splash_letter(ph, i);
         if p > 0.0 && c != ' ' {
             let drop = (1.0 - p) * -34.0 * s;
             let y = h * 0.28 + drop;
@@ -1610,13 +1601,13 @@ pub(crate) fn draw_splash(atlas: &SpriteAtlas, s: f32, t: f32) {
         lx += widths[i];
     }
     // garis emas + subjudul
-    let bar = splash_ease((t - 1.55) / 0.4);
+    let bar = splash_ease((ph - 1.55) / 0.4);
     if bar > 0.0 {
         draw_rectangle(w / 2.0 - 190.0 * s * bar, h * 0.28 + 22.0 * s,
                        380.0 * s * bar, 5.0 * s,
                        Color::new(0.91, 0.71, 0.30, 1.0));
     }
-    let sub_a = splash_ease((t - 1.75) / 0.35);
+    let sub_a = splash_ease((ph - 1.75) / 0.35);
     if sub_a > 0.0 {
         let sub = "Grinding Monster Pixel";
         let sw = measure_text(sub, None, (30.0 * s) as u16, 1.0).width;
@@ -1624,7 +1615,7 @@ pub(crate) fn draw_splash(atlas: &SpriteAtlas, s: f32, t: f32) {
                   Color::new(1.0, 0.92, 0.55, sub_a));
     }
     // hero pop squash di tanah desa
-    let pop = splash_ease((t - 1.8) / 0.3);
+    let pop = splash_ease((ph - 1.8) / 0.3);
     if pop > 0.05 {
         draw_hero(atlas, 0, w * 0.46, h * 0.92, s * 2.0 * pop,
             vec2(0.0, 1.0), 0.0, 0.0, -1.0, 0, t, 0.0, 0.0,
@@ -1637,7 +1628,7 @@ pub(crate) fn draw_splash(atlas: &SpriteAtlas, s: f32, t: f32) {
     }
     // siluet Ponggo tease pojok kiri atas: kepala gelap, mata
     // amber, untaian merah bergelombang
-    let pa = splash_ease((t - 2.0) / 0.4);
+    let pa = splash_ease((ph - 2.0) / 0.4);
     if pa > 0.0 {
         let (cx, cy) = (w * 0.09, h * 0.16);
         draw_circle(cx, cy, 30.0 * s,
@@ -1656,7 +1647,7 @@ pub(crate) fn draw_splash(atlas: &SpriteAtlas, s: f32, t: f32) {
         }
     }
     // petunjuk lewati: label eksplisit, berkedip halus
-    if t > 1.9 {
+    if skip_hint && t > 1.9 {
         let hint = "Ketuk / tombol apa saja untuk lewati";
         let hw = measure_text(hint, None, (19.0 * s) as u16, 1.0).width;
         let blink = 0.65 + 0.35 * (t * 4.0).sin();

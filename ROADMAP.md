@@ -2169,3 +2169,15 @@ Proyek: `~/workspace/your_files/pixel/` — APK hasil build: `~/workspace/your_f
   stik analog + C/Z/Mode belum). Preview Codixel
   art-preview/rebinding-gamepad.png
   (gen_rebinding_gamepad.js).
+- Homescreen mengikuti splash (2026-12-14): layar judul
+  memakai scene splash yang sama persis (satu fungsi
+  draw_splash_scene; langit/matahari/gunung/desa/laut/logo/
+  hero/Ponggo identik), jam scene diteruskan tanpa reset
+  (busa/goyang Ponggo/idle hero tetap hidup halus), skip
+  splash mendarat di frame final yang sama. Panel menu
+  translusen di bawah logo, catatan save di dalam panel
+  (strip crash tepi bawah tidak menimpa menu), badge versi
+  kanan bawah. Preview Codixel
+  art-preview/homescreen-splash.png
+  (gen_homescreen_splash.js): splash final | homescreen |
+  homescreen+crash berdampingan.
