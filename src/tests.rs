@@ -445,7 +445,7 @@ fn combo_pedang_tier_per_lima_level_dan_buff() {
     assert!((fear_duration(true, 10.0) - 0.32).abs() < 1e-6);
     // skill senjata lain tidak berubah
     assert_eq!(skill_cooldown(1), 6.0);
-    assert_eq!(skill_cooldown(2), 5.0);
+    assert_eq!(skill_cooldown(2), BOW_FIRE_CD);
     assert_eq!(skill_cooldown(3), 8.0);
 }
 #[test]
@@ -761,10 +761,11 @@ fn panah_skill_auto_aim_lalu_lurus_tanpa_homing() {
         assert!((step.normalize() - dir).length() < 0.001);
         prev = pos;
     }
-    // cooldown skill masuk akal: momen kekuatan sesekali, bukan
-    // spam; pedang buff 25 dtk (spek user), lain 5-8 dtk
+    // cooldown skill: pedang buff 25 dtk, Api panah buff 18 dtk
+    // (6 dtk aktif), Terjang 6, petir sihir 8
     assert_eq!(skill_cooldown(0), SWORD_SKILL_CD);
-    for w in 1..4 {
+    assert_eq!(skill_cooldown(2), BOW_FIRE_CD);
+    for w in [1, 3] {
         assert!(skill_cooldown(w) >= 5.0 && skill_cooldown(w) <= 8.0);
     }
 }
@@ -1520,25 +1521,25 @@ fn proyektil_hit_terawal_musuh_sebelum_dinding() {
     let wall = proj_wall_t(from, to).expect("segmen menembus gedung");
     assert!((wall - 198.0 / 400.0).abs() < 0.001, "muka gedung x=-448: {wall}");
     // musuh di depan gedung: masuk radius di x=-402, sebelum dinding
-    let hit = proj_earliest_enemy(from, to, [(0, vec2(-476.0, -944.0))].into_iter(), Some(wall))
+    let hit = proj_all_enemies_first(from, to, [(0, vec2(-476.0, -944.0))].into_iter(), Some(wall))
         .expect("musuh sebelum dinding harus kena");
     assert_eq!(hit.0, 0);
     assert!((hit.1 - 148.0 / 400.0).abs() < 0.001 && hit.1 < wall);
     // musuh di balik gedung: dinding lebih dulu, tidak kena
-    assert_eq!(proj_earliest_enemy(from, to, [(0, vec2(-396.0, -944.0))].into_iter(),
+    assert_eq!(proj_all_enemies_first(from, to, [(0, vec2(-396.0, -944.0))].into_iter(),
         Some(wall)), None);
     // pusat musuh menempel di sisi jauh muka gedung (x=-342, muka
     // x=-352): radius hit menjorok sebelum dinding, tapi pusatnya
     // di balik dinding -- tidak boleh kena menembus gedung
-    assert_eq!(proj_earliest_enemy(from, to, [(0, vec2(-438.0, -944.0))].into_iter(),
+    assert_eq!(proj_all_enemies_first(from, to, [(0, vec2(-438.0, -944.0))].into_iter(),
         Some(wall)), None);
     // pusat menempel di sisi dekat muka gedung (x=-362): tetap kena
-    assert!(proj_earliest_enemy(from, to, [(0, vec2(-458.0, -944.0))].into_iter(),
+    assert!(proj_all_enemies_first(from, to, [(0, vec2(-458.0, -944.0))].into_iter(),
         Some(wall)).is_some());
     // dua musuh tanpa dinding: yang terawal di segmen menang,
     // bukan yang pertama di urutan spawn; indeks renggang (mayat
     // tersaring pemanggil) tetap dipetakan apa adanya
-    let hit = proj_earliest_enemy(vec2(-100.0, 640.0), vec2(300.0, 640.0),
+    let hit = proj_all_enemies_first(vec2(-100.0, 640.0), vec2(300.0, 640.0),
         [(5, vec2(80.0, 640.0)), (2, vec2(0.0, 640.0))].into_iter(),
         proj_wall_t(vec2(-100.0, 640.0), vec2(300.0, 640.0)))
         .expect("musuh terdekat di segmen harus kena");
@@ -1728,6 +1729,8 @@ fn tarikan_panah_cancel_dan_eta_slow() {
         BowStep::Idle);
     assert_eq!(bow_draw_step(0.0, false, true, false, true, 0.016),
         BowStep::Idle);
+    assert_eq!(bow_draw_step(0.0, false, true, true, true, 0.016),
+        BowStep::Idle, "cancel + tap ter-buffer tetap tidak menembak");
     // tahan menarik: draw_t naik, dibatasi penuh
     assert_eq!(bow_draw_step(0.0, true, true, false, false, 0.016),
         BowStep::Drawing(0.001));
@@ -4764,4 +4767,126 @@ fn sprite_judul_grid_dense_96x128_wajah_utuh() {
     // sana, nearest 2x memberi outline; EPX mengisi cluster
     let i = (7 * aw + 44) * 4;
     assert_eq!(bytes[i..i + 4], [37, 32, 43, 255]);
+}
+fn proj_all_enemies_first(from: Vec2, to: Vec2,
+    centers: impl Iterator<Item = (usize, Vec2)>,
+    wall_t: Option<f32>) -> Option<(usize, f32)> {
+    proj_all_enemies(from, to, centers, wall_t).into_iter().next()
+}
+#[test]
+fn panah_combo_api_rage_spek_user() {
+    // jeda anti-spam: 1,0 dtk, Rage 0,6; batas tepat di bawah/atas
+    assert_eq!(bow_gap(0.0), 1.0);
+    assert_eq!(bow_gap(0.001), 0.6);
+    assert_eq!(bow_gap(10.0), 0.6);
+    assert!(BOW_COMBO_WINDOW > BOW_GAP + BOW_DRAW_FULL,
+            "jendela combo harus menampung jeda+tarik penuh");
+    // combo 9 langkah, unlock tiap 5 level sama pedang/tombak
+    let unlocks: Vec<i32> = BOW_COMBO.iter().map(|s| s.unlock).collect();
+    assert_eq!(unlocks, [1, 1, 1, 5, 10, 15, 20, 25, 30]);
+    for (lvl, steps) in [(4, 3), (5, 4), (9, 4), (10, 5), (14, 5),
+                         (15, 6), (19, 6), (20, 7), (24, 7),
+                         (25, 8), (29, 8), (30, 9)] {
+        assert_eq!(combo_steps(lvl), steps, "Lv{lvl}");
+    }
+    // kipas: jumlah naik di tier multi, utama di sumbu bidik, total lebar = spread (genap asimetris disengaja)
+    assert_eq!(bow_step_data(3).arrows, 2);
+    assert_eq!(bow_step_data(8).arrows, 5);
+    for step in 0..9u8 {
+        let st = bow_step_data(step);
+        // panah utama tepat di arah bidik semua langkah
+        // (genap tidak meleset total target tunggal jauh)
+        assert_eq!(bow_arrow_angle(step, bow_main_arrow(step)), 0.0,
+                   "utama langkah {step} di sumbu bidik");
+        for i in 0..st.arrows {
+            assert!(bow_arrow_angle(step, i).abs() <= st.spread + 0.001);
+            if i > 0 {
+                assert!(bow_arrow_angle(step, i)
+                        > bow_arrow_angle(step, i - 1));
+            }
+        }
+    }
+    // damage: utama bonus langkah+level, samping dasar saja;
+    // Api menggandakan utama (2x), samping tetap dasar
+    assert_eq!(bow_arrow_damage(0, 0, BOW_DRAW_FULL, 3, false), 5);
+    assert_eq!(bow_arrow_damage(0, 0, BOW_DRAW_FULL, 3, true), 10);
+    assert_eq!(bow_arrow_damage(0, 0, 0.0, 0, true), 2, "tap api 2x1");
+    assert_eq!(bow_arrow_damage(0, 0, 0.0, 7, false), 1,
+               "tap tanpa bonus level: tarik untuk DPS");
+    assert_eq!(bow_arrow_damage(0, 0, 0.35, 7, false), 9);
+    assert_eq!(bow_arrow_damage(8, 0, BOW_DRAW_FULL, 7, true), 2,
+               "panah samping tidak ikut 2x/bonus");
+    assert_eq!(bow_arrow_damage(8, 2, BOW_DRAW_FULL, 7, true),
+               (2 + 1 + 7) * 2);
+    // penetrasi: Api tembus semua, tier tabel, basis berhenti
+    assert_eq!(bow_pierce(0, true), -1);
+    assert_eq!(bow_pierce(0, false), 0);
+    assert_eq!(bow_pierce(5, false), 1);
+    assert_eq!(bow_pierce(6, false), -1);
+    // Api 6 dtk cd 18; Rage 10 dtk cd 25 (konstanta bersama)
+    assert_eq!(BOW_FIRE_TIME, 6.0);
+    assert_eq!(BOW_FIRE_CD, 18.0);
+    assert_eq!(skill_cooldown(2), BOW_FIRE_CD);
+    assert_eq!((RAGE_TIME, RAGE_CD), (10.0, 25.0));
+    // cast Api hanya panah, Rage tombak+panah, bukan pedang/sihir
+    let cast = |w, e| buff_cast_ready(w, e, 0.3, 0.0, false, 0.0,
+                                       0.0, 0.0, false);
+    assert!(cast(2, 2) && !cast(1, 2) && !cast(0, 2) && !cast(3, 2));
+    assert!(cast(1, 1) && cast(2, 2) && !cast(0, 1) && !cast(3, 2));
+    assert!(rage_weapon_ok(1) && rage_weapon_ok(2)
+            && !rage_weapon_ok(0) && !rage_weapon_ok(3));
+    assert_eq!(pierce_cap_index(31), Some(31));
+    assert_eq!(pierce_cap_index(32), None);
+    assert_eq!(pierce_cap_index(33), None);
+    // chip panah menyebut unlock berikut / maks
+    assert!(weapon_combo_chip_label(2, 1).contains("Lv5"));
+    assert!(weapon_combo_chip_label(2, 30).contains("maks"));
+    assert!(weapon_combo_chip_label(2, 30).contains("Fajar"));
+}
+#[test]
+fn panah_burn_dan_penetrasi_garis() {
+    // burn: tick 1 dmg tiap 0,8 dtk selama 3,2 dtk = 4 dmg total
+    let (mut t, mut acc, mut total) = (burn_refresh(0.0), 0.0, 0);
+    assert_eq!(t, BURN_TIME);
+    assert_eq!(burn_refresh(9.0), 9.0, "refresh tidak memotong");
+    for _ in 0..100 {
+        let (nt, na, dmg) = burn_step(t, acc, 0.05);
+        t = nt; acc = na; total += dmg;
+        if t <= 0.0 { break; }
+    }
+    assert_eq!(total, 4, "burn penuh 4 tick");
+    assert_eq!(burn_step(0.0, 0.0, 1.0).2, 0);
+    assert_eq!(burn_step(0.1, 0.75, 0.0), (0.1, 0.75, 0),
+               "pause dt=0 membekukan akumulator");
+    // batas tick: tepat di bawah 0,8 belum, tepat 0,8 kena
+    assert_eq!(burn_step(3.2, 0.0, 0.79).2, 0);
+    assert_eq!(burn_step(3.2, 0.0, 0.80).2, 1);
+    // penetrasi garis: 3 musuh segaris semua kena terurut,
+    // yang di samping garis tidak, di balik dinding tidak
+    let from = vec2(0.0, 0.0);
+    let to = vec2(400.0, 0.0);
+    let centers = [(0usize, vec2(300.0, 0.0)), (1, vec2(100.0, 0.0)),
+                   (2, vec2(200.0, 5.0)), (3, vec2(200.0, 90.0))];
+    let hits = proj_all_enemies(from, to, centers.into_iter(), None);
+    assert_eq!(hits.iter().map(|h| h.0).collect::<Vec<_>>(),
+               [1, 2, 0], "terurut jarak, samping garis lolos");
+    let walled = proj_all_enemies(from, to, centers.into_iter(),
+                                  Some(0.4));
+    assert_eq!(walled.iter().map(|h| h.0).collect::<Vec<_>>(), [1],
+               "dinding di 160 unit memotong penetrasi");
+    // tepat di muka dinding (pusat = wall_t) masih kena
+    let edge = proj_all_enemies(from, to,
+        [(0usize, vec2(160.0, 0.0))].into_iter(), Some(0.4));
+    assert_eq!(edge.len(), 1);
+}
+#[test]
+fn panah_penetrasi_sembilan_target_segaris() {
+    // Api tembus semua: 9 target segaris semua kena terurut
+    // (cap anti-dobel Shot 32, bukan 8)
+    let centers: Vec<(usize, Vec2)> = (0..9)
+        .map(|i| (i, vec2(60.0 + i as f32 * 40.0, 0.0))).collect();
+    let hits = proj_all_enemies(vec2(0.0, 0.0), vec2(500.0, 0.0),
+                                centers.into_iter(), None);
+    assert_eq!(hits.len(), 9);
+    assert_eq!(hits[8].0, 8);
 }

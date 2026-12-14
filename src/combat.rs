@@ -416,17 +416,32 @@ pub(crate) fn combo_chip_label(level: i32) -> String {
 pub(crate) fn weapon_combo_chip_label(weapon: usize, level: i32)
     -> String {
     let steps = combo_steps(level);
-    let table = if weapon == 1 { &SPEAR_COMBO } else { &COMBO };
-    let short = |name: &'static str| {
-        name.rsplit(' ').next().unwrap_or(name)
+    let (name, unlock): (&str, i32) = match weapon {
+        1 => { let st = SPEAR_COMBO[steps.min(COMBO_STEPS_MAX - 1)
+                 as usize]; (st.name, st.unlock) }
+        2 => { let st = BOW_COMBO[steps.min(COMBO_STEPS_MAX - 1)
+                 as usize]; (st.name, st.unlock) }
+        _ => { let st = COMBO[steps.min(COMBO_STEPS_MAX - 1)
+                 as usize]; (st.name, st.unlock) }
     };
-    if steps >= COMBO_STEPS_MAX {
-        format!("Combo {} maks {}", steps,
-                short(table[(steps - 1) as usize].name))
+    // langkah berikut = indeks steps (belum maks), maks = terakhir
+    let (name, unlock) = if steps >= COMBO_STEPS_MAX {
+        (name, unlock)
     } else {
-        let next = table[steps as usize];
-        format!("Combo {} - Lv{} {}", steps, next.unlock,
-                short(next.name))
+        match weapon {
+            1 => (SPEAR_COMBO[steps as usize].name,
+                  SPEAR_COMBO[steps as usize].unlock),
+            2 => (BOW_COMBO[steps as usize].name,
+                  BOW_COMBO[steps as usize].unlock),
+            _ => (COMBO[steps as usize].name,
+                  COMBO[steps as usize].unlock),
+        }
+    };
+    let short = name.rsplit(' ').next().unwrap_or(name);
+    if steps >= COMBO_STEPS_MAX {
+        format!("Combo {} maks {}", steps, short)
+    } else {
+        format!("Combo {} - Lv{} {}", steps, unlock, short)
     }
 }
 // ---- dua skill pedang (spek user): Tameng + Anti-Sihir.
@@ -623,13 +638,148 @@ pub(crate) fn spear_dash_hits(old: Vec2, new: Vec2, dir: Vec2,
                             new + dir * SPEAR_DASH_TIP,
                             target) <= SPEAR_DASH_TIP_RADIUS
 }
-// panah: TAHAN Serang menarik tali dulu, lepas menembak. Tap = lemah,
-// tarikan >= 0,35 dtk = damage penuh tier panah; kecepatan ikut tarikan.
+// panah (spek user): TAHAN Serang menarik tali, lepas menembak;
+// tap = 1, tarikan >= 0,35 dtk = 2. TIDAK BISA SPAM: jeda
+// pemulihan 1,0 dtk sesudah lepas sebelum tarikan berikut boleh
+// mulai (Rage: 0,6 dtk); waktu tarik di luar jeda itu. Combo
+// 9 langkah seperti pedang/tombak: basis 3 + unlock Lv5..30,
+// tiap langkah animasi/efek sendiri (jumlah panah, sebar,
+// bonus damage panah utama, penetrasi). Panah samping damage
+// dasar tanpa bonus langkah/level (kerumunan, bukan boss);
+// panah utama = dasar + bonus langkah + bonus level/upgrade.
+// DPS rantai penuh dibatasi jeda 1 dtk: Lv30 kipas 5 panah
+// hanya semua kena kerumunan rapat, target tunggal kebanyakan
+// kena 1-2 panah. Skill Api (tombol Skill): buff 6 dtk,
+// cooldown 18 dtk sejak cast; selama aktif panah utama damage
+// 2x totalnya, semua panah membakar (burn 1 dmg/0,8 dtk
+// selama 3,2 dtk, refresh tanpa stack) dan menembus lurus
+// musuh di belakangnya (penetrasi tak terbatas, dinding tetap
+// menghalangi). Rage (tombol skill kedua): jeda 0,6 dtk
+// selama 10 dtk, cooldown 25 dtk sejak cast. Timer Api/Rage
+// jalan terus saat ganti senjata, hilang saat tumbang
+// (cooldown tetap), tidak disimpan di save.
 pub(crate) const BOW_DRAW_FULL: f32 = 0.55;
-pub(crate) const BOW_COOLDOWN: f32 = 0.30; // jeda sesudah lepas, di luar waktu tarik
+pub(crate) const BOW_GAP: f32 = 1.0;
+pub(crate) const BOW_AIM_RANGE: f32 = 620.0;
+pub(crate) const BOW_AIM_DOT: f32 = -0.5;
+pub(crate) const BOW_RAGE_GAP: f32 = 0.6;
+pub(crate) const BOW_COMBO_WINDOW: f32 = 2.4; // > jeda+tarik penuh
+pub(crate) const BOW_FIRE_TIME: f32 = 6.0;
+pub(crate) const BOW_FIRE_CD: f32 = 18.0;
+pub(crate) const BURN_TIME: f32 = 3.2;
+pub(crate) const BURN_TICK: f32 = 0.8;
+pub(crate) const BURN_DAMAGE: i32 = 1;
+pub(crate) fn bow_gap(rage_t: f32) -> f32 {
+    if rage_t > 0.0 { BOW_RAGE_GAP } else { BOW_GAP }
+}
 pub(crate) fn bow_damage(draw_t: f32) -> i32 { if draw_t >= 0.35 { 2 } else { 1 } }
 pub(crate) fn bow_speed(draw_t: f32) -> f32 {
     420.0 + 420.0 * (draw_t / BOW_DRAW_FULL).clamp(0.0, 1.0)
+}
+#[derive(Clone, Copy)]
+pub(crate) struct BowStepData {
+    pub(crate) name: &'static str, pub(crate) unlock: i32,
+    pub(crate) arrows: u8, pub(crate) spread: f32, // rad total kipas
+    pub(crate) dmg_bonus: i32, // panah utama saja
+    pub(crate) pierce: i32, // musuh tambahan ditembus; -1 = semua
+    pub(crate) speed_mult: f32, pub(crate) col: (f32, f32, f32),
+    pub(crate) shape: u8, pub(crate) snd_vol: f32,
+}
+pub(crate) const BOW_COMBO: [BowStepData; 9] = [
+    BowStepData { name: "Panah Pembuka", unlock: 1, arrows: 1,
+        spread: 0.0, dmg_bonus: 0, pierce: 0, speed_mult: 1.0,
+        col: (0.55, 0.90, 1.0), shape: 0, snd_vol: 0.70 },
+    BowStepData { name: "Panah Balik", unlock: 1, arrows: 1,
+        spread: 0.0, dmg_bonus: 0, pierce: 0, speed_mult: 1.18,
+        col: (1.0, 0.75, 0.47), shape: 1, snd_vol: 0.74 },
+    BowStepData { name: "Panah Penutup", unlock: 1, arrows: 1,
+        spread: 0.0, dmg_bonus: 1, pierce: 0, speed_mult: 1.05,
+        col: (1.0, 0.92, 0.86), shape: 2, snd_vol: 0.88 },
+    BowStepData { name: "Kembar Bayu", unlock: 5, arrows: 2,
+        spread: 0.20, dmg_bonus: 0, pierce: 0, speed_mult: 1.0,
+        col: (0.45, 0.95, 0.55), shape: 3, snd_vol: 0.82 },
+    BowStepData { name: "Segitiga Cahaya", unlock: 10, arrows: 3,
+        spread: 0.32, dmg_bonus: 0, pierce: 0, speed_mult: 1.0,
+        col: (0.86, 0.96, 0.47), shape: 4, snd_vol: 0.86 },
+    BowStepData { name: "Hujan Daun", unlock: 15, arrows: 3,
+        spread: 0.26, dmg_bonus: 0, pierce: 1, speed_mult: 1.08,
+        col: (0.35, 0.90, 0.82), shape: 5, snd_vol: 0.90 },
+    BowStepData { name: "Bintang Jatuh", unlock: 20, arrows: 1,
+        spread: 0.0, dmg_bonus: 2, pierce: -1, speed_mult: 1.25,
+        col: (0.75, 0.65, 1.0), shape: 6, snd_vol: 0.94 },
+    BowStepData { name: "Gelombang Danau", unlock: 25, arrows: 4,
+        spread: 0.40, dmg_bonus: 0, pierce: 1, speed_mult: 1.05,
+        col: (0.35, 0.75, 1.0), shape: 7, snd_vol: 0.92 },
+    BowStepData { name: "Mahkota Fajar", unlock: 30, arrows: 5,
+        spread: 0.48, dmg_bonus: 1, pierce: -1, speed_mult: 1.12,
+        col: (1.0, 0.72, 0.30), shape: 8, snd_vol: 1.0 },
+];
+pub(crate) fn bow_step_data(step: u8) -> BowStepData {
+    BOW_COMBO[(step.min(COMBO_STEPS_MAX - 1)) as usize]
+}
+// sudut tiap panah kipas: panah utama (indeks arrows/2)
+// SELALU tepat di arah bidik (sudut 0) supaya langkah genap
+// tidak meleset total dari target tunggal jarak jauh;
+// panah lain menyebar di kedua sisinya
+pub(crate) fn bow_arrow_angle(step: u8, i: u8) -> f32 {
+    let st = bow_step_data(step);
+    if st.arrows <= 1 { 0.0 }
+    else { (i as f32 - bow_main_arrow(step) as f32)
+        * st.spread / (st.arrows - 1) as f32 }
+}
+pub(crate) fn bow_main_arrow(step: u8) -> u8 {
+    bow_step_data(step).arrows / 2
+}
+// damage satu panah: utama dapat bonus langkah+level, samping
+// dasar saja; Api menggandakan panah utama (2x bawaan+bonus)
+pub(crate) fn bow_arrow_damage(step: u8, i: u8, draw_t: f32,
+                               bonus: i32, fire: bool) -> i32 {
+    let base = bow_damage(draw_t);
+    if i == bow_main_arrow(step) {
+        // bonus level/upgrade/counter hanya pada tarikan
+        // cukup (>=0,35): tap tetap lemah di level tinggi,
+        // menarik tali adalah identitas DPS panah
+        let bonus = if draw_t >= 0.35 { bonus } else { 0 };
+        let total = base + bow_step_data(step).dmg_bonus + bonus;
+        if fire { total * 2 } else { total }
+    } else { base }
+}
+// penetrasi efektif: Api = tembus semua; langkah combo sesuai
+// tabel. -1 tak terbatas, selain itu musuh tambahan maksimum
+pub(crate) fn bow_pierce(step: u8, fire: bool) -> i32 {
+    if fire { -1 } else { bow_step_data(step).pierce }
+}
+// burn DoT murni: akumulasi waktu, tick tiap BURN_TICK selama
+// burn_t hidup; refresh mengambil yang lebih lama
+pub(crate) fn burn_refresh(cur: f32) -> f32 { cur.max(BURN_TIME) }
+pub(crate) fn burn_step(burn_t: f32, acc: f32, dt: f32)
+    -> (f32, f32, i32) {
+    if burn_t <= 0.0 { return (0.0, 0.0, 0); }
+    if dt <= 0.0 { return (burn_t, acc, 0); } // pause membekukan
+    let lived = dt.min(burn_t);
+    let total = acc + lived;
+    let ticks = (total / BURN_TICK).floor() as i32;
+    ((burn_t - dt).max(0.0), total - ticks as f32 * BURN_TICK,
+     ticks * BURN_DAMAGE)
+}
+// semua musuh kena segmen proyektil terurut fraksi masuk,
+// untuk penetrasi: yang di balik dinding (pusat melewati
+// wall_t) dan yang sudah kena proyektil ini dilewati
+pub(crate) fn proj_all_enemies(from: Vec2, to: Vec2,
+        centers: impl Iterator<Item = (usize, Vec2)>,
+        wall_t: Option<f32>) -> Vec<(usize, f32)> {
+    let d = to - from;
+    let a = d.length_squared();
+    let mut hits: Vec<(usize, f32)> = centers.filter_map(|(i, c)| {
+        if let Some(w) = wall_t {
+            let tc = if a > 0.0 { (c - from).dot(d) / a } else { 0.0 };
+            if tc > w { return None; }
+        }
+        segment_circle_t(from, to, c, PROJ_HIT_R).map(|t| (i, t))
+    }).collect();
+    hits.sort_by(|x, y| x.1.partial_cmp(&y.1)
+        .unwrap_or(std::cmp::Ordering::Equal));
+    hits
 }
 // mesin state tarikan panah (murni, bisa dites): cancel (block/guard
 // break; dash/switch/skill/dialog/kalah membersihkan draw_t di main)
@@ -642,7 +792,7 @@ pub(crate) fn bow_speed(draw_t: f32) -> f32 {
 pub(crate) enum BowStep { Idle, Drawing(f32), Fire(f32) }
 pub(crate) fn bow_draw_step(draw_t: f32, atk_held: bool, can_draw: bool,
                             atk_buf: bool, cancel: bool, dt: f32) -> BowStep {
-    if cancel && draw_t > 0.0 { BowStep::Idle }
+    if cancel { BowStep::Idle } // cancel tidak pernah menembak, termasuk tap ter-buffer
     else if draw_t > 0.0 && atk_held {
         BowStep::Drawing((draw_t + dt).min(BOW_DRAW_FULL))
     } else if draw_t > 0.0 || (can_draw && atk_buf && !atk_held) {
@@ -786,7 +936,7 @@ pub(crate) fn contact_cue_due(state: SlimeState, dist: f32, closing: f32, invuln
 // cooldown skill senjata lain; pedang memakai SWORD_SKILL_CD
 // per skill (Tameng/Anti-Sihir), indeks 0 di sini tidak dipakai
 pub(crate) fn skill_cooldown(weapon: usize) -> f32 {
-    [SWORD_SKILL_CD, SPEAR_DASH_CD, 5.0, 8.0][weapon]
+    [SWORD_SKILL_CD, SPEAR_DASH_CD, BOW_FIRE_CD, 8.0][weapon]
 }
 // buffer input Skill (gamedev-input-systems, pola sama dengan atk_buf):
 // tekan sesaat sebelum lepas block tidak hilang -- skill menyala begitu
@@ -871,25 +1021,6 @@ pub(crate) fn segment_circle_t(from: Vec2, to: Vec2, center: Vec2,
 // harus tidak melewati dinding, kalau tidak musuh kena menembus
 // rumah. Input (indeks storage Ai, pusat) supaya pemanggil bisa
 // menyaring mayat (hp<=0 frame ini) tanpa menggeser indeks.
-pub(crate) fn proj_earliest_enemy(from: Vec2, to: Vec2,
-        centers: impl Iterator<Item = (usize, Vec2)>,
-        wall_t: Option<f32>) -> Option<(usize, f32)> {
-    let d = to - from;
-    let a = d.length_squared();
-    let mut best: Option<(usize, f32)> = None;
-    for (i, center) in centers {
-        if let Some(w) = wall_t {
-            let t_center = if a > 0.0 {
-                (center - from).dot(d) / a
-            } else { 0.0 };
-            if t_center > w { continue; } // pusat di balik dinding
-        }
-        if let Some(t) = segment_circle_t(from, to, center, PROJ_HIT_R) {
-            if best.map_or(true, |(_, bt)| t < bt) { best = Some((i, t)); }
-        }
-    }
-    best
-}
 pub(crate) fn auto_aim_direction(slimes: impl Iterator<Item = (Vec2, Vec2, f32)>,
                       from: Vec2, facing: Vec2, speed: f32,
                       range: f32, min_dot: f32) -> Vec2 {
@@ -974,4 +1105,14 @@ pub(crate) fn npc_combat_step(state: u8, timer: f32, dt: f32,
 // 26-30 m (bukan hilang mendadak saat mendekat/menjauh).
 pub(crate) fn animal_fade(dist_m: f32) -> f32 {
     ((30.0 - dist_m) / 4.0).clamp(0.0, 1.0)
+}
+
+// gerbang Rage per senjata: hanya tombak (1) dan panah (2)
+pub(crate) fn rage_weapon_ok(weapon: usize) -> bool {
+    weapon == 1 || weapon == 2
+}
+// keputusan cap anti-dobel penetrasi: indeks tulis berikut
+// atau None bila cap 32 tercapai (panah berhenti)
+pub(crate) fn pierce_cap_index(hits_done: usize) -> Option<usize> {
+    if hits_done < 32 { Some(hits_done) } else { None }
 }

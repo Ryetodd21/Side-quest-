@@ -2,7 +2,7 @@
 pub(crate) const WEAPONS: [(&str, &str); 4] = [
     ("Pedang", "combo tumbuh per 5 Lv; Tameng + Anti-Sihir"),
     ("Tombak", "combo tusuk 3-6 dmg; Terjang + Rage"),
-    ("Panah", "tahan-tarik: tap 1, penuh 2"),
+    ("Panah", "combo kipas per 5 Lv; Api + Rage"),
     ("Sihir", "orb 1 + slow, skill petir AoE"),
 ];
 // indeks state/save/input ke array tetap: clamp, jangan panic
@@ -23,7 +23,7 @@ pub(crate) fn npc_lines(npc: usize) -> &'static [&'static str] {
             "Ibu Sari: Bahan monster dimasak otomatis saat HP kurang. Jaga bekalmu."],
         _ => &["Pak Bimo: Monster ancang-ancang oranye mau menyerang. Dengarkan dentingnya, lalu Parry!",
             "Pak Bimo: Tiap biome monsternya beda: babi di jati, ular di bambu, golem di gunung.",
-            "Pak Bimo: Panah ditahan untuk menarik tali. Sihir melambatkan, skill-nya petir!"],
+            "Pak Bimo: Panah ditahan menarik tali, jeda 1 detik tiap panah. Api membakar dan menembus!"],
     }
 }
 // nama desa node PCG (minimap + fast travel); indeks node deterministik
