@@ -44,26 +44,26 @@ fn hit_stop_pulih_pakai_waktu_nyata() {
 fn fsm_monster_transisi_dan_hysteresis() {
     use SlimeState::*;
     // wander: hanya sadar di dalam radius aggro
-    assert_eq!(slime_transition(Wander, 0.0, AGGRO_R - 1.0, true, windup_time(MON_SLIME), WINDUP_R), Alert);
-    assert_eq!(slime_transition(Wander, 0.0, AGGRO_R + 1.0, true, windup_time(MON_SLIME), WINDUP_R), Wander);
+    assert_eq!(slime_transition(Wander, 0.0, AGGRO_R - 1.0, true, windup_time(MON_SLIME), WINDUP_R, 0.35), Alert);
+    assert_eq!(slime_transition(Wander, 0.0, AGGRO_R + 1.0, true, windup_time(MON_SLIME), WINDUP_R, 0.35), Wander);
     // alert: jeda reaksi dulu, baru chase; pemain kabur jauh -> wander
-    assert_eq!(slime_transition(Alert, 0.1, 300.0, true, windup_time(MON_SLIME), WINDUP_R), Alert);
-    assert_eq!(slime_transition(Alert, 0.4, 300.0, true, windup_time(MON_SLIME), WINDUP_R), Chase);
-    assert_eq!(slime_transition(Alert, 0.4, LEASH_R + 1.0, true, windup_time(MON_SLIME), WINDUP_R), Wander);
+    assert_eq!(slime_transition(Alert, 0.1, 300.0, true, windup_time(MON_SLIME), WINDUP_R, 0.35), Alert);
+    assert_eq!(slime_transition(Alert, 0.4, 300.0, true, windup_time(MON_SLIME), WINDUP_R, 0.35), Chase);
+    assert_eq!(slime_transition(Alert, 0.4, LEASH_R + 1.0, true, windup_time(MON_SLIME), WINDUP_R, 0.35), Wander);
     // hysteresis: di antara AGGRO_R dan LEASH_R chase tidak flicker
-    assert_eq!(slime_transition(Chase, 1.0, (AGGRO_R + LEASH_R) / 2.0, false, windup_time(MON_SLIME), WINDUP_R), Chase);
-    assert_eq!(slime_transition(Chase, 1.0, LEASH_R + 1.0, false, windup_time(MON_SLIME), WINDUP_R), Wander);
+    assert_eq!(slime_transition(Chase, 1.0, (AGGRO_R + LEASH_R) / 2.0, false, windup_time(MON_SLIME), WINDUP_R, 0.35), Chase);
+    assert_eq!(slime_transition(Chase, 1.0, LEASH_R + 1.0, false, windup_time(MON_SLIME), WINDUP_R, 0.35), Wander);
     // windup hanya dekat + cooldown serangan siap
-    assert_eq!(slime_transition(Chase, 1.0, WINDUP_R - 1.0, true, windup_time(MON_SLIME), WINDUP_R), Windup);
-    assert_eq!(slime_transition(Chase, 1.0, WINDUP_R - 1.0, false, windup_time(MON_SLIME), WINDUP_R), Chase);
-    assert_eq!(slime_transition(Chase, 1.0, WINDUP_R + 50.0, true, windup_time(MON_SLIME), WINDUP_R), Chase);
+    assert_eq!(slime_transition(Chase, 1.0, WINDUP_R - 1.0, true, windup_time(MON_SLIME), WINDUP_R, 0.35), Windup);
+    assert_eq!(slime_transition(Chase, 1.0, WINDUP_R - 1.0, false, windup_time(MON_SLIME), WINDUP_R, 0.35), Chase);
+    assert_eq!(slime_transition(Chase, 1.0, WINDUP_R + 50.0, true, windup_time(MON_SLIME), WINDUP_R, 0.35), Chase);
     // siklus serangan penuh
-    assert_eq!(slime_transition(Windup, 0.2, 80.0, false, windup_time(MON_SLIME), WINDUP_R), Windup);
-    assert_eq!(slime_transition(Windup, 0.4, 80.0, false, windup_time(MON_SLIME), WINDUP_R), Lunge);
-    assert_eq!(slime_transition(Lunge, 0.2, 40.0, false, windup_time(MON_SLIME), WINDUP_R), Lunge);
-    assert_eq!(slime_transition(Lunge, 0.5, 40.0, false, windup_time(MON_SLIME), WINDUP_R), Recover);
-    assert_eq!(slime_transition(Recover, 0.3, 60.0, false, windup_time(MON_SLIME), WINDUP_R), Recover);
-    assert_eq!(slime_transition(Recover, 0.6, 60.0, false, windup_time(MON_SLIME), WINDUP_R), Chase);
+    assert_eq!(slime_transition(Windup, 0.2, 80.0, false, windup_time(MON_SLIME), WINDUP_R, 0.35), Windup);
+    assert_eq!(slime_transition(Windup, 0.4, 80.0, false, windup_time(MON_SLIME), WINDUP_R, 0.35), Lunge);
+    assert_eq!(slime_transition(Lunge, 0.2, 40.0, false, windup_time(MON_SLIME), WINDUP_R, 0.35), Lunge);
+    assert_eq!(slime_transition(Lunge, 0.5, 40.0, false, windup_time(MON_SLIME), WINDUP_R, 0.35), Recover);
+    assert_eq!(slime_transition(Recover, 0.3, 60.0, false, windup_time(MON_SLIME), WINDUP_R, 0.35), Recover);
+    assert_eq!(slime_transition(Recover, 0.6, 60.0, false, windup_time(MON_SLIME), WINDUP_R, 0.35), Chase);
 }
 #[test]
 fn grinding_xp_level_dan_upgrade_senjata() {
@@ -129,9 +129,9 @@ fn brute_windup_lebih_lama_dan_wav_valid() {
     use SlimeState::*;
     assert!(windup_time(MON_BRUTE) > windup_time(MON_SLIME));
     // di 0,45 dtk slime biasa sudah menerjang, brute masih ancang-ancang
-    assert_eq!(slime_transition(Windup, 0.45, 80.0, false, windup_time(MON_SLIME), WINDUP_R), Lunge);
-    assert_eq!(slime_transition(Windup, 0.45, 80.0, false, windup_time(MON_BRUTE), WINDUP_R), Windup);
-    assert_eq!(slime_transition(Windup, 0.6, 80.0, false, windup_time(MON_BRUTE), WINDUP_R), Lunge);
+    assert_eq!(slime_transition(Windup, 0.45, 80.0, false, windup_time(MON_SLIME), WINDUP_R, 0.35), Lunge);
+    assert_eq!(slime_transition(Windup, 0.45, 80.0, false, windup_time(MON_BRUTE), WINDUP_R, 0.35), Windup);
+    assert_eq!(slime_transition(Windup, 0.6, 80.0, false, windup_time(MON_BRUTE), WINDUP_R, 0.35), Lunge);
     // SEMUA indeks suara (termasuk varian cue + ambient + thunder):
     // header WAV benar, data utuh, puncak tidak clipping dan tidak
     // senyap total -- separuh tabel dulu tidak pernah dites
@@ -4273,7 +4273,7 @@ fn biome_world_titik_minal() {
     // titik minat bisa dicapai jalan kaki (jalur setapak) dan
     // tidak menimpa bangunan/air laut
     for &(ix, iy, kind) in &w.interest {
-        assert!(kind <= IP_KOLAM);
+        assert!(kind <= IP_PONGGO);
         assert!(!matches!(w.tile(ix, iy),
             TK_HOUSE | TK_LANDMARK | TK_CAMPUS));
         let near = (-4..=4).any(|dy| (-4..=4).any(|dx| {
@@ -7893,7 +7893,7 @@ fn review_ai_mundur_dinding_overlay_berteduh() {
     assert!(!main_src.contains(
         "a.last_known = self.player.hero_pos["));
     assert!(main_src.contains(
-        "a.search_t = 2.6;\n                    a.last_known ="));
+        "a.search_t = brain.search;\n                    a.last_known ="));
     assert!(main_src.contains("dist < 1600.0 && fr.dt > 0.0"));
     assert!(main_src.contains("|| dist >= 1600.0 {"));
     assert!(main_src.contains("npc_restore_schedule(v, &pois)"));
@@ -9854,4 +9854,97 @@ fn kamera_orbit_review_r10_lemari_lift_panel_hp_488() {
             && zone_src.contains("p.x < 488.0 * s")
             && !zone_src.contains("342.0"),
         "orbit_zone ambang panel HP 488 kedua cermin");
+}
+
+#[test]
+fn ai_monster_karakter_level_dan_ponggo_dua_desa() {
+    // karakter per spesies terbaca beda
+    let slime = monster_brain(MON_SLIME, 15, false);
+    let wolf = monster_brain(MON_WOLF, 15, false);
+    let snake = monster_brain(MON_SNAKE, 15, false);
+    let crab = monster_brain(MON_CRAB, 15, false);
+    assert_eq!(slime.predict, 0.0, "slime polos tanpa prediksi");
+    assert!(wolf.predict > 0.4 && wolf.pack, "serigala memimpin + kawanan");
+    assert!(snake.kite > 200.0, "ular menjaga jarak ludah");
+    assert!(crab.strafe >= 1.0, "kepiting paling menyamping");
+    // level menaikkan kecerdasan, windup tetap (telegraph adil)
+    for kind in 0..MONSTER_COUNT as u8 {
+        let lo = monster_brain(kind, 1, false);
+        let hi = monster_brain(kind, 15, false);
+        assert!(hi.predict >= lo.predict && hi.search > lo.search
+            && hi.react < lo.react && hi.recover < lo.recover,
+            "otak {kind} naik per level");
+        assert_eq!(lo.retreat_hp, 0.0, "zona awal tanpa hit-and-run");
+        assert!(hi.react >= 0.20, "reaksi tidak instan");
+    }
+    assert!(monster_brain(MON_HYENA, 10, true).predict
+        > monster_brain(MON_HYENA, 10, false).predict,
+        "elite lebih cerdas");
+    // arah kejar: kite menjauh, HP rendah licik mundur,
+    // HP penuh mendekat; batas tepat di ambang retreat
+    let pos = vec2(0.0, 0.0);
+    let tgt = vec2(100.0, 0.0);
+    assert!(monster_chase_dir(snake, pos, tgt, 100.0, 1.0, 0, 0.0, true).0.x < 0.0,
+        "ular kite menjauh di bawah jarak jaga");
+    let hyena = monster_brain(MON_HYENA, 15, false);
+    assert!(monster_chase_dir(hyena, pos, tgt, 150.0,
+        hyena.retreat_hp, 0, 0.0, false).0.x < 0.0,
+        "tepat ambang + atk_cd jalan = mundur");
+    assert!(monster_chase_dir(hyena, pos, tgt, 150.0,
+        hyena.retreat_hp, 0, 0.0, true).0.x > 0.0,
+        "atk siap = kembali menyerang, tidak osilasi batas");
+    assert!(monster_chase_dir(hyena, pos, tgt, 150.0,
+        hyena.retreat_hp + 0.01, 0, 0.0, false).0.x > 0.0,
+        "di atas ambang = tetap menyerang");
+    assert!(monster_chase_dir(hyena, pos, tgt, 400.0, 0.1, 0, 0.0, false).0.x > 0.0,
+        "sudah jauh = kembali menyerang (hit-and-run)");
+    // batas tier: Lv5 tier0, Lv6 tier1 (retreat terbuka),
+    // Lv15 tier2, Lv16 tier3; elite Lv5 = tier1
+    assert_eq!(monster_brain(MON_HYENA, 5, false).retreat_hp, 0.0);
+    assert!(monster_brain(MON_HYENA, 6, false).retreat_hp > 0.0);
+    assert!(monster_brain(MON_HYENA, 5, true).retreat_hp > 0.0);
+    assert!(monster_brain(MON_WOLF, 16, false).react
+        < monster_brain(MON_WOLF, 15, false).react);
+    // reaksi FSM aktual mengikuti otak, bukan lantai 0,35
+    let fast = monster_brain(MON_WOLF, 15, false);
+    assert_eq!(slime_transition(SlimeState::Alert, fast.react,
+        300.0, true, windup_time(MON_WOLF), WINDUP_R, fast.react),
+        SlimeState::Chase);
+    assert_eq!(slime_transition(SlimeState::Alert,
+        fast.react - 0.01, 300.0, true, windup_time(MON_WOLF),
+        WINDUP_R, fast.react), SlimeState::Alert);
+    // Ponggo hanya dua desa: tepat 2, beda, jauh hub, peti
+    // hadiahnya ada di interest kedua desa itu
+    for seed in [1u64, 7, 42, 20261213, 999999, 87122, 467234] {
+        let w = generate(seed);
+        let vs = ponggo_villages(&w);
+        assert_ne!(vs[0], vs[1], "seed {seed} dua desa beda");
+        for v in vs {
+            let (nx, ny, _) = w.nodes[v];
+            assert!((nx - SPAWN_TILE.0).pow(2)
+                + (ny - SPAWN_TILE.1).pow(2) > 175 * 175,
+                "seed {seed} desa Ponggo jauh hub");
+            let t = arrival_tile(&w, v + 1);
+            let chest = w.interest.iter().copied()
+                .find(|&(ix, iy, k)| k == IP_PONGGO
+                    && (ix - t.0).abs() <= 12
+                    && (iy - t.1).abs() <= 12)
+                .expect("peti hadiah dekat alun-alun desa Ponggo");
+            assert_ne!(w.tile(chest.0 + 2, chest.1 + 1), TK_WATER,
+                "seed {seed} tile peti tidak tenggelam");
+            assert!(w.is_reachable(chest.0 + 2, chest.1 + 1),
+                "seed {seed} tile peti terhubung jalan kaki");
+        }
+        assert_eq!(w.interest.iter()
+            .filter(|&&(_, _, k)| k == IP_PONGGO).count(), 2,
+            "seed {seed} tepat dua peti Ponggo");
+    }
+    // reward bagus tapi tertutup: 60 koin + 5 bahan (+2 inti
+    // di main), sekali per desa; klaim cap koin tidak konsumsi
+    assert_eq!(poi_loot(1, 0, 0, IP_PONGGO), Some((60, 5)));
+    assert!(poi_has_loot(IP_PONGGO));
+    assert_eq!(poi_claim(KOIN_MAKS - 59, false,
+        poi_loot(1, 0, 0, IP_PONGGO)), None);
+    assert_eq!(poi_claim(KOIN_MAKS - 60, false,
+        poi_loot(1, 0, 0, IP_PONGGO)), Some((60, 5)));
 }

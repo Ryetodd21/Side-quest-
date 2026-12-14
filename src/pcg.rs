@@ -81,6 +81,7 @@ pub(crate) const IP_KUIL: u8 = 2;   // batu kuil/ruin + lentera
 pub(crate) const IP_KEMAH: u8 = 3;  // kemah api unggun
 pub(crate) const IP_RUMPUN: u8 = 4; // rumpun pohon landmark
 pub(crate) const IP_KOLAM: u8 = 5;  // kolam kecil pancing
+pub(crate) const IP_PONGGO: u8 = 6; // peti hadiah desa Ponggo
 
 // Elevasi nyata (revisi besar 2026-12-12): heightfield per tile
 // terkuantisasi 0,45 m/level (teras voxel Codixel terbaca, bukan
@@ -1436,6 +1437,34 @@ pub(crate) fn generate(seed: u64) -> PcgWorld {
         }
     }
 
+
+    // peti hadiah dua desa Ponggo di alun-alunnya (sekali ambil,
+    // terkunci sampai Ponggo tumbang: main.rs/grind.rs)
+    for v in ponggo_villages(&w) {
+        // tile dasar dicari supaya tile peti (offset 2,4/1,4
+        // -> +2,+1) walkable+terhubung, bukan tenggelam di
+        // sungai/kolam tepi alun-alun
+        let a = arrival_tile(&w, v + 1);
+        let mut t = a;
+        'cari: for r in 0..30i32 {
+            for dy in -r..=r {
+                for dx in -r..=r {
+                    if dx.abs().max(dy.abs()) != r { continue; }
+                    let c = (a.0 + dx, a.1 + dy);
+                    if walkable(&w, c.0, c.1)
+                        && walkable(&w, c.0 + 2, c.1 + 1)
+                        && w.is_reachable(c.0 + 2, c.1 + 1) {
+                        t = c;
+                        break 'cari;
+                    }
+                }
+            }
+        }
+        if !w.interest.iter().any(|&(ix, iy, k)|
+            k == IP_PONGGO && (ix, iy) == t) {
+            w.interest.push((t.0, t.1, IP_PONGGO));
+        }
+    }
 
     // ---- finalisasi biome mengikuti geografi akhir: laut/
     // pesisir/mangrove dari jarak pantai, tepi sungai/danau dari
@@ -3363,6 +3392,35 @@ pub(crate) fn node_at(w: &PcgWorld, tx: i32, ty: i32)
         .min_by_key(|&(_, &(nx, ny, _))|
             (tx - nx).pow(2) + (ty - ny).pow(2))
         .map(|(i, _)| i)
+}
+// Dua desa Ponggo (level-design: boss punya rumah tetap yang
+// terbaca di peta, bukan muncul acak di mana-mana): desa
+// terjauh dari hub di sisi barat dan timur peta, deterministik
+// dari node seed ini. Desa dekat hub (<175 m, identitas kampus)
+// tidak pernah dipilih selama ada pilihan lain.
+pub(crate) fn ponggo_villages(w: &PcgWorld) -> [usize; 2] {
+    let far = |west: bool, skip: Option<usize>| -> Option<usize> {
+        w.nodes.iter().enumerate()
+            .filter(|&(i, &(nx, ny, _))| Some(i) != skip
+                && (nx < crate::SPAWN_TILE.0) == west
+                && (nx - crate::SPAWN_TILE.0).pow(2)
+                    + (ny - crate::SPAWN_TILE.1).pow(2) > 175 * 175)
+            .max_by_key(|&(_, &(nx, ny, _))|
+                (nx - crate::SPAWN_TILE.0).pow(2)
+                    + (ny - crate::SPAWN_TILE.1).pow(2))
+            .map(|(i, _)| i)
+    };
+    let any = |skip: Option<usize>| -> usize {
+        w.nodes.iter().enumerate()
+            .filter(|&(i, _)| Some(i) != skip)
+            .max_by_key(|&(_, &(nx, ny, _))|
+                (nx - crate::SPAWN_TILE.0).pow(2)
+                    + (ny - crate::SPAWN_TILE.1).pow(2))
+            .map_or(0, |(i, _)| i)
+    };
+    let a = far(true, None).unwrap_or_else(|| any(None));
+    let b = far(false, Some(a)).unwrap_or_else(|| any(Some(a)));
+    [a, b]
 }
 pub(crate) fn pois(w: &PcgWorld, shops: &[Building]) -> Vec<Poi> {
     let mut out = vec![

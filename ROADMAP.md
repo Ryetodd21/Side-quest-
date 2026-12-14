@@ -1,5 +1,21 @@
 # Muse N One — Roadmap
 
+## AI monster + Ponggo 2 desa (2026-12-14, belum cek HP)
+- **Otak per karakter** (`monster_brain` combat.rs): slime polos
+  tanpa prediksi, serigala/hyena kawanan memimpin arah lari +
+  flank, ular/ubur kite jaga jarak, kepiting/kelelawar strafe,
+  hyena/serigala/ular HP rendah hit-and-run, golem penjaga
+  wilayah, Ponggo pemburu prediksi. Level zona (tier per 5
+  level, elite +1) menaikkan prediksi/ingatan/reaksi/recovery;
+  windup tidak dipendekkan (telegraph + parry tetap adil).
+- **Ponggo hanya 2 desa**: desa terjauh barat + timur dari hub
+  (`ponggo_villages`), ditandai ungu PONGGO di peta, banner
+  discovery memperingatkan. Muncul hanya malam di radius desa
+  itu. Peti hadiah di alun-alun tiap desa: 60 koin + 5 bahan
+  + 2 inti, sekali per desa, terkunci sampai Ponggo tumbang
+  (total 4 inti, ekonomi upgrade tetap tertutup). Preview:
+  art-preview/ai-monster-ponggo.png.
+
 Game pixel 2D RPG (JRPG) berbahasa Rust + macroquad, untuk Android (landscape).
 Tema: grinding monster pixel open-world. Judul: **Muse N One** (Muse, bukan Miss).
 

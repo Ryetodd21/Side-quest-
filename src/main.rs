@@ -1358,6 +1358,13 @@ impl Game {
     fn enter_building(&mut self, b: Building) {
         let interior = with_world(|w| make_interior(self.world.seed, b, w));
         let mat = interior.mat_tile();
+        // duck ke rumah bukan reset boss diam-diam: Ponggo
+        // hidup yang terhapus interior memberi jeda respawn
+        if self.entities.world.monster.iter()
+            .any(|(_, m)| m.kind == MON_PONGGO) {
+            self.progress.ponggo_cd =
+                self.progress.ponggo_cd.max(30.0);
+        }
         self.entities.world.clear_slimes();
         self.entities.world.clear_projs();
         self.entities.world.clear_fx(); // FX luar tidak masuk ruangan
@@ -1571,6 +1578,18 @@ impl Game {
     // teleport bersama fast travel node + titik bebas: pendamping
     // ikut, proyektil/volley dibersihkan, i-frame singkat tiba
     fn teleport_to(&mut self, tile: (i32, i32), banner: String) {
+        // fast travel bukan reset boss diam-diam / Ponggo
+        // tertinggal di desa asal memblokir desa tujuan
+        if self.entities.world.monster.iter()
+            .any(|(_, m)| m.kind == MON_PONGGO) {
+            self.progress.ponggo_cd =
+                self.progress.ponggo_cd.max(30.0);
+            let ponggos: Vec<Entity> = self.entities.world
+                .monster.iter()
+                .filter(|(_, m)| m.kind == MON_PONGGO)
+                .map(|(e, _)| e).collect();
+            for e in ponggos { self.entities.world.despawn(e); }
+        }
         self.combat.slash = 0.0; self.guard.skill_t = 0.0; self.guard.counter_swing = false;
         self.guard.dash_t = 0.0; self.guard.dash_buf = 0.0;
         self.clear_spear_dash();
@@ -1763,6 +1782,7 @@ impl Game {
         draw_text("Kampus", hub.x + 11.0 * fr.s, hub.y + 5.0 * fr.s, 17.0 * fr.s,
             Color::new(1.0, 0.95, 0.75, 1.0));
         let nodes = with_world(|w| w.nodes.clone());
+        let ponggo_vs = with_world(|w| ponggo_villages(w));
         for (i, &(nx, ny, _)) in nodes.iter().enumerate() {
             let p = to_map(nx as f32, ny as f32);
             let seen = self.world.visited & (1u32 << (i + 1)) != 0;
@@ -1774,6 +1794,16 @@ impl Game {
             } else {
                 draw_circle(p.x, p.y, 6.0 * fr.s, Color::new(0.55, 0.58, 0.65, 0.9));
                 draw_text("?", p.x - 4.0 * fr.s, p.y + 5.0 * fr.s, 16.0 * fr.s, WHITE);
+            }
+            // dua desa Ponggo selalu ditandai ungu (tujuan
+            // boss + reward terbaca; nama desa tetap rahasia
+            // sampai ditemukan)
+            if ponggo_vs.contains(&i) {
+                draw_circle_lines(p.x, p.y, 12.0 * fr.s,
+                    3.0 * fr.s, Color::new(0.72, 0.35, 0.95, 1.0));
+                draw_text("PONGGO", p.x + 14.0 * fr.s,
+                    p.y + 18.0 * fr.s, 14.0 * fr.s,
+                    Color::new(0.85, 0.60, 1.0, 1.0));
             }
         }
         // warung desa terunjungi: kotak emas + label Toko (landmark
@@ -3739,7 +3769,12 @@ impl Game {
         else if near_npc.is_some() { labels[1] = "Bicara"; }
         else if near_villager.is_some() { labels[1] = "Sapa"; }
         else if near_door.is_some() { labels[1] = "Masuk"; }
-        else if near_loot.is_some() { labels[1] = "Buka Peti"; }
+        else if let Some((_, _, kind)) = near_loot {
+            labels[1] = if kind == IP_PONGGO
+                && self.progress.ponggo_kills == 0 {
+                "Peti Terkunci"
+            } else { "Buka Peti" };
+        }
         else if near_water { labels[1] = "Pancing"; }
         else if dig_visible(self.progress.tool_equipped) {
             labels[1] = "Gali";
@@ -4643,7 +4678,13 @@ impl Game {
                     visited_mark(self.world.visited, &w.nodes, lt));
                 if let Some(i) = found {
                     self.world.visited = visited;
-                    self.show_banner(format!( "Desa {} ditemukan! Buka Peta untuk perjalanan cepat.", village_name(i)), 2.8, BANNER_NORMAL);
+                    let is_ponggo = with_world(|w|
+                        ponggo_villages(w).contains(&i));
+                    self.show_banner(if is_ponggo {
+                        format!("Desa {} ditemukan! Ini desa PONGGO: malam berbahaya, peti hadiahnya bagus.", village_name(i))
+                    } else {
+                        format!("Desa {} ditemukan! Buka Peta untuk perjalanan cepat.", village_name(i))
+                    }, 3.2, BANNER_NORMAL);
                     self.play_sfx(SND_BLIP, 0.9);
                 }
             }
@@ -7765,7 +7806,7 @@ impl Game {
                         self.progress.ponggo_cd = 600.0; // respawn 10 mnt
                         self.progress.ponggo_kills += 1;
                         self.progress.fear_t = 0.0;
-                        self.show_banner( "PONGGO TUMBANG! Inti +5, malam kembali tenang.".into(), 3.6, BANNER_IMPORTANT);
+                        self.show_banner( "PONGGO TUMBANG! Inti +5. Peti hadiah kedua desa Ponggo kini terbuka!".into(), 3.6, BANNER_IMPORTANT);
                         self.play_sfx(SND_JINGLE_WIN, 1.0);
                     }
                     if mon.kind == MON_BOSS {
@@ -7855,25 +7896,44 @@ impl Game {
                     }
                 }
             }
-            // boss PONGGO (kuyang Gorontalo): hanya malam, di
-            // mangrove/hutan jati/bambu atau dekat masjid desa.
-            // Respawn 10 menit sesudah tumbang (tersimpan di save).
+            // boss PONGGO (kuyang Gorontalo): hanya malam dan
+            // hanya di dua desa Ponggo (ponggo_villages, ditandai
+            // ungu di peta; peti hadiahnya terkunci sampai ia
+            // tumbang). Respawn 10 menit (tersimpan di save).
             if self.world.interior.is_none() && !aboard
                 && self.progress.ponggo_cd <= 0.0
                 && phase_of(self.world.clock) == Phase::Night
                 && !self.entities.world.monster.iter()
                     .any(|(_, m)| m.kind == MON_PONGGO) {
                 let leader = self.player.hero_pos[self.player.leader];
-                let bi = biome((leader.x / T) as i32,
-                               (leader.y / T) as i32);
-                let near_mosque = self.world.pois.iter().any(|q|
-                    q.kind == POI_MOSQUE
-                    && (vec2(q.tile.0 as f32 * T, q.tile.1 as f32 * T)
-                        - leader).length() < 22.0 * T);
-                if matches!(bi, 1 | 5 | 13) || near_mosque {
-                    let ang = rand::gen_range(0.0, std::f32::consts::TAU);
-                    let bp = leader + vec2(ang.cos(), ang.sin())
-                        * 14.0 * T;
+                let village = with_world(|w| {
+                    ponggo_villages(w).into_iter().find(|&v| {
+                        let (nx, ny, r) = w.nodes[v];
+                        (vec2(nx as f32 * T, ny as f32 * T) - leader)
+                            .length() < (r + 18) as f32 * T
+                    }).map(|v| (v, w.nodes[v]))
+                });
+                if let Some((v, (nx, ny, _))) = village {
+                    let center = vec2(nx as f32 * T, ny as f32 * T);
+                    let away = (leader - center).normalize_or_zero();
+                    let away = if away == Vec2::ZERO {
+                        vec2(1.0, 0.0) } else { away };
+                    // lahir 11 m ke arah pusat desa: terlihat
+                    // (< AGGRO_R 440) dan arena menjangkau desa;
+                    // kandidat diputar bila titiknya di dalam
+                    // rumah/air (terbang, tapi tidak menembus atap)
+                    let base_ang = (-away).y.atan2((-away).x);
+                    // semua kandidat terhalang: tunda spawn
+                    // frame ini (cd utuh, coba lagi pemain
+                    // bergerak selangkah), bukan lahir di rumah
+                    let bp_opt = [0.0f32, 0.7, -0.7, 1.4, -1.4,
+                        2.2, -2.2].iter().map(|da| {
+                            let a = base_ang + da;
+                            leader + vec2(a.cos(), a.sin()) * 11.0 * T
+                        }).find(|&c| !blocked(c));
+                    if let Some(bp) = bp_opt {
+                    let bi = biome((leader.x / T) as i32,
+                                   (leader.y / T) as i32);
                     let lvl = (zone_level(leader.length() / T, bi,
                         ground_y(leader)) + 4).min(18);
                     let e = self.entities.world.spawn_monster(bp,
@@ -7883,11 +7943,14 @@ impl Game {
                         a.state = SlimeState::Alert;
                         a.home = bp; // arena: titik bangkit
                     });
-                    self.show_banner( "PONGGO muncul! Kuyang Gorontalo mengincarmu malam ini!".into(), 3.6, BANNER_IMPORTANT);
+                    self.show_banner(format!(
+                        "PONGGO muncul di Desa {}! Ia menghilang saat fajar!",
+                        village_name(v)), 3.6, BANNER_IMPORTANT);
                     self.companion.callout =
                         "Itu Ponggo! Jaga jarak, dash saat ia menukik!".into();
                     self.companion.callout_t = 2.4;
                     self.play_sfx(SND_THUNDER, 0.7);
+                    }
                 }
             }
             // spawn monster zona: jenis dari biome tile spawn,
@@ -8029,6 +8092,7 @@ impl Game {
                 let brute = w.brute.get_or_default(e).0;
                 let mon = w.monster.get_or_default(e);
                 let spec = monster_spec(mon.kind);
+                let brain = monster_brain(mon.kind, mon.lvl, mon.elite);
                 let mut fb = w.feedback.get_or_default(e);
                 fb.flash = (fb.flash - fr.dt).max(0.0);
                 fb.slow = slow_tick(fb.slow, fr.dt);
@@ -8064,7 +8128,7 @@ impl Game {
                             || a.state == SlimeState::Alert {
                             a.state = SlimeState::Chase;
                             a.state_t = 0.0;
-                            a.search_t = 2.6;
+                            a.search_t = brain.search;
                             // last_known persis HANYA bila
                             // terlihat (blok seen di bawah
                             // me-refresh); burn di balik
@@ -8108,9 +8172,9 @@ impl Game {
                         leader_pos - vec2(0.0, 10.0)));
                 if seen {
                     a.last_known = leader_pos;
-                    a.search_t = 2.6;
+                    a.search_t = brain.search;
                 }
-                let mut next = slime_transition(a.state, a.state_t, dist, a.atk_cd <= 0.0, windup_time(mon.kind), windup_range(mon.kind));
+                let mut next = slime_transition(a.state, a.state_t, dist, a.atk_cd <= 0.0, windup_time(mon.kind), windup_range(mon.kind), brain.react);
                 match (a.state, next) {
                     (SlimeState::Wander, SlimeState::Alert)
                         if !seen => next = SlimeState::Wander,
@@ -8127,7 +8191,10 @@ impl Game {
                             // kawanan habis: tetap mengelilingi
                             // slot flank, coba lagi bergilir
                             next = SlimeState::Chase;
-                            if seen {
+                            // spesies retreat tidak diisi atk_cd
+                            // oleh penolakan token: cd itu gerbang
+                            // hit-and-run "baru menyerang"
+                            if seen && brain.retreat_hp == 0.0 {
                                 a.atk_cd = a.atk_cd.max(
                                     0.18 + idx as f32 * 0.07);
                             }
@@ -8178,7 +8245,12 @@ impl Game {
                             }
                         }
                         SlimeState::Windup => {
-                            a.lunge_target = self.player.hero_pos[self.player.leader];
+                            // prediksi gerak per karakter/level:
+                            // slime ke posisi sekarang, serigala/
+                            // Ponggo memimpin arah lari pemain
+                            a.lunge_target = self.player
+                                .hero_pos[self.player.leader]
+                                + self.player.vel * brain.predict;
                             fb.cue_done = false; // serangan baru, penanda baru
                             windup_count += 1;
                         }
@@ -8197,13 +8269,13 @@ impl Game {
                                     true, 1.3, false, 3);
                                 self.play_sfx(SND_ORB, 0.55);
                                 vel = vec2(0.0, 0.0);
-                                a.atk_cd = 1.9;
+                                a.atk_cd = 1.9 * brain.recover;
                             } else {
                                 let d = (a.lunge_target - pos)
                                     .normalize_or_zero();
                                 vel = d * monster_lunge_speed(
                                     mon.kind, mon.lvl);
-                                a.atk_cd = 1.4;
+                                a.atk_cd = 1.4 * brain.recover;
                             }
                         }
                         SlimeState::Wander => a.home = pos,
@@ -8256,7 +8328,7 @@ impl Game {
                                     .filter(|(_, m)| m.kind == MON_BAT)
                                     .count();
                                 if bats < 2 {
-                                    for k in 0..2 {
+                                    for k in 0..(2 - bats) {
                                         let bp = pos + vec2(
                                             (k as f32 - 0.5) * 90.0,
                                             -40.0);
@@ -8331,11 +8403,34 @@ impl Game {
                                     dir += away / d * (62.0 - d) / 62.0 * 0.8;
                                 }
                             }
-                            // kepiting mendekat menyamping
-                            if mon.kind == MON_CRAB {
-                                let side = if a.flank >= 0.0 { 1.0 } else { -1.0 };
-                                dir = (dir + vec2(-dir.y, dir.x)
-                                    * 0.75 * side).normalize_or_zero();
+                            // otak per karakter: kite jarak
+                            // (ular/ubur), strafe menyamping
+                            // (kepiting/kelelawar/kawanan),
+                            // hit-and-run HP rendah (hyena dll).
+                            // Tidak terlihat: tetap ke titik
+                            // terakhir, tanpa kite/mundur palsu.
+                            if seen {
+                                let hp_frac = health.hp as f32
+                                    / health.max_hp.max(1) as f32;
+                                let (d2, evading) =
+                                    monster_chase_dir(brain, pos,
+                                        leader_pos, dist, hp_frac,
+                                        idx, a.state_t * 2.2,
+                                        a.atk_cd <= 0.0);
+                                // separation tetap ikut arah otak
+                                let sep = dir - (flank_pt - pos)
+                                    .normalize_or_zero();
+                                let sep = if sep.length() > 0.6 {
+                                    sep.normalize_or_zero() * 0.6
+                                } else { sep };
+                                dir = (d2 + sep).normalize_or_zero();
+                                // flank kawanan tetap menyebar,
+                                // kecuali saat mundur/kite
+                                if brain.pack && !evading {
+                                    dir = (dir + (flank_pt - pos)
+                                        .normalize_or_zero() * 0.7)
+                                        .normalize_or_zero();
+                                }
                             }
                             vel = steer_avoid(pos, dir.normalize_or_zero())
                                 * monster_chase_speed(mon.kind, mon.lvl);
@@ -8435,7 +8530,7 @@ impl Game {
                     // kontak = tahu persis: ingatan pencarian
                     // diisi, tidak langsung lupa bila pemain
                     // lalu hilang dari pandangan
-                    a.search_t = 2.6;
+                    a.search_t = brain.search;
                     a.last_known =
                         self.player.hero_pos[self.player.leader];
                     let raw = monster_dmg(mon.kind, mon.lvl, mon.elite);
@@ -8551,11 +8646,38 @@ impl Game {
                     }
                 }
             }
-            // cull monster yang tertinggal jauh: despawn semua komponennya
+            // cull monster tertinggal jauh; Ponggo juga pulang
+            // saat fajar/ditinggal jauh (tanpa cooldown) supaya
+            // malam berikutnya bisa muncul di desa satunya
+            let ponggo_gone = phase_of(self.world.clock)
+                != Phase::Night
+                && self.entities.world.monster.iter()
+                    .any(|(_, m)| m.kind == MON_PONGGO);
+            if ponggo_gone {
+                self.show_banner(
+                    "Fajar tiba, Ponggo menghilang. Ia kembali malam nanti di desa bertanda ungu.".into(),
+                    2.6, BANNER_NORMAL);
+            }
+            let leader_now = self.player.hero_pos[self.player.leader];
+            let in_ponggo_village = with_world(|w|
+                ponggo_villages(w).into_iter().any(|v| {
+                    let (nx, ny, r) = w.nodes[v];
+                    (vec2(nx as f32 * T, ny as f32 * T) - leader_now)
+                        .length() < (r + 18) as f32 * T
+                }));
             let far_slimes: Vec<Entity> = join2(&self.entities.world.ai, &self.entities.world.pos)
-                .filter(|(e, _, p)| (p.0 - self.player.hero_pos[self.player.leader]).length() >= ring + 420.0
-                    && !matches!(self.entities.world.monster
-                        .get_or_default(*e).kind, MON_BOSS | MON_PONGGO))
+                .filter(|(e, _, p)| {
+                    let kind = self.entities.world.monster
+                        .get_or_default(*e).kind;
+                    let far = (p.0 - leader_now).length()
+                        >= ring + 420.0;
+                    // Ponggo tidak di-cull jauh selama pemain
+                    // masih di desa pemicunya (kite jaga jarak
+                    // bukan reset boss); pergi dari desa = pulang
+                    (far && kind != MON_BOSS
+                        && !(kind == MON_PONGGO && in_ponggo_village))
+                        || (kind == MON_PONGGO && ponggo_gone)
+                })
                 .map(|(e, _, _)| e).collect();
             for e in far_slimes { self.entities.world.despawn(e); }
             // tombol konteks: Bicara/Pancing-Tarik/Masuk/Sapa;
@@ -8857,7 +8979,9 @@ impl Game {
                         self.progress.state = State::Talk;
                     self.player.vel = vec2(0.0, 0.0);
                     self.play_sfx(SND_BLIP, 0.8);
-                } else if let Some((ix, iy, kind)) = fr.near_loot {
+                } else if let Some((ix, iy, kind)) = fr.near_loot
+                    .filter(|&(_, _, k)| k != IP_PONGGO
+                        || self.progress.ponggo_kills > 0) {
                     // buka cache POI sekali ambil: tandai dulu,
                     // beri isi deterministik (cap ekonomi di
                     // poi_loot), autosave langsung supaya relog/
@@ -8876,10 +9000,16 @@ impl Game {
                             self.progress.loot_claimed.push((ix, iy));
                             self.progress.koin += koin;
                             self.progress.bahan += bahan;
+                            if kind == IP_PONGGO {
+                                self.progress.inti += 2;
+                            }
                             self.play_sfx(SND_CATCH, 0.9);
-                            self.popup(format!(
-                                "Peti: +{koin} koin +{bahan} bahan"));
-                            self.show_banner(format!( "Cache {} dibuka: +{koin} koin, +{bahan} bahan. Sekali ambil.", match kind { IP_KUIL => "kuil", IP_KEMAH => "kemah", _ => "clearing", }), 2.6, BANNER_NORMAL);
+                            self.popup(if kind == IP_PONGGO {
+                                format!("Peti Ponggo: +{koin} koin +{bahan} bahan +2 INTI")
+                            } else {
+                                format!("Peti: +{koin} koin +{bahan} bahan")
+                            });
+                            self.show_banner(format!( "Cache {} dibuka: +{koin} koin, +{bahan} bahan. Sekali ambil.", match kind { IP_KUIL => "kuil", IP_KEMAH => "kemah", IP_PONGGO => "hadiah desa Ponggo", _ => "clearing", }), 2.6, BANNER_NORMAL);
                             let (ox, oz) = poi_chest_offset(kind);
                             let c = vec2((ix as f32 + 0.5 + ox) * T,
                                          (iy as f32 + 0.5 + oz) * T);
@@ -8893,6 +9023,12 @@ impl Game {
                             self.autosave();
                         }
                     }
+                } else if fr.near_loot.map_or(false, |(_, _, k)|
+                    k == IP_PONGGO) {
+                    self.show_banner(
+                        "Peti hadiah desa Ponggo terkunci. Kalahkan Ponggo di desa bertanda ungu malam hari dulu!".into(),
+                        2.6, BANNER_NORMAL);
+                    self.play_sfx(SND_BLIP, 0.7);
                 } else if fr.near_water {
                     // lempar kail ke tile air terdekat
                     let (cx, cy) = ((self.player.hero_pos[self.player.leader].x / T).floor() as i32,
@@ -10130,7 +10266,7 @@ fn window_conf() -> macroquad::conf::Conf {
                 println!("Muse N One {} - JRPG pixel grinding monster", env!("CARGO_PKG_VERSION"));
                 println!("Jalankan tanpa argumen untuk bermain (keyboard: F1 di dalam game).");
                 println!("Save progres grinding: autosave 15 dtk, Lanjut di layar judul.");
-                println!("Boss malam Ponggo (kuyang Gorontalo): mangrove/jati/bambu/masjid.");
+                println!("Boss malam Ponggo (kuyang Gorontalo): hanya 2 desa bertanda ungu di peta, peti hadiahnya bagus.");
                 std::process::exit(0);
             }
             "--version" | "-V" => {
