@@ -10,6 +10,83 @@ pub(crate) const AGGRO_R: f32 = 440.0; // radius slime menyadari pemain
 pub(crate) const LEASH_R: f32 = 760.0; // lepas aggro (hysteresis, jauh di atas AGGRO_R)
 pub(crate) const WINDUP_R: f32 = 96.0; // 3 m: mulai ancang-ancang menerjang
 pub(crate) fn windup_time(kind: u8) -> f32 { monster_spec(kind).windup }
+// Otak per karakter monster (game-ai: perceive->decide->steer;
+// rpg: level zona menaikkan kecerdasan, bukan cuma HP/damage).
+// tier 0..3 dari level zona (elite +1): prediksi gerak pemain,
+// strafe/kite, mundur saat HP rendah, ingatan pencarian, dan
+// jeda reaksi membaik per tier; windup TIDAK dipendekkan supaya
+// telegraph + denting parry tetap adil di semua level.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct MonsterBrain {
+    pub(crate) predict: f32, // detik lead target terjangan
+    pub(crate) strafe: f32,  // kekuatan gerak menyamping saat kejar
+    pub(crate) kite: f32,    // jarak jaga (0 = melee nempel)
+    pub(crate) retreat_hp: f32, // fraksi HP mulai hit-and-run (0 = tidak)
+    pub(crate) search: f32,  // ingatan posisi terakhir terlihat
+    pub(crate) react: f32,   // jeda Alert->Chase
+    pub(crate) recover: f32, // pengali atk_cd sesudah serangan
+    pub(crate) pack: bool,   // koordinasi kawanan (flank lebar)
+}
+pub(crate) fn monster_brain(kind: u8, lvl: i32, elite: bool)
+    -> MonsterBrain {
+    let tier = (((lvl.max(1) - 1) / 5) + elite as i32).clamp(0, 3);
+    let (predict, strafe, kite, retreat_hp, pack) = match kind {
+        MON_BRUTE => (0.05, 0.05, 0.0, 0.0, false),
+        MON_BOAR => (0.30, 0.0, 0.0, 0.0, false),
+        MON_SNAKE => (0.35, 0.55, 215.0, 0.30, false),
+        MON_GOLEM => (0.0, 0.0, 0.0, 0.0, false),
+        MON_CRAB => (0.15, 1.0, 0.0, 0.20, false),
+        MON_LEECH => (0.10, 0.15, 0.0, 0.0, false),
+        MON_HYENA => (0.30, 0.70, 0.0, 0.35, true),
+        MON_WOLF => (0.45, 0.85, 0.0, 0.25, true),
+        MON_BAT => (0.20, 1.15, 0.0, 0.30, false),
+        MON_JELLY => (0.25, 0.35, 205.0, 0.25, false),
+        MON_BOSS => (0.10, 0.05, 0.0, 0.0, false),
+        MON_PONGGO => (0.50, 0.80, 0.0, 0.0, false),
+        _ => (0.0, 0.10, 0.0, 0.0, false), // slime
+    };
+    let smart = [0.35f32, 0.65, 1.0, 1.25][tier as usize];
+    MonsterBrain {
+        predict: predict * smart,
+        strafe: strafe * (0.6 + 0.2 * tier as f32),
+        kite,
+        // mundur hanya monster licik level menengah+: zona awal
+        // tetap lurus supaya pemain belajar ritme dasar dulu
+        retreat_hp: if tier >= 1 { retreat_hp } else { 0.0 },
+        search: 1.8 + 0.5 * tier as f32,
+        react: (0.48 - 0.08 * tier as f32
+            - if pack { 0.04 } else { 0.0 }).max(0.20),
+        recover: 1.0 - 0.07 * tier as f32,
+        pack,
+    }
+}
+// arah kejar otak monster (murni, dites): kite menjaga jarak,
+// HP rendah + licik = mundur menjauh sampai jarak aman lalu
+// kembali (hit-and-run), strafe menyamping berosilasi per
+// indeks supaya kawanan tidak bergerak serempak.
+// kembalikan (arah, menghindar?) -- menghindar = retreat/kite,
+// pemanggil melewatkan campuran flank kawanan saat itu.
+// Retreat hanya selama atk_cd berjalan (baru menyerang):
+// tanpa gerbang ini monster berosilasi di batas jarak dan
+// tidak pernah kembali menyerang pemain yang diam.
+pub(crate) fn monster_chase_dir(brain: MonsterBrain, pos: Vec2,
+        target: Vec2, dist: f32, hp_frac: f32, idx: usize,
+        phase: f32, atk_ready: bool) -> (Vec2, bool) {
+    let to = (target - pos).normalize_or_zero();
+    if to == Vec2::ZERO { return (to, false); }
+    let side = vec2(-to.y, to.x)
+        * if idx % 2 == 0 { 1.0 } else { -1.0 };
+    if brain.retreat_hp > 0.0 && hp_frac <= brain.retreat_hp
+        && dist < 280.0 && !atk_ready {
+        return ((-to + side * brain.strafe * 0.6)
+            .normalize_or_zero(), true);
+    }
+    if brain.kite > 0.0 && dist < brain.kite {
+        return ((-to + side * brain.strafe).normalize_or_zero(), true);
+    }
+    ((to + side * brain.strafe * (phase + idx as f32 * 1.7).sin() * 0.55)
+        .normalize_or_zero(), false)
+}
 // jarak mulai ancang: ranged meludah dari jauh, babi charge dari
 // jarak menengah, sisanya terjangan dekat
 pub(crate) fn windup_range(kind: u8) -> f32 {
@@ -18,12 +95,12 @@ pub(crate) fn windup_range(kind: u8) -> f32 {
     else if kind == MON_PONGGO { 200.0 } // menukik dari jauh
     else if kind == MON_BOSS { 130.0 } else { WINDUP_R }
 }
-pub(crate) fn slime_transition(state: SlimeState, state_t: f32, dist: f32, atk_ready: bool, windup_t: f32, windup_r: f32) -> SlimeState {
+pub(crate) fn slime_transition(state: SlimeState, state_t: f32, dist: f32, atk_ready: bool, windup_t: f32, windup_r: f32, react_t: f32) -> SlimeState {
     use SlimeState::*;
     match state {
         Wander if dist < AGGRO_R => Alert,
         Alert if dist > LEASH_R => Wander,
-        Alert if state_t >= 0.35 => Chase, // jeda reaksi: pemain sempat bersiap
+        Alert if state_t >= react_t => Chase, // jeda reaksi per otak/level
         Chase if dist > LEASH_R => Wander,
         Chase if dist < windup_r && atk_ready => Windup,
         Windup if state_t >= windup_t => Lunge,
@@ -1576,9 +1653,10 @@ pub(crate) fn aim_direction(from: Vec2, target: Vec2, target_vel: Vec2, speed: f
     (lead - from).normalize_or_zero()
 }
 // pendamping ala Atreus tidak memulai pertarungan: tembakan bantuan
-// otomatis hanya ke musuh yang sudah terlibat (bukan Wander yang santai).
-// Volley tombol Bantu adalah perintah eksplisit pemain, jadi tetap boleh
-// menarget musuh terlihat terdekat apa pun state-nya.
+// otomatis + stance hanya ke musuh yang sudah terlibat (bukan
+// Wander yang santai). Volley tombol Bantu adalah perintah
+// eksplisit pemain, jadi tetap boleh menarget musuh terlihat
+// apa pun state-nya (utility di bawah yang memilih).
 pub(crate) fn companion_engaged(state: SlimeState) -> bool {
     state != SlimeState::Wander
 }
@@ -1588,24 +1666,6 @@ pub(crate) fn companion_engaged(state: SlimeState) -> bool {
 // mengikuti pemain seperti eksplorasi biasa (ala Atreus di luar tempur).
 // input = query join Position+Ai (pos, state) urut spawn; hasil =
 // indeks iterasi itu, pemanggil memetakannya ke Entity lewat storage Ai
-pub(crate) fn companion_stance_target(slimes: impl Iterator<Item = (Vec2, SlimeState)>,
-                                       from: Vec2, range: f32) -> Option<usize> {
-    slimes.enumerate()
-        .map(|(i, (pos, state))| (i, (pos - from).length(), state))
-        .filter(|&(_, d, state)| d <= range && companion_engaged(state))
-        .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))
-        .map(|(i, _, _)| i)
-}
-pub(crate) fn companion_target(slimes: impl Iterator<Item = (Vec2, SlimeState)>,
-                    from: Vec2, range: f32, engaged_only: bool) -> Option<usize> {
-    slimes.enumerate()
-        .map(|(i, (pos, state))| (i, pos, (pos - from).length(), state))
-        .filter(|&(_, pos, d, state)| d <= range
-            && (!engaged_only || companion_engaged(state))
-            && !shot_blocked(from, pos - vec2(0.0, 10.0)))
-        .min_by(|a, b| a.2.partial_cmp(&b.2).unwrap_or(std::cmp::Ordering::Equal))
-        .map(|(i, _, _, _)| i)
-}
 // auto-aim senjata jarak jauh (panah + sihir, serangan biasa maupun skill):
 // arah dikunci ke musuh terdekat dalam jangkauan + kerucut hadap yang
 // terlihat (tidak tertutup rumah/pohon) HANYA saat dilepas, dengan lead
@@ -2076,6 +2136,22 @@ pub(crate) fn npc_should_defend(provoke: u8, rep: i32, role: usize,
     age != 1 && (provoke >= 2 || rep <= -12
         || (role == 3 && provoke >= 1))
 }
+// jeda aggro sesudah kejar stuck menyerah: NPC tenang di
+// state 0 tapi pemain masih di jarak/LOS pemicu yang sama,
+// tanpa jeda peringatan langsung terpicu lagi dan loop
+// stuck berulang. Dipukul (hurt_npc) tetap langsung kejar:
+// jeda hanya menggerbangi pemicu peringatan jarak ini.
+pub(crate) const NPC_AGGRO_CD: f32 = 12.0;
+// pemicu peringatan (state 4): bandit <270, warga membela
+// diri <170, LOS bebas, aggro_cd habis. Batas jarak
+// eksklusif, tepat cd 0 = boleh memperingatkan lagi.
+pub(crate) fn npc_warning_trigger(bandit: bool, dist: f32,
+        should_defend: bool, los_clear: bool,
+        aggro_cd: f32) -> bool {
+    aggro_cd <= 0.0 && los_clear
+        && ((bandit && dist < 270.0)
+            || (!bandit && dist < 170.0 && should_defend))
+}
 // anti-stuck warga berbasis PROGRES ke tujuan (game-ai: gagal
 // bila <0,5 unit progres dalam jendela waktu), bukan berbasis
 // gerak: meluncur di dinding rumah tetap bergerak tapi tidak
@@ -2085,6 +2161,10 @@ pub(crate) fn npc_should_defend(provoke: u8, rep: i32, role: usize,
 // 1,25 m/dtk) = menyerah. Kembalikan (best, stuck, menyerah).
 pub(crate) fn stuck_step(best: f32, stuck: f32, dist: f32,
         dt: f32) -> (f32, f32, bool) {
+    // overlay dt=0: ingatan anti-stuck membeku utuh
+    if !dt.is_finite() || dt <= 0.0 {
+        return (best, stuck, false);
+    }
     if dist < best - 16.0 {
         (dist, 0.0, false)
     } else {
@@ -2092,17 +2172,63 @@ pub(crate) fn stuck_step(best: f32, stuck: f32, dist: f32,
         (best, stuck, stuck > 8.0)
     }
 }
+// masuk kejar (5) dari state lain mana pun (peringatan 4,
+// ancang terhalang 6, pulih 7, kena pukul langsung): ingatan
+// anti-stuck jadwal lama tidak boleh ikut -- best_dist kecil
+// basi membuat progres kejar tidak pernah tercatat dan NPC
+// menyerah seketika; stuck_t basi sebaliknya. Tetap di 5
+// (termasuk kena pukul saat sudah kejar) = ingatan utuh,
+// progres/no-progress terakumulasi apa adanya.
+pub(crate) fn npc_stuck_entry(prev: u8, next: u8, best: f32,
+        stuck: f32) -> (f32, f32) {
+    if next == 5 && prev != 5 {
+        (f32::INFINITY, 0.0)
+    } else {
+        (best, stuck)
+    }
+}
+// kesabaran kejar (state 5) saat garis pandang terhalang:
+// timer state 5 = sisa kesabaran ini, bukan timer ancang.
+// LOS kembali = penuh lagi; habis terhalang = menyerah (0),
+// bukan mengejar menembus dinding selamanya.
+pub(crate) const NPC_LOS_PATIENCE: f32 = 4.0;
 pub(crate) fn npc_combat_step(state: u8, timer: f32, dt: f32,
-        dist: f32, hp: i32, max_hp: i32) -> (u8, f32, bool) {
+        dist: f32, hp: i32, max_hp: i32,
+        los_blocked: bool) -> (u8, f32, bool) {
+    // overlay dt=0 membeku; dinding memutus ancang/pukulan:
+    // terhalang = tetap kejar (5) selama kesabaran LOS masih
+    // ada, tidak ancang/menyerang menembus rumah/pohon
+    // (los_blocked dari shot_blocked)
+    if !dt.is_finite() || dt <= 0.0 {
+        return (state, timer, false);
+    }
     if hp * 4 <= max_hp { return (2, 3.2, false); } // kalah: kabur
     let t = timer - dt;
     match state {
-        4 if t <= 0.0 => (5, 0.0, false),
+        4 if t <= 0.0 => (5, NPC_LOS_PATIENCE, false),
         5 if dist > 420.0 => (0, 0.0, false), // pemain pergi: tenang
-        5 if dist <= 48.0 => (6, 0.45, false),
+        5 if dist <= 48.0 && !los_blocked => (6, 0.45, false),
+        5 if los_blocked && t <= 0.0 => (0, 0.0, false),
+        5 if los_blocked => (5, t, false),
+        5 => (5, NPC_LOS_PATIENCE, false), // LOS kembali: reset
+        6 if los_blocked => (5, NPC_LOS_PATIENCE, false),
         6 if t <= 0.0 => (7, 0.75, dist <= 62.0),
-        7 if t <= 0.0 => (5, 0.0, false),
+        7 if t <= 0.0 => (5, NPC_LOS_PATIENCE, false),
         _ => (state, t.max(0.0), false),
+    }
+}
+// transisi tick DoT burn/bara ke NPC (state, timer,
+// retreat_pending): damai (0/1) kabur; bandit yang sedang
+// mundur (state 2 + retreat_pending) kena tick = menyerah
+// seperti pukulan langsung (pending dibersihkan, tidak
+// sembuh+melawan lagi di akhir mundur). State 2 menyerah/
+// 3 kesal/4-7 tempur tidak di-retrigger tick berikutnya.
+pub(crate) fn npc_dot_transition(state: u8, timer: f32,
+        bandit: bool, retreat_pending: bool) -> (u8, f32, bool) {
+    if state <= 1 || (bandit && retreat_pending && state == 2) {
+        (2, 3.2, false)
+    } else {
+        (state, timer, false)
     }
 }
 // hewan ambient: terlihat penuh sampai 26 m, menyusut halus
@@ -2119,4 +2245,457 @@ pub(crate) fn rage_weapon_ok(weapon: usize) -> bool {
 // atau None bila cap 32 tercapai (panah berhenti)
 pub(crate) fn pierce_cap_index(hits_done: usize) -> Option<usize> {
     if hits_done < 32 { Some(hits_done) } else { None }
+}
+
+// ---- upgrade AI NPC (game-ai + utility): helper murni,
+// deterministik, cap tetangga/kandidat di pemanggil. FSM
+// lama tetap: warga 0 jalan 1 kerja 2 kabur 3 kesal
+// 4 peringatan 5 kejar 6 ancang 7 pulih; berteduh/reaksi
+// sosial hanya menimpa gerak state 0/1, bukan state baru,
+// supaya sapa/quest/toko tetap terjangkau di luar ruangan.
+pub(crate) const NPC_SEP_R: f32 = 44.0;
+// separasi warga: dorongan posisi per frame menjauhi tetangga
+// <44 unit (plaza/kerja tidak menumpuk), maks 24 tetangga
+// dekat yang dihitung; berimpit persis dipecah sudut indeks
+// deterministik, bukan RNG. Hasil dibatasi 38 unit/dtk dan
+// dt di-cap 0,45 dtk = cap sim_acc_dt: cap lama 0,05 membuat
+// warga Far (langkah tiap 8 frame, vdt 0,133) hanya terdorong
+// ~14 unit/dtk vs Near 38 -- push/dtk kini sama di semua
+// tingkat (dites); langkah besar dipecah npc_move_step di
+// pemanggil supaya tidak menembus dinding.
+pub(crate) fn npc_separation(pos: Vec2, idx: usize,
+        others: &[(usize, Vec2)], dt: f32) -> Vec2 {
+    if !pos.is_finite() || !dt.is_finite() || dt <= 0.0 {
+        return Vec2::ZERO;
+    }
+    let mut push = Vec2::ZERO;
+    let mut near = 0usize;
+    for &(j, p) in others {
+        if j == idx || !p.is_finite() { continue; }
+        let d = pos - p;
+        let dist = d.length();
+        if dist >= NPC_SEP_R { continue; }
+        near += 1;
+        if near > 24 { break; }
+        let dir = if dist > 0.1 { d / dist } else {
+            let a = (idx.wrapping_mul(31)
+                .wrapping_add(j.wrapping_mul(17)) % 360) as f32
+                * 0.01745;
+            vec2(a.cos(), a.sin())
+        };
+        push += dir * (NPC_SEP_R - dist) / NPC_SEP_R;
+    }
+    let len = push.length();
+    if len > 1.0 { push /= len; }
+    push * 38.0 * dt.min(0.45)
+}
+// jumlah substep gerak warga: tiap substep <=8 unit (seperempat
+// tile), jadi langkah kabur/separasi vdt besar (86*0,45=38,7
+// unit > tile 32) tidak melompati dinding satu tile -- tabrakan
+// dicek per substep per sumbu, bukan hanya titik akhir.
+pub(crate) fn npc_move_substeps(delta_len: f32) -> i32 {
+    if !delta_len.is_finite() || delta_len <= 0.0 { return 1; }
+    (delta_len / 8.0).ceil().max(1.0) as i32
+}
+// gerak warga per sumbu dengan substep di atas (meluncur di
+// dinding seperti gerak lama; posisi awal terhalang tetap
+// terhalang seperti dulu, bukan jalur keluar dash).
+pub(crate) fn npc_move_step(pos: Vec2, delta: Vec2) -> Vec2 {
+    if !pos.is_finite() || !delta.is_finite() { return pos; }
+    let steps = npc_move_substeps(delta.length());
+    let mut p = pos;
+    for _ in 0..steps {
+        let old = p;
+        p.x += delta.x / steps as f32;
+        if blocked(p) { p.x = old.x; }
+        p.y += delta.y / steps as f32;
+        if blocked(p) { p.y = old.y; }
+    }
+    p
+}
+// pemain menghalangi jalur jalan warga: di depan (<54 unit,
+// dot >0,55) dan tujuan masih di balik pemain. Tujuan yang
+// memang dekat pemain bukan halangan (warga boleh tiba).
+pub(crate) fn npc_player_blocking(pos: Vec2, dir: Vec2,
+        target: Vec2, player: Vec2) -> bool {
+    let to_p = player - pos;
+    let dist = to_p.length();
+    dist > 0.1 && dist < 54.0
+        && dir.normalize_or_zero().dot(to_p / dist) > 0.55
+        && (target - pos).length() > dist + 12.0
+}
+// yield warga: mode 0 jalan, 1 jeda 0,45 dtk, 2 menyamping
+// 0,70 dtk; timer negatif = fase menyamping. Pemain pergi
+// kapan pun = langsung jalan lagi (tidak ada kunci gerak).
+pub(crate) fn npc_yield_step(yield_t: f32, blocking: bool,
+        dt: f32) -> (f32, u8) {
+    // overlay dt=0: fase jeda/menyamping membeku, bukan reset
+    if !dt.is_finite() || dt <= 0.0 {
+        let mode = if yield_t > 0.0 { 1 }
+                   else if yield_t < 0.0 { 2 } else { 0 };
+        return (yield_t, mode);
+    }
+    if !blocking { return (0.0, 0); }
+    if yield_t == 0.0 { return (0.45, 1); }
+    if yield_t > 0.0 {
+        let t = yield_t - dt;
+        if t > 0.0 { (t, 1) } else { (-0.70, 2) }
+    } else {
+        let t = yield_t + dt;
+        if t < 0.0 { (t, 2) } else { (0.45, 1) }
+    }
+}
+// melambai hanya bila benar-benar menghadap pemain dekat:
+// dot hadap ke pemain >0,5 dan jarak <=240 unit.
+pub(crate) fn npc_wave_allowed(dir: Vec2, to_player: Vec2)
+    -> bool {
+    let dist = to_player.length();
+    dist > 0.1 && dist <= 240.0
+        && dir.normalize_or_zero()
+            .dot(to_player / dist) > 0.5
+}
+// reaksi sosial ke NPC hostile yang bertarung: anak sadar
+// lebih jauh + kabur lebih jauh, lansia di tengah, dewasa
+// menonton dari jarak aman. (radius sadar, jarak aman,
+// kecepatan menjauh)
+pub(crate) fn npc_react_profile(age: u8) -> (f32, f32, f32) {
+    match age {
+        1 => (340.0, 300.0, 86.0), // anak
+        2 => (300.0, 240.0, 58.0), // lansia
+        _ => (260.0, 190.0, 58.0), // dewasa menonton
+    }
+}
+pub(crate) fn npc_hostile_near(pos: Vec2, hostiles: &[Vec2],
+        age: u8) -> Option<(Vec2, f32, f32)> {
+    let (radius, safe, speed) = npc_react_profile(age);
+    hostiles.iter().copied()
+        .filter(|p| p.is_finite())
+        .map(|p| (p, (p - pos).length()))
+        .filter(|&(_, d)| d < radius)
+        .min_by(|a, b| a.1.partial_cmp(&b.1)
+            .unwrap_or(std::cmp::Ordering::Equal))
+        .map(|(p, _)| (p, safe, speed))
+}
+// berteduh badai dengan hysteresis pita cuaca: masuk di
+// badai (>=0,88), keluar sesudah turun <0,80 (hujan biasa
+// tidak memicu, batas tidak flicker). NaN = tidak berteduh.
+pub(crate) fn storm_shelter_active(active: bool,
+        intensity: f32) -> bool {
+    intensity.is_finite()
+        && if active { intensity >= 0.80 }
+           else { intensity >= WX_BAND_STORM }
+}
+// batas waktu jalan berteduh dari jarak: sesudah ini warga
+// menyerah + lanjut jadwal (anti soft-lock), jeda coba lagi
+// di pemanggil. 6..24 dtk pada kecepatan jalan 40 unit/dtk.
+pub(crate) fn shelter_timeout(dist: f32) -> f32 {
+    if dist.is_finite() {
+        (6.0 + dist / 32.0).clamp(6.0, 24.0)
+    } else { 6.0 }
+}
+// titik berteduh luar ruangan dari data node yang ada:
+// kandidat (node, posisi, kind POI) plaza/pasar/masjid/
+// warung + pintu rumah sendiri; pedagang (role 5) ke warung/
+// pasar desanya supaya tetap terjangkau, lain ke terdekat.
+// Sebar deterministik sudut emas per pick anti-menumpuk;
+// pemanggil menolak titik terhalang (fallback titik dasar).
+pub(crate) fn npc_shelter_point(pos: Vec2, home: Vec2,
+        candidates: &[(usize, Vec2, u8)], node: usize,
+        role: usize, pick: usize) -> Vec2 {
+    let mut base = home;
+    let mut best = (home - pos).length();
+    if role == 5 {
+        // warung dulu, lalu pasar, walau rumah lebih dekat
+        for want in [POI_SHOP, POI_MARKET] {
+            if let Some(&(_, p, _)) = candidates.iter()
+                .filter(|&&(n, p, k)| n == node && k == want
+                    && p.is_finite())
+                .min_by(|a, b| (a.1 - pos).length()
+                    .partial_cmp(&(b.1 - pos).length())
+                    .unwrap_or(std::cmp::Ordering::Equal)) {
+                base = p; best = -1.0; break;
+            }
+        }
+    }
+    if best >= 0.0 {
+        for &(n, p, _) in candidates {
+            if n != node || !p.is_finite() { continue; }
+            let d = (p - pos).length();
+            if d < best { best = d; base = p; }
+        }
+    }
+    let a = pick as f32 * 2.399_963;
+    let r = 24.0 + (pick % 4) as f32 * 16.0;
+    base + vec2(a.cos(), a.sin()) * r
+}
+// slot sudut bandit/monster per indeks: kawanan tidak
+// menumpuk di sudut yang sama (deterministik, tanpa RNG).
+pub(crate) fn bandit_slot_angle(idx: usize) -> f32 {
+    [-0.85, -0.42, 0.0, 0.42, 0.85, -1.25, 1.25][idx % 7]
+}
+pub(crate) fn flank_slot_angle(idx: usize) -> f32 {
+    [-1.0, -0.55, -0.18, 0.18, 0.55, 1.0, -1.45, 1.45][idx % 8]
+}
+fn rot(v: Vec2, a: f32) -> Vec2 {
+    let (c, s) = (a.cos(), a.sin());
+    vec2(v.x * c - v.y * s, v.x * s + v.y * c)
+}
+// taktik bandit state kejar: jauh = mendekat lewat slot
+// sudutnya, jarak menengah = mengelilingi/strafe menjaga
+// pita ~125 unit (HP <=50%: pita 145 + fase mendekat lebih
+// singkat), fase mendekat berkala + jarak <92 = masuk ke
+// ancang lama. Telegraph/damage tidak berubah di sini.
+pub(crate) fn bandit_move(pos: Vec2, player: Vec2, idx: usize,
+        hp: i32, max_hp: i32, phase_t: f32) -> (Vec2, f32) {
+    let to_p = player - pos;
+    let dist = to_p.length();
+    if dist < 0.1 || !dist.is_finite() {
+        return (vec2(0.0, 1.0), 0.0);
+    }
+    let toward = to_p / dist;
+    let low = hp * 2 <= max_hp.max(1);
+    let band = if low { 145.0 } else { 125.0 };
+    let (cycle, close_len) = if low { (4.5, 0.8) }
+                             else { (4.0, 1.4) };
+    let phase = if phase_t.is_finite() {
+        phase_t.rem_euclid(cycle) } else { 0.0 };
+    let closing = phase >= cycle - close_len;
+    if dist > band + 45.0 {
+        (rot(toward, bandit_slot_angle(idx) * 0.55), 76.0)
+    } else if dist < 92.0 || closing {
+        (rot(toward, bandit_slot_angle(idx) * 0.35), 76.0)
+    } else {
+        let sign = if idx % 2 == 0 { 1.0 } else { -1.0 };
+        let tangent = vec2(-toward.y, toward.x) * sign;
+        let radial = -toward
+            * ((band - dist) / 60.0).clamp(-0.65, 0.65);
+        ((tangent + radial).normalize_or_zero(), 62.0)
+    }
+}
+// mundur bandit HP rendah: menjauh miring slotnya, bukan
+// garis lurus yang gampang dikejar; pemanggil yang
+// memutuskan mundur sekali lalu melawan lagi / menyerah.
+pub(crate) fn bandit_retreat_dir(pos: Vec2, player: Vec2,
+        idx: usize) -> Vec2 {
+    let away = (pos - player).normalize_or_zero();
+    let away = if away == Vec2::ZERO { vec2(1.0, 0.0) }
+               else { away };
+    rot(away, if idx % 2 == 0 { 0.4 } else { -0.4 })
+}
+// akhir mundur bandit: pemain dekat (<420) = sembuh ke
+// separuh HP lalu peringatan -> kejar lagi (tanpa ini HP
+// <=1/4 langsung memicu kabur lagi, re-engage mati);
+// retreat_used TIDAK direset pemanggil di cabang dekat,
+// jadi kena sampai <=1/4 lagi = menyerah. Pemain pergi
+// (>=420) = pulang HP penuh. (state, timer, hp)
+pub(crate) fn bandit_retreat_end(hp: i32, max_hp: i32,
+        dist: f32) -> (u8, f32, i32) {
+    if dist < 420.0 {
+        (4, 0.6, hp.max(max_hp / 2))
+    } else { (0, 0.0, max_hp) }
+}
+// utility target pendamping (utility-ai): dekat + ancang/
+// terjangan + HP rendah; bonus inertia target kini hanya
+// untuk kandidat hidup dalam jangkauan (anti-thrash, tidak
+// menghidupkan target yang sudah veto jarak/HP).
+pub(crate) fn companion_utility(dist: f32, range: f32,
+        state: SlimeState, hp: i32, max_hp: i32,
+        current: bool) -> f32 {
+    if hp <= 0 || !dist.is_finite() || !range.is_finite()
+        || range <= 0.0 || dist > range {
+        return 0.0;
+    }
+    let near = (1.0 - dist / range).clamp(0.0, 1.0);
+    let threat = match state {
+        SlimeState::Windup => 0.45,
+        SlimeState::Lunge => 0.32,
+        SlimeState::Chase => 0.12,
+        SlimeState::Alert => 0.06,
+        SlimeState::Recover => 0.03,
+        SlimeState::Wander => 0.0,
+    };
+    let low = (1.0 - hp as f32 / max_hp.max(1) as f32)
+        .clamp(0.0, 1.0) * 0.35;
+    near * 0.75 + threat + low
+        + if current { 0.12 } else { 0.0 }
+}
+// pilih target pendamping dari kandidat (id, pos, state,
+// hp, max_hp): terlihat (garis tembak bebas), terlibat saja
+// bila diminta, skor utility tertinggi; seri = indeks awal.
+pub(crate) fn companion_pick(
+        candidates: &[(u64, Vec2, SlimeState, i32, i32)],
+        from: Vec2, range: f32, engaged_only: bool,
+        current_id: u64, check_los: bool) -> Option<usize> {
+    let mut best: Option<(usize, f32)> = None;
+    for (i, &(id, pos, state, hp, max_hp)) in
+            candidates.iter().enumerate() {
+        if engaged_only && !companion_engaged(state) {
+            continue;
+        }
+        let dist = (pos - from).length();
+        let score = companion_utility(dist, range, state,
+            hp, max_hp, id == current_id);
+        if score <= 0.0
+            || (check_los
+                && shot_blocked(from, pos - vec2(0.0, 10.0))) {
+            continue;
+        }
+        if best.map_or(true, |(_, b)| score > b) {
+            best = Some((i, score));
+        }
+    }
+    best.map(|(i, _)| i)
+}
+// titik dukung pendamping: pita ~185 unit dari musuh di sisi
+// pemimpin + geser samping, tidak lebih 205 dari pemimpin
+// (tetap dalam jangkauan tembak + tidak ketinggalan).
+pub(crate) fn companion_stance_point(leader: Vec2,
+        enemy: Vec2, side: f32) -> Vec2 {
+    let away = (leader - enemy).normalize_or_zero();
+    let away = if away == Vec2::ZERO { vec2(1.0, 0.0) }
+               else { away };
+    let perp = vec2(-away.y, away.x)
+        * if side < 0.0 { -1.0 } else { 1.0 };
+    let point = enemy + away * 185.0 + perp * 70.0;
+    let to = point - leader;
+    if to.length() > 205.0 {
+        leader + to.normalize_or_zero() * 205.0
+    } else { point }
+}
+// pendamping tidak berdiri di garis terjangan musuh MANA
+// PUN, bukan hanya target terpilih. Kandidat = titik asal,
+// geser tegak lurus +-84 per garis, dan pasangan dua garis
+// (garis sejajar yang menjepit tidak bisa dihindari geser
+// tunggal berurutan: menghindari garis kedua mengembalikan
+// titik ke garis pertama). Pilih kandidat terdekat yang
+// >=58 unit dari SEMUA segmen; tidak ada yang lolos =
+// kandidat dengan jarak minimum terbesar (paling aman
+// yang tersedia). Sisi pilihan (sisi titik/side) menang
+// pada seri jarak geser. lines = (musuh, target terjangan).
+// Kandidat terhalang dinding/air dilewati (sisi lawan masih
+// bisa dipilih, bukan seluruh dodge batal di pemanggil);
+// titik asal selalu sah sebagai cadangan walau terhalang.
+pub(crate) fn companion_avoid_lunges(point: Vec2,
+        lines: &[(Vec2, Vec2)], side: f32) -> Vec2 {
+    if !point.is_finite() { return point; }
+    let valid: Vec<(Vec2, Vec2)> = lines.iter().copied()
+        .filter(|&(e, t)| e.is_finite() && t.is_finite()
+            && (t - e).length() >= 1.0).collect();
+    // (tegak lurus, tanda pilihan) per garis sah
+    let perps: Vec<(Vec2, f32)> = valid.iter()
+        .map(|&(enemy, target)| {
+            let dir = (target - enemy).normalize_or_zero();
+            let cross = dir.x * (point.y - enemy.y)
+                - dir.y * (point.x - enemy.x);
+            let sign = if cross > 1.0 { 1.0 }
+                       else if cross < -1.0 { -1.0 }
+                       else if side < 0.0 { -1.0 } else { 1.0 };
+            (vec2(-dir.y, dir.x), sign)
+        }).collect();
+    if perps.is_empty() { return point; }
+    let mut cands = vec![point];
+    // tunggal: semua sisi pilihan dulu, baru sisi lawan
+    for flip in [1.0, -1.0] {
+        for &(perp, sign) in &perps {
+            cands.push(point + perp * sign * flip * 84.0);
+        }
+    }
+    // pasangan: urut kombinasi tanda pilihan->lawan
+    for (fa, fb) in [(1.0, 1.0), (1.0, -1.0),
+                     (-1.0, 1.0), (-1.0, -1.0)] {
+        for i in 0..perps.len() {
+            for j in i + 1..perps.len() {
+                cands.push(point
+                    + perps[i].0 * perps[i].1 * fa * 84.0
+                    + perps[j].0 * perps[j].1 * fb * 84.0);
+            }
+        }
+    }
+    let min_dist = |p: Vec2| valid.iter()
+        .map(|&(e, t)| segment_distance(e, t, p))
+        .fold(f32::INFINITY, f32::min);
+    // seri jarak geser: jangan menyeberang garis yang
+    // dilanggar titik asal berlawanan sisi pilihannya
+    let penalty = |p: Vec2| valid.iter().zip(&perps)
+        .filter(|&(&(e, t), &(perp, sign))| {
+            segment_distance(e, t, point) < 58.0
+                && (p - point).dot(perp) * sign < -0.001
+        }).count();
+    // (titik, jarak geser, penalti) lolos semua garis
+    let mut safe: Option<(Vec2, f32, usize)> = None;
+    // (titik, jarak minimum, jarak geser, penalti) cadangan
+    let mut best: Option<(Vec2, f32, f32, usize)> = None;
+    for p in cands {
+        if p != point && blocked(p) { continue; }
+        let moved = (p - point).length();
+        let d = min_dist(p);
+        let pen = penalty(p);
+        if d >= 58.0 && safe.map_or(true, |(_, m, bp)| {
+            moved < m || (moved == m && pen < bp)
+        }) {
+            safe = Some((p, moved, pen));
+        }
+        if best.map_or(true, |(_, bd, bm, bp)| {
+            d > bd || (d == bd && (moved < bm
+                || (moved == bm && pen < bp)))
+        }) {
+            best = Some((p, d, moved, pen));
+        }
+    }
+    safe.map_or_else(
+        || best.map_or(point, |(p, _, _, _)| p),
+        |(p, _, _)| p)
+}
+// pendamping sudah di pita tembak aman: tahan posisi
+// (anti-jitter mengejar titik dukung tiap frame).
+pub(crate) fn companion_in_band(comp: Vec2, enemy: Vec2,
+        leader: Vec2) -> bool {
+    let d = (comp - enemy).length();
+    (145.0..=265.0).contains(&d)
+        && (comp - leader).length() <= 270.0
+}
+// persepsi monster tidak mahatahu: terlihat hanya dalam
+// radius aggro + garis pandang bebas rumah/pohon.
+pub(crate) fn monster_seen(dist: f32, los_blocked: bool)
+    -> bool {
+    dist.is_finite() && dist < AGGRO_R && !los_blocked
+}
+// cari posisi terakhir terlihat: terlihat = ingatan penuh
+// 2,6 dtk; hilang = hitung mundur, tiba di titik ingatan
+// memangkas sisa ke 0,8 dtk (menengok sebentar), habis =
+// menyerah ke Wander. Kembalikan (sisa, menyerah).
+pub(crate) fn monster_search_step(search_t: f32, dt: f32,
+        dist_to_last: f32, seen: bool) -> (f32, bool) {
+    // overlay dt=0 membeku: terlihat pun tidak me-refresh
+    // ingatan, sisa 0 pun tidak menyerah di tengah overlay
+    if !dt.is_finite() || dt <= 0.0 {
+        return (search_t.max(0.0), false);
+    }
+    if seen { return (2.6, false); }
+    let mut t = search_t.max(0.0);
+    if dist_to_last.is_finite() && dist_to_last < 34.0 {
+        t = t.min(0.8);
+    }
+    t -= dt;
+    (t.max(0.0), t <= 0.0)
+}
+// token serangan kawanan: maks 1 ancang sendirian, maks 2
+// bersamaan dalam kawanan (adil: telegraph tidak menumpuk).
+pub(crate) fn attack_token_available(windup_count: usize,
+        pack: usize) -> bool {
+    windup_count < if pack <= 1 { 1 } else { 2 }
+}
+// titik flank monster: slot sudut dari arah radialnya +
+// radius bergeser per indeks, kawanan menyebar di keliling.
+// Radius minimal windup_range-20: ranged/charge yang token
+// ancangnya ditolak tetap mengelilingi di pita ancangnya,
+// bukan masuk flank melee/kontak.
+pub(crate) fn flank_point(player: Vec2, pos: Vec2,
+        angle: f32, idx: usize, windup_r: f32) -> Vec2 {
+    let radial = (pos - player).normalize_or_zero();
+    let radial = if radial == Vec2::ZERO { vec2(1.0, 0.0) }
+                 else { radial };
+    let slot = 44.0 + (idx % 3) as f32 * 15.0;
+    player + rot(radial, angle)
+        * slot.max(windup_r - 20.0)
 }

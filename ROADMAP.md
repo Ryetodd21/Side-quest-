@@ -1,7 +1,103 @@
 # Muse N One — Roadmap
 
+## AI monster + Ponggo 2 desa (2026-12-14, belum cek HP)
+- **Otak per karakter** (`monster_brain` combat.rs): slime polos
+  tanpa prediksi, serigala/hyena kawanan memimpin arah lari +
+  flank, ular/ubur kite jaga jarak, kepiting/kelelawar strafe,
+  hyena/serigala/ular HP rendah hit-and-run, golem penjaga
+  wilayah, Ponggo pemburu prediksi. Level zona (tier per 5
+  level, elite +1) menaikkan prediksi/ingatan/reaksi/recovery;
+  windup tidak dipendekkan (telegraph + parry tetap adil).
+- **Ponggo hanya 2 desa**: desa terjauh barat + timur dari hub
+  (`ponggo_villages`), ditandai ungu PONGGO di peta, banner
+  discovery memperingatkan. Muncul hanya malam di radius desa
+  itu. Peti hadiah di alun-alun tiap desa: 60 koin + 5 bahan
+  + 2 inti, sekali per desa, terkunci sampai Ponggo tumbang
+  (total 4 inti, ekonomi upgrade tetap tertutup). Preview:
+  art-preview/ai-monster-ponggo.png.
+
 Game pixel 2D RPG (JRPG) berbahasa Rust + macroquad, untuk Android (landscape).
 Tema: grinding monster pixel open-world. Judul: **Muse N One** (Muse, bukan Miss).
+
+## Kamera orbit (2026-12-14, belum build/cek HP)
+- **Orbit bebas**: seret jari di dunia kosong (multi-touch
+  bersamaan joystick + tombol) / seret mouse Linux (ambang
+  6 unit, klik menu utuh). Yaw 360 derajat, pitch 22-62
+  derajat (pilihan agent), bawaan tampilan lama 39,4 derajat
+  jarak 21,74 m, smoothing eksponensial bebas frame-rate.
+- **Gerak relatif kamera**: joystick/WASD/panah, dash,
+  block-turn, kemudi perahu; auto-aim + preview panah/mage
+  tetap ruang dunia. Kompas HUD (ketuk = reset utara
+  terhalus) + Home; peta tetap utara-di-atas dengan baji
+  arah kamera. Pengaturan: sensitivitas Rendah/Sedang/Tinggi
+  (0,6/1,0/1,4) + Balik Y, tersimpan di save (save lama
+  bawaan, nilai di-clamp).
+- **Oklusi spring-arm pull-in** (material chunk tidak
+  mendukung fade per-objek): sinar fokus->kamera terhadap
+  tanah/tebing/bangunan/pohon/prop, lantai 0,55 m di atas
+  z_near 0,5 (hero bisa terpotong di lantai, diterima),
+  masuk cepat keluar lambat. Chunk gambar 7x7 simetris +
+  cull frustum/fog, prefetch/cache 7x7 yang sama. Interior orbit terbatas
+  yaw +-70/pitch 30-58/jarak 10,93 m + pull-in dinding
+  (lantai dua sama); masuk meng-clamp yaw, keluar/teleport/
+  respawn/fast-travel mempertahankan yaw, jarak di-snap
+  anti-slingshot. Preview: art-preview/orbit-kamera.png.
+- Review kamera orbit r2 difix (4 item): kanopi pohon
+  diuji kotak 5x5 |dx|<=r && |dz|<=r (beringin +2,0 dan
+  sudut jati kena); sinar pull-in luar+interior dari focus
+  jalur kamera sungguhan, bukan target tatap +0,7/+0,5
+  (pita atas penghalang tidak terlewat); tinggi masjid
+  dari lookup bangunan (menara sudut wall+4,96 dan kubah
+  tengah saja yang tinggi, atap biasa slab wall+0,32);
+  cam_on_screen ikut pitch+jarak spring-arm (musuh 440 di
+  depan di luar layar pitch 62, di dalam pitch 39) untuk
+  cue parry + callout pendamping. 129 tes lulus
+  (2 ignored), 0 warning, cargo test/build --release
+  --offline. Belum build APK/cek HP.
+- Review kamera orbit r5 difix (7 item): mouse-orbit hanya
+  DESKTOP (sentuhan Android tersimulasi mouse tidak lagi
+  memutar dua kali); lantai pull-in 0,55 luar+interior;
+  prefilter per sinar bbox segmen bangunan/gerbang/rumpun/
+  spanduk pasar + arrival/lighthouse sekali, uji titik
+  daftar kecil saja (ekuivalen brute-force di spawn, 240
+  sinar perf sanity); spanduk desa/pasar masuk prop_top
+  band/top satu sumber mesh/FX, tiang+layar perahu dari
+  pos/dir diteruskan ke sinar; snap fokus semua situs
+  memakai last_view_w nyata; gambar chunk -3..=3 dengan
+  fog cull FOG_FAR+6; aspect sempit FOV horizontal nyata
+  (fr.aspect/cam_view_w) di chunk cull/cam_on_screen/
+  bintang, bukan view_w HUD min 640. 132 tes lulus
+  (2 ignored), 0 warning, cargo test/build --release
+  --offline. Belum build APK/cek HP.
+- Review kamera orbit r6-r7 difix: tiang/kain tipis
+  (gerbang/pasar/desa/pintu interior) diperlebar +-0,2
+  supaya tidak jatuh di antara sampel sinar 0,4; prop
+  rendah papan arah 1,5/rak jemur 1,38/batu kuil 2,1/
+  formasi batu 1,5/tenda kemah 1,5 masuk obstacle dari
+  predikat+posisi mesh yang sama; panel bantuan (F1)
+  menggerbangi tombol pojok + joystick seperti panel
+  lain; label U kompas radius 0,80 di dalam lingkaran
+  (tidak menimpa Tas kecil di yaw/aspek/cermin mana pun).
+- Review kamera orbit r8 difix (6 item): puncak rumah/
+  kampus per bangunan dari wall/roof + varian aslinya
+  (kampus kecil 5,3 bukan rata 8,4; rumah datar
+  wall+0,30 overhang 0,22, pelana wall+roof+0,12;
+  cap HOUSE_TOP/CAMPUS_TOP tetap); cam_pos interior di
+  dalam persegi dinding selatan cutaway y<0,85 diangkat
+  ke 0,9 (sudut tenggara pull-in lantai, keset jarak
+  penuh utuh); petunjuk orbit Android di Pengaturan
+  (seret dunia kosong + ketuk kompas reset utara, baris
+  hint layout sendiri); papan tanda halaman rumah 1,42
+  masuk obstacle dari predikat hash yang sama dengan
+  mesh (house_yard_sign); ambang seret mouse
+  mouse_last=mp (tanpa lompatan sejauh ambang);
+  preview orbit-kamera.png diperbarui + dicek visual
+  (lantai pull-in 0,55 m, U di dalam kompas). 134 tes
+  lulus (2 ignored), 0 warning, cargo test/build
+  --release --offline. Belum build APK/cek HP.
+- PERLU CEK HP: rasa seret bersamaan joystick+serang,
+  pull-in di desa/hutan/tebing, interior lantai dua,
+  kompas, FPS/panas chunk simetris.
 
 ## Keadaan sekarang (2026-12-13, fokus mage spek user)
 Mage 5 elemen + combo orb + skill elemen + Heal (tanpa Rage;
@@ -1827,7 +1923,7 @@ Proyek: `~/workspace/your_files/pixel/` — APK hasil build: `~/workspace/your_f
 
 ## Audio dilewati diperbaiki (2026-12-13, belum di-build)
 - Suara hewan ambient 8 jenis sintesis spasial per biome/waktu
-  (katak malam), cooldown anti-spam, tanpa pengulangan jenis.
+  (katak petang+malam), cooldown anti-spam, tanpa pengulangan jenis.
 - Echo ruang interior/masjid/puncak: varian tap+reverb dibakar.
 - Varian pitch +/-6% pra-generate 8 SFX kunci, take acak.
 - Stem vertikal tempur sinkron, intensitas musuh/HP/boss.
@@ -1947,7 +2043,7 @@ Proyek: `~/workspace/your_files/pixel/` — APK hasil build: `~/workspace/your_f
   ikut angin cuaca (kanopi +-0,24 m overlay, chunk utuh),
   kupu-kupu berteduh, burung/jangkrik teredam hujan.
   Interior berteduh: tanpa hujan, suara hujan 0,35x.
-  Lapisan hujan sintesis orisinal loop 6 dtk indeks 130
+  Lapisan hujan sintesis orisinal loop 5,2 dtk indeks 130
   (131 suara, bus musik/ducking/mute sama). Debu gali
   14 partikel radial tanah. Preview Codixel
   art-preview/cuaca.png (gen_cuaca.js). Dilewati: warga
@@ -1972,3 +2068,116 @@ Proyek: `~/workspace/your_files/pixel/` — APK hasil build: `~/workspace/your_f
   perahu, peti voxel tertutup band emas menyala -> terbuka
   gelap (fingerprint chunk ikut flag). 90 tes release
   lulus (sweep 200 seed), 0 warning bin.
+- Interior lantai dua bangunan besar (2026-12-13, item
+  dilewati sebelumnya): kampus/masjid >=16x10 m berlantai
+  dua (rumah 7-10 m tetap satu lantai), tangga barat-laut
+  2x3 tile undakan voxel tepi emas + label Tangga Naik/Turun,
+  konteks Naik/Turun (G di Linux), lantai atas multi-area
+  perpustakaan barat/kantor timur/ruang selatan dengan
+  partisi + celah pintu, perabot rak/meja/lemari menempel
+  dinding, tint lantai hangat beda lantai bawah, penghuni
+  lantai dua deterministik dialog saja (quest/toko tetap
+  bawah). Transisi bersih sama pintu (proyektil/FX/tarikan/
+  dash/combo tidak menyeberang), save/autosave di lantai
+  dua tetap posisi luar pintu, mati/fast-travel/peta aman.
+  Flood-fill tes: keset->tangga dan tangga->semua lantai
+  atas tercapai, switch dua kali pulih persis, batas ambang
+  15/16 m dan 9/10 m dites. Preview Codixel
+  art-preview/interior-lantai-dua.png
+  (gen_interior_lantai_dua.js).
+- Platform/jalan (2026-12-13, review round 1 diperbaiki):
+  hierarki lebar transek 5 seed p10/p50/p90/maks: spine aspal
+  3,9/4,1/4,7/5,1 m > sekunder 3,2/3,2/3,2/4,2 > konektor/
+  utama desa tanah footprint 2,8-3,1/3,1/4,1 (visual median
+  2,5) > gang 2,1/2,1/3,1 (visual median 1,7); miss dihitung
+  0, lantai p10 + cap p99 dites. Band hipsometrik tabel
+  tunggal, kelas muka per pasangan tile, air laut per jarak
+  darat alami (BFS cap 55) + buih sisi alami saja, marka/strip
+  aus satu garis tengah, tanah tidak menimpa aspal/plaza,
+  alun-alun utuh. Preview art-preview/platform-jalan.png
+  berskala 8 px=1 m. Belum build APK/Linux, menunggu review
+  + cek HP (keterbacaan malam/hujan, FPS chunk).
+- Platform/jalan review round 2+3 diperbaiki (2026-12-13):
+  round 2 lampu aspal satu sisi + tiang tepat di pijar malam
+  (gang/plaza/aspal/dermaga/jembatan, lamp_pos tunggal), dek
+  jembatan dari run aspal berakhir air dua sisi, kelas muka
+  jatuh ke air darat, kontur minimap sisi tinggi saja, perahu
+  ambient hanya air 3x3 penuh. Round 3 lampu diagonal: sumbu
+  dominan kontinuitas (EW>=NS utara fase tx kelipatan 24,
+  selain itu barat fase ty kelipatan 24) menggantikan fase
+  (tx+ty) yang berpasangan/bercelah 48-65 m di spine NE;
+  jarak lampu 10-32 m dites sintetis diagonal lebar 4
+  (NE -1/2 + curam 1/2) dan spine NE nyata seed bawaan.
+  Cap dek jembatan run ≤8 tile dites batas persis 8=dek,
+  9=bukan. 114 tes lulus, 2 ignored, 0 warning
+  (cargo test --release --offline). Belum build APK/Linux,
+  menunggu review + cek HP.
+- Platform/jalan review round 4 Nice diperbaiki (2026-12-13):
+  gerbang kontur minimap `lv>=8` dihapus, batas 3/4 dataran
+  rendah kini bergaris 1 px sisi tinggi seperti batas lain
+  (dites sintetis 3/4 + 11/12). Kontur level <8 terukur
+  516-1.028 piksel = 1,2-2,3% piksel layak di 5 seed
+  (bawaan/42/777/2026/1), jauh di bawah kontur >=8 yang
+  sudah ada, jadi tanpa pengecualian dataran rendah.
+  114 tes lulus, 2 ignored, 0 warning
+  (cargo test --release --offline). APK 1.815.187 byte
+  (v0.5.0 code 500, apksigner v1/v2/v3 terverifikasi) +
+  tarball Linux 1.895.030 byte terbangun; menunggu cek HP
+  (keterbacaan kontur rendah, malam/hujan, FPS chunk).
+- AI NPC (2026-12-14): warga separasi anti-menumpuk +
+  yield jeda/menyamping saat pemain menghalangi + reaksi
+  sosial ke NPC hostile bertarung (anak kabur lebih jauh,
+  dewasa/lansia menonton jarak aman) + melambai hanya
+  menghadap pemain. Berteduh badai AMAN: hanya badai
+  (hysteresis masuk >=0,88 keluar <0,80), jalan ke titik
+  luar ruangan terdekat (pintu rumah/plaza/pasar/masjid/
+  warung node sendiri, pedagang ke warung/pasar), idle di
+  sana tetap bisa disapa, tidak masuk bangunan, escort/
+  bandit/quest/toko interior tidak kena; badai selesai
+  kembali jadwal, timeout/stuck kembali jadwal + jeda
+  coba lagi 25 dtk (anti soft-lock). Bandit strafe/
+  mengelilingi pita menengah slot sudut indeks + fase
+  mendekat berkala, HP rendah mundur miring sekali lalu
+  melawan lagi lewat peringatan (kena lagi = menyerah),
+  telegraph/damage lama. Pendamping target utility
+  (dekat+ancang+HP rendah, inertia anti-thrash) untuk
+  stance/tembakan/volley/NPC hostile, posisi pita jarak +
+  garis pandang (cermin sisi bila tertutup) + hindari
+  garis terjangan. Monster persepsi LOS+radius aggro,
+  hilang = cari posisi terakhir terlihat 2,6 dtk, token
+  ancang maks 2 kawanan (1 sendirian), slot flank sudut+
+  radius beda per indeks. Helper murni combat.rs + 3 tes
+  batas baru. Preview Codixel art-preview/ai-npc.png
+  (gen_ai_npc.js). 122 tes release lulus, 2 ignored,
+  0 warning bin. Belum build APK/Linux, menunggu review
+  + cek HP (berteduh badai, strafe bandit, token kawanan).
+- Rebinding + gamepad (2026-12-14): aksi bernama 21
+  (input.rs), Pengaturan>Kontrol/Rebinding dua kolom,
+  bentrok tukar otomatis, reserved Esc/Enter/F1-F24/
+  panah/angka/Alt/Super ditolak bernama, modifier
+  berurutan, reset konfirmasi dua langkah, tersimpan
+  save `keys=` (lama=bawaan), cadangan J/U/K/Q/Tab/panah
+  hidup selama bebas, hint/F1 dinamis nama pendek.
+  Gamepad Linux joydev js0-js3 digabung (std saja):
+  deadzone radial 0,18, stik kiri gerak (mentok sprint
+  bertahap rim), stik kanan orbit, X/RB/RT/LB/B/A/Y/LT/
+  Back/Start/R3/L3 + Dpad Heal/Peta/Suara/pakaian,
+  trigger hysteresis 0,55/0,40, menu dpad/stik repeat
+  baseline anti-tepi-palsu, izin /dev/input/js* disebut
+  di panel. Android tombol pad via sentinel F13-F24
+  patch miniquad (B dash/kembali, Dpad gerak/navigasi;
+  stik analog + C/Z/Mode belum). Preview Codixel
+  art-preview/rebinding-gamepad.png
+  (gen_rebinding_gamepad.js).
+- Homescreen mengikuti splash (2026-12-14): layar judul
+  memakai scene splash yang sama persis (satu fungsi
+  draw_splash_scene; langit/matahari/gunung/desa/laut/logo/
+  hero/Ponggo identik), jam scene diteruskan tanpa reset
+  (busa/goyang Ponggo/idle hero tetap hidup halus), skip
+  splash mendarat di frame final yang sama. Panel menu
+  translusen di bawah logo, catatan save di dalam panel
+  (strip crash tepi bawah tidak menimpa menu), badge versi
+  kanan bawah. Preview Codixel
+  art-preview/homescreen-splash.png
+  (gen_homescreen_splash.js): splash final | homescreen |
+  homescreen+crash berdampingan.
