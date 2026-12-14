@@ -972,13 +972,13 @@ fn tema_musik_loop_tanpa_klik_dan_deterministik() {
 }
 #[test]
 fn audio_dilewati_hewan_stem_pitch_echo() {
-    // hewan: 8 suara berbeda, bus musik, rate 12 kHz, tertunda,
-    // aturan waktu katak malam sisanya siang
+    // hewan: 8 suara berbeda, bus EFEK (suara dunia, bukan
+    // musik), rate 22,05 kHz, tertunda, katak petang+malam saja
     let mut hashes = Vec::new();
     for k in 0..ANIMAL_VOICES {
         let i = SND_ANIMAL + k;
-        assert_eq!(sfx_bus(i), BUS_MUSIC);
-        assert_eq!(sound_rate(i), MUSIC_RATE);
+        assert_eq!(sfx_bus(i), BUS_SFX);
+        assert_eq!(sound_rate(i), AMBIENT_RATE);
         assert!(sfx_deferred().contains(&i));
         let w = sfx_bytes(i);
         hashes.push(w.iter().fold(0u64, |h, &v| h
@@ -986,9 +986,17 @@ fn audio_dilewati_hewan_stem_pitch_echo() {
     }
     hashes.sort_unstable(); hashes.dedup();
     assert_eq!(hashes.len(), ANIMAL_VOICES, "hewan berbeda semua");
-    assert!(animal_audible(5, true) && !animal_audible(5, false));
-    assert!(animal_audible(0, false) && !animal_audible(0, true));
-    assert!(animal_audible(7, false) && !animal_audible(7, true));
+    // katak petang+malam saja; ayam/camar bukan malam
+    // (petang masih bunyi, fajar katak diam)
+    assert!(animal_audible(5, Phase::Evening)
+            && animal_audible(5, Phase::Night));
+    assert!(!animal_audible(5, Phase::Dawn)
+            && !animal_audible(5, Phase::Afternoon));
+    assert!(animal_audible(0, Phase::Morning)
+            && animal_audible(0, Phase::Evening)
+            && !animal_audible(0, Phase::Night));
+    assert!(animal_audible(7, Phase::Morning)
+            && !animal_audible(7, Phase::Night));
     // stem: frame persis tema tempur (sinkron), seam mulus,
     // puncak rendah untuk ditumpuk, intensitas monoton
     let stem = with_rate(10000, battle_stem_loop);
@@ -1020,12 +1028,30 @@ fn audio_dilewati_hewan_stem_pitch_echo() {
     assert!(lo.len() > hi.len(), "pitch -6% lebih panjang");
     // echo: hanya interior/puncak/gunung, ekor lebih panjang
     // dan energi ekor nyata dibanding dasar
-    assert_eq!(echo_index(SND_HIT, false, BI_PADANG), None);
-    assert!(echo_index(SND_HIT, true, BI_PADANG).is_some());
-    assert!(echo_index(SND_BLIP, false, BI_PUNCAK).is_some());
-    assert!(echo_index(SND_STEP_WOOD, false, BI_GUNUNG).is_some());
-    assert_eq!(echo_index(SND_COIN, true, BI_PUNCAK), None);
-    let echo = sfx_bytes(echo_index(SND_HIT, true, BI_PADANG)
+    assert_eq!(echo_take_index(SND_HIT, 0, false, BI_PADANG), None);
+    assert!(echo_take_index(SND_HIT, 0, true, BI_PADANG).is_some());
+    assert!(echo_take_index(SND_BLIP, 0, false, BI_PUNCAK).is_some());
+    assert!(echo_take_index(SND_STEP_WOOD, 0, false, BI_GUNUNG).is_some());
+    assert_eq!(echo_take_index(SND_COIN, 0, true, BI_PUNCAK), None);
+    // echo per take: langkah kayu interior 3 take beda indeks
+    // (anti-repeat tidak dibatalkan echo), di luar ruang None,
+    // pick liar None, fallback echo pitch = dasarnya
+    let wood: Vec<usize> = (0..3).map(|p| echo_take_index(
+        SND_STEP_WOOD, p, true, BI_PADANG).unwrap()).collect();
+    assert_eq!(wood.len(), 3);
+    assert!(wood[0] != wood[1] && wood[1] != wood[2]
+            && wood[0] != wood[2], "take echo kayu unik {wood:?}");
+    assert_eq!(echo_take_index(SND_STEP_WOOD, 1, false, BI_PADANG),
+               None);
+    assert_eq!(echo_take_index(SND_STEP_WOOD, 3, true, BI_PADANG),
+               None);
+    assert_eq!(pitch_fallback(wood[1]), Some(SND_STEP_WOOD));
+    assert!(sfx_bytes(wood[1]).len() > sfx_bytes(wood[2]).len(),
+            "echo -6% lebih panjang dari +6%");
+    assert!(sfx_bytes(wood[0]).len()
+            > sfx_bytes(SND_STEP_WOOD).len(),
+            "echo kayu berekor vs dasar");
+    let echo = sfx_bytes(echo_take_index(SND_HIT, 0, true, BI_PADANG)
         .unwrap());
     assert!(echo.len() > lo.len(), "echo berekor pantulan");
     let tail: f64 = echo[echo.len() / 2..].chunks_exact(2)
@@ -3248,7 +3274,7 @@ fn audio_hd_stereo_harga_reputasi_identitas_dan_overlay() {
               total as f64 / 1_048_576.0, t0.elapsed(),
               SND_COUNT - deferred.len(),
               ess_bytes as f64 / 1_048_576.0, ess_time);
-    assert!(total < 16 * 1024 * 1024,
+    assert!(total < 18 * 1024 * 1024,
             "memori audio tema+hewan+stem+varian tertunda: {total}");
     // pan warga: varian kiri lebih keras di kiri, kanan sebaliknya
     let energy = |i: usize, ch: usize| -> f64 {
@@ -3359,6 +3385,10 @@ fn nice_to_have_volume_startup_audio_dan_overlay() {
     assert_eq!(bus_gain(0.5), 0.25);
     assert_eq!(bus_gain(-2.0), 0.0);
     assert_eq!(bus_gain(9.0), 1.0);
+    // non-finite (save/slider basi) = senyap, bukan NaN mixer
+    assert_eq!(bus_gain(f32::NAN), 0.0);
+    assert_eq!(bus_gain(f32::INFINITY), 0.0);
+    assert_eq!(bus_gain(f32::NEG_INFINITY), 0.0);
     assert_eq!(sfx_bus(SND_SWING), BUS_SFX);
     assert_eq!(sfx_bus(SND_BLIP), BUS_SFX);
     assert_eq!(sfx_bus(SND_MUS_TITLE), BUS_MUSIC);
@@ -3408,7 +3438,7 @@ fn nice_to_have_volume_startup_audio_dan_overlay() {
     seen.sort_unstable();
     seen.dedup();
     assert_eq!(seen.len(), deferred.len(), "tanpa duplikat");
-    assert_eq!(deferred.len(), 90); // 56 lama + 8 hewan + stem + 16 pitch + 3 echo + hujan + 5 pitch elemen/nova
+    assert_eq!(deferred.len(), 144); // 138 lama + 6 echo take pitch
     for i in [SND_MUS_TITLE, SND_LEVELUP, SND_JINGLE_WIN,
               SND_PONGGO_SHRIEK, SND_AMB_DAY, SND_BLIP, SND_SWING,
               SND_PARRY, SND_STEP_GRASS] {
@@ -4366,6 +4396,16 @@ fn save_progres_roundtrip_korup_dan_versi_baru() {
     assert!(d5.quest.is_none());
     assert_eq!(d5.social, vec![(1, 2)]);
     assert_eq!(d5.quest_cds, vec![((3, 4), 50.0)]);
+    // vol non-finite (NaN/inf/-inf dari save edit/korup) ->
+    // 1,0 per posisi, bukan NaN yang membungkam bus; nilai
+    // finite di luar 0..1 tetap di-clamp, posisi lain utuh
+    let dv = save_parse(
+        "version=1\nseed=5\nlevel=3\nvol=NaN,inf,-inf,0.5\n")
+        .unwrap();
+    assert_eq!(dv.vol, [1.0, 1.0, 1.0, 0.5]);
+    let dv2 = save_parse(
+        "version=1\nseed=5\nlevel=3\nvol=-0.1,1.1,x,0\n").unwrap();
+    assert_eq!(dv2.vol, [0.0, 1.0, 1.0, 0.0]);
     let _ = std::fs::remove_dir_all(&dir);
 }
 #[test]
@@ -6012,8 +6052,12 @@ fn mage_round7_slow_ember_banner_save_fx() {
     // 10) suara elemen tanpa lapisan generik mage; sumber
     // beda Air/Cahaya disengaja (splash/cast Nova +12%),
     // Api/Tanah/Petir satu sumber thunder pitch
-    assert!(!generic_skill_layer(3), "mage tanpa SND_SKILL generik");
-    assert!(generic_skill_layer(0) && generic_skill_layer(1));
+    // mage tanpa SND_SKILL generik: skill elemen bukan indeks
+    // skill fisik, lapisan langkah combo mage indeks sendiri
+    for e in 0..5u8 {
+        assert!(element_skill_sound(e).0 < SND_SKILL_VAR);
+    }
+    assert_ne!(combo_sound(3, 8), SND_SKILL);
     assert_eq!(element_skill_sound(1).0, SND_SPLASH);
     assert_eq!(element_skill_sound(4).0, SND_CAST_NOVA);
     assert_eq!(pitch_fallback(element_skill_sound(0).0),
@@ -7113,4 +7157,370 @@ fn platform_ronde2_3_lampu_jembatan_muka_kontur_perahu() {
             "sisi tinggi kontur {lo_lv}/{hi_lv} digelapkan \
              ~0,76: {hi:?} vs {inner:?}");
     }
+}
+
+#[test]
+fn hewan_anti_repeat_satu_spesies_tidak_senyap() {
+    // banyak kandidat satu spesies = jenis terakhir: tetap
+    // semua (bunyi lagi), bukan dibuang jadi senyap
+    let mut cand = vec![(0usize, 1), (0, 2), (0, 3)];
+    animal_anti_repeat(&mut cand, 0);
+    assert_eq!(cand.len(), 3);
+    // ada spesies lain: jenis terakhir dibuang, sisanya utuh
+    let mut cand = vec![(0usize, 1), (1, 2), (0, 3), (6, 4)];
+    animal_anti_repeat(&mut cand, 0);
+    assert_eq!(cand, vec![(1, 2), (6, 4)]);
+    // satu kandidat = terakhir / belum pernah (-1) / kosong
+    let mut cand = vec![(5usize, 1)];
+    animal_anti_repeat(&mut cand, 5);
+    assert_eq!(cand.len(), 1);
+    let mut cand = vec![(5usize, 1), (0, 2)];
+    animal_anti_repeat(&mut cand, -1);
+    assert_eq!(cand.len(), 2);
+    let mut cand: Vec<(usize, i32)> = Vec::new();
+    animal_anti_repeat(&mut cand, 0);
+    assert!(cand.is_empty());
+}
+
+#[test]
+fn audio_immersive_combo_skill_hewan_permukaan_spasial() {
+    // combo: 4 senjata x 9 langkah indeks unik tempel sesudah
+    // indeks lama (136..=171), pitch ladder monoton naik,
+    // tombak terendah, finisher tertinggi, clamp liar aman,
+    // tertunda + fallback dasar + bus efek + bytes berbeda
+    // tiap langkah (timbre, bukan cuma volume)
+    assert_eq!(SND_COMBO_VAR, 136);
+    assert_eq!(SND_COUNT, 190);
+    let mut seen = Vec::new();
+    for weapon in 0..4 {
+        let mut last_pitch = 0.0f32;
+        let mut hashes = Vec::new();
+        for step in 0..9u8 {
+            let i = combo_sound(weapon, step);
+            assert!((SND_COMBO_VAR..SND_SKILL_VAR).contains(&i));
+            assert!(!seen.contains(&i), "indeks combo unik {i}");
+            seen.push(i);
+            assert!(combo_pitch(weapon, step) > last_pitch,
+                    "ladder naik senjata {weapon} langkah {step}");
+            last_pitch = combo_pitch(weapon, step);
+            assert!(sfx_deferred().contains(&i));
+            assert_eq!(pitch_fallback(i), Some(combo_base(weapon)));
+            assert_eq!(sfx_bus(i), BUS_SFX);
+            assert!(real_sfx(i).is_none(), "varian sintesis jujur");
+            let w = sfx_bytes(i);
+            hashes.push(w.iter().fold(0u64, |h, &v| h
+                .wrapping_mul(1099511628211) ^ v as u64));
+        }
+        hashes.sort_unstable(); hashes.dedup();
+        assert_eq!(hashes.len(), 9,
+                   "9 langkah senjata {weapon} beda timbre");
+    }
+    assert!(combo_pitch(1, 0) < combo_pitch(0, 0));
+    assert!(combo_pitch(1, 0) < combo_pitch(2, 0));
+    assert!(combo_pitch(0, 8) > 1.15 && combo_pitch(2, 8) > 1.13);
+    assert_eq!(combo_sound(99, 99), combo_sound(3, 8));
+    assert_eq!(combo_pitch(99, 99), combo_pitch(3, 8));
+    // durasi menyusut ikut pitch naik (bukti pitch, bukan label)
+    assert!(sfx_bytes(combo_sound(0, 0)).len()
+            > sfx_bytes(combo_sound(0, 8)).len());
+    // skill fisik: 6 indeks unik beda bytes, fallback dasar,
+    // bukan SND_SKILL generik yang sama lagi
+    let mut hashes = Vec::new();
+    for kind in 0..SKILL_VAR_COUNT {
+        let i = skill_sound(kind);
+        assert!((SND_SKILL_VAR..SND_STEP_ROCK).contains(&i));
+        assert_ne!(i, SND_SKILL);
+        assert!(sfx_deferred().contains(&i));
+        assert!(pitch_fallback(i).is_some());
+        assert_eq!(sfx_bus(i), BUS_SFX);
+        let w = sfx_bytes(i);
+        hashes.push(w.iter().fold(0u64, |h, &v| h
+            .wrapping_mul(1099511628211) ^ v as u64));
+    }
+    hashes.sort_unstable(); hashes.dedup();
+    assert_eq!(hashes.len(), SKILL_VAR_COUNT, "skill beda semua");
+    assert_eq!(skill_sound(99), skill_sound(SKILL_RAGE_BOW));
+    // permukaan langkah: batu kerikil + sawah lumpur (dulu
+    // rumput/air), interior kayu mengalahkan tile apa pun,
+    // varian pitch batu/lumpur anti-repeat tanpa tabrakan
+    assert_eq!(step_sound(TK_ROCK, false), SND_STEP_ROCK);
+    assert_eq!(step_sound(TK_FIELD, false), SND_STEP_MUD);
+    assert_eq!(step_sound(TK_WATER, false), SND_STEP_WATER);
+    assert_eq!(step_sound(TK_ROAD, false), SND_STEP_ASPHALT);
+    assert_eq!(step_sound(TK_PLAZA, false), SND_STEP_ASPHALT);
+    assert_eq!(step_sound(TK_PATH, false), SND_STEP_DIRT);
+    assert_eq!(step_sound(TK_GRASS, false), SND_STEP_GRASS);
+    assert_eq!(step_sound(TK_ROCK, true), SND_STEP_WOOD);
+    assert_eq!(step_sound(250, false), SND_STEP_GRASS);
+    for base in [SND_STEP_ROCK, SND_STEP_MUD] {
+        assert_eq!(pitch_variant_index(base, 0), None);
+        let lo = pitch_variant_index(base, 1).unwrap();
+        let hi = pitch_variant_index(base, 2).unwrap();
+        assert_ne!(lo, hi);
+        assert!(sfx_bytes(lo).len() > sfx_bytes(hi).len(),
+                "pitch -6% langkah {base} lebih panjang");
+        assert!(sfx_deferred().contains(&lo));
+    }
+    assert_ne!(sfx_bytes(SND_STEP_ROCK), sfx_bytes(SND_STEP_MUD));
+    // hewan: bus efek + rate 22,05 kHz (bukan musik/12 kHz)
+    for k in 0..ANIMAL_VOICES {
+        assert_eq!(sfx_bus(SND_ANIMAL + k), BUS_SFX);
+        assert_eq!(sound_rate(SND_ANIMAL + k), AMBIENT_RATE);
+    }
+    // spasial: batas tepat di bawah/di atas fade 24 m dan
+    // senyap 40 m, monoton, NaN senyap (bukan NaN ke mixer)
+    let at = |m: f32| spatial_vol(1.0, vec2(m * 32.0, 0.0));
+    assert!((at(0.0) - 1.0).abs() < 0.001);
+    assert!((at(5.0) - 0.526).abs() < 0.01, "5 m {}", at(5.0));
+    assert!((at(10.0) - 0.357).abs() < 0.01, "10 m {}", at(10.0));
+    assert!(at(23.99) > at(24.01), "fade mulai sesudah 24 m");
+    assert!(at(39.99) > 0.0 && at(40.0) == 0.0 && at(80.0) == 0.0,
+            "senyap sejati >= 40 m");
+    let mut prev = 2.0f32;
+    for m in 0..=45 {
+        assert!(at(m as f32) <= prev, "monoton di {m} m");
+        prev = at(m as f32);
+    }
+    assert_eq!(spatial_vol(1.0, vec2(f32::NAN, 0.0)), 0.0);
+    assert_eq!(spatial_vol(f32::NAN, vec2(0.0, 0.0)), 0.0);
+    // ducking: overlay 0,45x persis, bebas 1,0; bus audit:
+    // UI/tempur/hewan efek, tema/ambient/hujan musik, warga suara
+    assert_eq!(duck_gain(true), 0.45);
+    assert_eq!(duck_gain(false), 1.0);
+    assert_eq!(sfx_bus(SND_BLIP), BUS_SFX);
+    assert_eq!(sfx_bus(SND_BOW_DRAW), BUS_SFX);
+    assert_eq!(sfx_bus(SND_THUNDER), BUS_SFX);
+    assert_eq!(sfx_bus(SND_AMB_RAIN), BUS_MUSIC);
+    assert_eq!(sfx_bus(SND_AMB_WATER), BUS_MUSIC);
+    assert_eq!(sfx_bus(SND_VOICE), BUS_VOICE);
+    // anti-repeat: pitch pick tidak mengulang take terakhir
+    // untuk semua roll (langkah/hit/UI memakai jalur ini),
+    // tak bias: dua take lain sama-sama terjangkau roll 0..2,
+    // belum pernah main (last >= 3) roll 0..3 = take itu sendiri
+    for last in 0..3 {
+        let mut got = [pitch_pick(last, 0), pitch_pick(last, 1)];
+        got.sort_unstable();
+        let want: Vec<usize> =
+            (0..3).filter(|&t| t != last).collect();
+        assert_eq!(got, want.as_slice(), "tak bias last {last}");
+    }
+    for roll in 0..3 { assert_eq!(pitch_pick(9, roll), roll); }
+    // slot ingatan per dasar: 8 PITCH_BASES + batu + lumpur
+    // unik semua, suara lain tanpa slot
+    let mut slots: Vec<usize> = PITCH_BASES.iter()
+        .chain([SND_STEP_ROCK, SND_STEP_MUD].iter())
+        .map(|&b| pitch_base_slot(b).unwrap()).collect();
+    slots.sort_unstable(); slots.dedup();
+    assert_eq!(slots.len(), 10, "10 slot anti-repeat unik");
+    assert_eq!(pitch_base_slot(SND_COIN), None);
+    // langkah batu/lumpur belum tergenerasi: fallback bunyi
+    // lama permukaan itu, bukan senyap (termasuk varian pitch)
+    assert_eq!(pitch_fallback(SND_STEP_ROCK), Some(SND_STEP_GRASS));
+    assert_eq!(pitch_fallback(SND_STEP_MUD), Some(SND_STEP_WATER));
+    assert_eq!(pitch_fallback(SND_STEP_PITCH), Some(SND_STEP_GRASS));
+    assert_eq!(pitch_fallback(SND_STEP_PITCH + 3),
+               Some(SND_STEP_WATER));
+    // urutan tertunda: blok combo/skill/langkah, lalu pitch
+    // elemen mage, baru warga/hewan (elemen tidak di ekor lagi)
+    let def = sfx_deferred();
+    let pos = |i: usize| def.iter().position(|&x| x == i).unwrap();
+    assert!(pos(SND_COMBO_VAR) < pos(SND_VOICE));
+    assert!(pos(SND_STEP_MUD) < pos(SND_VOICE));
+    assert!(pos(SND_SKILL_VAR) < pos(SND_VOICE));
+    assert!(pos(SND_STEP_PITCH + 3) < pos(SND_ELEM_PITCH));
+    assert!(pos(SND_ELEM_PITCH) < pos(SND_VOICE));
+    assert!(pos(SND_CAST_NOVA) < pos(SND_VOICE));
+    assert!(pos(SND_CAST_NOVA) < pos(SND_ANIMAL));
+    // Terjang: fallback skill = SND_SPEAR persis, jadi caller
+    // Terjang tidak boleh menumpuk SND_SPEAR lagi (dobel sama)
+    assert_eq!(pitch_fallback(skill_sound(SKILL_TERJANG)),
+               Some(SND_SPEAR));
+    // ducking halus: satu frame 60fps bergerak sebagian saja
+    // menuju 0,45 (bukan lompat), monoton tanpa overshoot,
+    // dt 0/NaN diam, cur NaN pulih ke target
+    let one = duck_step(1.0, 0.45, 1.0 / 60.0);
+    assert!(one < 1.0 && one > 0.9, "halus per frame {one}");
+    let mut cur = 1.0f32;
+    for _ in 0..120 {
+        let next = duck_step(cur, 0.45, 1.0 / 60.0);
+        assert!(next <= cur && next >= 0.45);
+        cur = next;
+    }
+    assert!((cur - 0.45).abs() < 0.001, "sampai target {cur}");
+    assert_eq!(duck_step(0.8, 0.45, 0.0), 0.8);
+    assert_eq!(duck_step(0.8, 0.45, f32::NAN), 0.8);
+    assert_eq!(duck_step(f32::NAN, 0.45, 0.1), 0.45);
+    assert!(duck_step(0.45, 1.0, 1.0 / 60.0) > 0.45);
+    // partial logam anti-alias: batas tepat 0,45x rate;
+    // 3136 Hz di 22,05k partial 2,74 lolos, 4,07/5,43 dibuang;
+    // di 44,1k semua lolos; tema 12k lebih ketat lagi
+    with_rate(AMBIENT_RATE, || {
+        assert!(metal_partial_ok(9922.5, 1.0));
+        assert!(!metal_partial_ok(9922.6, 1.0));
+        assert!(metal_partial_ok(3136.0, 2.74));
+        assert!(!metal_partial_ok(3136.0, 4.07));
+        assert!(!metal_partial_ok(3136.0, 5.43));
+    });
+    with_rate(SAMPLE_RATE, || {
+        assert!(metal_partial_ok(3136.0, 5.43));
+    });
+    with_rate(MUSIC_RATE, || {
+        assert!(metal_partial_ok(4699.0, 1.0));
+        assert!(!metal_partial_ok(4699.0, 1.68));
+    });
+}
+
+#[test]
+fn audio_round3_bus_deferred_autosave_katak() {
+    // 1) tidak ada pemanggil langsung audio::play_sfx* di
+    // main.rs di luar 3 wrapper bus/mute (toko + parry/block/
+    // hurt NPC dulu bypass slider/mute)
+    let main_src = include_str!("main.rs");
+    let direct: Vec<&str> = main_src.lines()
+        .map(|l| l.trim_start())
+        .filter(|l| l.starts_with("play_sfx(&self.settings.sounds")
+            || l.starts_with("play_sfx_at(&self.settings.sounds")
+            || l.starts_with("play_voice(&self.settings.sounds"))
+        .collect();
+    assert_eq!(direct.len(), 3,
+               "langsung di luar wrapper: {direct:?}");
+    assert!(main_src.contains("vol * self.bus_level(sfx_bus(i))"),
+            "wrapper menerapkan bus+mute");
+    // 2) urutan tertunda: hujan awal bersama ambient, echo
+    // dasar tepat sesudah echo-pitch, ekor hewan terpisah,
+    // tanpa duplikat dan jumlah tetap
+    let def = sfx_deferred();
+    let pos = |i: usize| def.iter().position(|&x| x == i)
+        .unwrap_or_else(|| panic!("{i} tidak tertunda"));
+    assert_eq!(def.len(), 144);
+    let mut seen = def.clone();
+    seen.sort_unstable(); seen.dedup();
+    assert_eq!(seen.len(), def.len(), "tanpa duplikat");
+    assert_eq!(pos(SND_AMB_RAIN), pos(SND_AMB_FALLS) + 1,
+               "hujan awal sesudah lapisan ambient");
+    assert!(pos(SND_AMB_RAIN) < pos(SND_COMBO_VAR)
+            && pos(SND_AMB_RAIN) < pos(SND_VOICE));
+    assert_eq!(pos(SND_ECHO), pos(SND_ECHO_PITCH + 5) + 1,
+               "echo dasar sesudah echo-pitch");
+    assert!(pos(SND_ECHO + 2) < pos(SND_ELEM_PITCH));
+    assert!(pos(SND_ANIMAL) > pos(SND_MON_VOICE)
+            && pos(SND_PITCH_VAR) > pos(SND_ANIMAL),
+            "ekor hewan/stem/pitch sesudah monster");
+    assert_eq!(def[pos(SND_ANIMAL)..],
+               (SND_ANIMAL..SND_ECHO).collect::<Vec<_>>()[..],
+               "ekor terpisah tanpa echo/hujan");
+    // 3) panel volume/mute autosave saat berubah
+    let panel = main_src.split("if self.settings.sound_open")
+        .nth(1).unwrap()
+        .split("if self.settings.help_open").next().unwrap();
+    assert!(panel.contains("if changed {")
+            && panel.contains("self.autosave();"),
+            "panel suara autosave saat berubah");
+    // 4) katak: batas petang persis (17.00 bunyi, sebelum
+    // diam, 19.00 malam tetap bunyi)
+    assert!(!animal_audible(5, phase_of(17.0 * 30.0 - 1.0)));
+    assert!(animal_audible(5, phase_of(17.0 * 30.0)));
+    assert!(animal_audible(5, phase_of(19.0 * 30.0)));
+}
+
+#[test]
+fn audio_round4_play_sound_allowlist_clamp_probe_docs() {
+    // 1) anti-bypass: play_sound mentah hanya allowlist --
+    // main.rs 1 impor + 7 loop (judul/ambient/hujan/tema/
+    // stem, semua looped + volume bus/mute dari pemanggil),
+    // audio.rs 1 inti play_sfx, modul lain nol. Pemanggil
+    // baru (termasuk alias impor) mengubah hitungan = gagal.
+    let main_src = include_str!("main.rs");
+    let audio_src = include_str!("audio.rs");
+    assert_eq!(main_src.matches("play_sound").count(), 8,
+               "allowlist play_sound main.rs berubah");
+    assert_eq!(audio_src.matches("play_sound").count(), 1,
+               "allowlist play_sound audio.rs berubah");
+    for (name, src) in [
+        ("atlas", include_str!("atlas.rs")),
+        ("combat", include_str!("combat.rs")),
+        ("content", include_str!("content.rs")),
+        ("draw", include_str!("draw.rs")),
+        ("ecs", include_str!("ecs.rs")),
+        ("grind", include_str!("grind.rs")),
+        ("panic", include_str!("panic.rs")),
+        ("pcg", include_str!("pcg.rs")),
+        ("render3d", include_str!("render3d.rs")),
+        ("save", include_str!("save.rs")),
+        ("sprites", include_str!("sprites.rs")),
+        ("weather", include_str!("weather.rs")),
+        ("world", include_str!("world.rs")),
+    ] {
+        assert!(!src.contains("play_sound"),
+                "{name}.rs bypass play_sound");
+    }
+    // semua pemanggil main = loop lapisan/tema, bukan SFX
+    // sekali main yang lolos bus/mute
+    let mut rest = main_src;
+    while let Some(p) = rest.find("play_sound(") {
+        let seg = &rest[p..(p + 160).min(rest.len())];
+        assert!(seg.contains("looped: true"),
+                "play_sound main bukan loop: {seg}");
+        rest = &rest[p + 1..];
+    }
+    // 2) langkah volume mentok clamp = tidak berubah, jadi
+    // panel tidak autosave/probe (kedua jalur keyboard+ketuk
+    // membandingkan nilai baru sebelum changed=true)
+    assert_eq!(vol_step(1.0, 0.1), 1.0);
+    assert_eq!(vol_step(0.0, -0.1), 0.0);
+    assert_eq!(vol_step(0.95, 0.1), 1.0);
+    assert_eq!(vol_step(0.04, -0.1), 0.0);
+    assert_eq!(vol_step(0.5, 0.1), 0.6);
+    assert_eq!(vol_step(0.5, -0.1), 0.4);
+    assert_eq!(vol_step(f32::NAN, 0.1), 0.1);
+    let panel = main_src.split("if self.settings.sound_open")
+        .nth(1).unwrap()
+        .split("if self.settings.help_open").next().unwrap();
+    assert!(panel.contains("if v != self.settings.vol[sel]")
+            && panel.contains("if v != self.settings.vol[i]"),
+            "clamp tak berubah tidak boleh changed");
+    assert_eq!(panel.matches("self.autosave();").count(), 1,
+               "autosave panel hanya di cabang changed");
+    // 3) probe wakil bus yang diubah (bukan tema loop, bukan
+    // bus lain); unmute probe master, mute tanpa probe
+    for bus in [BUS_MUSIC, BUS_SFX, BUS_VOICE] {
+        let (probe, pv) = sound_probe(bus);
+        assert_eq!(sfx_bus(probe), bus, "probe bus {bus}");
+        assert!(pv > 0.0 && pv <= 0.8);
+        assert!(!(SND_MUS_TITLE..=SND_MUS_BOSS).contains(&probe),
+                "probe bukan tema loop");
+    }
+    assert_eq!(sound_probe(BUS_MASTER).0, SND_BLIP);
+    assert_eq!(sound_probe(99).0, SND_VOICE + 1);
+    assert_eq!(panel.matches("Some(BUS_MASTER)").count(), 2,
+               "unmute keyboard+ketuk probe master");
+    assert!(panel.contains("if !self.settings.muted")
+            && panel.contains("if self.settings.muted { None }"),
+            "mute menyala tanpa probe, unmute terdengar");
+    assert!(!panel.contains("SND_MUS_TITLE"),
+            "probe musik bukan tema loop lagi");
+    // 4) docs/komentar cocok kode: katak petang+malam; loop
+    // rekaman ambient 8,5 dtk, masjid sintesis 6, hujan 5,2
+    // (buffer 6 dilipat 0,8), fallback alam baru 4 dtk
+    let sounds_md = include_str!("../SOUNDS.md");
+    assert!(sounds_md.contains("katak petang+malam")
+            && !sounds_md.contains("katak malam sisanya"),
+            "SOUNDS.md katak petang+malam");
+    assert!(sounds_md.contains("8,5 dtk")
+            && sounds_md.contains("loop 5,2 dtk")
+            && !sounds_md.contains("loop 6 dtk 22,05"),
+            "SOUNDS.md durasi loop");
+    assert!(audio_src.contains("rekaman asli loop 8,5 dtk")
+            && !audio_src.contains("(loop 8 dtk"),
+            "komentar loop ambient");
+    let dur = |i: usize| (sfx_bytes(i).len() - 44) as f32
+        / 4.0 / sound_rate(i) as f32;
+    assert!((dur(SND_AMB_RAIN) - 5.2).abs() < 0.01,
+            "hujan {} dtk", dur(SND_AMB_RAIN));
+    assert!((dur(SND_AMB_MOSQUE) - 6.0).abs() < 0.01,
+            "masjid {} dtk", dur(SND_AMB_MOSQUE));
+    assert!((dur(SND_AMB_BAMBOO) - 4.0).abs() < 0.01,
+            "fallback bambu {} dtk", dur(SND_AMB_BAMBOO));
+    assert!((dur(SND_AMB_DAY) - 6.0).abs() < 0.01,
+            "fallback siang {} dtk", dur(SND_AMB_DAY));
 }
