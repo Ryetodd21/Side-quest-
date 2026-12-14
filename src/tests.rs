@@ -2257,8 +2257,8 @@ fn chunk_mesh_voxel_fase3() {
     }
     assert_eq!(chunks.len(), 4, "chunk pohon+air ketemu");
     for &(cx, cy) in &chunks {
-        let a = build_chunk(&w, &edits, &shops, cx, cy);
-        let b = build_chunk(&w, &edits, &shops, cx, cy);
+        let a = build_chunk(&w, &edits, &shops, &[], cx, cy);
+        let b = build_chunk(&w, &edits, &shops, &[], cx, cy);
         assert_eq!(a.vertices.len(), b.vertices.len(), "deterministik");
         assert_eq!(a.indices, b.indices, "indeks deterministik");
         assert!(!a.vertices.is_empty() && a.indices.len() % 3 == 0);
@@ -2286,14 +2286,14 @@ fn chunk_mesh_voxel_fase3() {
             "tanah chunk penuh");
     }
     // chunk hub berisi gedung kampus: geometri jauh di atas tanah
-    let hub = build_chunk(&w, &edits, &shops, 0, -1);
+    let hub = build_chunk(&w, &edits, &shops, &[], 0, -1);
     assert!(hub.vertices.iter().any(|v| v.position.y > 5.0),
         "gedung kampus dua lantai jadi voxel");
     // lubang galian mengubah mesh chunk-nya saja
     let mut dug = HashSet::new();
     dug.insert((5, 5));
-    let plain = build_chunk(&w, &edits, &shops, 0, 0);
-    let holed = build_chunk(&w, &dug, &shops, 0, 0);
+    let plain = build_chunk(&w, &edits, &shops, &[], 0, 0);
+    let holed = build_chunk(&w, &dug, &shops, &[], 0, 0);
     assert!(holed.vertices.iter()
         .any(|v| v.position.y < ground_y_tile(5, 5) - 0.2),
         "lubang galian turun dari tanahnya");
@@ -2303,15 +2303,15 @@ fn chunk_mesh_voxel_fase3() {
             plain.vertices.len(), holed.vertices.len());
     // ukur waktu bangun chunk terpadat (host, release)
     let t0 = std::time::Instant::now();
-    for _ in 0..200 { std::hint::black_box(build_chunk(&w, &edits, &shops, 0, 0)); }
+    for _ in 0..200 { std::hint::black_box(build_chunk(&w, &edits, &shops, &[], 0, 0)); }
     eprintln!("bangun chunk hub: {:.3} ms/chunk (host release)",
               t0.elapsed().as_secs_f32() * 1000.0 / 200.0);
     // warung menambah tenda/peti dibanding tanpa warung
     let shop = w.buildings.iter().find(|b| b.kind == TK_HOUSE)
         .expect("ada rumah").clone();
     let (scx, scy) = (shop.x.div_euclid(CHUNK), shop.y.div_euclid(CHUNK));
-    let no_shop = build_chunk(&w, &edits, &shops, scx, scy);
-    let with_shop = build_chunk(&w, &edits, &[shop], scx, scy);
+    let no_shop = build_chunk(&w, &edits, &shops, &[], scx, scy);
+    let with_shop = build_chunk(&w, &edits, &[shop], &[], scx, scy);
     assert!(with_shop.vertices.len() > no_shop.vertices.len(),
         "tenda warung jadi geometri");
 }
@@ -2488,7 +2488,7 @@ fn cakupan_chunk_fog_dan_kapasitas_batch() {
     let t0 = std::time::Instant::now();
     for (cx, cy) in [(0, 0), (-2, -2), (3, 3), (1, 0), (-6, -4),
                      (8, 0), (0, 8), (-10, 2)] {
-        let m = build_chunk(&w, &edits, &shops, cx, cy);
+        let m = build_chunk(&w, &edits, &shops, &[], cx, cy);
         worst_v = worst_v.max(m.vertices.len());
         worst_i = worst_i.max(m.indices.len());
         assert!(m.vertices.len() < BATCH_VERT_CAP,
@@ -2735,7 +2735,7 @@ fn audio_hd_stereo_harga_reputasi_identitas_dan_overlay() {
     let t0 = std::time::Instant::now();
     let mut verts = 0usize;
     for cy in -1..=1 { for cx in -1..=1 {
-        verts += build_chunk(&w, &edits, &shops, cx, cy).vertices.len();
+        verts += build_chunk(&w, &edits, &shops, &[], cx, cy).vertices.len();
     } }
     eprintln!("profil host: 9 chunk hub {verts} vertex dibangun {:?}                ({:.3} ms/chunk)", t0.elapsed(),
               t0.elapsed().as_secs_f64() * 1000.0 / 9.0);
@@ -3025,16 +3025,16 @@ fn profil_frame_host() {
                     _ => {}
                 }
             } }
-            let v = build_chunk(&w, &edits, &shops, cx, cy).vertices.len();
+            let v = build_chunk(&w, &edits, &shops, &[], cx, cy).vertices.len();
             if v > dense.2 { dense = (cx, cy, v); }
             if trees > forest.2 { forest = (cx, cy, trees); }
             if rocks > mountain.2 { mountain = (cx, cy, rocks); }
         }
     }
     let bench = |name: &str, cx: i32, cy: i32| {
-        let m = build_chunk(&w, &edits, &shops, cx, cy);
+        let m = build_chunk(&w, &edits, &shops, &[], cx, cy);
         let t = std::time::Instant::now();
-        for _ in 0..300 { std::hint::black_box(build_chunk(&w, &edits, &shops, cx, cy)); }
+        for _ in 0..300 { std::hint::black_box(build_chunk(&w, &edits, &shops, &[], cx, cy)); }
         eprintln!("{name} chunk ({cx},{cy}): {} vertex, {} segitiga, \
                    bangun {:.3} ms/chunk",
                   m.vertices.len(), m.indices.len() / 3,
@@ -3051,7 +3051,7 @@ fn profil_frame_host() {
     for _ in 0..100 {
         total = 0;
         for dy in -1..=1 { for dx in -1..=1 {
-            total += build_chunk(&w, &edits, &shops,
+            total += build_chunk(&w, &edits, &shops, &[],
                                  dense.0 + dx, dense.1 + dy).vertices.len();
         } }
         std::hint::black_box(total);
@@ -3468,7 +3468,7 @@ fn desa_hidup_identitas_warga_hewan_prop() {
     assert!(total <= 70, "hewan desa tidak peternakan: {total}");
     // chunk desa terbangun dengan prop/gerbang di bawah cap batch
     let (cx, cy) = (nx.div_euclid(CHUNK), ny.div_euclid(CHUNK));
-    let m = build_chunk(&w, &Default::default(), &shops, cx, cy);
+    let m = build_chunk(&w, &Default::default(), &shops, &[], cx, cy);
     assert!(m.vertices.len() < BATCH_VERT_CAP);
     assert!(m.indices.len() < BATCH_INDEX_CAP);
 }
@@ -3711,6 +3711,7 @@ fn save_progres_roundtrip_korup_dan_versi_baru() {
             reward_koin: 20, reward_bahan: 2 }),
         quest_cds: vec![((10, 20), 123.0), ((-5, 7), 9.0)],
         social: vec![(3, 3), (-1, 2), (0, -1)],
+        loot: vec![(120, -45), (-300, 210)],
     };
     let back = save_parse(&save_serialize(&d)).unwrap();
     assert_eq!(back, d);
@@ -4287,4 +4288,155 @@ fn cuaca_sapuan_200_seed_distribusi_biome() {
     assert!(wet_p > dry_p * 2.5);
     assert!((storm_wet as f32 / total as f32) < 0.16,
             "badai tetap minoritas");
+}
+
+#[test]
+fn loot_poi_sekali_ambil_cap_ekonomi_dan_deterministik() {
+    // hanya kemah/kuil/clearing punya cache; batu/rumpun/kolam tidak
+    for kind in [IP_BATU, IP_RUMPUN, IP_KOLAM] {
+        assert_eq!(poi_loot(12345, 10, -20, kind), None);
+        assert!(!poi_has_loot(kind));
+    }
+    let mut tiers = [0usize; 4];
+    for seed in [1u64, 777, 20261213, u64::MAX] {
+        for i in 0..400i32 {
+            for kind in [IP_BUNGA, IP_KUIL, IP_KEMAH] {
+                let (x, y) = (i - 200, 200 - i);
+                let a = poi_loot(seed, x, y, kind).unwrap();
+                // deterministik: seed+posisi+jenis sama = isi sama
+                assert_eq!(a, poi_loot(seed, x, y, kind).unwrap());
+                // cap ekonomi: nilai jual maks 54 koin, tanpa inti
+                assert!((5..=44).contains(&a.0), "koin {}", a.0);
+                assert!((1..=5).contains(&a.1), "bahan {}", a.1);
+                assert!(a.0 + a.1 * HARGA_JUAL_BAHAN <= 54);
+                tiers[match a.0 { 5..=14 => 0, 15..=22 => 1,
+                                   23..=32 => 2, _ => 3 }] += 1;
+            }
+        }
+    }
+    // semua tier rarity benar-benar muncul (bukan tier mati)
+    assert!(tiers.iter().all(|&n| n > 0), "{tiers:?}");
+    // offset peti persis: kuil harus muat plaza puncak 5x5
+    // (setengah lebar 2,5; peti setengah 0,6 x 0,43)
+    assert_eq!(poi_chest_offset(IP_BUNGA), (0.0, 0.0));
+    assert_eq!(poi_chest_offset(IP_KUIL), (1.6, 1.3));
+    assert_eq!(poi_chest_offset(IP_KEMAH), (2.1, 0.9));
+    let (ox, oz) = poi_chest_offset(IP_KUIL);
+    assert!(ox + 0.6 <= 2.5 && oz + 0.43 <= 2.5);
+    // distribusi rarity clearing persis tier koinnya:
+    // 60/25/10/5 dalam toleransi 4% dari 4800 sampel
+    let mut share = [0usize; 4];
+    for seed in [1u64, 777, 20261213, u64::MAX] {
+        for i in 0..1200i32 {
+            let (koin, _) = poi_loot(seed, i - 600, 600 - i,
+                                      IP_BUNGA).unwrap();
+            share[match koin { 5..=10 => 0, 11..=18 => 1,
+                               19..=28 => 2, _ => 3 }] += 1;
+        }
+    }
+    for (n, want) in share.iter().zip([0.60, 0.25, 0.10, 0.05]) {
+        let got = *n as f32 / 4800.0;
+        assert!((got - want).abs() < 0.04,
+                "rarity {got:.3} vs {want}");
+    }
+    // save: loot rusak di-clamp/dibuang per entri, cap 512
+    let d = save_parse(
+        "version=1\nseed=5\nlevel=3\nloot=10,20;rusak;9999,-9999;1\n")
+        .unwrap();
+    assert_eq!(d.loot, vec![(10, 20), (500, -500)]);
+    // duplikat sampah tidak memakan cap: 600 duplikat + 1 asli
+    // -> asli tetap tersimpan (batas 512 unik, bukan 512 entri)
+    let junk = vec!["1,1"; 600].join(";");
+    let d = save_parse(&format!(
+        "version=1\nseed=5\nlevel=3\nloot={junk};7,8\n")).unwrap();
+    assert_eq!(d.loot, vec![(1, 1), (7, 8)]);
+    // keputusan klaim batas cap: pas muat diberi utuh, lewat
+    // 1 koin ditolak tanpa konsumsi, sudah diambil no-op
+    assert_eq!(poi_claim(9955, false, Some((44, 5))), Some((44, 5)));
+    assert_eq!(poi_claim(9956, false, Some((44, 5))), None);
+    assert_eq!(poi_claim(KOIN_MAKS, false, Some((5, 1))), None);
+    assert_eq!(poi_claim(0, true, Some((44, 5))), None);
+    assert_eq!(poi_claim(0, false, None), None);
+    assert_eq!(poi_claim(0, false, Some((5, 1))), Some((5, 1)));
+    assert_eq!(poi_claim(i32::MAX, false, Some((5, 1))), None);
+    // batas cap save: 512 unik tersimpan, ke-513 dibuang;
+    // jumlah cache POI dunia nyata tidak melewati cap itu
+    let many = (0..513).map(|i| format!("{},{}", i - 256, 7))
+        .collect::<Vec<_>>().join(";");
+    let d = save_parse(&format!(
+        "version=1\nseed=5\nlevel=3\nloot={many}\n")).unwrap();
+    assert_eq!(d.loot.len(), 512);
+    for seed in [1u64, 777, DEFAULT_SEED, 20261213] {
+        let w = generate(seed);
+        let n = w.interest.iter()
+            .filter(|&&(_, _, k)| poi_has_loot(k)).count();
+        assert!(n <= 512, "cache POI seed {seed}: {n}");
+    }
+    // fingerprint chunk berubah saat peti di chunk itu dibuka,
+    // chunk lain tidak; mesh terbuka beda dari tertutup
+    pcg_init(DEFAULT_SEED);
+    let (ix, iy) = with_world(|w| w.interest.iter().copied()
+        .find(|&(_, _, k)| poi_has_loot(k))
+        .map(|(x, y, _)| (x, y))).expect("ada cache POI");
+    let (cx, cy) = (ix.div_euclid(CHUNK), iy.div_euclid(CHUNK));
+    let edits = HashSet::new();
+    assert_ne!(chunk_fp(&edits, &[], cx, cy),
+               chunk_fp(&edits, &[(ix, iy)], cx, cy));
+    assert_eq!(chunk_fp(&edits, &[], cx + 5, cy),
+               chunk_fp(&edits, &[(ix, iy)], cx + 5, cy));
+    // duplikat tidak membatalkan fingerprint
+    assert_ne!(chunk_fp(&edits, &[], cx, cy),
+               chunk_fp(&edits, &[(ix, iy), (ix, iy)], cx, cy));
+    let (closed, open) = with_world(|w| {
+        let shops = shop_buildings(w);
+        (build_chunk(w, &edits, &shops, &[], cx, cy),
+         build_chunk(w, &edits, &shops, &[(ix, iy)], cx, cy))
+    });
+    assert!(closed.vertices.iter().zip(&open.vertices)
+        .any(|(a, b)| a.position != b.position
+             || a.color != b.color),
+        "peti terbuka harus beda geometri/warna");
+}
+
+#[test]
+fn sprite_judul_grid_dense_96x128_wajah_utuh() {
+    let (aw, ah, bytes) = decode_title_atlas();
+    assert_eq!((aw, ah), (TITLE_W * 2, TITLE_H));
+    assert_eq!(bytes.len(), aw * ah * 4);
+    for slot in 0..2 {
+        let mut filled = 0usize;
+        let mut colors = std::collections::HashSet::new();
+        for y in 0..TITLE_H {
+            for x in 0..TITLE_W {
+                let i = (y * aw + slot * TITLE_W + x) * 4;
+                if bytes[i + 3] > 0 {
+                    filled += 1;
+                    colors.insert([bytes[i], bytes[i + 1], bytes[i + 2]]);
+                }
+            }
+        }
+        // badan terisi padat + palet terbatas Codixel (bukan noise)
+        assert!(filled > 6000, "slot {slot} isi {filled}");
+        assert!(colors.len() <= 40, "slot {slot} warna {}", colors.len());
+        // kolom tepi kosong: outline tidak bocor antar-slot
+        for y in 0..TITLE_H {
+            assert_eq!(bytes[(y * aw + slot * TITLE_W) * 4 + 3], 0);
+            assert_eq!(bytes[(y * aw + slot * TITLE_W
+                               + TITLE_W - 1) * 4 + 3], 0);
+        }
+    }
+    // identitas slot: Muse mata biru + hakama navy, Hana mata
+    // violet; tertukar slot/frame belakang langsung gagal
+    let has = |slot: usize, rgb: [u8; 3]| (0..TITLE_H).any(|y|
+        (0..TITLE_W).any(|x| {
+            let i = (y * aw + slot * TITLE_W + x) * 4;
+            bytes[i..i + 3] == rgb
+        }));
+    assert!(has(0, [33, 87, 209]) && has(0, [36, 59, 138]));
+    assert!(!has(0, [158, 61, 122]));
+    assert!(has(1, [158, 61, 122]) && !has(1, [33, 87, 209]));
+    // piksel diagonal EPX Muse (44,7): sumber transparan di
+    // sana, nearest 2x memberi outline; EPX mengisi cluster
+    let i = (7 * aw + 44) * 4;
+    assert_eq!(bytes[i..i + 4], [37, 32, 43, 255]);
 }

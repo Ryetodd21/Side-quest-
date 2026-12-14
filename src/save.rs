@@ -42,6 +42,7 @@ pub(crate) struct SaveData {
     pub(crate) quest: Option<SideQuest>,
     pub(crate) quest_cds: Vec<((i32, i32), f32)>,
     pub(crate) social: Vec<(i32, i32)>, // greet/help day per warga
+    pub(crate) loot: Vec<(i32, i32)>, // tile cache POI sudah diambil
 }
 
 impl Default for SaveData {
@@ -57,7 +58,7 @@ impl Default for SaveData {
             ponggo_kills: 0, clock: CLOCK_START, mirror: false,
             btn_scale: 1.0, vol: [1.0; 4], muted: false,
             perf_on: false, quest: None, quest_cds: Vec::new(),
-            social: Vec::new(),
+            social: Vec::new(), loot: Vec::new(),
         }
     }
 }
@@ -81,6 +82,9 @@ pub(crate) fn save_serialize(d: &SaveData) -> String {
     let social = d.social.iter()
         .map(|(g, h)| format!("{g},{h}"))
         .collect::<Vec<_>>().join(";");
+    let loot = d.loot.iter()
+        .map(|(x, y)| format!("{x},{y}"))
+        .collect::<Vec<_>>().join(";");
     format!(
         "version={}\nseed={}\nlevel={}\nxp={}\nhp={}\nkills={}\n\
          koin={}\nbahan={}\nikan={}\ninti={}\nweapon={}\n\
@@ -90,7 +94,7 @@ pub(crate) fn save_serialize(d: &SaveData) -> String {
          boat={:.1},{:.1},{}\nboss_cd={:.1}\nponggo_cd={:.1}\n\
          golem_kills={}\nponggo_kills={}\nclock={:.1}\n\
          mirror={}\nbtn_scale={:.3}\nvol={}\nmuted={}\nperf={}\n\
-         quest={}\nquest_cds={}\nsocial={}\n",
+         quest={}\nquest_cds={}\nsocial={}\nloot={}\n",
         SAVE_VERSION, d.seed, d.level, d.xp, d.hp, d.kills,
         d.koin, d.bahan, d.ikan, d.inti, d.weapon,
         csv_i32(&d.weapon_up), d.leader, d.pos.0, d.pos.1,
@@ -100,7 +104,7 @@ pub(crate) fn save_serialize(d: &SaveData) -> String {
         d.boat.0, d.boat.1, d.boat.2 as i32, d.boss_cd,
         d.ponggo_cd, d.golem_kills, d.ponggo_kills, d.clock,
         d.mirror as i32, d.btn_scale, csv_f32(&d.vol),
-        d.muted as i32, d.perf_on as i32, quest, quest_cds, social)
+        d.muted as i32, d.perf_on as i32, quest, quest_cds, social, loot)
 }
 
 // parse defensif: field hilang = default, nilai di luar rentang
@@ -259,6 +263,28 @@ pub(crate) fn save_parse(text: &str) -> Option<SaveData> {
                         n[0].clamp(-1, 100_000),
                         n[1].clamp(-1, 100_000)))
                 }).collect();
+            }
+            // cache POI sekali ambil: token rusak dibuang per
+            // entri, koordinat di-clamp dunia, cap 512 entri
+            "loot" => {
+                // dedup dulu baru cap 512 unik: duplikat sampah
+                // di save korup tidak boleh memakan cap lalu
+                // membuang flag asli sesudah autosave (peti
+                // hidup lagi tiap relog)
+                let mut loot: Vec<(i32, i32)> = Vec::new();
+                for e in v.split(';') {
+                    if loot.len() >= 512 { break; }
+                    let n: Option<Vec<i32>> = e.split(',')
+                        .map(|s| s.parse().ok()).collect();
+                    if let Some(n) = n.filter(|n| n.len() == 2) {
+                        let t = (n[0].clamp(-500, 500),
+                                 n[1].clamp(-500, 500));
+                        if !loot.contains(&t) {
+                            loot.push(t);
+                        }
+                    }
+                }
+                d.loot = loot;
             }
             _ => {} // field tak dikenal: abaikan (kompatibel maju)
         }

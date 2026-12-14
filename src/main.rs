@@ -174,6 +174,7 @@ struct Progress {
     talk_name: String,
     quest: Option<SideQuest>, // satu quest sampingan aktif
     quest_cds: Vec<((i32, i32), f32)>, // cooldown per rumah
+    loot_claimed: Vec<(i32, i32)>, // tile cache POI sudah diambil (save)
     talk_action: TalkAction, // pilihan quest di akhir dialog penghuni
     outfit_sel: [usize; 2], // pakaian terpilih Muse/Hana
     outfit_owned: [u8; 2], // mask kepemilikan pakaian
@@ -374,6 +375,7 @@ struct Frame {
     near_water: bool,
     near_boat: bool, // perahu dalam jangkauan naik
     boat_landing: Option<Vec2>, // titik turun saat di perahu
+    near_loot: Option<(i32, i32, u8)>, // cache POI belum diambil dekat
 }
 
 // semburan debu dash (game-feel, tier kecil): menyembur ke belakang
@@ -658,7 +660,7 @@ impl Game {
             Some(d) => (d.mirror, d.btn_scale, d.perf_on),
             None => (mirror, btn_scale, false),
         };
-        Game { world: TileWorld { edits, seed, visited, interior: None, shops, stocks, restock_t, escort: None, resident: None, door_grace: 0.0, villagers, pois, clock, rep, boat }, player: Player { hero_pos, hero_dir, hero_walk, leader, vel, trail, follower_speed, follower_vel, cam, joy_id, joy_origin, joy_pos, lean, squash, squash_v, anim_speed, sway, sway_v, face_x, hurt_t, hurt, jump_z: [0.0; 2], jump_v: [0.0; 2], jump_buf: 0.0 }, progress: Progress { state, weapon, hp, invuln, kills, level: 1, xp: 0, inti: 0, weapon_up: [0; 4], boss_cd: 0.0, ponggo_cd: 0.0, golem_kills: 0, ponggo_kills: 0, save_t: 0.0, fear_t: 0.0, saved, title_confirm: false, popups: Vec::new(), bahan, ikan, koin, fish_state, fish_t, bobber, talk_npc, talk_line, talk_text: Vec::new(), talk_name: String::new(), quest, quest_cds, talk_action: TalkAction::None, outfit_sel, outfit_owned, tool_owned: tool_owned_m, tool_equipped, title_seed: seed, keypad: None, splash_t: 0.0, splash_sting: 0 }, entities: Entities { world: World::new(), spawn_timer }, combat: Combat { cooldown, slash, slash_dur, atk_buf, banner, banner_timer, trauma, hit_stop, atk_gate, cue_cd, contact_cue_cd }, companion: Companion { comp_cd, cmd_cd, comp_atk, volley, volley_t, callout, callout_t, callout_cd, low_hp_warned, dash_t: comp_dash_t, dash_cd: comp_dash_cd, dash_dir: comp_dash_dir, dash_ghost_t: comp_dash_ghost_t }, guard: Guard { parry_t, parry_cd, counter_t, parry_fx_t, counter_swing, block_armed, blocking, block_hit, prev_parry_held, block_held_t, block_recover, stamina, stamina_idle, guard_break_t, combo_step, swing_step, combo_t, skill_cd, skill_buf, skill_t, bow_draw_t, dash_t, dash_cd, dash_buf, dash_dir, dash_ghost_t, dash_ghosts }, settings: Settings { mirror, btn_scale, sounds, sprites, tex, wrap_cache, hud_cache: None, panic_note, map_open: false, map_just_opened: false, map_confirm: None, map_confirm_tile: None, map_msg: String::new(), shop_open: false, shop_confirm: None, shop_msg: String::new(), social_open: None, social_msg: String::new(), social_lines: Vec::new(), minimap_tex: None, render3d: Render3d::new(),
+        Game { world: TileWorld { edits, seed, visited, interior: None, shops, stocks, restock_t, escort: None, resident: None, door_grace: 0.0, villagers, pois, clock, rep, boat }, player: Player { hero_pos, hero_dir, hero_walk, leader, vel, trail, follower_speed, follower_vel, cam, joy_id, joy_origin, joy_pos, lean, squash, squash_v, anim_speed, sway, sway_v, face_x, hurt_t, hurt, jump_z: [0.0; 2], jump_v: [0.0; 2], jump_buf: 0.0 }, progress: Progress { state, weapon, hp, invuln, kills, level: 1, xp: 0, inti: 0, weapon_up: [0; 4], boss_cd: 0.0, ponggo_cd: 0.0, golem_kills: 0, ponggo_kills: 0, save_t: 0.0, fear_t: 0.0, saved, title_confirm: false, popups: Vec::new(), bahan, ikan, koin, fish_state, fish_t, bobber, talk_npc, talk_line, talk_text: Vec::new(), talk_name: String::new(), quest, quest_cds, loot_claimed: Vec::new(), talk_action: TalkAction::None, outfit_sel, outfit_owned, tool_owned: tool_owned_m, tool_equipped, title_seed: seed, keypad: None, splash_t: 0.0, splash_sting: 0 }, entities: Entities { world: World::new(), spawn_timer }, combat: Combat { cooldown, slash, slash_dur, atk_buf, banner, banner_timer, trauma, hit_stop, atk_gate, cue_cd, contact_cue_cd }, companion: Companion { comp_cd, cmd_cd, comp_atk, volley, volley_t, callout, callout_t, callout_cd, low_hp_warned, dash_t: comp_dash_t, dash_cd: comp_dash_cd, dash_dir: comp_dash_dir, dash_ghost_t: comp_dash_ghost_t }, guard: Guard { parry_t, parry_cd, counter_t, parry_fx_t, counter_swing, block_armed, blocking, block_hit, prev_parry_held, block_held_t, block_recover, stamina, stamina_idle, guard_break_t, combo_step, swing_step, combo_t, skill_cd, skill_buf, skill_t, bow_draw_t, dash_t, dash_cd, dash_buf, dash_dir, dash_ghost_t, dash_ghosts }, settings: Settings { mirror, btn_scale, sounds, sprites, tex, wrap_cache, hud_cache: None, panic_note, map_open: false, map_just_opened: false, map_confirm: None, map_confirm_tile: None, map_msg: String::new(), shop_open: false, shop_confirm: None, shop_msg: String::new(), social_open: None, social_msg: String::new(), social_lines: Vec::new(), minimap_tex: None, render3d: Render3d::new(),
             perf_on, perf_ms: 16.7, perf_t: 0.0,
             perf_samples: VecDeque::new(),
             vol, muted, sound_open: false, settings_open: false,
@@ -866,6 +868,7 @@ impl Game {
         self.world.resident = None;
         self.progress.quest = None;
         self.progress.quest_cds.clear();
+        self.progress.loot_claimed.clear();
         self.progress.talk_action = TalkAction::None;
         self.entities.world.clear_slimes();
         self.entities.world.clear_projs();
@@ -940,6 +943,7 @@ impl Game {
             clock: self.world.clock,
             quest: self.progress.quest,
             quest_cds: self.progress.quest_cds.clone(),
+            loot: self.progress.loot_claimed.clone(),
             social: self.world.villagers.iter()
                 .map(|v| (v.greet_day, v.help_day)).collect(),
             mirror: self.settings.mirror,
@@ -994,6 +998,14 @@ impl Game {
         self.world.clock = d.clock;
         self.progress.quest = d.quest;
         self.progress.quest_cds = d.quest_cds.clone();
+        // saring flag loot ke cache POI asli dunia ini: entri
+        // sampah save korup tidak boleh memakan cap 512 lalu
+        // membuang flag asli (peti farmable tiap relog)
+        self.progress.loot_claimed = with_world(|w| d.loot.iter()
+            .copied()
+            .filter(|t| w.interest.iter().any(|&(ix, iy, kind)|
+                poi_has_loot(kind) && (ix, iy) == *t))
+            .collect());
         for (i, r) in d.rep.iter().enumerate() {
             if i < self.world.rep.len() { self.world.rep[i] = *r; }
         }
@@ -2865,6 +2877,35 @@ impl Game {
                     .unwrap_or(std::cmp::Ordering::Equal))
                 .map(|(i, _)| i)
         };
+        // cache loot titik minat belum diambil dalam jangkauan
+        // konteks (luar ruangan, tidak di perahu): peti kemah/
+        // kuil/clearing, sekali ambil per save
+        let near_loot = if self.world.interior.is_some()
+            || self.progress.state != State::Play
+            || self.world.boat.aboard { None } else {
+            let lp = self.player.hero_pos[self.player.leader];
+            let ly = ground_y(lp);
+            with_world(|w| w.interest.iter().copied()
+                .filter(|&(_, _, kind)| poi_has_loot(kind))
+                .map(|(ix, iy, kind)| {
+                    let (ox, oz) = poi_chest_offset(kind);
+                    let c = vec2((ix as f32 + 0.5 + ox) * T,
+                                 (iy as f32 + 0.5 + oz) * T);
+                    // tinggi tile peti (sama dengan render)
+                    let ch = w.height_at(
+                        (ix as f32 + 0.5 + ox).floor() as i32,
+                        (iy as f32 + 0.5 + oz).floor() as i32);
+                    ((c - lp).length(), (ix, iy, kind), ch)
+                })
+                .filter(|(d, (ix, iy, _), ch)| *d < 76.0
+                    // tidak menembus tebing: beda tinggi tanah
+                    // pemimpin vs tile peti maks 1 m
+                    && (ly - ch).abs() <= 1.0
+                    && !self.progress.loot_claimed.contains(&(*ix, *iy)))
+                .min_by(|a, b| a.0.partial_cmp(&b.0)
+                    .unwrap_or(std::cmp::Ordering::Equal))
+                .map(|(_, v, _)| v))
+        };
         // Tas (bukan Senjata): ganti senjata hanya dari Tas;
         // konteks kosong = tombol disembunyikan (Gali hanya
         // bila pacul/sekop terpasang, revisi user)
@@ -2893,6 +2934,7 @@ impl Game {
         else if near_npc.is_some() { labels[1] = "Bicara"; }
         else if near_villager.is_some() { labels[1] = "Sapa"; }
         else if near_door.is_some() { labels[1] = "Masuk"; }
+        else if near_loot.is_some() { labels[1] = "Buka Peti"; }
         else if near_water { labels[1] = "Pancing"; }
         else if dig_visible(self.progress.tool_equipped) {
             labels[1] = "Gali";
@@ -3048,7 +3090,7 @@ impl Game {
             joy_r, labels, top_btns, held, pressed, joy,
             advance, tap_pos, taps, near_door, parry_edge, near_npc,
             near_villager, near_resident, near_water, near_boat,
-            boat_landing }
+            boat_landing, near_loot }
     }
 
     // lapisan ambient per tempat/waktu + ducking dialog/toko/peta
@@ -6074,6 +6116,51 @@ impl Game {
                     self.progress.state = State::Talk;
                     self.player.vel = vec2(0.0, 0.0);
                     self.play_sfx(SND_BLIP, 0.8);
+                } else if let Some((ix, iy, kind)) = fr.near_loot {
+                    // buka cache POI sekali ambil: tandai dulu,
+                    // beri isi deterministik (cap ekonomi di
+                    // poi_loot), autosave langsung supaya relog/
+                    // crash tidak bisa mengambil dua kali
+                    let claimed =
+                        self.progress.loot_claimed.contains(&(ix, iy));
+                    match poi_claim(self.progress.koin, claimed,
+                            poi_loot(self.world.seed, ix, iy, kind)) {
+                        None if !claimed => {
+                            // koin tidak muat utuh: peti tidak
+                            // terkonsumsi, belanja dulu
+                            self.combat.banner =
+                                "Kantong koin hampir penuh. Belanja dulu di warung.".into();
+                            self.combat.banner_timer = 2.0;
+                        }
+                        None => {}
+                        Some((koin, bahan)) => {
+                            self.progress.loot_claimed.push((ix, iy));
+                            self.progress.koin += koin;
+                            self.progress.bahan += bahan;
+                            self.play_sfx(SND_CATCH, 0.9);
+                            self.popup(format!(
+                                "Peti: +{koin} koin +{bahan} bahan"));
+                            self.combat.banner = format!(
+                                "Cache {} dibuka: +{koin} koin, +{bahan} bahan. Sekali ambil.",
+                                match kind {
+                                    IP_KUIL => "kuil",
+                                    IP_KEMAH => "kemah",
+                                    _ => "clearing",
+                                });
+                            self.combat.banner_timer = 2.6;
+                            let (ox, oz) = poi_chest_offset(kind);
+                            let c = vec2((ix as f32 + 0.5 + ox) * T,
+                                         (iy as f32 + 0.5 + oz) * T);
+                            for i in 0..12 {
+                                let a = i as f32 * 0.52;
+                                self.entities.world.spawn_particle(c,
+                                    vec2(a.cos(), a.sin()) * 60.0
+                                        - vec2(0.0, 80.0),
+                                    0.5, Color::new(1.0, 0.85, 0.35, 1.0));
+                            }
+                            self.autosave();
+                        }
+                    }
                 } else if fr.near_water {
                     // lempar kail ke tile air terdekat
                     let (cx, cy) = ((self.player.hero_pos[self.player.leader].x / T).floor() as i32,
