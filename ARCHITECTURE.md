@@ -477,21 +477,30 @@ Yang sudah dikerjakan fase spike saja — renderer utama macroquad,
 `pixel.apk`, dan save tidak disentuh:
 
 - `spike-wgpu/` crate terpisah (di luar build utama): chunk voxel
-  sampel 24×24 ber-atlas prosedural nearest-neighbor (8.430 vertex,
-  2 draw call: chunk + HUD), HUD quad + teks blok placeholder, kamera
-  orbit, FPS di HUD + log per detik, mode headless offscreen.
+  sampel 24×24 ber-atlas prosedural nearest-neighbor (8.592 vertex,
+  2 draw call: chunk + HUD), HUD quad + teks blok placeholder
+  (`FPS <n> V` Vulkan / `FPS <n> G` GLES), kamera orbit, FPS di HUD +
+  log per detik, mode headless offscreen.
 - Backend dicoba berurutan **Vulkan, lalu GLES**; instance+surface
-  dibuat ulang per backend (surface tidak dipakai lintas instance).
-  Batas limit `downlevel_defaults` supaya jalur GLES tetap mungkin.
-- Linux: binary release 6.817.984 byte (game utama 3.924.976 byte).
+  dibuat ulang per backend (surface tidak dipakai lintas instance),
+  satu request adapter per backend (caps + device dari adapter yang
+  sama), semua error backend terkumpul di pesan gagal. Batas limit
+  `downlevel_defaults` supaya jalur GLES tetap mungkin. **Fallback
+  GLES baru ada di level request adapter/device; belum terbukti
+  render di perangkat GLES** — jangan klaim GLES jalan sampai ada
+  bukti perangkat/gate yang benar-benar memilih backend Gl.
+- Linux: binary release 6.833.104 byte (game utama 3.924.976 byte).
   Headless 1280×720 di VM ini hanya punya rasterizer perangkat lunak
-  llvmpipe (Vulkan): 300 frame ×3 run, rata-rata 7,1–7,9 ms/frame
-  submit+selesai, p95 ~51–55 ms (stall berkala llvmpipe). Ini bukti
+  llvmpipe (Vulkan): 300 frame ×3 run sesudah 1 frame pemanasan yang
+  tidak dihitung, rata-rata 8,0–8,4 ms/frame submit+selesai, p95
+  nearest-rank ~34–48 ms (stall berkala llvmpipe; metodologi p95/
+  pemanasan berubah dari run pertama, angka tidak sebanding langsung).
+  Env mesa persisnya ada di `spike-wgpu/README.md`. Ini bukti
   pipeline jalan, **bukan** FPS GPU/HP dan bukan perbandingan performa.
 - Android: APK spike terpisah `muse-n-one-wgpu-spike.apk`
-  2.232.814 byte vs APK utama 1.876.627 byte (+356.187 byte, +19%),
+  2.236.910 byte vs APK utama 1.876.627 byte (+360.283 byte, +19%),
   padahal spike belum memuat gameplay/audio/aset — .so-nya saja
-  5.152.440 byte vs `libpixel.so` 3.460.032 byte. Angka migrasi final
+  5.159.456 byte vs `libpixel.so` 3.460.032 byte. Angka migrasi final
   akan lebih besar dari selisih ini; user sudah menyetujui kenaikan.
 - **minSdk naik 18 → 24** untuk jalur wgpu (Vulkan Android mulai
   API 24). Spike memakai NativeActivity (winit

@@ -50,6 +50,15 @@ fn quad(v: &mut Vec<Vertex>, p: [[f32; 3]; 4], tile: usize, shade: f32) {
 fn height(x: i32, z: i32) -> i32 {
     2 + ((x as f32 * 0.35).sin() * 1.6 + (z as f32 * 0.28).cos() * 1.6 + 2.0) as i32
 }
+/// Kubus penuh 6 muka (pohon terlihat dari semua arah orbit).
+fn cube(v: &mut Vec<Vertex>, x: f32, y: f32, z: f32, tile: usize) {
+    quad(v, [[x, y + 1.0, z], [x + 1.0, y + 1.0, z], [x + 1.0, y + 1.0, z + 1.0], [x, y + 1.0, z + 1.0]], tile, 1.0); // atas
+    quad(v, [[x, y, z + 1.0], [x + 1.0, y, z + 1.0], [x + 1.0, y, z], [x, y, z]], tile, 0.45); // bawah
+    quad(v, [[x, y, z + 1.0], [x + 1.0, y, z + 1.0], [x + 1.0, y + 1.0, z + 1.0], [x, y + 1.0, z + 1.0]], tile, 0.70); // selatan
+    quad(v, [[x + 1.0, y, z], [x, y, z], [x, y + 1.0, z], [x + 1.0, y + 1.0, z]], tile, 0.86); // utara
+    quad(v, [[x + 1.0, y, z], [x + 1.0, y, z + 1.0], [x + 1.0, y + 1.0, z + 1.0], [x + 1.0, y + 1.0, z]], tile, 0.78); // timur
+    quad(v, [[x, y, z + 1.0], [x, y, z], [x, y + 1.0, z], [x, y + 1.0, z + 1.0]], tile, 0.62); // barat
+}
 /// Chunk sampel 24x24: hanya muka atas + sisi yang terekspos tetangga.
 fn chunk_vertices() -> Vec<Vertex> {
     let mut v = Vec::new();
@@ -70,11 +79,9 @@ fn chunk_vertices() -> Vec<Vertex> {
                 quad(&mut v, p, if y < h - 2 { 2 } else { 1 }, shade);
             }
         }
-        // Pohon deterministik: batang 1 kubus + daun 1 kubus.
+        // Pohon deterministik: 1 kubus daun penuh di atas tanah.
         if (x * 7 + z * 13) % 61 == 0 && x > 1 && z > 1 {
-            quad(&mut v, [[xf, hf + 1.0, zf], [xf + 1.0, hf + 1.0, zf], [xf + 1.0, hf + 1.0, zf + 1.0], [xf, hf + 1.0, zf + 1.0]], 3, 1.0);
-            quad(&mut v, [[xf, hf, zf + 1.0], [xf + 1.0, hf, zf + 1.0], [xf + 1.0, hf + 1.0, zf + 1.0], [xf, hf + 1.0, zf + 1.0]], 3, 0.7);
-            quad(&mut v, [[xf + 1.0, hf, zf], [xf + 1.0, hf, zf + 1.0], [xf + 1.0, hf + 1.0, zf + 1.0], [xf + 1.0, hf + 1.0, zf]], 3, 0.78);
+            cube(&mut v, xf, hf, zf, 3);
         }
     }}
     v
@@ -88,6 +95,8 @@ fn glyph(c: char) -> [&'static str; 5] {
         'W' => ["101", "101", "101", "111", "101"],
         'G' => ["111", "100", "101", "101", "111"],
         'U' => ["101", "101", "101", "101", "111"],
+        'V' => ["101", "101", "101", "101", "010"],
+        '?' => ["110", "001", "010", "000", "010"],
         '0' => ["111", "101", "101", "101", "111"],
         '1' => ["010", "110", "010", "010", "111"],
         '2' => ["110", "001", "010", "100", "111"],
@@ -110,8 +119,12 @@ fn hud_vertices(text: &str) -> Vec<Vertex> {
             v.push(Vertex { pos: [px, py, 0.0], uv: [(u0 + u1) / 2.0, 0.5], col: [c[0], c[1], c[2], 1.0] });
         }
     };
-    push(&mut v, -0.98, 0.98, 0.62, 0.16, [0.08, 0.10, 0.14]);
     let (mut cx, cy, s) = (-0.95f32, 0.95f32, 0.018f32);
+    // Panel mengikuti teks, teks dipotong supaya tidak keluar NDC.
+    let max_chars = ((0.98 - cx) / (s * 4.2)) as usize;
+    let text: String = text.chars().take(max_chars).collect();
+    let panel_w = (0.06 + text.chars().count() as f32 * s * 4.2).min(1.96);
+    push(&mut v, -0.98, 0.98, panel_w, 0.16, [0.08, 0.10, 0.14]);
     for ch in text.chars() {
         for (row, line) in glyph(ch).iter().enumerate() {
             for (col, b) in line.bytes().enumerate() {
@@ -121,6 +134,39 @@ fn hud_vertices(text: &str) -> Vec<Vertex> {
         cx += s * 4.2;
     }
     v
+}
+
+/// Huruf backend untuk HUD: V = Vulkan, G = GLES (Gl), ? = lain.
+fn backend_letter(backend: &str) -> char {
+    if backend.starts_with("Vulkan") { 'V' } else if backend.starts_with("Gl") { 'G' } else { '?' }
+}
+/// Vertex HUD yang muat buffer: dibatasi kapasitas, dipotong per segitiga.
+fn hud_fit(n: usize) -> usize { (n.min(4096) / 3) * 3 }
+/// FPS dari frame terhitung selama elapsed detik (bukan asumsi 1 dtk pas).
+fn fps_of(frames: u32, elapsed_secs: f64) -> u32 {
+    if elapsed_secs > 0.0 { (frames as f64 / elapsed_secs).round() as u32 } else { 0 }
+}
+/// (rata-rata, p95 nearest-rank) dari waktu frame ms.
+fn frame_stats(mut times: Vec<f64>) -> (f64, f64) {
+    times.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let avg = times.iter().sum::<f64>() / times.len() as f64;
+    let idx = ((0.95 * times.len() as f64).ceil() as usize).saturating_sub(1).min(times.len() - 1);
+    (avg, times[idx])
+}
+/// CLI: tanpa argumen = windowed; `--headless [frame>0] [ppm]`.
+pub fn parse_cli(args: &[String]) -> Result<Option<(u32, String)>, String> {
+    match args {
+        [] => Ok(None),
+        [flag] if flag == "--headless" => Ok(Some((120, "spike-wgpu.ppm".into()))),
+        [flag, frames] if flag == "--headless" => Ok(Some((parse_frames(frames)?, "spike-wgpu.ppm".into()))),
+        [flag, frames, ppm] if flag == "--headless" && !ppm.is_empty() =>
+            Ok(Some((parse_frames(frames)?, ppm.clone()))),
+        _ => Err("pakai: spike-wgpu [--headless [frame>0] [file.ppm]]".into()),
+    }
+}
+fn parse_frames(s: &str) -> Result<u32, String> {
+    match s.parse::<u32>() { Ok(n) if n > 0 => Ok(n),
+        _ => Err(format!("frame harus bilangan > 0, dapat '{s}'")) }
 }
 
 // Mat4 kolom-mayor minimal: perspektif * look-at orbit.
@@ -155,14 +201,10 @@ fn buffer(device: &wgpu::Device, queue: &wgpu::Queue, data: &[u8], usage: wgpu::
         label: None, size: data.len() as u64, usage: usage | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
     queue.write_buffer(&b, 0, data); b
 }
-async fn init_gpu(instance: &wgpu::Instance, surface: Option<&wgpu::Surface<'_>>, format: wgpu::TextureFormat) -> Result<Gpu, String> {
-    // Satu percobaan pada instance ini. Pemanggil mencoba Vulkan dulu,
-    // lalu instance+surface GLES baru — surface tidak boleh dipakai
-    // lintas instance/backend.
-    let adapter = instance.request_adapter(&wgpu::RequestAdapterOptions {
-        power_preference: wgpu::PowerPreference::HighPerformance,
-        compatible_surface: surface, force_fallback_adapter: false, ..Default::default() }).await
-        .map_err(|e| e.to_string())?;
+async fn init_gpu(adapter: wgpu::Adapter, format: wgpu::TextureFormat) -> Result<Gpu, String> {
+    // Adapter diminta SEKALI oleh pemanggil (yang juga membaca caps
+    // surface darinya) lalu diteruskan ke sini — tidak ada request
+    // kedua yang bisa memilih adapter lain yang tak cocok caps.
     let info = adapter.get_info();
     let (device, queue) = adapter.request_device(&wgpu::DeviceDescriptor {
         label: Some("spike-wgpu"), required_features: wgpu::Features::empty(),
@@ -219,7 +261,7 @@ fn build_gpu(device: wgpu::Device, queue: wgpu::Queue, format: wgpu::TextureForm
         multisample: Default::default(), multiview_mask: None, cache: None });
     let cv = chunk_vertices();
     let chunk = buffer(&device, &queue, bytemuck::cast_slice(&cv), wgpu::BufferUsages::VERTEX);
-    let hv = hud_vertices("WGPU 31");
+    let hv = hud_vertices(&format!("FPS 0 {}", backend_letter(&backend)));
     let hud = buffer(&device, &queue, bytemuck::cast_slice(&vec![<Vertex as bytemuck::Zeroable>::zeroed(); 4096]), wgpu::BufferUsages::VERTEX);
     queue.write_buffer(&hud, 0, bytemuck::cast_slice(&hv));
     Gpu { device, queue, pipeline, bind, uniform, chunk, chunk_n: cv.len() as u32,
@@ -228,7 +270,7 @@ fn build_gpu(device: wgpu::Device, queue: wgpu::Queue, format: wgpu::TextureForm
 impl Gpu {
     fn set_hud(&mut self, text: &str) {
         let hv = hud_vertices(text);
-        self.hud_n = ((hv.len() as u32).min(4096) / 3) * 3;
+        self.hud_n = hud_fit(hv.len()) as u32;
         self.queue.write_buffer(&self.hud, 0, bytemuck::cast_slice(&hv[..self.hud_n as usize]));
     }
     fn render(&mut self, view: &wgpu::TextureView, w: u32, h: u32, angle: f32) {
@@ -268,22 +310,33 @@ impl Gpu {
 pub fn headless(frames: u32, ppm: &str) -> Result<String, String> {
     let (w, h) = (1280u32, 720u32);
     let frames = frames.max(1);
-    let mut gpu = None; let mut last = String::new();
+    let mut gpu = None; let mut errors: Vec<String> = Vec::new();
     for backends in [wgpu::Backends::VULKAN, wgpu::Backends::GL] {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
             backends, ..wgpu::InstanceDescriptor::new_without_display_handle() });
-        match pollster::block_on(init_gpu(&instance, None, wgpu::TextureFormat::Rgba8UnormSrgb)) {
+        // Satu request adapter per backend; adapter itu yang dipakai.
+        let adapter = match pollster::block_on(instance.request_adapter(
+            &wgpu::RequestAdapterOptions { power_preference: wgpu::PowerPreference::HighPerformance,
+                ..Default::default() })) {
+            Ok(a) => a,
+            Err(e) => { errors.push(format!("{backends:?} adapter: {e}")); continue; }
+        };
+        match pollster::block_on(init_gpu(adapter, wgpu::TextureFormat::Rgba8UnormSrgb)) {
             Ok(g) => { gpu = Some(g); break; }
-            Err(e) => last = format!("{backends:?}: {e}"),
+            Err(e) => errors.push(format!("{backends:?} device: {e}")),
         }
     }
-    let mut gpu = gpu.ok_or_else(|| format!("tidak ada adapter Vulkan/GLES: {last}"))?;
+    let mut gpu = gpu.ok_or_else(|| format!("tidak ada adapter Vulkan/GLES: {}", errors.join("; ")))?;
     let target = gpu.device.create_texture(&wgpu::TextureDescriptor { label: None,
         size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
         mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2,
         format: wgpu::TextureFormat::Rgba8UnormSrgb,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC, view_formats: &[], texture_binding_view_dimension: None });
     let view = target.create_view(&Default::default());
+    // Frame pemanasan (kompilasi pipeline/upload pertama) tidak dihitung.
+    gpu.render(&view, w, h, 0.7);
+    gpu.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None })
+        .map_err(|e| e.to_string())?;
     let mut times = Vec::new();
     for i in 0..frames {
         let t0 = Instant::now();
@@ -316,46 +369,84 @@ pub fn headless(frames: u32, ppm: &str) -> Result<String, String> {
     }}
     drop(data); readback.unmap();
     std::fs::write(ppm, out).map_err(|e| e.to_string())?;
-    times.sort_by(|a, b| a.partial_cmp(b).unwrap());
-    let avg = times.iter().sum::<f64>() / times.len() as f64;
-    let p95 = times[(times.len() as f64 * 0.95) as usize % times.len()];
-    Ok(format!("backend={} chunk_vertex={} frames={} avg_ms={:.3} p95_ms={:.3} fps_setara={:.1} ppm={}",
-        gpu.backend, gpu.chunk_n, frames, avg, p95, 1000.0 / avg, ppm))
+    let (avg, p95) = frame_stats(times);
+    Ok(format!("backend={} chunk_vertex={} frames={} avg_ms={:.3} p95_ms={:.3} ppm={}",
+        gpu.backend, gpu.chunk_n, frames, avg, p95, ppm))
 }
 
 // ---- Windowed (Linux + Android) ----
 struct App {
     window: Option<Arc<winit::window::Window>>,
+    // Instance disimpan supaya surface yang Lost bisa dibuat ulang
+    // dari instance yang sama (surface tidak lintas instance).
+    instance: Option<wgpu::Instance>,
     surface: Option<wgpu::Surface<'static>>,
     gpu: Option<Gpu>, config: Option<wgpu::SurfaceConfiguration>,
+    backend: char, // 'V' Vulkan / 'G' GLES, ditampilkan di HUD
     start: Instant, frames: u32, fps_at: Instant, fps: u32,
+}
+impl App {
+    fn new() -> Self {
+        App { window: None, instance: None, surface: None, gpu: None, config: None,
+            backend: '?', start: Instant::now(), frames: 0, fps_at: Instant::now(), fps: 0 }
+    }
+    fn reset_timers(&mut self) {
+        self.start = Instant::now(); self.fps_at = Instant::now();
+        self.frames = 0; self.fps = 0;
+    }
+    /// Buat ulang surface dari instance+window tersimpan, lalu configure.
+    fn recreate_surface(&mut self) -> bool {
+        let (Some(instance), Some(window), Some(gpu), Some(config)) =
+            (&self.instance, &self.window, &self.gpu, &self.config) else { return false };
+        match instance.create_surface(window.clone()) {
+            Ok(surface) => { surface.configure(&gpu.device, config); self.surface = Some(surface); true }
+            Err(e) => { eprintln!("spike-wgpu surface gagal dibuat ulang: {e}"); self.surface = None; false }
+        }
+    }
 }
 impl winit::application::ApplicationHandler for App {
     fn resumed(&mut self, el: &winit::event_loop::ActiveEventLoop) {
-        if self.window.is_some() { return; }
+        self.reset_timers();
+        if self.window.is_some() {
+            // Resume tanpa suspend penuh: pulihkan surface bila hilang.
+            if self.surface.is_none() && self.recreate_surface() {
+                if let Some(w) = &self.window { w.request_redraw(); }
+            }
+            return;
+        }
         let window = Arc::new(el.create_window(winit::window::Window::default_attributes()
             .with_title("Muse N One — spike wgpu")).expect("window"));
-        let mut chosen = None; let mut last = String::new();
+        let mut chosen = None; let mut errors: Vec<String> = Vec::new();
         for backends in [wgpu::Backends::VULKAN, wgpu::Backends::GL] {
             let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
                 backends,
                 ..wgpu::InstanceDescriptor::new_with_display_handle(Box::new(el.owned_display_handle())) });
-            let Ok(surface) = instance.create_surface(window.clone()) else { continue };
-            let Ok(adapter) = pollster::block_on(instance.request_adapter(
-                &wgpu::RequestAdapterOptions { compatible_surface: Some(&surface), ..Default::default() }))
-                else { last = format!("{backends:?} adapter"); continue };
+            let surface = match instance.create_surface(window.clone()) {
+                Ok(s) => s,
+                Err(e) => { errors.push(format!("{backends:?} surface: {e}")); continue; }
+            };
+            // Satu request adapter: caps dibaca darinya dan adapter yang
+            // sama diteruskan ke init_gpu (tanpa request kedua).
+            let adapter = match pollster::block_on(instance.request_adapter(
+                &wgpu::RequestAdapterOptions { power_preference: wgpu::PowerPreference::HighPerformance,
+                    compatible_surface: Some(&surface), ..Default::default() })) {
+                Ok(a) => a,
+                Err(e) => { errors.push(format!("{backends:?} adapter: {e}")); continue; }
+            };
             let caps = surface.get_capabilities(&adapter);
-            if caps.formats.is_empty() || caps.alpha_modes.is_empty() { continue; }
+            if caps.formats.is_empty() || caps.alpha_modes.is_empty() {
+                errors.push(format!("{backends:?} caps kosong")); continue;
+            }
             let format = caps.formats.iter().copied()
                 .find(|f| matches!(f, wgpu::TextureFormat::Bgra8UnormSrgb | wgpu::TextureFormat::Rgba8UnormSrgb))
                 .unwrap_or(caps.formats[0]);
-            match pollster::block_on(init_gpu(&instance, Some(&surface), format)) {
-                Ok(gpu) => { chosen = Some((surface, gpu, format, caps.alpha_modes[0])); break; }
-                Err(e) => last = format!("{backends:?}: {e}"),
+            match pollster::block_on(init_gpu(adapter, format)) {
+                Ok(gpu) => { chosen = Some((instance, surface, gpu, format, caps.alpha_modes[0])); break; }
+                Err(e) => errors.push(format!("{backends:?} device: {e}")),
             }
         }
-        let (surface, gpu, format, alpha_mode) = chosen
-            .unwrap_or_else(|| panic!("tidak ada adapter Vulkan/GLES: {last}"));
+        let (instance, surface, gpu, format, alpha_mode) = chosen
+            .unwrap_or_else(|| panic!("tidak ada adapter Vulkan/GLES: {}", errors.join("; ")));
         let size = window.inner_size();
         let config = wgpu::SurfaceConfiguration { usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             format, color_space: wgpu::SurfaceColorSpace::Auto,
@@ -364,42 +455,69 @@ impl winit::application::ApplicationHandler for App {
             alpha_mode, view_formats: vec![] };
         eprintln!("spike-wgpu backend={} format={format:?}", gpu.backend);
         surface.configure(&gpu.device, &config);
-        self.window = Some(window); self.surface = Some(surface);
-        self.gpu = Some(gpu); self.config = Some(config);
+        self.backend = backend_letter(&gpu.backend);
+        self.window = Some(window); self.instance = Some(instance);
+        self.surface = Some(surface); self.gpu = Some(gpu); self.config = Some(config);
+        self.reset_timers();
         self.window.as_ref().unwrap().request_redraw();
     }
     fn suspended(&mut self, _el: &winit::event_loop::ActiveEventLoop) {
-        self.surface = None; self.window = None; self.gpu = None; self.config = None;
+        self.surface = None; self.instance = None; self.window = None;
+        self.gpu = None; self.config = None; self.backend = '?';
+        self.reset_timers();
     }
     fn window_event(&mut self, el: &winit::event_loop::ActiveEventLoop,
         _id: winit::window::WindowId, event: winit::event::WindowEvent) {
         use winit::event::WindowEvent;
         match event {
             WindowEvent::CloseRequested => el.exit(),
+            WindowEvent::Occluded(false) | WindowEvent::Focused(true) => {
+                if let Some(w) = &self.window { w.request_redraw(); }
+            }
             WindowEvent::Resized(size) => {
+                if size.width == 0 || size.height == 0 { return; } // minimize: jangan configure 0/1px
                 if let (Some(s), Some(g), Some(c)) = (&self.surface, &self.gpu, &mut self.config) {
-                    c.width = size.width.max(1); c.height = size.height.max(1);
+                    c.width = size.width; c.height = size.height;
                     s.configure(&g.device, c);
                 }
+                if let Some(w) = &self.window { w.request_redraw(); }
             }
             WindowEvent::RedrawRequested => {
-                let (Some(surface), Some(gpu), Some(config), Some(window)) =
-                    (&self.surface, &mut self.gpu, &self.config, &self.window) else { return };
-                let frame = match surface.get_current_texture() {
-                    wgpu::CurrentSurfaceTexture::Success(f) | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
-                    wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
-                        surface.configure(&gpu.device, config); window.request_redraw(); return;
+                let (Some(window), Some(config)) = (self.window.clone(), self.config.clone())
+                    else { return };
+                let Some(surface) = self.surface.take() else { return };
+                let (frame, suboptimal) = match surface.get_current_texture() {
+                    wgpu::CurrentSurfaceTexture::Success(f) => (f, false),
+                    wgpu::CurrentSurfaceTexture::Suboptimal(f) => (f, true),
+                    wgpu::CurrentSurfaceTexture::Outdated => {
+                        if let Some(gpu) = &self.gpu { surface.configure(&gpu.device, &config); }
+                        self.surface = Some(surface); window.request_redraw(); return;
                     }
-                    _ => { window.request_redraw(); return; }
+                    wgpu::CurrentSurfaceTexture::Lost => {
+                        drop(surface); // surface lama dibuang, buat ulang dari instance tersimpan
+                        if self.recreate_surface() { window.request_redraw(); }
+                        return; // gagal: berhenti, jangan busy-loop
+                    }
+                    // Timeout/Occluded/Validation: lewati frame TANPA
+                    // request_redraw (anti busy-loop); Occluded(false)/
+                    // Focused/Resized yang membangunkan lagi.
+                    _ => { self.surface = Some(surface); return; }
                 };
+                let Some(gpu) = &mut self.gpu else { self.surface = Some(surface); return };
                 let view = frame.texture.create_view(&Default::default());
                 gpu.render(&view, config.width, config.height, self.start.elapsed().as_secs_f32() * 0.25);
                 gpu.queue.present(frame);
+                if suboptimal { surface.configure(&gpu.device, &config); }
+                self.surface = Some(surface);
                 self.frames += 1;
-                if self.fps_at.elapsed().as_secs_f32() >= 1.0 {
-                    self.fps = self.frames; self.frames = 0; self.fps_at = Instant::now();
-                    eprintln!("spike-wgpu fps={}", self.fps);
-                    gpu.set_hud(&format!("FPS {}", self.fps));
+                let elapsed = self.fps_at.elapsed().as_secs_f64();
+                if elapsed >= 1.0 {
+                    self.fps = fps_of(self.frames, elapsed);
+                    self.frames = 0; self.fps_at = Instant::now();
+                    eprintln!("spike-wgpu fps={} backend={}", self.fps, self.backend);
+                    if let Some(gpu) = &mut self.gpu {
+                        gpu.set_hud(&format!("FPS {} {}", self.fps, self.backend));
+                    }
                 }
                 window.request_redraw();
             }
@@ -409,8 +527,7 @@ impl winit::application::ApplicationHandler for App {
 }
 pub fn run_windowed() {
     let el = winit::event_loop::EventLoop::new().expect("event loop");
-    let mut app = App { window: None, surface: None, gpu: None, config: None,
-        start: Instant::now(), frames: 0, fps_at: Instant::now(), fps: 0 };
+    let mut app = App::new();
     el.run_app(&mut app).expect("run");
 }
 #[cfg(target_os = "android")]
@@ -418,8 +535,7 @@ pub fn run_windowed() {
 fn android_main(app: android_activity::AndroidApp) {
     use winit::platform::android::EventLoopBuilderExtAndroid;
     let el = winit::event_loop::EventLoop::builder().with_android_app(app).build().expect("event loop");
-    let mut a = App { window: None, surface: None, gpu: None, config: None,
-        start: Instant::now(), frames: 0, fps_at: Instant::now(), fps: 0 };
+    let mut a = App::new();
     el.run_app(&mut a).expect("run");
 }
 
@@ -431,9 +547,75 @@ mod tests {
         let c = chunk_vertices();
         assert!(c.len() > 1000 && c.len() % 3 == 0, "chunk {} vertex", c.len());
         assert!(c.iter().all(|v| v.pos.iter().all(|x| x.is_finite())));
-        assert!(hud_vertices("FPS 60").len() > 50);
+        // Flag alpha: chunk 0 (world), HUD 1 (NDC) — shader memilih dari sini.
+        assert!(c.iter().all(|v| v.col[3] == 0.0));
+        let hud = hud_vertices("FPS 60 V");
+        assert!(hud.len() > 50 && hud.iter().all(|v| v.col[3] == 1.0));
         assert_eq!(atlas_rgba().len(), 160 * 32 * 4);
-        assert!(mvp(0.7, 16.0 / 9.0).iter().all(|x| x.is_finite()));
         assert!((0..24).all(|x| (0..24).all(|z| (0..=8).contains(&height(x, z)))));
+    }
+    #[test]
+    fn backend_huruf_dan_glyph() {
+        assert_eq!(backend_letter("Vulkan llvmpipe"), 'V');
+        assert_eq!(backend_letter("Gl Mesa"), 'G');
+        assert_eq!(backend_letter("Metal"), '?');
+        for ch in ['V', 'G', '?'] {
+            assert!(glyph(ch).iter().any(|r| r.contains('1')), "glyph {ch} kosong");
+        }
+        assert_ne!(glyph('V'), glyph('G'));
+    }
+    #[test]
+    fn hud_tidak_overflow_dan_truncasi_segiriga() {
+        // Teks sangat panjang tetap di dalam NDC x [-1, 1].
+        let hud = hud_vertices(&"FPS 9999 V".repeat(20));
+        assert!(hud.iter().all(|v| (-1.0..=1.0).contains(&v.pos[0])));
+        assert_eq!(hud_fit(0), 0);
+        assert_eq!(hud_fit(5), 3);
+        assert_eq!(hud_fit(4096), 4095);
+        assert_eq!(hud_fit(100_000), 4095);
+    }
+    #[test]
+    fn kubus_pohon_enam_muka() {
+        let mut v = Vec::new();
+        cube(&mut v, 3.0, 5.0, 7.0, 3);
+        assert_eq!(v.len(), 36);
+        // Keenam bidang muka terwakili.
+        for (axis, val) in [(1, 6.0), (1, 5.0), (2, 8.0), (2, 7.0), (0, 4.0), (0, 3.0)] {
+            assert!(v.chunks(6).any(|f| f.iter().all(|p| p.pos[axis] == val)),
+                "muka sumbu {axis}={val} hilang");
+        }
+    }
+    #[test]
+    fn mvp_pusat_chunk_di_tengah_layar() {
+        let m = mvp(0.7, 16.0 / 9.0);
+        assert!(m.iter().all(|x| x.is_finite()));
+        let p = [12.0f32, 1.5, 12.0, 1.0]; // target look-at
+        let clip: Vec<f32> = (0..4).map(|r| (0..4).map(|c| m[c * 4 + r] * p[c]).sum()).collect();
+        assert!(clip[3] > 0.0, "w={}", clip[3]);
+        let (nx, ny, nz) = (clip[0] / clip[3], clip[1] / clip[3], clip[2] / clip[3]);
+        assert!(nx.abs() < 0.01 && ny.abs() < 0.01, "ndc=({nx},{ny})");
+        assert!((0.0..=1.0).contains(&nz), "z={nz}");
+    }
+    #[test]
+    fn statistik_dan_fps() {
+        let (avg, p95) = frame_stats((1..=100).map(|i| i as f64).collect());
+        assert!((avg - 50.5).abs() < 1e-9 && p95 == 95.0);
+        assert_eq!(frame_stats(vec![7.0]).1, 7.0);
+        assert_eq!(frame_stats((1..=20).map(|i| i as f64).collect()).1, 19.0);
+        assert_eq!(fps_of(90, 1.5), 60);
+        assert_eq!(fps_of(10, 0.0), 0);
+    }
+    #[test]
+    fn cli_validasi() {
+        let a = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(parse_cli(&a(&[])).unwrap(), None);
+        assert_eq!(parse_cli(&a(&["--headless"])).unwrap().unwrap().0, 120);
+        assert_eq!(parse_cli(&a(&["--headless", "300", "x.ppm"])).unwrap().unwrap(),
+            (300, "x.ppm".to_string()));
+        for bad in [&["--headless", "0"][..], &["--headless", "abc"][..],
+                    &["--headless", "-1"][..], &["--lain"][..],
+                    &["--headless", "10", "x.ppm", "ekstra"][..]] {
+            assert!(parse_cli(&a(bad)).is_err(), "{bad:?} harus ditolak");
+        }
     }
 }
