@@ -97,9 +97,13 @@ Kredit tidak wajib, dicantumkan sukarela.
   sintesis forman/noise/partial, spasial redaman jarak;
   tidak ada rekaman monster berlisensi bebas yang cocok.
 - Suara hewan (102-109 ayam/bebek/kambing/kucing/anjing/
-  katak/burung/camar): sintesis forman/osc, spasial dari
-  anchor hewan render, cooldown anti-spam, katak malam
-  sisanya siang. Pencarian 2026-12-13: koleksi Animal
+  katak/burung/camar): sintesis forman/osc multi-segmen
+  (kokok 3 segmen, embik tremolo, meong forman membuka-
+  menutup, croak pulsa kantung suara), spasial dari anchor
+  hewan render, cooldown anti-spam + jenis terakhir tidak
+  diulang, katak petang+malam sisanya bukan malam. Bus EFEK + 22,05 kHz
+  sejak audit immersive 2026-12-13 (sebelumnya salah di bus
+  musik 12 kHz: slider musik membungkam hewan). Pencarian 2026-12-13: koleksi Animal
   Sounds OpenGameArt campur lisensi per item (sebagian
   CC-BY-SA, mis. Gull Sounds) sehingga tidak ada set
   per-hewan CC0/CC-BY terverifikasi yang aman di-embed.
@@ -131,32 +135,67 @@ Kredit tidak wajib, dicantumkan sukarela.
 - Desis masak khusus: tidak ada sizzle CC0 yang cocok
   ditemukan; suara masak memakai panci logam Kenney asli.
 
+- Varian timbre combo (136-171, audit immersive 2026-12-13):
+  4 senjata x 9 langkah sintesis orisinal -- pitch ladder
+  naik per langkah (pedang 0,92-1,16, tombak 0,88-1,10,
+  panah 0,94-1,14, mage 0,90-1,14) + denting metal mulai
+  langkah 3 + dentum mulai langkah 6 + finisher langkah 8.
+  Sebelumnya langkah combo hanya beda volume satu suara.
+  Pedang/tombak/panah: varian = suara primer combo (dasar
+  non-combo tetap rekaman Kenney); mage: orb elemen primer
+  + lapisan langkah combo pelan mulai langkah 3. Tertunda,
+  belum siap = suara dasar senjata.
+- Suara skill fisik (172-177): Tameng/Anti-Sihir/Terjang/
+  Rage tombak/Api panah/Rage panah masing-masing sintesis
+  sendiri (pitch + lapisan identitas); sebelumnya satu
+  SND_SKILL generik untuk semua buff. Mage tetap per elemen.
+- Langkah batu kerikil (178) + lumpur sawah (179) + varian
+  pitch keduanya (180-183): sintesis; sebelumnya batu bunyi
+  rumput dan sawah bunyi air. Permukaan lain tetap rekaman
+  Kenney/rubberduck lama + varian pitch anti-repeat.
+- Echo ruang per take pitch (184-189: hit/blip/langkah kayu
+  -6%/+6% + ekor echo): interior tidak lagi memaksa satu take
+  echo yang sama; pitch elemen mage digenerasi sesudah blok
+  combo/skill/langkah, sebelum warga/hewan.
+- Tidak ada unduhan/MyInstants baru pada audit immersive:
+  semua suara baru sintesis orisinal di kode, dinyatakan
+  apa adanya; 39 rekaman CC0/CC-BY lama tidak berubah.
+
 ## Teknis
 
-136 suara; 39 rekaman asli OGG total 829.414 byte ter-embed
+190 suara; 39 rekaman asli OGG total 829.414 byte ter-embed
 (base64 di `src/sfx_data.rs`, ~1,2 MB teks source),
 APK 823.955 -> 1.516.179 byte. Bus master/musik/efek/suara
 + ducking + slider kuadrat utuh (skill audio-design:
 headroom puncak -1 dB, ducking terpisah dari slider).
 Suara warga + lapisan non-siang + tema selain judul + suara
-monster + hewan + stem + varian pitch/echo/elemen mage + lapisan hujan (90 suara)
+monster + hewan + stem + varian pitch/echo/elemen mage + lapisan hujan
++ varian combo/skill/langkah/echo-take baru (144 suara)
 dimuat tertunda sesudah frame pertama (1/frame);
-indeks tak dikenal senyap pendek. Loop ambient crossfade
-lipat; tema 4-bar 12 kHz (isi <5,5 kHz) loop mulus dites,
+indeks tak dikenal senyap pendek. Loop ambient: rekaman
+asli 78-80/82-86 loop 8,5 dtk, masjid sintesis 81 loop
+6 dtk, hujan 130 loop 5,2 dtk; fallback sintesis bila
+rekaman hilang 6 dtk (lapisan lama) / 4 dtk (alam baru
+83-86), semua crossfade lipat; tema 4-bar 12 kHz (isi <5,5 kHz) loop mulus dites,
 puncak tema -6 dBFS sebelum volume tema 0,38-0,60, stem
 puncak -7,5 dBFS supaya tumpukan tema+stem < -1 dB, SFX
-puncak <=-1 dB dites semua 136 suara. Total WAV sintesis
-terukur host 14,54 MB, esensial startup tetap 46 suara
+puncak <=-1 dB dites semua 190 suara. Total WAV sintesis
+terukur host 17,51 MB (tambahan semua tertunda), esensial startup tetap 46 suara
 (4,88 MB; generasi host berisik 291-477 ms antar run).
 Variasi anti-repetisi: volume acak 0,88-1,0x + take pitch
 pra-generate; elemen mage beda pitch/volume dari orb/thunder/
 splash/cast yang sama (varian pitch elemen 131-135 (135 cast Nova +12% di atas Heal dasar), tertunda,
 belum siap = suara dasar); pan dibakar di suara warga, redaman jarak
-untuk suara dunia/hewan/monster.
+suara dunia/hewan/monster 1/(1+0,18*d_m) + fade 24-40 m ke
+senyap (kurva lama tanpa batas terdengar dari mana pun).
+Ducking dialog/toko/peta/overlay 0,45x musik+ambient,
+terpisah slider; tarik busur kini lewat bus efek+mute
+(sebelumnya bypass slider/mute).
 
 Lapisan hujan (2026-12-13): sintesis orisinal di kode
 (noise terfilter lebar + gemuruh rendah + 90 tetes klik
-stereo, loop 6 dtk 22,05 kHz, puncak master 0,50 sama
+stereo, loop 5,2 dtk 22,05 kHz (buffer 6 dtk dilipat
+ekor 0,8 dtk loop_wrap), puncak master 0,50 sama
 lapisan ambient; bukan rekaman). Indeks 130 sesudah echo
 supaya indeks lama tidak bergeser, digenerasi tertunda,
 bus musik + ducking dialog/toko/peta + mute berlaku;

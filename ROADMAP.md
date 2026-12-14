@@ -1827,7 +1827,7 @@ Proyek: `~/workspace/your_files/pixel/` — APK hasil build: `~/workspace/your_f
 
 ## Audio dilewati diperbaiki (2026-12-13, belum di-build)
 - Suara hewan ambient 8 jenis sintesis spasial per biome/waktu
-  (katak malam), cooldown anti-spam, tanpa pengulangan jenis.
+  (katak petang+malam), cooldown anti-spam, tanpa pengulangan jenis.
 - Echo ruang interior/masjid/puncak: varian tap+reverb dibakar.
 - Varian pitch +/-6% pra-generate 8 SFX kunci, take acak.
 - Stem vertikal tempur sinkron, intensitas musuh/HP/boss.
@@ -1947,7 +1947,7 @@ Proyek: `~/workspace/your_files/pixel/` — APK hasil build: `~/workspace/your_f
   ikut angin cuaca (kanopi +-0,24 m overlay, chunk utuh),
   kupu-kupu berteduh, burung/jangkrik teredam hujan.
   Interior berteduh: tanpa hujan, suara hujan 0,35x.
-  Lapisan hujan sintesis orisinal loop 6 dtk indeks 130
+  Lapisan hujan sintesis orisinal loop 5,2 dtk indeks 130
   (131 suara, bus musik/ducking/mute sama). Debu gali
   14 partikel radial tanah. Preview Codixel
   art-preview/cuaca.png (gen_cuaca.js). Dilewati: warga

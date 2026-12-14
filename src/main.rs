@@ -352,7 +352,7 @@ struct Settings {
     animal_t: f32, // timer suara hewan ambient
     animal_last: i32, // jenis hewan terakhir (anti pengulangan)
     mon_voice_cd: f32, // cooldown suara monster anti-spam
-    amb_duck: f32, // faktor ducking ambient/musik saat ini
+    amb_duck: f32, // faktor ducking halus musik/ambient/hujan
     amb_target: [f32; AMB_LAYERS], // target volume per tempat/waktu
     amb_t: f32, // timer hitung ulang target ambient
     chatter_t: f32, // timer gumam warga dekat
@@ -818,16 +818,14 @@ impl Game {
             * bus_gain(self.settings.vol[bus]) }
     }
     fn play_sfx(&self, i: usize, vol: f32) {
-        // varian echo ruang di interior/masjid/puncak bila siap
+        // echo ruang interior/masjid/puncak dipilih per take
+        // pitch di audio::play_sfx (anti-repeat tetap hidup)
         let leader = self.player.hero_pos[self.player.leader];
         let bi = biome((leader.x / T) as i32,
                        (leader.y / T) as i32) as u8;
-        let i = echo_index(i, self.world.interior.is_some(), bi)
-            .filter(|&v| self.settings.sounds.get(v)
-                .map_or(false, |s| s.is_some()))
-            .unwrap_or(i);
         play_sfx(&self.settings.sounds, i,
-                 vol * self.bus_level(sfx_bus(i)));
+                 vol * self.bus_level(sfx_bus(i)),
+                 self.world.interior.is_some(), bi);
     }
     fn play_sfx_at(&self, i: usize, vol: f32, rel: Vec2) {
                 play_sfx_at(&self.settings.sounds, i,
@@ -1969,7 +1967,7 @@ impl Game {
                 self.settings.shop_msg = format!(
                     "Berhasil. Koin {} - Bahan {} - Ikan {} - HP {}/{}",
                     w.koin, w.bahan, w.ikan, w.hp, w.max_hp);
-                play_sfx(&self.settings.sounds,
+                self.play_sfx(
                     if matches!(a, ShopAction::BeliNasi
                                 | ShopAction::BeliIkanBakar) {
                         SND_EAT
@@ -3230,19 +3228,30 @@ impl Game {
                     (self.settings.sound_sel + 1) % 5;
             }
             let sel = self.settings.sound_sel;
+            // bus yang benar-benar berubah -> probe wakil bus
+            // itu; None = tidak ada umpan balik (mute menyala,
+            // atau langkah mentok clamp = tidak berubah)
+            let mut probe_bus: Option<usize> = None;
             let mut step = 0i32;
             if is_key_pressed(KeyCode::Left) { step = -1; }
             if is_key_pressed(KeyCode::Right) { step = 1; }
             if step != 0 && sel < 4 {
-                let v = (self.settings.vol[sel]
-                    + step as f32 * 0.1).clamp(0.0, 1.0);
-                self.settings.vol[sel] = (v * 10.0).round() / 10.0;
-                changed = true;
+                let v = vol_step(self.settings.vol[sel],
+                                 step as f32 * 0.1);
+                if v != self.settings.vol[sel] {
+                    self.settings.vol[sel] = v;
+                    changed = true;
+                    probe_bus = Some(sel);
+                }
             }
             if sel == 4 && (enter_pressed()
                 || is_key_pressed(KeyCode::Space)) {
                 self.settings.muted = !self.settings.muted;
                 changed = true;
+                // unmute wajib terdengar; mute senyap by design
+                if !self.settings.muted {
+                    probe_bus = Some(BUS_MASTER);
+                }
             }
             for &tap in fr.taps.iter().take(1) {
                 if rect_hit(lay.close, tap) { close = true; }
@@ -3250,31 +3259,35 @@ impl Game {
                     self.settings.muted = !self.settings.muted;
                     self.settings.sound_sel = 4;
                     changed = true;
+                    probe_bus = if self.settings.muted { None }
+                                else { Some(BUS_MASTER) };
                 } else {
                     for i in 0..4 {
                         let d = if rect_hit(lay.minus[i], tap) { -0.1 }
                             else if rect_hit(lay.plus[i], tap) { 0.1 }
                             else { 0.0 };
                         if d != 0.0 {
-                            let v = (self.settings.vol[i] + d)
-                                .clamp(0.0, 1.0);
-                            self.settings.vol[i] =
-                                (v * 10.0).round() / 10.0;
+                            // fokus pindah walau mentok clamp,
+                            // tapi tanpa autosave/probe palsu
                             self.settings.sound_sel = i;
-                            changed = true;
+                            let v = vol_step(
+                                self.settings.vol[i], d);
+                            if v != self.settings.vol[i] {
+                                self.settings.vol[i] = v;
+                                changed = true;
+                                probe_bus = Some(i);
+                            }
                         }
                     }
                 }
             }
             if changed {
-                // umpan balik langsung di bus yang diubah
-                if sel < 4 || self.settings.sound_sel < 4 {
-                    let i = self.settings.sound_sel.min(3);
-                    let probe = [SND_BLIP, SND_MUS_TITLE, SND_SWING,
-                                 SND_VOICE + 1][i];
-                    if i != BUS_MUSIC {
-                        self.play_sfx(probe, 0.8);
-                    }
+                // panel janji "tersimpan otomatis": tulis sekarang,
+                // bukan menunggu autosave 15 dtk / keluar panel
+                self.autosave();
+                if let Some(bus) = probe_bus {
+                    let (probe, pv) = sound_probe(bus);
+                    self.play_sfx(probe, pv);
                 }
             }
             if close {
@@ -3737,7 +3750,7 @@ impl Game {
             boat_landing, near_loot }
     }
 
-    // lapisan ambient per tempat/waktu + ducking dialog/toko/peta
+    // lapisan ambient per tempat/waktu + ducking overlay halus
     // (audio-design: bus ambience di bawah SFX, duck saat bicara).
     // Target dihitung 4x/detik, volume digeser halus tiap frame.
     // advance = jam dunia maju frame ini (Play, dt>0);
@@ -3935,20 +3948,15 @@ impl Game {
                 .map_or(false, |s| s.is_some()) {
                 self.settings.mus_cur = want;
             }
-            // ducking: dialog/toko/peta/sosial menurunkan ambient+musik
-            let duck = if self.progress.state == State::Talk
-                || self.settings.shop_open || self.settings.map_open
-                || self.settings.sound_open || self.settings.settings_open
-                || self.settings.bag_open
-                || self.settings.social_open.is_some() { 0.45 } else { 1.0 };
-            self.settings.amb_duck = duck;
-            for v in t.iter_mut() { *v *= duck; }
+            // ducking diterapkan per frame di bawah (amb_duck
+            // dihaluskan, bukan target ambient dikali seketika
+            // di sini -- musik dulu melompat instan)
             self.settings.amb_target = t;
-            // lapisan hujan sintesis: ducking sama, interior
-            // teredam; hujan menenggelamkan burung/pasar halus
+            // lapisan hujan sintesis: ducking sama per frame,
+            // interior teredam; hujan menenggelamkan burung halus
             self.settings.rain_target = rain_gain(
                 self.settings.weather_i,
-                self.world.interior.is_some()) * duck;
+                self.world.interior.is_some());
             let wet = rain_amount(self.settings.weather_i);
             if wet > 0.0 {
                 t[0] *= 1.0 - wet * 0.7; // burung siang
@@ -3956,6 +3964,16 @@ impl Game {
                 self.settings.amb_target = t;
             }
         }
+        // ducking per frame: dialog/toko/peta/sosial/bantuan/
+        // overlay lain menurunkan musik+ambient+hujan halus
+        // (duck_step), bukan lompatan seketika saat panel buka
+        let duck = duck_gain(self.progress.state == State::Talk
+            || self.settings.shop_open || self.settings.map_open
+            || self.settings.sound_open || self.settings.settings_open
+            || self.settings.bag_open || self.settings.help_open
+            || self.settings.social_open.is_some());
+        self.settings.amb_duck =
+            duck_step(self.settings.amb_duck, duck, fr.raw_dt);
         // crossfade tema: slider musik x ducking terpisah dari
         // level crossfade (bus duck tidak menimpa slider pemain).
         // Masuk tempur/boss lebih cepat, keluar/jelajah halus.
@@ -4009,7 +4027,7 @@ impl Game {
             let tgt = self.settings.amb_target[k];
             let next = cur + (tgt - cur) * (1.0 - (-fr.raw_dt * 1.6).exp());
             self.settings.amb_vol[k] = next;
-            let applied = next * music_gain;
+            let applied = next * self.settings.amb_duck * music_gain;
             if (applied - self.settings.amb_applied[k]).abs() > 0.001 {
                 self.settings.amb_applied[k] = applied;
                 if let Some(Some(layer)) =
@@ -4019,14 +4037,14 @@ impl Game {
             }
         }
         // lapisan hujan: crossfade 1,6/dtk seperti ambient,
-        // bus musik (mute/slider berlaku, ducking di target)
+        // bus musik (mute/slider/ducking halus berlaku)
         {
             let cur = self.settings.rain_vol;
             let tgt = self.settings.rain_target;
             let next = cur + (tgt - cur)
                 * (1.0 - (-fr.raw_dt * 1.6).exp());
             self.settings.rain_vol = next;
-            let applied = next * music_gain;
+            let applied = next * self.settings.amb_duck * music_gain;
             if (applied - self.settings.rain_applied).abs() > 0.001 {
                 self.settings.rain_applied = applied;
                 if let Some(Some(layer)) =
@@ -4070,10 +4088,23 @@ impl Game {
         self.settings.animal_t -= fr.raw_dt;
         if self.settings.animal_t <= 0.0 {
             self.settings.animal_t = rand::gen_range(3.5, 8.0);
-            let night = phase_of(self.world.clock) == Phase::Night;
-            if self.progress.state == State::Play
+            let phase = phase_of(self.world.clock);
+            let night = phase == Phase::Night;
+            // readiness SEBELUM pindai 37x37 tile: belum ada
+            // suara hewan siap = coba lagi 0,25 dtk tanpa rescan
+            // (retry lama memindai ulang tiap 0,25 dtk, dan load
+            // gagal permanen = rescan selamanya). Kandidat di
+            // bawah hanya jenis yang siap, jadi pick tidak
+            // pernah memicu retry sesudah pindai.
+            let ready: [bool; ANIMAL_VOICES] = std::array::from_fn(
+                |k| self.settings.sounds.get(SND_ANIMAL + k)
+                    .map_or(false, |s| s.is_some()));
+            let can = self.progress.state == State::Play
                 && self.world.interior.is_none()
-                && !self.settings.map_open && !self.settings.shop_open {
+                && !self.settings.map_open && !self.settings.shop_open;
+            if can && !ready.iter().any(|&r| r) {
+                self.settings.animal_t = 0.25;
+            } else if can {
                 let leader = self.player.hero_pos[self.player.leader];
                 let (ltx, lty) = ((leader.x / T) as i32,
                                   (leader.y / T) as i32);
@@ -4099,7 +4130,9 @@ impl Game {
                                 node_at(w, tx, ty)
                                     .map(|i| kinds[i]), bi) {
                                 if animal_audible(kind as usize,
-                                                  night) {
+                                                  phase)
+                                    && ready.get(kind as usize)
+                                        .copied().unwrap_or(false) {
                                     cand.push((kind as usize,
                                         vec2(tx as f32 * T,
                                              ty as f32 * T)
@@ -4111,21 +4144,21 @@ impl Game {
                 });
                 let bi = biome(ltx, lty) as u8;
                 if cand.is_empty() && !night {
-                    if matches!(bi, BI_PESISIR | BI_LAUT
+                    if ready[7] && matches!(bi, BI_PESISIR | BI_LAUT
                                 | BI_MANGROVE) {
                         cand.push((7, vec2(rand::gen_range(-300.0, 300.0),
                                             rand::gen_range(-200.0, 300.0))));
-                    } else if matches!(bi, BI_JATI | BI_PINUS
+                    } else if ready[6] && matches!(bi, BI_JATI | BI_PINUS
                                        | BI_BAMBU | BI_BUNGA
                                        | BI_PADANG) {
                         cand.push((6, vec2(rand::gen_range(-350.0, 350.0),
                                             rand::gen_range(-250.0, 250.0))));
                     }
                 }
-                if cand.len() > 1 {
-                    let last = self.settings.animal_last;
-                    cand.retain(|(k, _)| *k as i32 != last);
-                }
+                // satu spesies saja: tetap bunyi (helper murni),
+                // bukan dibuang semua jadi senyap
+                animal_anti_repeat(&mut cand,
+                                   self.settings.animal_last);
                 if !cand.is_empty() {
                     // berbobot dekat: urut jarak, pilih dari 6
                     // terdekat supaya suara terasa dari sumbernya
@@ -4134,17 +4167,19 @@ impl Game {
                         .unwrap_or(std::cmp::Ordering::Equal));
                     let pick = cand[rand::gen_range(
                         0usize, cand.len().min(6))];
+                    // pick pasti siap (kandidat tersaring ready)
                     self.settings.animal_last = pick.0 as i32;
-                    let mut vol = [0.50f32, 0.48, 0.52, 0.42, 0.55,
-                               0.46, 0.40, 0.44][pick.0];
+                    // bus SFX (suara dunia), volume naik ~20%
+                    // dari era bus musik: redaman spasial baru
+                    // lebih jujur di jarak jauh
+                    let mut vol = [0.60f32, 0.58, 0.62, 0.50, 0.65,
+                               0.55, 0.48, 0.52][pick.0];
                     // burung/camar (6/7) tenggelam suara hujan
                     if pick.0 >= 6 {
                         vol *= 1.0 - rain_amount(
                             self.settings.weather_i) * 0.7;
                     }
-                    play_sfx_at(&self.settings.sounds,
-                        SND_ANIMAL + pick.0,
-                        vol * self.bus_level(BUS_MUSIC), pick.1);
+                    self.play_sfx_at(SND_ANIMAL + pick.0, vol, pick.1);
                 }
             }
         }
@@ -4266,6 +4301,9 @@ impl Game {
                 let leader_pos = self.player.hero_pos[self.player.leader];
                 let pois = std::mem::take(&mut self.world.pois);
                 let rep_all = &self.world.rep;
+                // suara pukulan NPC diantre: loop meminjam
+                // villagers, wrapper bus/mute dipanggil sesudahnya
+                let mut npc_sfx: Vec<(usize, f32)> = Vec::new();
                 for v in self.world.villagers.iter_mut() {
                     let dist = (v.pos - leader_pos).length();
                     // reset jadwal: ganti fase (ditunda saat
@@ -4410,7 +4448,7 @@ impl Game {
                                         &mut self.combat.banner_queue,
                                         "PARRY! Pukulan NPC terpental.".into(),
                                         1.4, BANNER_NORMAL);
-                                    play_sfx(&self.settings.sounds, SND_PARRY, 1.0);
+                                    npc_sfx.push((SND_PARRY, 1.0));
                                 } else if self.progress.invuln <= 0.0
                                     && !dash_invulnerable(
                                         self.guard.dash_t)
@@ -4432,12 +4470,12 @@ impl Game {
                                         self.progress.hp =
                                             (self.progress.hp - taken)
                                                 .max(1);
-                                        play_sfx(&self.settings.sounds, SND_BLOCK, 0.9);
+                                        npc_sfx.push((SND_BLOCK, 0.9));
                                     } else {
                                         self.progress.hp =
                                             (self.progress.hp - taken)
                                                 .max(1);
-                                        play_sfx(&self.settings.sounds, SND_HURT, 0.8);
+                                        npc_sfx.push((SND_HURT, 0.8));
                                         self.player.hurt_t[
                                             self.player.leader] = 0.38;
                                         self.player.hurt[
@@ -4570,6 +4608,7 @@ impl Game {
                     }
                 }
                 self.world.pois = pois;
+                for (i, vol) in npc_sfx { self.play_sfx(i, vol); }
             }
 
             // restock warung: +1/item tiap 3 menit waktu main sampai
@@ -4887,7 +4926,15 @@ impl Game {
                         }
                     }
                     self.player.squash_v[f] -= 3.4;
-                    self.play_sfx(SND_STEP_GRASS, 0.55);
+                    // bunyi mendarat ikut permukaan titik darat
+                    // akhir (sesudah geser bebas), bukan rumput
+                    // selalu: batu/sawah/air/jalan/interior kayu
+                    let lp = self.player.hero_pos[f];
+                    let step = step_sound(
+                        tile_at((lp.x / T).floor() as i32,
+                                (lp.y / T).floor() as i32),
+                        self.world.interior.is_some());
+                    self.play_sfx(step, 0.55);
                     dash_dust(&mut self.entities.world,
                         self.player.hero_pos[f],
                         vec2(0.0, 1.0),
@@ -5101,16 +5148,10 @@ impl Game {
                     let lp = self.player.hero_pos[self.player.leader];
                     let (tx, ty) = ((lp.x / T).floor() as i32,
                                     (lp.y / T).floor() as i32);
-                    let step = if self.world.interior.is_some() {
-                        SND_STEP_WOOD
-                    } else {
-                        match tile_at(tx, ty) {
-                            TK_ROAD | TK_PLAZA => SND_STEP_ASPHALT,
-                            TK_PATH => SND_STEP_DIRT,
-                            TK_FIELD | TK_WATER => SND_STEP_WATER,
-                            _ => SND_STEP_GRASS,
-                        }
-                    };
+                    // permukaan persis: batu kerikil, sawah
+                    // lumpur (dulu batu=rumput, sawah=air)
+                    let step = step_sound(tile_at(tx, ty),
+                        self.world.interior.is_some());
                     let vol = (self.player.vel.length() / SPRINT_SPEED)
                         .clamp(0.25, 1.0) * 0.5;
                     self.play_sfx(step, vol);
@@ -5595,7 +5636,9 @@ impl Game {
                         self.guard.sword_buff_t[i] = SWORD_BUFF_TIME;
                         self.guard.sword_skill_cd[i] = SWORD_SKILL_CD;
                         self.guard.skill_t = 0.20; // pose angkat bilah
-                        self.play_sfx(if i == 0 { SND_BLOCK } else { SND_SKILL }, 0.85);
+                        self.play_sfx(skill_sound(if i == 0 {
+                            SKILL_TAMENG } else { SKILL_ANTI_SIHIR }),
+                            0.85);
                         let c = self.player.hero_pos[self.player.leader]
                             - vec2(0.0, 14.0);
                         let col = if i == 0 {
@@ -5635,7 +5678,8 @@ impl Game {
                 }
                 self.guard.rage_cd = RAGE_CD;
                 self.guard.skill_t = 0.20; // pose angkat tombak
-                self.play_sfx(SND_SKILL, 0.9);
+                self.play_sfx(skill_sound(if self.progress.weapon == 2 {
+                    SKILL_RAGE_BOW } else { SKILL_RAGE_SPEAR }), 0.9);
                 let c = self.player.hero_pos[self.player.leader]
                     - vec2(0.0, 14.0);
                 let col = Color::new(1.0, 0.45, 0.25, 1.0);
@@ -5664,7 +5708,7 @@ impl Game {
                 self.guard.bow_fire_t = BOW_FIRE_TIME;
                 self.guard.skill_cd[2] = BOW_FIRE_CD;
                 self.guard.skill_t = 0.20;
-                self.play_sfx(SND_SKILL, 0.9);
+                self.play_sfx(skill_sound(SKILL_API_BOW), 0.9);
                 let c = self.player.hero_pos[self.player.leader]
                     - vec2(0.0, 14.0);
                 let col = Color::new(1.0, 0.50, 0.20, 1.0);
@@ -5729,9 +5773,10 @@ impl Game {
                 self.guard.combo_step = 0; self.guard.combo_t = 0.0; // skill memutus combo
                 self.player.squash_v[self.player.leader] -= 3.2;
                 // mage: suara elemen sendiri di cabang skill,
-                // tanpa lapisan generik SND_SKILL di atasnya
-                if generic_skill_layer(self.progress.weapon) {
-                    self.play_sfx(SND_SKILL, 0.8);
+                // tanpa lapisan generik di atasnya; tombak
+                // Terjang suara skill khasnya sendiri
+                if self.progress.weapon == 1 {
+                    self.play_sfx(skill_sound(SKILL_TERJANG), 0.8);
                 }
                 let c = self.player.hero_pos[self.player.leader] - vec2(0.0, 14.0);
                 let dir = self.player.hero_dir[self.player.leader];
@@ -5768,7 +5813,10 @@ impl Game {
                         dash_dust(&mut self.entities.world, hp0, ddir,
                             Color::new(1.0, 0.62, 0.38, 0.8));
                         self.play_sfx(SND_DASH, 0.9);
-                        self.play_sfx(SND_SPEAR, 0.85);
+                        // tanpa SND_SPEAR tambahan: suara skill
+                        // Terjang di atas sudah berbasis tombak
+                        // (fallback-nya SND_SPEAR persis), menumpuk
+                        // caller ini = bunyi sama dobel lebih keras
                     }
                     _ => { // Sihir: skill elemen AoE. Api/Petir
                         // menyambar klaster terpadat, Air/Tanah/
@@ -6060,8 +6108,9 @@ impl Game {
                     }
                     BowStep::Drawing(t) => {
                         if self.guard.bow_draw_t <= 0.0 {
-                            play_sfx(&self.settings.sounds,
-                                     SND_BOW_DRAW, 0.8);
+                            // lewat wrapper: bus SFX + mute
+                            // berlaku (dulu bypass slider/mute)
+                            self.play_sfx(SND_BOW_DRAW, 0.8);
                         }
                         self.guard.bow_draw_t = t;
                         self.combat.atk_buf = 0.0;
@@ -6114,11 +6163,14 @@ impl Game {
                     self.player.vel += dir * 35.0;
                     self.player.squash_v[self.player.leader] -= 2.6;
                     self.player.sway_v[self.player.leader] -= dir.x * 5.0;
-                    self.play_sfx(SND_BOW_RELEASE,
+                    // timbre per langkah combo (pitch ladder
+                    // varian), bukan lepas tali yang sama
+                    self.play_sfx(combo_sound(2, step),
                         bst.snd_vol * (0.55 + 0.45
                             * (draw_t / BOW_DRAW_FULL).clamp(0.0, 1.0)));
-                    if step >= 3 || fire {
-                        self.play_sfx(SND_SKILL, 0.30);
+                    if fire {
+                        self.play_sfx(skill_sound(SKILL_API_BOW),
+                                      0.30);
                     }
                     // kipas panah: sudut dari tabel yang sama
                     // dengan preview/hitbox; jejak warna tier
@@ -6216,24 +6268,29 @@ impl Game {
                 // finisher + langkah khusus ditambah denting skill
                 // orb mage: pitch/volume per elemen dari suara
                 // orb yang sama (element_orb_sound)
+                // timbre per langkah combo: varian pitch
+                // ladder senjata (pedang/tombak primer);
+                // mage orb elemen primer + lapisan langkah
+                // combo pelan mulai langkah 3 (identitas
+                // elemen tidak tertutup generik lagi)
                 let (atk_snd, atk_vol) = if self.progress.weapon == 3 {
                     let (s, m) = element_orb_sound(
                         self.guard.mage_element);
                     (s, mage_step_data(self.guard.swing_step)
                         .snd_vol * m)
                 } else if self.progress.weapon == 1 {
-                    (SND_SPEAR, spear_step_data(
-                        self.guard.swing_step).snd_vol)
+                    (combo_sound(1, self.guard.swing_step),
+                     spear_step_data(self.guard.swing_step).snd_vol)
                 } else if self.progress.weapon == 0 {
-                    (SND_SWING, combo_step_data(
-                        self.guard.swing_step).snd_vol)
+                    (combo_sound(0, self.guard.swing_step),
+                     combo_step_data(self.guard.swing_step).snd_vol)
                 } else { (SND_BOW_RELEASE, 0.7) };
                 self.play_sfx(atk_snd, atk_vol);
-                if self.progress.weapon != 2
-                    && generic_skill_layer(self.progress.weapon)
+                if self.progress.weapon == 3
                     && self.guard.swing_step >= 3 {
-                    self.play_sfx(SND_SKILL,
-                        0.25 + 0.07 * self.guard.swing_step as f32);
+                    self.play_sfx(combo_sound(3,
+                        self.guard.swing_step),
+                        0.20 + 0.03 * self.guard.swing_step as f32);
                 }
                 let c = self.player.hero_pos[self.player.leader] - vec2(0.0, 14.0);
                 let mut dir = self.player.hero_dir[self.player.leader];
