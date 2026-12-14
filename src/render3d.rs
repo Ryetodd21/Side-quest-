@@ -1617,7 +1617,8 @@ pub(crate) fn chunk_build_order(fcx: i32, fcy: i32) -> Vec<(i32, i32)> {
     v
 }
 pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
-                          shops: &[Building], cx: i32, cy: i32) -> MeshData {
+                          shops: &[Building], loot: &[(i32, i32)],
+                          cx: i32, cy: i32) -> MeshData {
     let mut b = B::new();
     let (ox, oy) = (cx * CHUNK, cy * CHUNK);
     for ty in oy..oy + CHUNK {
@@ -2045,6 +2046,35 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                        z + 3.1, TX_STONE, WHITE);
             }
         }
+        // peti cache loot sekali ambil (kemah/kuil/clearing):
+        // tertutup = kayu + band emas + kunci menyala; sudah
+        // diambil = tutup terbuka miring ke belakang, gelap,
+        // tanpa kilau (terbaca selesai dari kamera miring)
+        if poi_has_loot(kind) {
+            let (ox, oz) = poi_chest_offset(kind);
+            let (px, pz) = (x + ox, z + oz);
+            // tinggi tile peti sendiri, bukan tengah titik:
+            // plaza puncak/kemah miring bisa beda 0,45-0,9 m
+            b.y_off = w.height_at(px.floor() as i32,
+                                  pz.floor() as i32);
+            let taken = loot.contains(&(ix, iy));
+            let body = if taken { shade(WHITE, 0.62) } else { WHITE };
+            b.cube(px - 0.55, 0.0, pz - 0.38, px + 0.55, 0.52,
+                   pz + 0.38, TX_WOOD, body);
+            if taken {
+                b.cube(px - 0.55, 0.52, pz - 0.78, px + 0.55, 0.78,
+                       pz - 0.38, TX_WOOD, shade(WHITE, 0.5));
+                b.cube(px - 0.42, 0.52, pz - 0.3, px + 0.42, 0.6,
+                       pz + 0.3, TX_ROCK, shade(WHITE, 0.35));
+            } else {
+                b.cube(px - 0.6, 0.52, pz - 0.43, px + 0.6, 0.82,
+                       pz + 0.43, TX_WOOD,
+                       Color::new(1.12, 0.92, 0.72, 1.0));
+                b.cube(px - 0.12, 0.0, pz + 0.38, px + 0.12, 0.82,
+                       pz + 0.46, TX_EMBER,
+                       Color::new(1.7, 1.25, 0.45, 1.0));
+            }
+        }
     }
     b.y_off = 0.0;
     // mercusuar di samping ujung dermaga: menara putih garis
@@ -2175,6 +2205,13 @@ void main() {
 
 // sidik jari lubang galian di chunk: rebuild hanya chunk yang
 // berubah saat menggali (edits <= 512, murah dihitung per frame)
+fn tile_hash(tx: i32, ty: i32) -> u64 {
+    let mut x = ((tx as i64) << 32 | (ty as u32) as i64) as u64;
+    x ^= x >> 33;
+    x = x.wrapping_mul(0xff51_afd7_ed55_8ccd);
+    x ^= x >> 33;
+    x
+}
 pub(crate) fn edits_fp(edits: &HashSet<(i32, i32)>, cx: i32, cy: i32) -> u64 {
     // komutatif (xor hash per galian): urutan iterasi HashSet
     // tidak deterministik dan berubah saat resize, jadi fp
@@ -2183,11 +2220,23 @@ pub(crate) fn edits_fp(edits: &HashSet<(i32, i32)>, cx: i32, cy: i32) -> u64 {
     let mut h = 0xcbf2_9ce4_8422_2325u64;
     for &(tx, ty) in edits {
         if tx.div_euclid(CHUNK) == cx && ty.div_euclid(CHUNK) == cy {
-            let mut x = ((tx as i64) << 32 | (ty as u32) as i64) as u64;
-            x ^= x >> 33;
-            x = x.wrapping_mul(0xff51_afd7_ed55_8ccd);
-            x ^= x >> 33;
-            h ^= x;
+            // wrapping_add komutatif seperti xor, tapi entri
+            // duplikat tidak saling membatalkan
+            h = h.wrapping_add(tile_hash(tx, ty));
+        }
+    }
+    h
+}
+
+// sidik jari chunk: galian + peti loot terbuka di chunk itu.
+// Loot slice unik (parser save dedup, klaim dijaga contains)
+// jadi fingerprint komutatif tanpa HashSet per frame.
+pub(crate) fn chunk_fp(edits: &HashSet<(i32, i32)>,
+                       loot: &[(i32, i32)], cx: i32, cy: i32) -> u64 {
+    let mut h = edits_fp(edits, cx, cy);
+    for &(tx, ty) in loot {
+        if tx.div_euclid(CHUNK) == cx && ty.div_euclid(CHUNK) == cy {
+            h = h.wrapping_add(tile_hash(tx, ty).rotate_left(17));
         }
     }
     h
@@ -4124,9 +4173,10 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
     let mut build_total_ms = 0.0f32;
     // fingerprint galian sekali per frame untuk semua chunk
     let edits = &g.world.edits;
+    let loot = &g.progress.loot_claimed;
     let fps: Vec<u64> = (fcy - 3..=fcy + 2)
         .flat_map(|cy| (fcx - 3..=fcx + 3)
-            .map(move |cx| edits_fp(edits, cx, cy)))
+            .map(move |cx| chunk_fp(edits, loot, cx, cy)))
         .collect();
     // budget bangun 4 ms/frame (gamedev-performance: time-slice;
     // chunk pertama selalu dibangun supaya fokus tidak berlubang,
@@ -4150,7 +4200,8 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
         if stale && (near_missing || get_time() < build_deadline) {
             let t0 = get_time();
             let data = with_world(|w| build_chunk(
-                w, &g.world.edits, &g.world.shops, cx, cy));
+                w, &g.world.edits, &g.world.shops,
+                &g.progress.loot_claimed, cx, cy));
             build_total_ms +=
                 ((get_time() - t0) * 1000.0) as f32;
             let mesh = Mesh { vertices: data.vertices,

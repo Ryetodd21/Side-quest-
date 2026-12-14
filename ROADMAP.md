@@ -1773,3 +1773,19 @@ Proyek: `~/workspace/your_files/pixel/` — APK hasil build: `~/workspace/your_f
   88 tes release lulus (85 lama + 3 cuaca, sapuan 200
   seed di tes cuaca), 0 warning bin. APK/Linux belum
   dibangun (menunggu review).
+- Sprite judul grid dense + loot titik minat (2026-12-13,
+  item dilewati sebelumnya): frame idle depan Muse/Hana
+  digambar ulang 48x64 -> 96x128 (cluster EPX, rim hangat
+  kiri-atas, bayangan ungu-biru bawah, outline selektif
+  1px dense; wajah/palet persis gameplay) untuk judul +
+  splash, preview Codixel art-preview/sprite-judul.png
+  (gen_sprite_judul.py). Peti cache sekali ambil di kemah/
+  kuil/clearing bunga: isi deterministik seed+posisi+jenis,
+  rarity 60/25/10/5, 5-44 koin + 1-5 bahan (nilai jual
+  maks 54 koin, tanpa inti/ikan = upgrade tetap grinding,
+  tanpa arbitrase), flag per tile di save (field loot,
+  autosave langsung saat dibuka), konteks "Buka Peti"
+  prioritas di atas Pancing/Gali di bawah Sapa/Masuk/
+  perahu, peti voxel tertutup band emas menyala -> terbuka
+  gelap (fingerprint chunk ikut flag). 90 tes release
+  lulus (sweep 200 seed), 0 warning bin.
