@@ -213,6 +213,25 @@ Combo panah tumbuh tiap 5 level + Api + Rage:
 - **Rage panah** (tombol kedua/T): jeda 0,6 dtk selama
   10 dtk, cooldown 25 dtk sejak cast. Timer Api/Rage jalan
   saat ganti senjata, hilang saat tumbang, tidak di save.
+- **Rolling Shot** (DS3 quick-draw, angka agent): tekan
+  Serang saat dash/roll atau <=0,45 dtk sesudahnya, tarikan
+  langsung mulai 0,35 dtk (setengah tarik, tier 2 dmg),
+  tap langsung lepas, tahan lanjut ke penuh. Stamina dash
+  16 + rolling 8. Jeda anti-spam 1,0/0,6 TIDAK dipotong:
+  harus siap sebelum trigger, tetap penuh sesudah lepas.
+  Rig tali/nock/tangan/poros satu kurva, poros lewat grip
+  persis.
+- **Kelas busur** (Y / ketuk dua kali Anti, tersimpan,
+  angka agent): Shortbow spek lama (tarik 0,55 jeda 1,0),
+  Longbow (0,75/1,15, dmg +1, gerak tarik 0,35x),
+  Greatbow (1,0/1,4, dmg +2 tembus +1, gerak 0,22x,
+  lean belakang, kaki depan lurus belakang menekuk).
+  Seed Rolling Shot per kelas 0,35/0,45/0,55 stamina
+  8/10/14. Animasi: Nock Draw ease-out, Hold Aim
+  breathing, Release recoil snap + limb getar, deformasi
+  limb sebanding tarikan, tali IK child-of tangan tarik
+  snap saat lepas, siku tarik segaris bahu, spinal twist,
+  aim-offset lawan strafe (upper/lower blending).
   Chip HUD combo/Api/Rage, ikon panah api, aura Rage.
   Preview Codixel: art-preview/panah.png.
 Combo tombak tumbuh tiap 5 level + Terjang + Rage:

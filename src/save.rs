@@ -21,6 +21,7 @@ pub(crate) struct SaveData {
     pub(crate) weapon: usize,
     pub(crate) weapon_up: [i32; 4],
     pub(crate) mage_element: usize, // elemen mage 0..4 (save lama: Api)
+    pub(crate) bow_class: usize, // kelas busur 0..2 (save lama: Short)
     // cooldown mage tersimpan (save lama: 0 = siap): relog
     // tidak boleh jadi jalan pintas heal/skill/ganti elemen
     pub(crate) mage_switch_cd: f32,
@@ -62,7 +63,7 @@ impl Default for SaveData {
         SaveData {
             seed: DEFAULT_SEED, level: 1, xp: 0, hp: max_hp(1),
             kills: 0, koin: 0, bahan: 0, ikan: 0, inti: 0,
-            weapon: 0, weapon_up: [0; 4], mage_element: 0,
+            weapon: 0, weapon_up: [0; 4], mage_element: 0, bow_class: 0,
             mage_switch_cd: 0.0, mage_heal_cd: 0.0,
             mage_skill_cd: [0.0; 5], cahaya_heal_cd: 0.0, leader: 0,
             pos: (0.0, 0.0), outfit_sel: [0; 2],
@@ -107,7 +108,7 @@ pub(crate) fn save_serialize(d: &SaveData) -> String {
     format!(
         "version={}\nseed={}\nlevel={}\nxp={}\nhp={}\nkills={}\n\
          koin={}\nbahan={}\nikan={}\ninti={}\nweapon={}\n\
-         weapon_up={}\nmage_element={}\nmage_cd={}\nleader={}\npos={:.1},{:.1}\n\
+         weapon_up={}\nmage_element={}\nbow_class={}\nmage_cd={}\nleader={}\npos={:.1},{:.1}\n\
          outfit_sel={},{}\noutfit_owned={},{}\ntool_owned={}\n\
          tool_equipped={}\nrep={}\nvisited={}\n\
          boat={:.1},{:.1},{}\nboss_cd={:.1}\nponggo_cd={:.1}\n\
@@ -116,7 +117,7 @@ pub(crate) fn save_serialize(d: &SaveData) -> String {
          quest={}\nquest_cds={}\nsocial={}\nloot={}\nkeys={}\n",
         SAVE_VERSION, d.seed, d.level, d.xp, d.hp, d.kills,
         d.koin, d.bahan, d.ikan, d.inti, d.weapon,
-        csv_i32(&d.weapon_up), d.mage_element,
+        csv_i32(&d.weapon_up), d.mage_element, d.bow_class.min(2),
         csv_f32(&[d.mage_switch_cd, d.mage_heal_cd,
                   d.mage_skill_cd[0], d.mage_skill_cd[1],
                   d.mage_skill_cd[2], d.mage_skill_cd[3],
@@ -177,6 +178,8 @@ pub(crate) fn save_parse(text: &str) -> Option<SaveData> {
             }
             "mage_element" => d.mage_element =
                 i(v).unwrap_or(0).clamp(0, 4) as usize,
+            "bow_class" => d.bow_class =
+                i(v).unwrap_or(0).clamp(0, 2) as usize,
             // mage_cd=switch,heal,skill Api..Cahaya,cahaya_heal;
             // token ke-8 baru: save lama 7 token = cahaya siap
             // (0), build lama membaca save baru mengabaikan

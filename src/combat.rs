@@ -1379,7 +1379,9 @@ pub(crate) fn spear_dash_hits(old: Vec2, new: Vec2, dir: Vec2,
 // selama 10 dtk, cooldown 25 dtk sejak cast. Timer Api/Rage
 // jalan terus saat ganti senjata, hilang saat tumbang
 // (cooldown tetap), tidak disimpan di save.
+#[allow(dead_code)] // alias Shortbow untuk tes/DPS
 pub(crate) const BOW_DRAW_FULL: f32 = 0.55;
+#[allow(dead_code)] // alias Shortbow untuk tes/DPS
 pub(crate) const BOW_GAP: f32 = 1.0;
 pub(crate) const BOW_AIM_RANGE: f32 = 620.0;
 pub(crate) const BOW_AIM_DOT: f32 = 0.35;
@@ -1387,13 +1389,100 @@ pub(crate) const BOW_RAGE_GAP: f32 = 0.6;
 pub(crate) const BOW_COMBO_WINDOW: f32 = 2.4; // > jeda+tarik penuh
 pub(crate) const BOW_FIRE_TIME: f32 = 6.0;
 pub(crate) const BOW_FIRE_CD: f32 = 18.0;
+// Rolling Shot (DS3, angka agent): tekan Serang saat dash/
+// roll atau <=0,45 dtk sesudahnya, tarikan langsung mulai
+// di 0,35 dtk (tier damage 2, pose setengah tarik) tanpa
+// wind-up panjang. Anti-spam TIDAK dipotong: jeda 1,0/0,6
+// harus sudah siap sebelum trigger dan tetap penuh sesudah
+// lepas; biaya ekstra stamina 8 di atas dash 16.
+pub(crate) const ROLLING_SHOT_WINDOW: f32 = 0.45;
+#[allow(dead_code)] // alias Shortbow untuk tes/DPS
+pub(crate) const ROLLING_SHOT_SEED: f32 = 0.35;
+#[allow(dead_code)] // alias Shortbow untuk tes/DPS
+pub(crate) const ROLLING_SHOT_STAMINA: f32 = 8.0;
+// trigger murni: jendela hidup, buffer tekan segar, jeda
+// siap, stamina >0, tidak block/guard-break/perahu/gate;
+// locked = kunci can_draw selain dash (parry/block-recover/
+// block-stun/twohand) supaya parry whiff tidak bisa
+// di-cancel jadi tembakan instan.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn rolling_shot_ready(window_t: f32, atk_buf: bool,
+        gap_t: f32, stamina: f32, blocking: bool,
+        guard_break_t: f32, aboard: bool, atk_gate: bool,
+        locked: bool) -> bool {
+    window_t > 0.0 && atk_buf && gap_t <= 0.0
+        && stamina > 0.0 && !blocking
+        && guard_break_t <= 0.0 && !aboard && !atk_gate
+        && !locked
+}
+// kurva rig tarikan: ease-out fraksi tarik, ujung persis
+// 0/1; tangan nock + tali + poros panah membaca kurva yang
+// sama (hand_anchors) jadi tidak meleset satu sama lain.
+#[allow(dead_code)] // wrapper Shortbow tes/DPS
+pub(crate) fn bow_pull_curve(draw_t: f32) -> f32 {
+    bow_pull_curve_c(draw_t, 0)
+}
+// Nock Draw ease-out kubik: cepat masuk pose, melambat
+// mendekati penuh (hold breathing di renderer); ujung 0/1.
+pub(crate) fn bow_pull_curve_c(draw_t: f32, class: u8) -> f32 {
+    let f = (draw_t / bow_class_data(class).draw_full)
+        .clamp(0.0, 1.0);
+    1.0 - (1.0 - f).powi(3)
+}
+// Kelas busur (angka agent): Short = spek lama persis,
+// Long tarik/jeda lebih panjang damage+1, Great paling
+// lambat/berat damage+2 tembus+1 lean belakang. Ganti
+// kelas Y / ketuk dua kali Anti saat panah terpasang.
+#[derive(Clone, Copy)]
+pub(crate) struct BowClassData {
+    pub(crate) name: &'static str,
+    pub(crate) draw_full: f32, pub(crate) gap: f32,
+    pub(crate) rage_gap: f32, pub(crate) seed: f32,
+    pub(crate) dmg_bonus: i32, pub(crate) speed_mult: f32,
+    pub(crate) pierce_bonus: i32, pub(crate) move_scale: f32,
+    pub(crate) roll_stamina: f32, pub(crate) limb_len: f32,
+    pub(crate) lean: f32, // condong belakang saat full draw
+}
+pub(crate) const BOW_CLASSES: [BowClassData; 3] = [
+    BowClassData { name: "Shortbow", draw_full: 0.55,
+        gap: 1.0, rage_gap: 0.6, seed: 0.35, dmg_bonus: 0,
+        speed_mult: 1.0, pierce_bonus: 0, move_scale: 0.45,
+        roll_stamina: 8.0, limb_len: 0.58, lean: 0.0 },
+    BowClassData { name: "Longbow", draw_full: 0.75,
+        gap: 1.15, rage_gap: 0.75, seed: 0.45, dmg_bonus: 1,
+        speed_mult: 1.15, pierce_bonus: 0, move_scale: 0.35,
+        roll_stamina: 10.0, limb_len: 0.72, lean: 0.08 },
+    BowClassData { name: "Greatbow", draw_full: 1.0,
+        gap: 1.4, rage_gap: 0.95, seed: 0.55, dmg_bonus: 2,
+        speed_mult: 1.3, pierce_bonus: 1, move_scale: 0.22,
+        roll_stamina: 14.0, limb_len: 0.92, lean: 0.18 },
+];
+pub(crate) fn bow_class_data(class: u8) -> BowClassData {
+    BOW_CLASSES[(class.min(2)) as usize]
+}
+pub(crate) fn bow_class_clamp(class: u8) -> u8 { class.min(2) }
+pub(crate) fn bow_gap_c(rage_t: f32, class: u8) -> f32 {
+    let c = bow_class_data(class);
+    if rage_t > 0.0 { c.rage_gap } else { c.gap }
+}
+pub(crate) fn bow_damage_c(draw_t: f32, class: u8) -> i32 {
+    if draw_t >= bow_class_data(class).seed { 2 } else { 1 }
+}
+pub(crate) fn bow_speed_c(draw_t: f32, class: u8) -> f32 {
+    let c = bow_class_data(class);
+    (420.0 + 420.0 * (draw_t / c.draw_full).clamp(0.0, 1.0))
+        * c.speed_mult
+}
 pub(crate) const BURN_TIME: f32 = 3.2;
 pub(crate) const BURN_TICK: f32 = 0.8;
 pub(crate) const BURN_DAMAGE: i32 = 1;
+#[allow(dead_code)] // wrapper Shortbow tes/DPS
 pub(crate) fn bow_gap(rage_t: f32) -> f32 {
     if rage_t > 0.0 { BOW_RAGE_GAP } else { BOW_GAP }
 }
+#[allow(dead_code)] // wrapper Shortbow tes/DPS
 pub(crate) fn bow_damage(draw_t: f32) -> i32 { if draw_t >= 0.35 { 2 } else { 1 } }
+#[allow(dead_code)] // wrapper Shortbow tes/DPS
 pub(crate) fn bow_speed(draw_t: f32) -> f32 {
     420.0 + 420.0 * (draw_t / BOW_DRAW_FULL).clamp(0.0, 1.0)
 }
@@ -1453,22 +1542,36 @@ pub(crate) fn bow_main_arrow(step: u8) -> u8 {
 }
 // damage satu panah: utama dapat bonus langkah+level, samping
 // dasar saja; Api menggandakan panah utama (2x bawaan+bonus)
+#[allow(dead_code)] // wrapper Shortbow tes/DPS
 pub(crate) fn bow_arrow_damage(step: u8, i: u8, draw_t: f32,
                                bonus: i32, fire: bool) -> i32 {
-    let base = bow_damage(draw_t);
+    bow_arrow_damage_c(step, i, draw_t, bonus, fire, 0)
+}
+pub(crate) fn bow_arrow_damage_c(step: u8, i: u8, draw_t: f32,
+        bonus: i32, fire: bool, class: u8) -> i32 {
+    let base = bow_damage_c(draw_t, class);
     if i == bow_main_arrow(step) {
         // bonus level/upgrade/counter hanya pada tarikan
         // cukup (>=0,35): tap tetap lemah di level tinggi,
         // menarik tali adalah identitas DPS panah
-        let bonus = if draw_t >= 0.35 { bonus } else { 0 };
+        let bonus = if draw_t >= bow_class_data(class).seed {
+            bonus + bow_class_data(class).dmg_bonus
+        } else { 0 };
         let total = base + bow_step_data(step).dmg_bonus + bonus;
         if fire { total * 2 } else { total }
     } else { base }
 }
 // penetrasi efektif: Api = tembus semua; langkah combo sesuai
 // tabel. -1 tak terbatas, selain itu musuh tambahan maksimum
+#[allow(dead_code)] // wrapper Shortbow tes/DPS
 pub(crate) fn bow_pierce(step: u8, fire: bool) -> i32 {
-    if fire { -1 } else { bow_step_data(step).pierce }
+    bow_pierce_c(step, fire, 0)
+}
+pub(crate) fn bow_pierce_c(step: u8, fire: bool, class: u8)
+        -> i32 {
+    let pierce = bow_step_data(step).pierce;
+    if fire || pierce < 0 { -1 }
+    else { pierce + bow_class_data(class).pierce_bonus }
 }
 // burn DoT murni per SUMBER terpisah: burn panah Api
 // (1/0,8 dtk selama 3,2 dtk, field burn_*) dan bara mage Api
@@ -1535,11 +1638,19 @@ pub(crate) fn proj_all_enemies(from: Vec2, to: Vec2,
 // baru sampai dilepas dan ditekan lagi (atk_gate di main).
 #[derive(PartialEq, Debug)]
 pub(crate) enum BowStep { Idle, Drawing(f32), Fire(f32) }
+#[allow(dead_code)] // wrapper Shortbow tes/DPS
 pub(crate) fn bow_draw_step(draw_t: f32, atk_held: bool, can_draw: bool,
                             atk_buf: bool, cancel: bool, dt: f32) -> BowStep {
+    bow_draw_step_c(draw_t, atk_held, can_draw, atk_buf,
+                    cancel, dt, 0)
+}
+pub(crate) fn bow_draw_step_c(draw_t: f32, atk_held: bool,
+        can_draw: bool, atk_buf: bool, cancel: bool, dt: f32,
+        class: u8) -> BowStep {
     if cancel { BowStep::Idle } // cancel tidak pernah menembak, termasuk tap ter-buffer
     else if draw_t > 0.0 && atk_held {
-        BowStep::Drawing((draw_t + dt).min(BOW_DRAW_FULL))
+        BowStep::Drawing((draw_t + dt)
+            .min(bow_class_data(class).draw_full))
     } else if draw_t > 0.0 || (can_draw && atk_buf && !atk_held) {
         BowStep::Fire(draw_t)
     } else if can_draw && atk_held { BowStep::Drawing(0.001) }
