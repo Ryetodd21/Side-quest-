@@ -920,8 +920,8 @@ pub(crate) fn spear_fx_plan(phase: u8, center: Vec2, dir: Vec2,
     let base = if mode == SPEAR_MODE_POKE {
         (0.72, 0.88, 1.0)
     } else if mode == SPEAR_MODE_TWOHAND {
-        (st.col.0 * 0.6 + 0.4, st.col.1 * 0.6 + 0.4,
-         st.col.2 * 0.6 + 0.4)
+        (st.col.0 * 0.45 + 0.55, st.col.1 * 0.45 + 0.38,
+         st.col.2 * 0.35 + 0.16)
     } else { st.col };
     let mut out = Vec::with_capacity(48);
     let push = |out: &mut Vec<SwordFxParticle>, pos, vel,
@@ -957,6 +957,17 @@ pub(crate) fn spear_fx_plan(phase: u8, center: Vec2, dir: Vec2,
                          + vec2(0.0, -24.0),
                      0.30, 0.66, FX_TRAIL);
             }
+            let sn = sword_fx_count(6, quality);
+            for i in 0..sn {
+                let f = i as f32 / (sn - 1).max(1) as f32;
+                let a = dir.y.atan2(dir.x) + st.sign * (f - 0.5) * 2.2;
+                let radial = vec2(a.cos(), a.sin());
+                out.push(SwordFxParticle {
+                    pos: center + radial * spear_reach(step, mode) * 0.72,
+                    vel: radial * 90.0 + vec2(0.0, -130.0),
+                    life: 0.44, color: (1.0, 0.62, 0.22, 0.84), fx: FX_SPARK,
+                });
+            }
         }
         SPEAR_FX_THRUST => {
             let reach = spear_reach(step, mode);
@@ -980,6 +991,16 @@ pub(crate) fn spear_fx_plan(phase: u8, center: Vec2, dir: Vec2,
                          + vec2(0.0, -44.0),
                      0.30, 0.52, FX_SPARK);
             }
+            let ring_n = sword_fx_count(8, quality);
+            for i in 0..ring_n {
+                let a = i as f32 * std::f32::consts::TAU / ring_n as f32;
+                let r = vec2(a.cos(), a.sin());
+                out.push(SwordFxParticle {
+                    pos: center + dir * (reach * 0.82) + r * 9.0,
+                    vel: r * 140.0 + dir * 55.0 + vec2(0.0, -28.0),
+                    life: 0.28, color: (1.0, 0.78, 0.34, 0.80), fx: FX_SPARK,
+                });
+            }
         }
         SPEAR_FX_WALL => {
             for i in 0..sword_fx_count(14, quality) {
@@ -1001,6 +1022,118 @@ pub(crate) fn spear_fx_plan(phase: u8, center: Vec2, dir: Vec2,
                      radial * (95.0 + (i % 6) as f32 * 17.0)
                          + dir * 55.0 + vec2(0.0, -102.0),
                      0.36, 0.68, FX_IMPACT);
+            }
+            let sn = sword_fx_count(6, quality);
+            for i in 0..sn {
+                let f = (i as f32 / (sn - 1).max(1) as f32 - 0.5) * 0.9;
+                let spray = dir * 180.0 + side * f * 120.0 + vec2(0.0, -65.0);
+                out.push(SwordFxParticle {
+                    pos: center + dir * 8.0,
+                    vel: spray,
+                    life: 0.38, color: (1.0, 0.64, 0.24, 0.86), fx: FX_SPARK,
+                });
+            }
+        }
+    }
+    out
+}
+
+/// Rencana partikel FX skill tombak Dragonslayer:
+/// 0 = Terjang (Charge), 1 = Rage Warcry, 2 = Naga Petir / Counter Riposte Burst.
+pub(crate) fn spear_skill_fx_plan(skill_idx: usize, center: Vec2, dir: Vec2,
+                                  quality: u8) -> Vec<SwordFxParticle> {
+    if !center.is_finite() || skill_idx > 2 { return Vec::new(); }
+    let dir = if dir.is_finite() && dir.length_squared() > 0.001 {
+        dir.normalize()
+    } else { vec2(0.0, 1.0) };
+    let side = vec2(-dir.y, dir.x);
+    let mut out = Vec::with_capacity(36);
+    match skill_idx {
+        0 => {
+            let n = sword_fx_count(14, quality);
+            for i in 0..n {
+                let f = i as f32 / (n - 1).max(1) as f32;
+                let lane = if i % 3 == 0 { 0.0 }
+                    else if i % 3 == 1 { 12.0 } else { -12.0 };
+                let col = if lane == 0.0 { (1.0, 0.86, 0.42, 0.86) }
+                    else { (1.0, 0.46, 0.24, 0.72) };
+                out.push(SwordFxParticle {
+                    pos: center + dir * (16.0 + f * 68.0) + side * lane,
+                    vel: dir * (220.0 + f * 80.0) + vec2(0.0, -24.0),
+                    life: 0.28, color: col, fx: FX_TRAIL,
+                });
+            }
+            for i in 0..sword_fx_count(8, quality) {
+                let sgn = if i % 2 == 0 { 1.0 } else { -1.0 };
+                out.push(SwordFxParticle {
+                    pos: center + dir * 32.0 + side * sgn * 16.0,
+                    vel: dir * 185.0 + side * sgn * 115.0 + vec2(0.0, -52.0),
+                    life: 0.36, color: (1.0, 0.72, 0.28, 0.85), fx: FX_SPARK,
+                });
+            }
+            let dn = sword_fx_count(6, quality);
+            for i in 0..dn {
+                let f = (i as f32 / (dn - 1).max(1) as f32 - 0.5) * 34.0;
+                out.push(SwordFxParticle {
+                    pos: center + side * f + vec2(0.0, 12.0),
+                    vel: -dir * 85.0 + side * f * 2.2 + vec2(0.0, -32.0),
+                    life: 0.42, color: (0.85, 0.65, 0.45, 0.48), fx: FX_LEAF_DUST,
+                });
+            }
+        }
+        1 => {
+            let n = sword_fx_count(16, quality);
+            for i in 0..n {
+                let a = i as f32 * std::f32::consts::TAU / n as f32;
+                let r = vec2(a.cos(), a.sin());
+                let col = if i % 2 == 0 { (1.0, 0.40, 0.22, 0.88) }
+                    else { (1.0, 0.80, 0.34, 0.84) };
+                out.push(SwordFxParticle {
+                    pos: center + r * 18.0,
+                    vel: r * 225.0 + vec2(0.0, -64.0),
+                    life: 0.46, color: col, fx: FX_SPARK,
+                });
+            }
+            let mn = sword_fx_count(8, quality);
+            for i in 0..mn {
+                let a = i as f32 * std::f32::consts::TAU / mn as f32 + 0.25;
+                let r = vec2(a.cos(), a.sin());
+                out.push(SwordFxParticle {
+                    pos: center + r * 12.0,
+                    vel: r * 95.0 + vec2(0.0, -145.0),
+                    life: 0.48, color: (1.0, 0.68, 0.28, 0.78), fx: FX_IMPACT,
+                });
+            }
+            for i in 0..mn {
+                let a = i as f32 * std::f32::consts::TAU / mn as f32;
+                let r = vec2(a.cos(), a.sin());
+                out.push(SwordFxParticle {
+                    pos: center + r * 16.0 + vec2(0.0, 12.0),
+                    vel: r * 180.0 + vec2(0.0, -34.0),
+                    life: 0.46, color: (0.90, 0.68, 0.44, 0.50), fx: FX_LEAF_DUST,
+                });
+            }
+        }
+        _ => {
+            let n = sword_fx_count(16, quality);
+            for i in 0..n {
+                let a = i as f32 * std::f32::consts::TAU / n as f32;
+                let r = vec2(a.cos(), a.sin());
+                out.push(SwordFxParticle {
+                    pos: center + r * 9.0,
+                    vel: r * 195.0 + dir * 45.0 + vec2(0.0, -125.0),
+                    life: 0.42, color: (1.0, 0.86, 0.34, 0.90), fx: FX_IMPACT,
+                });
+            }
+            let sn = sword_fx_count(8, quality);
+            for i in 0..sn {
+                let a = i as f32 * std::f32::consts::TAU / sn as f32 + 0.2;
+                let r = vec2(a.cos(), a.sin());
+                out.push(SwordFxParticle {
+                    pos: center + r * 10.0,
+                    vel: r * 150.0 + vec2(0.0, -165.0),
+                    life: 0.48, color: (1.0, 0.46, 0.16, 0.90), fx: FX_SPARK,
+                });
             }
         }
     }
@@ -1090,15 +1223,15 @@ pub(crate) fn sword_fx_plan(phase: u8, center: Vec2, dir: Vec2,
     let dir = if dir.length_squared() > 0.001 {
         dir.normalize() } else { vec2(0.0, 1.0) };
     let side = vec2(-dir.y, dir.x);
-    // warna combo; finisher digeser emas, dua tangan inti lebih
-    // putih, tusuk cyan pucat -- terbaca tanpa ganti identitas.
-    let base = if thrust { (0.72, 0.92, 1.0) }
+    // warna combo Souls: finisher membara emas-bara Cinder, dua tangan
+    // aksen abyssal-emas, tusuk kilau gletser-biru.
+    let base = if thrust { (0.68, 0.94, 1.0) }
         else if finisher {
-            (st.col.0 * 0.35 + 0.85, st.col.1 * 0.45 + 0.48,
-             st.col.2 * 0.35 + 0.08)
+            (st.col.0 * 0.25 + 0.98, st.col.1 * 0.38 + 0.44,
+             st.col.2 * 0.20 + 0.08)
         } else if twohand {
-            (st.col.0 * 0.65 + 0.35, st.col.1 * 0.65 + 0.35,
-             st.col.2 * 0.65 + 0.35)
+            (st.col.0 * 0.55 + 0.45, st.col.1 * 0.48 + 0.38,
+             st.col.2 * 0.50 + 0.28)
         } else { st.col };
     let mut out = Vec::with_capacity(64);
     let push = |out: &mut Vec<SwordFxParticle>, pos, vel, life,
@@ -1161,6 +1294,14 @@ pub(crate) fn sword_fx_plan(phase: u8, center: Vec2, dir: Vec2,
                      dir * 120.0 + side * sgn * 85.0
                      + vec2(0.0, -42.0), 0.30, 0.55, FX_SPARK);
             }
+            let ring_n = sword_fx_count(8, quality);
+            for i in 0..ring_n {
+                let a = i as f32 * std::f32::consts::TAU / ring_n as f32;
+                let r = vec2(a.cos(), a.sin());
+                push(&mut out, center + dir * 86.0 + r * 9.0,
+                     r * 135.0 + dir * 40.0 + vec2(0.0, -24.0),
+                     0.26, 0.78, FX_SPARK);
+            }
         }
         SWORD_FX_ACTION => {
             // trail busur dua lapis (dua tangan/finisher): titik
@@ -1206,6 +1347,22 @@ pub(crate) fn sword_fx_plan(phase: u8, center: Vec2, dir: Vec2,
                      tangent * 125.0 + radial * 28.0
                      + vec2(0.0, -46.0), 0.42, 0.40, FX_LEAF_DUST);
             }
+            if finisher || twohand {
+                let en = sword_fx_count(6, quality);
+                for i in 0..en {
+                    let f = i as f32 / (en - 1).max(1) as f32;
+                    let a = dir.y.atan2(dir.x) + st.sign
+                        * (f - 0.5) * st.sweep;
+                    let radial = vec2(a.cos(), a.sin());
+                    let ec = if finisher { (1.0, 0.58, 0.18, 0.85) }
+                        else { (base.0, base.1, base.2, 0.78) };
+                    out.push(SwordFxParticle {
+                        pos: center + radial * st.reach * 0.74,
+                        vel: radial * 55.0 + vec2(0.0, -135.0),
+                        life: 0.48, color: ec, fx: FX_SPARK,
+                    });
+                }
+            }
         }
         _ => { // impact di titik kena
             let n = sword_fx_count(if finisher { 24 }
@@ -1227,6 +1384,97 @@ pub(crate) fn sword_fx_plan(phase: u8, center: Vec2, dir: Vec2,
                 push(&mut out, pos, side * (f - 0.5) * 120.0
                      + dir * 36.0 + vec2(0.0, -38.0),
                      0.44, 0.42, FX_LEAF_DUST);
+            }
+            if finisher || twohand {
+                let sn = sword_fx_count(if finisher { 8 } else { 5 }, quality);
+                for i in 0..sn {
+                    let a = i as f32 * std::f32::consts::TAU / sn as f32;
+                    let radial = vec2(a.cos(), a.sin());
+                    out.push(SwordFxParticle {
+                        pos: center + radial * 9.0,
+                        vel: radial * 145.0 + vec2(0.0, -145.0),
+                        life: 0.45,
+                        color: if finisher { (1.0, 0.56, 0.18, 0.86) }
+                            else { (base.0, base.1, base.2, 0.78) },
+                        fx: FX_SPARK,
+                    });
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Rencana partikel FX skill pedang Souls:
+/// 0 = Tameng (Perseverance), 1 = Anti-Sihir (Darkmoon Vow), 2 = Parry Riposte Burst.
+pub(crate) fn sword_skill_fx_plan(skill_idx: usize, center: Vec2, quality: u8)
+    -> Vec<SwordFxParticle> {
+    if !center.is_finite() || skill_idx > 2 { return Vec::new(); }
+    let mut out = Vec::with_capacity(32);
+    let n = sword_fx_count(16, quality);
+    let m = sword_fx_count(8, quality);
+    match skill_idx {
+        0 => {
+            for i in 0..n {
+                let a = i as f32 * std::f32::consts::TAU / n as f32;
+                let r = vec2(a.cos(), a.sin());
+                let col = if i % 2 == 0 { (0.42, 0.92, 1.0, 0.86) }
+                    else { (1.0, 0.80, 0.34, 0.82) };
+                out.push(SwordFxParticle {
+                    pos: center + r * 18.0,
+                    vel: r * 210.0 + vec2(0.0, -52.0),
+                    life: 0.42, color: col, fx: FX_SPARK,
+                });
+            }
+            for i in 0..m {
+                let a = i as f32 * std::f32::consts::TAU / m as f32;
+                let r = vec2(a.cos(), a.sin());
+                out.push(SwordFxParticle {
+                    pos: center + r * 14.0 + vec2(0.0, 12.0),
+                    vel: r * 165.0 + vec2(0.0, -34.0),
+                    life: 0.46, color: (0.76, 0.90, 0.95, 0.48), fx: FX_LEAF_DUST,
+                });
+            }
+        }
+        1 => {
+            for i in 0..n {
+                let a = i as f32 * std::f32::consts::TAU / n as f32;
+                let r = vec2(a.cos(), a.sin());
+                let tang = vec2(-r.y, r.x);
+                out.push(SwordFxParticle {
+                    pos: center + r * 20.0,
+                    vel: tang * 145.0 + r * 95.0 + vec2(0.0, -68.0),
+                    life: 0.48, color: (0.76, 0.56, 1.0, 0.84), fx: FX_SPARK,
+                });
+            }
+            for i in 0..m {
+                let a = i as f32 * std::f32::consts::TAU / m as f32 + 0.3;
+                let r = vec2(a.cos(), a.sin());
+                out.push(SwordFxParticle {
+                    pos: center + r * 12.0,
+                    vel: r * 70.0 + vec2(0.0, -135.0),
+                    life: 0.50, color: (0.88, 0.78, 1.0, 0.72), fx: FX_IMPACT,
+                });
+            }
+        }
+        _ => {
+            for i in 0..n {
+                let a = i as f32 * std::f32::consts::TAU / n as f32;
+                let r = vec2(a.cos(), a.sin());
+                out.push(SwordFxParticle {
+                    pos: center + r * 8.0,
+                    vel: r * 185.0 + vec2(0.0, -125.0),
+                    life: 0.42, color: (1.0, 0.78, 0.25, 0.88), fx: FX_IMPACT,
+                });
+            }
+            for i in 0..m {
+                let a = i as f32 * std::f32::consts::TAU / m as f32 + 0.2;
+                let r = vec2(a.cos(), a.sin());
+                out.push(SwordFxParticle {
+                    pos: center + r * 10.0,
+                    vel: r * 140.0 + vec2(0.0, -160.0),
+                    life: 0.48, color: (1.0, 0.45, 0.14, 0.90), fx: FX_SPARK,
+                });
             }
         }
     }
@@ -1545,10 +1793,52 @@ pub(crate) const SWORD_BUFF_TIME: f32 = 10.0;
 pub(crate) const SWORD_SKILL_CD: f32 = 25.0;
 pub(crate) const SHIELD_PCT: i32 = 50; // Tameng: -50% damage fisik
 pub(crate) const RESIST_PCT: i32 = 60; // Anti-Sihir: -60% damage sihir
+pub(crate) const PERSEVERANCE_RADIUS: f32 = 96.0;
+pub(crate) const VOW_CLEAR_RADIUS: f32 = 116.0;
 pub(crate) const SWORD_SKILLS: [(&str, &str); 2] = [
-    ("Tameng", "damage fisik -50%"),
-    ("Anti-Sihir", "damage sihir -60%"),
+    ("Tameng", "fisik -50% + kejut tolak"),
+    ("Anti-Sihir", "sihir -60% + bilah +1 & hapus proyektil"),
 ];
+
+/// Bonus damage bilah pedang saat buff Anti-Sihir (Darkmoon Vow) aktif.
+pub(crate) fn sword_enchant_bonus(weapon: usize, resist_t: f32) -> i32 {
+    if weapon == 0 && resist_t.is_finite() && resist_t > 0.0 { 1 } else { 0 }
+}
+
+/// Cek jarak dua titik masih dalam radius aman terhadap NaN/Inf.
+pub(crate) fn within_radius(caster: Vec2, target: Vec2, radius: f32) -> bool {
+    caster.is_finite() && target.is_finite() && radius.is_finite() && radius >= 0.0
+        && (target - caster).length_squared() <= radius * radius
+}
+
+/// Cek apakah proyektil musuh (`power == 3`) menjadi target dispel Anti-Sihir
+/// agar panah pemain (`1/2/4/5/6`), orb mage (`7`), dan tembakan pendamping (`0`) aman.
+pub(crate) fn sword_vow_targets_shot(power: u8) -> bool {
+    power == 3
+}
+
+/// Cek apakah proyektil berada di dalam radius dispel Anti-Sihir (Darkmoon Vow).
+pub(crate) fn sword_vow_clears_proj(caster: Vec2, proj_pos: Vec2) -> bool {
+    within_radius(caster, proj_pos, VOW_CLEAR_RADIUS)
+}
+
+/// Palet material bilah pedang & nyala api/rune menurut tier 0..=3 dan buff aktif.
+pub(crate) fn sword_blade_palette(tier: i32, shield_t: f32, resist_t: f32)
+    -> ((f32, f32, f32), (f32, f32, f32), bool) {
+    let tier = tier.clamp(0, 3);
+    if resist_t.is_finite() && resist_t > 0.0 {
+        return ((1.18, 1.08, 1.48), (0.95, 0.72, 2.2), true);
+    }
+    if shield_t.is_finite() && shield_t > 0.0 {
+        return ((1.42, 1.45, 1.56), (0.75, 1.85, 2.3), tier >= 2);
+    }
+    match tier {
+        0 => ((1.18, 1.24, 1.36), (1.1, 0.95, 0.55), false),
+        1 => ((1.36, 1.44, 1.60), (0.65, 1.45, 2.05), false),
+        2 => ((1.05, 0.98, 1.22), (2.1, 0.52, 0.35), true),
+        _ => ((1.32, 1.15, 0.95), (2.35, 1.18, 0.36), true),
+    }
+}
 // jenis damage masuk ke pemain. Sihir = ludah racun monster
 // ranged + cambuk energi Ponggo (proyektil power 3) + jeritan
 // Ponggo (slow takut, bukan HP). Fisik = kontak/terjangan
@@ -1817,6 +2107,33 @@ pub(crate) const RAGE_CD: f32 = 25.0;
 pub(crate) const RAGE_DAMAGE_BONUS: i32 = 1;
 pub(crate) const RAGE_CD_FACTOR: f32 = 0.85;
 pub(crate) const RAGE_MOVE_FACTOR: f32 = 1.12;
+pub(crate) const SPEAR_RAGE_ROAR_RADIUS: f32 = 104.0;
+
+/// Palet material mata tombak & nyala Naga Petir/Dragonslayer per tier 0..=3 dan Rage.
+pub(crate) fn spear_tip_palette(tier: i32, rage_t: f32)
+    -> ((f32, f32, f32), (f32, f32, f32), bool) {
+    let tier = tier.clamp(0, 3);
+    if rage_t.is_finite() && rage_t > 0.0 {
+        return ((1.48, 1.05, 0.72), (2.40, 0.82, 0.30), true);
+    }
+    match tier {
+        0 => ((1.18, 1.24, 1.36), (1.15, 0.98, 0.58), false),
+        1 => ((1.38, 1.46, 1.62), (0.72, 1.55, 2.15), false),
+        2 => ((1.06, 1.02, 1.24), (2.20, 0.62, 0.32), true),
+        _ => ((1.52, 1.26, 0.78), (2.45, 1.58, 0.42), true),
+    }
+}
+
+/// Micro trauma dampak tombak Souls (capped <= 0.30 seperti pedang).
+pub(crate) fn spear_impact_trauma(finisher: bool, twohand: bool,
+                                   rage: bool, counter: bool) -> f32 {
+    let mut t: f32 = 0.09;
+    if twohand { t += 0.05; }
+    if finisher { t += 0.09; }
+    if rage { t += 0.04; }
+    if counter { t += 0.06; }
+    t.min(0.30)
+}
 // gerbang Terjang (murni, dites): seperti skill lain PLUS
 // cooldown dash biasa harus siap, jadi dash biasa tidak bisa
 // dirantai Terjang (double i-frame) dan sebaliknya

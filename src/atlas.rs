@@ -127,7 +127,12 @@ pub(crate) const TX_SAIL: usize = 81;
 pub(crate) const TX_FUR: usize = 82;     // helai bulu hewan
 pub(crate) const TX_FEATHER: usize = 83; // sisik bulu unggas
 pub(crate) const TX_SCALE: usize = 84;   // sisik ular/kepiting
-pub(crate) const TX_CELLS: usize = 85;
+// sel karakter khas Gorontalo (slot bebas 8x11, 0% VRAM tambahan):
+// sulam Karawo, anyaman rotan Upia Karanji, tenun Sarung Lipa/Alumbu
+pub(crate) const TX_KARAWO: usize = 85;  // motif sulam Karawo (basis netral)
+pub(crate) const TX_UPPIA: usize = 86;   // anyaman peci Upia Karanji + trim emas
+pub(crate) const TX_SARUNG: usize = 87;  // tenun kotak Lipa/Alumbu (basis netral)
+pub(crate) const TX_CELLS: usize = 88;
 
 // sel ber-alpha (sprite bidang silang); sisanya opak penuh
 pub(crate) fn cell_has_alpha(cell: usize) -> bool {
@@ -205,39 +210,41 @@ fn char_map(cell: usize, x: usize, y: usize) -> Option<[u8;3]> {
             "ssssssssssssssss"],
         TX_FACE_F => &[
             "ssssssssssssssss","sSSSSSSSSSSSSSSs","SSSSSSSSSSSSSSSS",
-            "SSKKKSSSSSSKKKSS","KSSWWKSSSSKWWSSK","SSKEeKSSSSKEeKSS",
-            "SSKEeKSSSSKEeKSS","SSKKKKSSSSKKKKSS","SSSSSSssSSSSSSSS",
+            "SSKKKSSSSSSKKKSS","KSSWWKSSSSKWWSSK","SSKVeKSSSSKeVKSS",
+            "SSKVeKSSSSKeVKSS","SSKKKKSSSSKKKKSS","SSSSSSssSSSSSSSS",
             "XXXSSSSSSSSSSXXX","XXXSSSMMMMSSSXXX","SSSSSSSSSSSSSSSS",
             "sSSSSSSSSSSSSSSs","ssSSSSSSSSSSSSss","sssSSSSSSSSSSsss",
             "ssssssssssssssss"],
         TX_FACE_OLD => &[
-            "ssssssssssssssss","sSSSSSSSSSSSSSSs","SSwwSSSSSSSSwwSS",
+            "ssssssssssssssss","sSSssSSSSSSssSSs","SSwwSSSSSSSSwwSS",
             "SSKKKSSSSSSKKKSS","SSKWWKSSSSKWWKSS","SSKEeKSSSSKEeKSS",
             "SSKKKKSSSSKKKKSS","SSSSSSssSSSSSSSS","sSSSSSSSSSSSSSSs",
             "ssSSSSMMMMSSSSss","sssSSSSSSSSSSsss","ssssssssssssssss",
             "ssssssssssssssss","ssssssssssssssss","ssssssssssssssss",
             "ssssssssssssssss"],
+        // kerah Takowa/Karawo + panel sulam vertikal + pending emas
         TX_CLOTH => &[
-            "WWWWWWddWWWWWWWW","WWWWWddddWWWWWWW","WWWWddWWddWWWWWW",
-            "WWWddWWWWddWWWWW","WWddWWWWWWddWWWW","WddWWWWWWWWddWWW",
-            "ddWWWWWWWWWWddWW","WWWWWWWWWWWWWWWW","WWwWWWWWWWWWWwWW",
-            "WWWWWWWWWWWWWWWW","WWwWWWWWWWWWWwWW","gggggggggggggggg",
-            "GGGGGGGGGGGGGGGG","GGGGGGwwGGGGGGGG","gggggggggggggggg",
+            "WWWWWWwwWWWWWWWW","WWWWWwwwwWWWWWWW","WWWWwwWWwwWWWWWW",
+            "WWWwwWWWWwwWWWWW","WWWWWWwwWWWWWWWW","WWWWWWwwWWWWWWWW",
+            "WWWWWwWWwWWWWWWW","WWWWWWwwWWWWWWWW","WWWWWWwwWWWWWWWW",
+            "WWWWWwWWwWWWWWWW","WWWWWWwwWWWWWWWW","wwwwwwwwwwwwwwww",
+            "GGGGGGGGGGGGGGGG","GGGGGGwwGGGGGGGG","wwwwwwwwwwwwwwww",
             "WWWWWWWWWWWWWWWW"],
         TX_CLOTH_BACK => &[
-            "WWWWWWWWWWWWWWWW","WWwWWWWWWWWWWwWW","WWWWWWWWWWWWWWWW",
-            "WWwWWWWWWWWWWwWW","WWWWWWWWWWWWWWWW","WWwWWWWWWWWWWwWW",
-            "WWWWWWWWWWWWWWWW","WWwWWWWWWWWWWwWW","WWWWWWWWWWWWWWWW",
-            "WWwWWWWWWWWWWwWW","WWWWWWWWWWWWWWWW","gggggggggggggggg",
+            "WWWWWWWWWWWWWWWW","WWWWWWwwWWWWWWWW","WWWWWwWWwWWWWWWW",
+            "WWWWWWwwWWWWWWWW","WWWWWWWWWWWWWWWW","WWWWWwWWwWWWWWWW",
+            "WWWWWWwwWWWWWWWW","WWWWWWWWWWWWWWWW","WWWWWwWWwWWWWWWW",
+            "WWWWWWWWWWWWWWWW","WWWWWWWWWWWWWWWW","wwwwwwwwwwwwwwww",
             "GGGGGwwwwGGGGGGG","GGGGwwwwwwGGGGGG","GGGwwGGGGwwGGGGG",
             "WWWWWWWWWWWWWWWW"],
+        // lipatan Alumbu vertikal + border tenun emas di kelim bawah
         TX_SKIRT => &[
             "WWwWWwWWwWWwWWwW","WWwWWwWWwWWwWWwW","WWwWWwWWwWWwWWwW",
             "WWwWWwWWwWWwWWwW","WWwWWwWWwWWwWWwW","WWwWWwWWwWWwWWwW",
             "WWwWWwWWwWWwWWwW","WWwWWwWWwWWwWWwW","WWwWWwWWwWWwWWwW",
             "WWwWWwWWwWWwWWwW","WWwWWwWWwWWwWWwW","WWwWWwWWwWWwWWwW",
-            "WWwWWwWWwWWwWWwW","WWwWWwWWwWWwWWwW","wwwwwwwwwwwwwwww",
-            "gggggggggggggggg"],
+            "WWwWWwWWwWWwWWwW","GGGGGGGGGGGGGGGG","GGwGGwGGwGGwGGwG",
+            "wwwwwwwwwwwwwwww"],
         TX_HAIR_DARK => &[
             "HHhHHhHHHHHHhHHH","HHhHHhHHHHHHhHHH","HHhHHhHHHHHHhHHH",
             "HHhHHhHHHHHHhHHH","HHhHHhHHHHHHhHHH","HHhHHhHHHHHHhHHH",
@@ -273,6 +280,7 @@ fn char_map(cell: usize, x: usize, y: usize) -> Option<[u8;3]> {
         b'S' => SKIN, b's' => SKIN_SH, b'd' => [178,120,84],
         b'K' => INK, b'W' => CREAM[2], b'w' => CREAM[0],
         b'E' => [43,79,158], b'e' => [20,31,61],
+        b'V' => [158,61,122],
         b'X' => BLUSH, b'M' => [168,74,68],
         b'G' => GOLD, b'g' => [168,124,42],
         b'H' => [46,42,74], b'h' => [98,104,168],
@@ -1297,48 +1305,6 @@ fn cell_pixel(cell: usize, x: usize, y: usize) -> [u8; 4] {
             if !stalk { return CLEAR; }
             if y < 7 { [240, 214, 110] } else { GRN[3] }
         }
-        // wajah pixel remake Codixel: mata besar iris biru +
-        // kilau ganda + bulu mata, alis lembut, blush dither
-        // strip, mulut senyum, garis rambut bergelombang
-        TX_FACE => {
-            let eye = (3..6).contains(&x) && (6..11).contains(&y)
-                || (10..13).contains(&x) && (6..11).contains(&y);
-            if eye {
-                if y == 6 { INK } // bulu mata atas
-                else if (x == 3 || x == 10) && y == 7 { CREAM[2] }
-                else if x % 7 == 4 && (7..10).contains(&y) {
-                    [64, 104, 196] // iris
-                } else if y == 10 { [64, 104, 196] } else { INK }
-            } else if (3..6).contains(&x) && y == 5
-                || (10..13).contains(&x) && y == 5 { [74, 54, 60] }
-            else if x == 8 && y == 10 { SKIN_SH }
-            else if y == 12 && (7..9).contains(&x) { [178, 88, 80] }
-            else if y == 11 && (x == 6 || x == 10) { [178, 88, 80] }
-            else if y == 11 && ((1..4).contains(&x)
-                || (12..15).contains(&x)) {
-                if dith { BLUSH } else { SKIN } // blush dither strip
-            }
-            else if y == 0 || y == 1 && (x % 4 == 0) { SKIN_SH }
-            else if y == 15 { SKIN_SH } // bayangan dagu
-            else { SKIN }
-        }
-        // pola baju remake Codixel (multiply tint): kerah V
-        // gelap, motif seigaiha busur bertumpuk, obi + simpul,
-        // lis bawah -- abu terang supaya tint pakaian terbaca
-        TX_CLOTH => {
-            if y <= 1 && (x as i32 - 8).abs() <= y as i32 + 1 { [104, 104, 118] }
-            else if y == 2 && (x as i32 - 8).abs() == 2 { [104, 104, 118] }
-            else if (11..14).contains(&y) {
-                if (7..10).contains(&x) { [128, 128, 140] } // simpul obi
-                else if y == 11 { [196, 196, 206] } else { [158, 158, 170] }
-            }
-            else if y == 15 { [170, 170, 182] } // lis bawah
-            else if (x + (y / 3) * 2) % 6 == 0 && y % 3 == 2 {
-                [214, 214, 222] // busur seigaiha
-            }
-            else if x % 6 == 3 && y % 3 == 0 { [226, 226, 233] }
-            else { [248, 248, 250] }
-        }
         // slime: gel band datar + highlight cluster kiri-atas +
         // bintik gelap bawah (di-tint warna slime/brute)
         TX_SLIME => {
@@ -1419,6 +1385,34 @@ fn cell_pixel(cell: usize, x: usize, y: usize) -> [u8; 4] {
             else if y % 3 == 0 && xx % 4 == 1 { [255, 252, 244] }
             else { CREAM[2] }
         }
+        // sulam Karawo Gorontalo: kerawang belah ketupat tileable (basis terang untuk tint)
+        TX_KARAWO => {
+            let dx = (x % 8) as i32 - 4;
+            let dy = (y % 8) as i32 - 4;
+            let manh = dx.abs() + dy.abs();
+            if manh <= 1 { CREAM[2] }
+            else if (manh - 3).abs() <= 0 { ROCK[3] }
+            else if x % 8 == 0 || y % 8 == 0 { CREAM[0] }
+            else { CREAM[1] }
+        }
+        // anyaman Upia Karanji: silang rotan madu + lis emas bawah (memakai ramp EARTH/WOOD/GOLD)
+        TX_UPPIA => {
+            let u = (x + y) % 4;
+            let v = (x + 16 - y) % 4;
+            if y == 14 { GOLD }
+            else if y == 15 { WOOD[1] }
+            else if u == 0 || v == 0 { WOOD[0] }
+            else if u == 1 && v == 2 { EARTH[4] }
+            else if (x + y) % 2 == 0 { EARTH[3] }
+            else { EARTH[2] }
+        }
+        // tenun Sarung Lipa/Alumbu: kotak-kotak + benang terang (basis netral untuk tint)
+        TX_SARUNG => {
+            if x % 8 == 0 || y % 8 == 0 { CREAM[2] }
+            else if x % 8 == 4 || y % 8 == 4 { ROCK[3] }
+            else if ((x / 4) + (y / 4)) % 2 == 0 { CREAM[0] }
+            else { CREAM[1] }
+        }
         _ => GRN[3],
     };
     rgba(c)
@@ -1478,7 +1472,7 @@ fn detail_dir(cell: usize, lx: usize, ly: usize) -> Option<i32> {
         // anyaman kain/kulit: checker halus cluster 2px
         TX_CLOTH | TX_CLOTH_BACK | TX_SKIRT | TX_SKIN | TX_APRON
         | TX_STRAW | TX_ACCENT_BLUE | TX_ACCENT_TEAL
-        | TX_ACCENT_MAROON => {
+        | TX_ACCENT_MAROON | TX_KARAWO | TX_UPPIA | TX_SARUNG => {
             if (lx / 2 + ly / 2) % 4 == 0 { Some(-1) }
             else if (lx / 2 + ly / 2) % 4 == 2 && h % 3 == 0 { Some(1) }
             else { None }

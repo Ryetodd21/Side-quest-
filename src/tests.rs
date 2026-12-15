@@ -1099,13 +1099,13 @@ fn buffer_skill_menutup_recovery_block_tapi_tidak_basi() {
 
 #[test]
 fn hud_panel_teks_tidak_tumpang_tindih_dan_ombak_bergerak() {
-    // kasus screenshot user: "Muse si Samurai Lv8" + "HP 11/11"
+    // kasus screenshot user: "Muse Hulontalo Lv8" + "HP 11/11"
     // dan inventaris + XP di panel 330 tetap = tumpang tindih.
     // Lebar kira-kira font default 0,52 x ukuran per karakter.
     let w = |txt: &str, size: f32| txt.len() as f32 * size * 0.52;
     for view_w in [640.0f32, 853.0, 960.0, 1160.0] {
         for s in [1.0f32, 1.76] {
-            let name_w = w("Muse si Samurai  Lv30", 15.5) * s;
+            let name_w = w("Muse Hulontalo  Lv30", 15.5) * s;
             let hp_w = w("HP 29/29", 15.0) * s;
             let inv_w = w("Tombak+3 Bahan 999 Ikan 99 Koin 9999 Inti 99 Sekop", 11.5) * s;
             let xp_w = w("XP 2931/2932 -1", 10.5) * s;
@@ -3991,7 +3991,7 @@ fn environment_codixel_angin_air_daun_malam_dan_cap() {
             "senja lebih jingga");
     // cap partikel environment + sel atlas efek ada
     assert!(ENV_PARTICLE_CAP <= 500);
-    assert_eq!(TX_CELLS, 85);
+    assert_eq!(TX_CELLS, 88);
     assert!(cell_has_alpha(TX_FLAME) && cell_has_alpha(TX_LEAF)
             && cell_has_alpha(TX_SMOKE) && cell_has_alpha(TX_EMBER));
     assert!(!cell_has_alpha(TX_BANNER) && !cell_has_alpha(TX_WORN));
@@ -5294,10 +5294,10 @@ fn sprite_judul_grid_dense_96x128_wajah_utuh() {
     assert!(has(0, [33, 87, 209]) && has(0, [36, 59, 138]));
     assert!(!has(0, [158, 61, 122]));
     assert!(has(1, [158, 61, 122]) && !has(1, [33, 87, 209]));
-    // piksel diagonal EPX Muse (44,7): sumber transparan di
+    // piksel diagonal EPX Muse (39,5): sumber transparan di
     // sana, nearest 2x memberi outline; EPX mengisi cluster
-    let i = (7 * aw + 44) * 4;
-    assert_eq!(bytes[i..i + 4], [37, 32, 43, 255]);
+    let i = (5 * aw + 39) * 4;
+    assert_eq!(bytes[i..i + 4], [28, 20, 28, 255]);
 }
 fn proj_all_enemies_first(from: Vec2, to: Vec2,
     centers: impl Iterator<Item = (usize, Vec2)>,
@@ -12538,4 +12538,134 @@ fn ui_friendly_peta_muat_layar_dan_nav_spasial() {
     assert_eq!(bag_nav(4, 3), 5);
     assert_eq!(bag_nav(7, 1), 8);
     assert_eq!(bag_nav(8, 0), 5);
+}
+
+#[test]
+fn karakter_gorontalo_atlas_style_dan_identitas() {
+    let bytes = build_atlas_bytes();
+    for cell in [TX_KARAWO, TX_UPPIA, TX_SARUNG] {
+        let (cx, cy) = ((cell % ATLAS_COLS) * CELL,
+                        (cell / ATLAS_COLS) * CELL);
+        let mut uniq = std::collections::HashSet::new();
+        for py in 0..CELL {
+            for px in 0..CELL {
+                let idx = ((cy + py) * ATLAS_W + cx + px) * 4;
+                let c = [bytes[idx], bytes[idx + 1], bytes[idx + 2], bytes[idx + 3]];
+                assert_eq!(c[3], 255, "sel Gorontalo {cell} harus opak");
+                uniq.insert(c);
+            }
+        }
+        assert!(uniq.len() >= 2 && uniq.len() <= 16,
+                "sel Gorontalo {cell} warna {}", uniq.len());
+    }
+    assert!(HEROES[0].contains("Hulontalo") && HEROES[1].contains("Bili'u"));
+    assert_eq!(hero_style(0, 0).hat, 4, "Muse pakai Paluwala");
+    assert_eq!(hero_style(1, 0).hat, 5, "Hana pakai Bili'u");
+    assert_eq!(hub_style(0).hat, 7, "Kakek Gen pakai Upia Karanji");
+    assert!(!hub_style(0).long_hair, "Kakek Gen berambut pendek");
+    assert_eq!(hub_style(1).hat, 3, "Ibu Sari pakai Kerudung Karawo");
+    assert_eq!(hub_style(2).hat, 6, "Pak Bimo pakai topi nipa");
+    assert_eq!(npc_style_v(2, 3, 3).hat, 1, "Penjaga Masjid tetap peci");
+}
+
+#[test]
+fn pedang_darksouls_tier_skill_dan_vfx() {
+    let p0 = sword_blade_palette(0, 0.0, 0.0);
+    let p1 = sword_blade_palette(1, 0.0, 0.0);
+    let p2 = sword_blade_palette(2, 0.0, 0.0);
+    let p3 = sword_blade_palette(3, 0.0, 0.0);
+    let pv = sword_blade_palette(1, 0.0, 5.0);
+    assert!(!p0.2 && !p1.2 && p2.2 && p3.2 && pv.2);
+    assert_ne!(p0.0, p3.0);
+    assert_ne!(p3.1, pv.1);
+    assert_eq!(sword_blade_palette(99, 0.0, 0.0), p3);
+
+    assert_eq!(sword_enchant_bonus(0, 4.0), 1);
+    assert_eq!(sword_enchant_bonus(0, 0.0), 0);
+    assert_eq!(sword_enchant_bonus(0, f32::NAN), 0);
+    assert_eq!(sword_enchant_bonus(1, 4.0), 0);
+
+    let c = vec2(100.0, 100.0);
+    assert!(within_radius(c, c + vec2(PERSEVERANCE_RADIUS - 1.0, 0.0), PERSEVERANCE_RADIUS));
+    assert!(!within_radius(c, c + vec2(PERSEVERANCE_RADIUS + 4.0, 0.0), PERSEVERANCE_RADIUS));
+    assert!(!within_radius(c, vec2(f32::NAN, 0.0), PERSEVERANCE_RADIUS));
+    assert!(!within_radius(c, c, -1.0));
+    assert!(sword_vow_clears_proj(c, c + vec2(VOW_CLEAR_RADIUS - 1.0, 0.0)));
+    assert!(!sword_vow_clears_proj(c, c + vec2(VOW_CLEAR_RADIUS + 4.0, 0.0)));
+    assert!(sword_vow_targets_shot(3));
+    for p in [0u8, 1, 2, 4, 5, 6, 7] {
+        assert!(!sword_vow_targets_shot(p), "proyektil non-musuh power {p} aman");
+    }
+
+    for idx in 0..3 {
+        let q0 = sword_skill_fx_plan(idx, c, 0);
+        let q1 = sword_skill_fx_plan(idx, c, 1);
+        let q2 = sword_skill_fx_plan(idx, c, 2);
+        assert!(q0.len() < q1.len() && q1.len() < q2.len());
+        assert!(q2.len() <= sword_fx_cap(2));
+        assert!(q2.iter().all(|p| p.pos.is_finite() && p.vel.is_finite() && p.life > 0.0));
+    }
+    assert!(sword_skill_fx_plan(9, c, 2).is_empty());
+
+    let m0 = weapon_mesh_tier(0, 0).vertices.len();
+    let m3 = weapon_mesh_tier(0, 3).vertices.len();
+    assert!(m3 > m0, "Greatsword tier 3 harus lebih detail ({m3} > {m0})");
+    assert_eq!(weapon_mesh_tier(0, 99).vertices.len(), m3);
+}
+
+#[test]
+fn tombak_darksouls_tier_skill_dan_vfx() {
+    let p0 = spear_tip_palette(0, 0.0);
+    let p1 = spear_tip_palette(1, 0.0);
+    let p2 = spear_tip_palette(2, 0.0);
+    let p3 = spear_tip_palette(3, 0.0);
+    let pr = spear_tip_palette(1, 5.0);
+    assert!(!p0.2 && !p1.2 && p2.2 && p3.2 && pr.2);
+    assert_ne!(p0.0, p3.0);
+    assert_ne!(p3.1, pr.1);
+    assert_eq!(spear_tip_palette(99, 0.0), p3);
+    assert_eq!(spear_tip_palette(1, f32::NAN), p1);
+
+    let c = vec2(200.0, 200.0);
+    let dir = vec2(1.0, 0.0);
+    assert!(within_radius(c, c + vec2(SPEAR_RAGE_ROAR_RADIUS - 1.0, 0.0), SPEAR_RAGE_ROAR_RADIUS));
+    assert!(!within_radius(c, c + vec2(SPEAR_RAGE_ROAR_RADIUS + 4.0, 0.0), SPEAR_RAGE_ROAR_RADIUS));
+    assert!(!within_radius(c, vec2(f32::NAN, 0.0), SPEAR_RAGE_ROAR_RADIUS));
+
+    assert!(spear_impact_trauma(false, false, false, false)
+        < spear_impact_trauma(true, true, true, true));
+    assert!(spear_impact_trauma(true, true, true, true) <= 0.30);
+
+    for idx in 0..3 {
+        let q0 = spear_skill_fx_plan(idx, c, dir, 0);
+        let q1 = spear_skill_fx_plan(idx, c, dir, 1);
+        let q2 = spear_skill_fx_plan(idx, c, dir, 2);
+        assert!(q0.len() < q1.len() && q1.len() < q2.len());
+        assert!(q2.len() <= sword_fx_cap(2));
+        assert!(q2.iter().all(|p| p.pos.is_finite() && p.vel.is_finite() && p.life > 0.0));
+    }
+    // simetri sudut/sisi pada preset Rendah (quality = 0)
+    let low_dust: Vec<f32> = spear_skill_fx_plan(0, c, dir, 0).iter()
+        .filter(|p| p.fx == FX_LEAF_DUST).map(|p| p.pos.y - c.y).collect();
+    assert!(low_dust.iter().any(|&dy| dy > 1.0) && low_dust.iter().any(|&dy| dy < 1.0),
+            "debu Terjang preset Rendah harus simetris");
+    for sidx in [1usize, 2] {
+        let low = spear_skill_fx_plan(sidx, c, dir, 0);
+        for fx in [FX_IMPACT, FX_SPARK] {
+            let xs: Vec<f32> = low.iter().filter(|p| p.fx == fx)
+                .map(|p| p.pos.x - c.x).collect();
+            let ys: Vec<f32> = low.iter().filter(|p| p.fx == fx)
+                .map(|p| p.pos.y - c.y).collect();
+            assert!(xs.iter().any(|&x| x > 0.0) && xs.iter().any(|&x| x < 0.0)
+                && ys.iter().any(|&y| y > 0.0) && ys.iter().any(|&y| y < 0.0),
+                "cincin fx {fx} skill {sidx} preset Rendah tidak boleh setengah lingkaran");
+        }
+    }
+    assert!(spear_skill_fx_plan(9, c, dir, 2).is_empty());
+    assert!(spear_skill_fx_plan(0, vec2(f32::NAN, 0.0), dir, 2).is_empty());
+
+    let s0 = weapon_mesh_tier(1, 0).vertices.len();
+    let s3 = weapon_mesh_tier(1, 3).vertices.len();
+    assert!(s3 > s0, "Tombak tier 3 harus lebih detail ({s3} > {s0})");
+    assert_eq!(weapon_mesh_tier(1, 99).vertices.len(), s3);
 }

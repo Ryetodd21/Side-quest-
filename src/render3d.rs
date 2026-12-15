@@ -2923,7 +2923,7 @@ pub(crate) struct PersonStyle {
     pub(crate) skin: Color, pub(crate) hair: Color,
     pub(crate) top: Color, pub(crate) bottom: Color,
     pub(crate) accent: Color, pub(crate) skirt: bool,
-    pub(crate) hat: u8, // 0 rambut, 1 peci, 2 cap, 3 kerudung, 4 topknot+hachimaki, 5 pita miko, 6 jerami lebar
+    pub(crate) hat: u8, // 0 rambut, 1 peci, 2 bandana/destar, 3 kerudung Karawo, 4 Paluwala, 5 Bili'u, 6 nipa lebar, 7 Upia Karanji
     pub(crate) long_hair: bool,
     pub(crate) beard: bool, pub(crate) apron: bool,
     pub(crate) face: u8, // 0 pria, 1 perempuan, 2 tua
@@ -2933,9 +2933,9 @@ fn col(c: [f32; 3]) -> Color { Color::new(c[0], c[1], c[2], 1.0) }
 pub(crate) fn hero_style(hero: usize, outfit: usize) -> PersonStyle {
     let o = OUTFITS[hero.min(1)][outfit.min(OUTFIT_COUNT - 1)];
     PersonStyle {
-        skin: Color::new(0.95, 0.72, 0.54, 1.0),
-        hair: if hero == 0 { Color::new(0.15, 0.12, 0.24, 1.0) }
-              else { Color::new(0.38, 0.18, 0.13, 1.0) },
+        skin: Color::new(0.92, 0.70, 0.52, 1.0),
+        hair: if hero == 0 { Color::new(0.16, 0.13, 0.22, 1.0) }
+              else { Color::new(0.31, 0.18, 0.15, 1.0) },
         top: col(o.top), bottom: col(o.bottom), accent: col(o.accent),
         skirt: hero == 1, hat: if hero == 0 { 4 } else { 5 },
         long_hair: hero == 1, beard: false, apron: false,
@@ -2943,76 +2943,81 @@ pub(crate) fn hero_style(hero: usize, outfit: usize) -> PersonStyle {
         basket: false,
     }
 }
-// pakaian warga varian peran/desa: petani hijau-cokelat topi cap,
-// nelayan biru, guru kemeja, penjaga masjid putih peci, mahasiswa
-// almamater, pedagang celemek; varian menggeser palet + kerudung.
+// pakaian warga varian peran/desa khas Gorontalo:
+// 0 petani (nipa + hijau), 1 nelayan (destar + biru Tomini),
+// 2 guru (Upia/kerudung + Karawo krem-marun), 3 penjaga masjid
+// (peci + koko putih), 4 mahasiswa UNG (almamater wungu-emas),
+// 5 pedagang (celemek Karawo); varian menggeser palet + kerudung.
 pub(crate) fn npc_style(variant: usize, role: usize) -> PersonStyle {
     npc_style_v(variant, role, 0)
 }
-// identitas pakaian NPC: peran menentukan keluarga warna, varian
-// orang menggeser terang + rok/kerudung, desa asal memberi corak
-// warna khas (rotasi kanal) -- orang yang sama di interior, escort,
-// dan luar ruangan selalu berpakaian sama; desa berbeda terbaca.
 pub(crate) fn npc_style_v(variant: usize, role: usize, node: usize)
     -> PersonStyle {
-    // palet peran hue-shift Codixel: gelap condong sejuk,
-    // aksen hangat; satu keluarga dengan preview karakter
+    // palet Tilabataila + Tomini hue-shift Codixel
     let palettes: [([f32; 3], [f32; 3], [f32; 3]); 6] = [
-        ([0.30, 0.58, 0.28], [0.48, 0.36, 0.20], [0.92, 0.66, 0.26]),
-        ([0.20, 0.48, 0.78], [0.16, 0.26, 0.52], [0.98, 0.80, 0.36]),
-        ([0.88, 0.84, 0.76], [0.28, 0.30, 0.42], [0.72, 0.24, 0.30]),
-        ([0.96, 0.95, 0.90], [0.30, 0.48, 0.40], [0.16, 0.60, 0.46]),
-        ([0.18, 0.34, 0.74], [0.22, 0.28, 0.48], [0.98, 0.84, 0.40]),
-        ([0.78, 0.44, 0.22], [0.42, 0.30, 0.20], [0.85, 0.24, 0.28]),
+        ([0.30, 0.56, 0.26], [0.49, 0.35, 0.21], [0.92, 0.68, 0.28]),
+        ([0.18, 0.44, 0.76], [0.14, 0.26, 0.48], [0.94, 0.80, 0.44]),
+        ([0.90, 0.86, 0.78], [0.24, 0.26, 0.38], [0.72, 0.22, 0.28]),
+        ([0.96, 0.94, 0.89], [0.18, 0.48, 0.32], [0.92, 0.74, 0.28]),
+        ([0.42, 0.22, 0.62], [0.20, 0.24, 0.42], [0.96, 0.80, 0.34]),
+        ([0.76, 0.42, 0.24], [0.42, 0.26, 0.20], [0.85, 0.24, 0.28]),
     ];
     let (top, bottom, accent) = palettes[role % 6];
-    let shift = [1.0f32, 0.82, 1.18, 0.92, 1.08, 0.75][variant % 6];
-    // corak desa: campur kanal warna khas desa ke baju/aksen
+    let shift = [1.0f32, 0.84, 1.15, 0.92, 1.08, 0.78][variant % 6];
     let village = [[0.20f32, 0.45, 0.90], [0.85, 0.45, 0.20],
-                   [0.25, 0.70, 0.40], [0.75, 0.30, 0.65],
-                   [0.90, 0.75, 0.25], [0.30, 0.65, 0.75],
-                   [0.80, 0.30, 0.30], [0.45, 0.55, 0.25]][node % 8];
+                   [0.25, 0.70, 0.40], [0.65, 0.28, 0.70],
+                   [0.90, 0.75, 0.25], [0.25, 0.65, 0.68],
+                   [0.80, 0.26, 0.28], [0.45, 0.55, 0.25]][node % 8];
     let mix = |c: [f32; 3], k: f32| [
         c[0] * (1.0 - k) + village[0] * k,
         c[1] * (1.0 - k) + village[1] * k,
         c[2] * (1.0 - k) + village[2] * k];
     let tint = |c: [f32; 3]| Color::new(c[0] * shift, c[1] * shift,
                                          c[2] * shift, 1.0);
-    let (top, accent) = (mix(top, 0.30), mix(accent, 0.45));
-    let skin_t = [1.0f32, 0.88, 1.06, 0.94, 1.10, 0.82][variant % 6];
+    let (top, accent) = (mix(top, 0.28), mix(accent, 0.42));
+    let skin_t = [1.0f32, 0.90, 1.05, 0.95, 1.08, 0.86][variant % 6];
+    let female = variant % 3 == 1;
     PersonStyle {
-        skin: Color::new(0.94 * skin_t, 0.70 * skin_t,
+        skin: Color::new(0.92 * skin_t, 0.70 * skin_t,
                          0.52 * skin_t, 1.0),
-        hair: Color::new(0.15, 0.11, 0.13, 1.0),
+        hair: Color::new(0.16, 0.13, 0.18, 1.0),
         top: tint(top), bottom: tint(bottom), accent: tint(accent),
-        skirt: variant % 3 == 1,
+        skirt: female,
         hat: match role % 6 {
-            3 => 1, 0 => 6, 1 => 2,
-            _ if variant % 3 == 1 => 3, _ => 0,
+            3 => 1,                        // penjaga masjid tetap peci
+            0 => 6,                        // petani: topi nipa lebar
+            1 => 2,                        // nelayan: destar/bandana
+            2 => if female { 3 } else { 7 }, // guru: kerudung / Upia Karanji
+            _ if female => 3,              // perempuan: kerudung Karawo
+            _ => 0,
         },
-        long_hair: variant % 3 == 1,
+        long_hair: female,
         beard: false, apron: role % 6 == 5, basket: false,
-        face: if variant % 3 == 1 { 1 } else { 0 },
+        face: if female { 1 } else { 0 },
     }
 }
-// NPC hub bernama: identitas tetap dari preview Codixel --
-// Kakek Gen janggut abu + tongkat, Ibu Sari kerudung + keranjang,
-// Pak Bimo topi jerami lebar + baju hijau.
+// NPC hub bernama khas Gorontalo:
+// Kakek Gen: Upia Karanji + janggut perak + koko Moyidu + tongkat,
+// Ibu Sari: kerudung Karawo teal + kebaya Wungu + keranjang anyaman,
+// Pak Bimo: topi nipa lebar pita Tilabataila + tunik hijau + sarung.
 pub(crate) fn hub_style(i: usize) -> PersonStyle {
     let mut st = npc_style(i + 1, [2usize, 1, 0][i % 3]);
     match i % 3 {
-        0 => { st.beard = true; st.hat = 0; st.face = 2;
+        0 => { st.beard = true; st.hat = 7; st.face = 2;
+               st.long_hair = false;
                st.hair = Color::new(0.78, 0.80, 0.84, 1.0);
-               st.top = Color::new(0.42, 0.62, 0.52, 1.0);
-               st.accent = Color::new(0.92, 0.70, 0.30, 1.0); }
+               st.top = Color::new(0.18, 0.52, 0.32, 1.0);
+               st.bottom = Color::new(0.18, 0.16, 0.26, 1.0);
+               st.accent = Color::new(0.94, 0.74, 0.28, 1.0); }
         1 => { st.hat = 3; st.skirt = true; st.basket = true; st.face = 1;
                st.long_hair = false;
-               st.top = Color::new(0.52, 0.36, 0.78, 1.0);
-               st.bottom = Color::new(0.40, 0.26, 0.66, 1.0);
-               st.accent = Color::new(0.20, 0.78, 0.72, 1.0); }
+               st.top = Color::new(0.45, 0.24, 0.60, 1.0);
+               st.bottom = Color::new(0.32, 0.16, 0.45, 1.0);
+               st.accent = Color::new(0.18, 0.54, 0.50, 1.0); }
         _ => { st.hat = 6;
-               st.top = Color::new(0.46, 0.70, 0.26, 1.0);
-               st.accent = Color::new(0.85, 0.42, 0.20, 1.0); }
+               st.top = Color::new(0.22, 0.54, 0.32, 1.0);
+               st.bottom = Color::new(0.32, 0.22, 0.18, 1.0);
+               st.accent = Color::new(0.84, 0.24, 0.28, 1.0); }
     }
     st
 }
@@ -3645,7 +3650,7 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
              TX_WOOD, a(Color::new(0.30, 0.20, 0.16, 1.0)));
     }
     if style.skirt {
-        // rok trapesium: lebar di bawah, sempit di pinggang
+        // rok Alumbu trapesium + border tenun emas bawah
         let corner = |ss: f32, ff: f32, y: f32| vec3(
             base.x + side.x * ss + d.x * ff, y,
             base.z + side.y * ss + d.y * ff);
@@ -3659,26 +3664,17 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
               corner(0.38 * s, -0.30 * s, 0.38 * s + (bob + pose.jump) * s),
               corner(-0.38 * s, -0.30 * s, 0.38 * s + (bob + pose.jump) * s)],
              TX_SKIRT, a(style.bottom));
-        // lis bawah rok aksen + lipatan depan gelap;
-        // kelim ikut ayun kain sekunder
         let hem = base + vec3(
             (side.x * loco.cloth - d.x * loco.cloth.abs()) * s,
             0.0,
             (side.y * loco.cloth - d.y * loco.cloth.abs()) * s);
         obox(bt, hem, side, d, 0.39 * s, 0.31 * s,
              0.38 * s + (bob + pose.jump) * s, 0.47 * s + (bob + pose.jump) * s,
-             TX_WALL_WHITE, a(style.accent));
+             TX_SARUNG, a(style.accent));
     }
-    // badan + sabuk aksen; muka depan pola kerah pixel (TX_CLOTH
-    // di-tint warna pakaian: kerah V + lipatan terbaca)
-    // torso bertaper bahu lebar -> pinggang sempit + leher
     obox(bt, base, side, d, 0.10 * s, 0.09 * s,
          1.30 * s + (bob + pose.jump) * s, 1.42 * s + (bob + pose.jump) * s,
          TX_SKIN, a(style.skin));
-    // spine dua segmen: pinggul (hip_yaw) -> dada
-    // counter-yaw + lean, bukan satu balok kaku
-    // spinal twist archer ke lengan busur + aim offset
-    // lawan strafe (badan atas tetap menghadap target)
     let chest_off = loco.chest_yaw + souls.twist * 0.6
         + bow_curve * (0.35
             - pose.move_side.clamp(-1.0, 1.0) * 0.18);
@@ -3696,21 +3692,21 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
                 + d.x * (ff + chest_off * ss * 0.55), y,
             chest.z + side.y * ss
                 + d.y * (ff + chest_off * ss * 0.55));
-        // segmen bawah pinggul->pinggang
+        // segmen bawah pinggul->pinggang: tenun Karawo Gorontalo
         box8(bt,
              [c(-0.26*s,0.16*s,1.10*s+(bob+pose.jump)*s), c(0.26*s,0.16*s,1.10*s+(bob+pose.jump)*s),
               c(0.26*s,-0.16*s,1.10*s+(bob+pose.jump)*s), c(-0.26*s,-0.16*s,1.10*s+(bob+pose.jump)*s)],
              [c(-0.23*s,0.15*s,0.80*s+(bob+pose.jump)*s), c(0.23*s,0.15*s,0.80*s+(bob+pose.jump)*s),
               c(0.23*s,-0.15*s,0.80*s+(bob+pose.jump)*s), c(-0.23*s,-0.15*s,0.80*s+(bob+pose.jump)*s)],
-             TX_WALL_WHITE, a(style.top));
+             TX_KARAWO, a(style.top));
         // segmen dada pinggang->bahu (counter-rotation)
         box8(bt,
              [ct(-0.30*s,0.18*s,1.36*s+(bob+pose.jump)*s), ct(0.30*s,0.18*s,1.36*s+(bob+pose.jump)*s),
               ct(0.30*s,-0.18*s,1.36*s+(bob+pose.jump)*s), ct(-0.30*s,-0.18*s,1.36*s+(bob+pose.jump)*s)],
              [ct(-0.26*s,0.16*s,1.08*s+(bob+pose.jump)*s), ct(0.26*s,0.16*s,1.08*s+(bob+pose.jump)*s),
               ct(0.26*s,-0.16*s,1.08*s+(bob+pose.jump)*s), ct(-0.26*s,-0.16*s,1.08*s+(bob+pose.jump)*s)],
-             TX_WALL_WHITE, a(style.top));
-        // punggung baju authored + simpul obi belakang
+             TX_KARAWO, a(style.top));
+        // punggung baju authored + simpul sabuk belakang
         let bk = |ss: f32, y: f32| vec3(
             base.x + side.x * ss - d.x * 0.185 * s, y,
             base.z + side.y * ss - d.y * 0.185 * s);
@@ -3728,14 +3724,24 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
                  f(-0.27 * s, 1.34 * s + (bob + pose.jump) * s)],
                 TX_CLOTH, a(style.top));
     }
+    // sabuk tenun Lipa + pending emas Lalahu di pinggang
     obox(bt, base, side, d, 0.29 * s, 0.19 * s,
          0.96 * s + (bob + pose.jump) * s, 1.08 * s + (bob + pose.jump) * s,
-         TX_WALL_WHITE, a(style.accent));
-    // simpul obi depan + ekor pita kecil (siluet Codixel)
-    cube_at(bt, base + vec3(d.x * 0.22 * s, 1.02 * s,
+         TX_SARUNG, a(style.accent));
+    cube_at(bt, base + vec3(d.x * 0.22 * s, (1.02 + bob + pose.jump) * s,
                             d.y * 0.22 * s),
-            0.15 * s, TX_GOLDTRIM, a(style.accent));
-    // ekor obi belakang: ayun kain tertinggal fase langkah
+            0.15 * s, TX_GOLDTRIM, a(WHITE));
+    if style.hat == 5 {
+        // Selendang Sampir Hana: selempang tenun diagonal bahu kiri -> pinggul kanan
+        let sh_l = chest + vec3(-side.x * 0.24 * s + d.x * 0.20 * s,
+                                (1.33 + bob + pose.jump) * s,
+                                -side.y * 0.24 * s + d.y * 0.20 * s);
+        let hip_r = base + vec3(side.x * 0.24 * s + d.x * 0.20 * s,
+                                (0.86 + bob + pose.jump) * s,
+                                side.y * 0.24 * s + d.y * 0.20 * s);
+        beam_cubes(bt, sh_l, hip_r, 0.085 * s, TX_SARUNG, a(style.bottom));
+    }
+    // ekor kain sabuk belakang: ayun kain sekunder
     for sgn in [-1.0f32, 1.0] {
         let root = base + vec3(
             (side.x * sgn * 0.10 - d.x * 0.20) * s,
@@ -3749,7 +3755,7 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
             (side.y * (sgn * 0.06 + loco.cloth)
              - d.y * (0.16 + roll * 0.20
                       + loco.arm_amp * 0.10)) * s);
-        beam_cubes(bt, root, tip, 0.07 * s, TX_WALL_WHITE,
+        beam_cubes(bt, root, tip, 0.07 * s, TX_SARUNG,
                    a(style.accent));
     }
     if style.apron { // celemek pedagang: bidang depan + saku
@@ -3853,9 +3859,9 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
                 * bow_curve;
             let elb = elbow_point(sh, end, out);
             limb_to(bt, sh, elb, side, d, 0.18 * s,
-                    TX_WALL_WHITE, a(style.top));
+                    TX_KARAWO, a(style.top));
             limb_to(bt, elb, end, side, d, 0.15 * s,
-                    TX_WALL_WHITE, a(style.top))
+                    TX_KARAWO, a(style.top))
         } else {
             // lengan bebas/kerja juga bersiku: ujung dari
             // sudut ayun, siku menekuk ikut amplitudo
@@ -3866,13 +3872,13 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
                            side.y * sgn - d.y * 0.4);
             let elb = elbow_point(sh, end, out);
             limb_to(bt, sh, elb, side, d, 0.18 * s,
-                    TX_WALL_WHITE, a(style.top));
+                    TX_KARAWO, a(style.top));
             limb_to(bt, elb, end, side, d, 0.15 * s,
-                    TX_WALL_WHITE, a(style.top))
+                    TX_KARAWO, a(style.top))
         };
-        // manset aksen di pergelangan + tangan kulit
+        // manset emas di pergelangan + tangan kulit
         cube_at(bt, hand + vec3(0.0, 0.07 * s, 0.0), 0.19 * s,
-                TX_WALL_WHITE, a(style.accent));
+                TX_GOLDTRIM, a(style.accent));
         cube_at(bt, hand, 0.16 * s, TX_WALL_WHITE, a(style.skin));
     }
     // alat kerja di tangan kanan (cangkul/pancing/buku/sapu)
@@ -3921,20 +3927,19 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
                 [TX_FACE, TX_FACE_F, TX_FACE_OLD]
                     [style.face.min(2) as usize], a(WHITE));
     }
-    // rambut atas + belakang
-    let hair_tex = if style.face == 1 { TX_HAIR_BROWN }
-                   else { TX_HAIR_DARK };
-    obox(bt, head_c, side, d, 0.25 * s, 0.23 * s,
-         1.64 * s + (bob + pose.jump) * s, 1.80 * s + (bob + pose.jump) * s,
-         hair_tex, a(WHITE));
-    let back = head_c + vec3(
-        (side.x * loco.hair - d.x * 0.16) * s, 0.0,
-        (side.y * loco.hair - d.y * 0.16) * s);
-    obox(bt, back, side, d, 0.24 * s, 0.09 * s,
-         if style.long_hair { 0.95 * s } else { 1.38 * s } + (bob + pose.jump) * s,
-         1.72 * s + (bob + pose.jump) * s, hair_tex, a(WHITE));
-    // jambang depan tipis (bingkai wajah Codixel)
+    // rambut atas + belakang + jambang tipis (dilewati saat memakai kerudung Karawo hat==3)
     if style.hat != 3 {
+        let hair_tex = if style.face == 1 { TX_HAIR_BROWN }
+                       else { TX_HAIR_DARK };
+        obox(bt, head_c, side, d, 0.25 * s, 0.23 * s,
+             1.64 * s + (bob + pose.jump) * s, 1.80 * s + (bob + pose.jump) * s,
+             hair_tex, a(WHITE));
+        let back = head_c + vec3(
+            (side.x * loco.hair - d.x * 0.16) * s, 0.0,
+            (side.y * loco.hair - d.y * 0.16) * s);
+        obox(bt, back, side, d, 0.24 * s, 0.09 * s,
+             if style.long_hair { 0.95 * s } else { 1.38 * s } + (bob + pose.jump) * s,
+             1.72 * s + (bob + pose.jump) * s, hair_tex, a(WHITE));
         for sgn in [-1.0f32, 1.0] {
             let lock = head_c + vec3(
                 side.x * sgn * 0.24 * s + d.x * 0.14 * s, 0.0,
@@ -3973,86 +3978,90 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
                  1.70 * s + (bob + pose.jump) * s, 1.75 * s + (bob + pose.jump) * s,
                  TX_GOLDTRIM, a(WHITE));
         }
-        2 => { // topi cap petani + lidah depan
-            obox(bt, head_c, side, d, 0.26 * s, 0.24 * s,
-                 1.70 * s + (bob + pose.jump) * s, 1.84 * s + (bob + pose.jump) * s,
-                 TX_WALL_WHITE, a(style.accent));
-            let brim = head_c + vec3(d.x * 0.30 * s, 0.0, d.y * 0.30 * s);
-            obox(bt, brim, side, d, 0.20 * s, 0.14 * s,
-                 1.66 * s + (bob + pose.jump) * s, 1.72 * s + (bob + pose.jump) * s,
-                 TX_WALL_WHITE, a(style.accent));
+        2 => { // destar/ikat kepala (Nelayan & Bandit)
+            obox(bt, head_c, side, d, 0.255 * s, 0.235 * s,
+                 1.64 * s + (bob + pose.jump) * s, 1.78 * s + (bob + pose.jump) * s,
+                 TX_SARUNG, a(style.accent));
+            let knot = head_c - vec3(d.x * 0.24 * s, 0.0, d.y * 0.24 * s);
+            cube_at(bt, knot + vec3(0.0, (1.68 + bob + pose.jump) * s, 0.0),
+                    0.11 * s, TX_SARUNG, a(style.accent));
         }
-        6 => { // topi jerami lebar anyaman + pita aksen
+        6 => { // topi anyaman nipa lebar + pita Tilabataila (bebas z-fighting)
             obox(bt, head_c, side, d, 0.42 * s, 0.40 * s,
                  1.68 * s + (bob + pose.jump) * s, 1.74 * s + (bob + pose.jump) * s,
                  TX_STRAW, a(WHITE));
-            obox(bt, head_c, side, d, 0.24 * s, 0.22 * s,
+            obox(bt, head_c, side, d, 0.265 * s, 0.245 * s,
                  1.74 * s + (bob + pose.jump) * s, 1.88 * s + (bob + pose.jump) * s,
                  TX_STRAW, a(Color::new(1.05, 1.0, 0.9, 1.0)));
-            obox(bt, head_c, side, d, 0.25 * s, 0.23 * s,
+            obox(bt, head_c, side, d, 0.275 * s, 0.255 * s,
                  1.74 * s + (bob + pose.jump) * s, 1.79 * s + (bob + pose.jump) * s,
-                 TX_WALL_WHITE, a(style.accent));
+                 TX_SARUNG, a(style.accent));
         }
-        3 => { // kerudung: selubung kepala + bahu warna aksen
-            obox(bt, head_c, side, d, 0.27 * s, 0.25 * s,
-                 1.30 * s + (bob + pose.jump) * s, 1.84 * s + (bob + pose.jump) * s,
-                 TX_WALL_WHITE, a(style.accent));
-            // wajah tetap terlihat: bidang kulit muka depan
-            let face = head_c + vec3(d.x * 0.24 * s, 0.0, d.y * 0.24 * s);
-            obox(bt, face, side, d, 0.17 * s, 0.04 * s,
-                 1.40 * s + (bob + pose.jump) * s, 1.68 * s + (bob + pose.jump) * s,
-                 TX_WALL_WHITE, a(style.skin));
+        3 => { // kerudung berlis Karawo: membingkai TX_FACE_F tanpa menutup wajah!
+            obox(bt, head_c, side, d, 0.265 * s, 0.215 * s,
+                 1.68 * s + (bob + pose.jump) * s, 1.84 * s + (bob + pose.jump) * s,
+                 TX_KARAWO, a(style.accent));
+            let back_v = head_c - vec3(d.x * 0.14 * s, 0.0, d.y * 0.14 * s);
+            obox(bt, back_v, side, d, 0.275 * s, 0.13 * s,
+                 1.24 * s + (bob + pose.jump) * s, 1.82 * s + (bob + pose.jump) * s,
+                 TX_KARAWO, a(style.accent));
             for sgn in [-1.0f32, 1.0] {
-                let eye = head_c + vec3(
-                    side.x * sgn * 0.09 * s + d.x * 0.29 * s,
-                    1.57 * s,
-                    side.y * sgn * 0.09 * s + d.y * 0.29 * s);
-                cube_at(bt, eye, 0.05 * s, TX_ROCK,
-                        a(Color::new(0.08, 0.07, 0.10, 1.0)));
+                let cheek = head_c + vec3(side.x * sgn * 0.24 * s + d.x * 0.06 * s,
+                                          0.0, side.y * sgn * 0.24 * s + d.y * 0.06 * s);
+                obox(bt, cheek, side, d, 0.055 * s, 0.14 * s,
+                     1.32 * s + (bob + pose.jump) * s, 1.74 * s + (bob + pose.jump) * s,
+                     TX_KARAWO, a(style.accent));
+            }
+            obox(bt, head_c, side, d, 0.25 * s, 0.20 * s,
+                 1.25 * s + (bob + pose.jump) * s, 1.35 * s + (bob + pose.jump) * s,
+                 TX_GOLDTRIM, a(style.accent));
+        }
+        4 => { // mahkota/ikat Paluwala Gorontalo: sayap lengkung + puncak emas
+            let pal_col = Color::new(0.40, 0.22, 0.58, 1.0);
+            obox(bt, head_c, side, d, 0.27 * s, 0.245 * s,
+                 1.68 * s + (bob + pose.jump) * s, 1.82 * s + (bob + pose.jump) * s,
+                 TX_SARUNG, a(pal_col));
+            obox(bt, head_c, side, d, 0.28 * s, 0.255 * s,
+                 1.68 * s + (bob + pose.jump) * s, 1.73 * s + (bob + pose.jump) * s,
+                 TX_GOLDTRIM, a(WHITE));
+            obox(bt, head_c, side, d, 0.08 * s, 0.07 * s,
+                 1.81 * s + (bob + pose.jump) * s, 1.90 * s + (bob + pose.jump) * s,
+                 TX_GOLDTRIM, a(WHITE));
+            for sgn in [-1.0f32, 1.0] {
+                cube_at(bt, head_c + vec3(side.x * sgn * 0.28 * s,
+                                          (1.80 + bob + pose.jump) * s,
+                                          side.y * sgn * 0.28 * s),
+                        0.11 * s, TX_GOLDTRIM, a(WHITE));
             }
         }
-        4 => { // topknot tegak + hachimaki merah + ekor belakang
-            cube_at(bt, head_c + vec3(0.0, 1.84 * s, 0.0),
-                    0.13 * s, TX_WALL_WHITE, a(style.hair));
-            obox(bt, head_c, side, d, 0.255 * s, 0.235 * s,
-                 1.66 * s + (bob + pose.jump) * s, 1.74 * s + (bob + pose.jump) * s,
-                 TX_WALL_WHITE, a(Color::new(0.85, 0.20, 0.26, 1.0)));
-            cube_at(bt, head_c + vec3(d.x * 0.25 * s,
-                                      1.70 * s,
+        5 => { // mahkota Bili'u Gorontalo: tiga puncak emas + bunga Mela + hiasan pelipis
+            obox(bt, head_c, side, d, 0.29 * s, 0.245 * s,
+                 1.68 * s + (bob + pose.jump) * s, 1.83 * s + (bob + pose.jump) * s,
+                 TX_GOLDTRIM, a(WHITE));
+            obox(bt, head_c, side, d, 0.085 * s, 0.075 * s,
+                 1.82 * s + (bob + pose.jump) * s, 1.91 * s + (bob + pose.jump) * s,
+                 TX_GOLDTRIM, a(WHITE));
+            cube_at(bt, head_c + vec3(d.x * 0.25 * s, (1.79 + bob + pose.jump) * s,
                                       d.y * 0.25 * s),
-                    0.09 * s, TX_WALL_WHITE, a(WHITE));
+                    0.11 * s, TX_ACCENT_MAROON,
+                    a(Color::new(1.4, 0.28, 0.34, 1.0)));
             for sgn in [-1.0f32, 1.0] {
-                let tail = head_c + vec3(
-                    side.x * sgn * 0.10 * s - d.x * 0.26 * s, 0.0,
-                    side.y * sgn * 0.10 * s - d.y * 0.26 * s);
-                obox(bt, tail, side, d, 0.04 * s, 0.03 * s,
-                     1.34 * s + (bob + pose.jump) * s, 1.68 * s + (bob + pose.jump) * s,
-                     TX_WALL_WHITE,
-                     a(Color::new(0.72, 0.16, 0.22, 1.0)));
+                cube_at(bt, head_c + vec3(side.x * sgn * 0.27 * s,
+                                          (1.83 + bob + pose.jump) * s,
+                                          side.y * sgn * 0.27 * s),
+                        0.12 * s, TX_ACCENT_MAROON,
+                        a(Color::new(1.4, 0.28, 0.34, 1.0)));
+                let drop = head_c + vec3(side.x * sgn * 0.28 * s, 0.0,
+                                         side.y * sgn * 0.28 * s);
+                obox(bt, drop, side, d, 0.04 * s, 0.04 * s,
+                     1.42 * s + (bob + pose.jump) * s, 1.70 * s + (bob + pose.jump) * s,
+                     TX_GOLDTRIM, a(WHITE));
             }
         }
-        5 => { // pita miko besar: loop + simpul + ekor menjuntai
-            for sgn in [-1.0f32, 1.0] {
-                let bow = head_c + vec3(side.x * sgn * 0.21 * s,
-                                        1.82 * s,
-                                        side.y * sgn * 0.21 * s);
-                cube_at(bt, bow, 0.19 * s, TX_WALL_WHITE,
-                        a(Color::new(0.88, 0.20, 0.30, 1.0)));
-                cube_at(bt, bow + vec3(side.x * sgn * 0.10 * s,
-                                       0.02 * s,
-                                       side.y * sgn * 0.10 * s),
-                        0.12 * s, TX_WALL_WHITE,
-                        a(Color::new(0.98, 0.38, 0.42, 1.0)));
-                let tail = head_c + vec3(
-                    side.x * sgn * 0.27 * s - d.x * 0.10 * s, 0.0,
-                    side.y * sgn * 0.27 * s - d.y * 0.10 * s);
-                obox(bt, tail, side, d, 0.05 * s, 0.04 * s,
-                     1.38 * s + (bob + pose.jump) * s, 1.78 * s + (bob + pose.jump) * s,
-                     TX_WALL_WHITE,
-                     a(Color::new(0.78, 0.16, 0.26, 1.0)));
-            }
-            cube_at(bt, head_c + vec3(0.0, 1.82 * s, 0.0), 0.13 * s,
-                    TX_GOLDTRIM, a(WHITE));
+        7 => { // Upia Karanji: peci anyaman rotan Gorontalo + lis emas bawah (bebas z-fighting)
+            obox(bt, head_c, side, d, 0.265 * s, 0.245 * s,
+                 1.69 * s + (bob + pose.jump) * s, 1.90 * s + (bob + pose.jump) * s,
+                 TX_UPPIA, a(WHITE));
         }
         _ => {}
     }
@@ -5207,6 +5216,61 @@ fn ring_cubes(b: &mut B, center: Vec2, y: f32, radius: f32,
     arc_cubes(b, center, y, radius, 0.0, std::f32::consts::PI,
               thick, cell, tint, 28);
 }
+/// Aura buff pedang Souls (Tameng cyan-emas + Anti-Sihir ungu-perak) untuk luar ruangan & interior.
+fn draw_sword_buff_aura(bt: &mut B, lpos: Vec2, jump_z: f32, time: f32,
+                        sword_buff_t: [f32; 2]) {
+    if sword_buff_t[0] <= 0.0 && sword_buff_t[1] <= 0.0 { return; }
+    let prev_y = bt.y_off;
+    bt.y_off = ground_y(lpos);
+    if sword_buff_t[0] > 0.0 {
+        ring_cubes(bt, lpos, 0.85 + jump_z, 0.78, 0.09,
+                   TX_SHIELD, Color::new(0.9, 1.6, 2.1, 0.95));
+        ring_cubes(bt, lpos, 0.30 + jump_z, 0.92, 0.07,
+                   TX_WALL_WHITE, Color::new(0.7, 1.4, 1.9, 0.9));
+        for k in 0..4 {
+            let a = time * 2.6 + k as f32 * std::f32::consts::FRAC_PI_2;
+            cube_at(bt, vec3(lpos.x / T + a.cos() * 0.86, 0.95 + jump_z,
+                             lpos.y / T + a.sin() * 0.86),
+                    0.12, TX_GOLDTRIM, Color::new(1.2, 1.95, 2.35, 1.0));
+        }
+    }
+    if sword_buff_t[1] > 0.0 {
+        ring_cubes(bt, lpos, 1.92 + jump_z, 0.58, 0.09,
+                   TX_GEM, Color::new(1.5, 1.0, 2.1, 0.95));
+        ring_cubes(bt, lpos, 1.45 + jump_z, 0.72, 0.06,
+                   TX_WALL_WHITE, Color::new(1.3, 0.9, 1.9, 0.85));
+        for k in 0..4 {
+            let a = -time * 3.1 + k as f32 * std::f32::consts::FRAC_PI_2;
+            cube_at(bt, vec3(lpos.x / T + a.cos() * 0.68,
+                             1.65 + (time * 4.0 + k as f32).sin() * 0.10 + jump_z,
+                             lpos.y / T + a.sin() * 0.68),
+                    0.11, TX_GEM, Color::new(1.45, 1.0, 2.25, 1.0));
+        }
+    }
+    bt.y_off = prev_y;
+}
+/// Aura Rage tombak/panah Souls: cincin bara + 8 bara warcry mengorbit (konsisten luar ruangan & interior).
+fn draw_rage_aura(bt: &mut B, lpos: Vec2, jump_z: f32, time: f32,
+                  rage_t: f32, weapon: usize) {
+    if rage_t <= 0.0 || (weapon != 1 && weapon != 2) { return; }
+    let prev_y = bt.y_off;
+    bt.y_off = ground_y(lpos);
+    ring_cubes(bt, lpos, 0.22 + jump_z, 0.95, 0.12,
+               TX_FLAME, Color::new(2.2, 0.78, 0.32, 0.95));
+    ring_cubes(bt, lpos, 0.88 + jump_z, 0.80, 0.08,
+               TX_GOLDTRIM, Color::new(2.2, 1.35, 0.45, 0.92));
+    for i in 0..8 {
+        let a = time * 3.4 + i as f32 * std::f32::consts::TAU / 8.0;
+        let hgt = 0.48 + ((time * 7.0 + i as f32 * 1.7).sin() * 0.5 + 0.5) * 0.88 + jump_z;
+        let cell = if i % 2 == 0 { TX_EMBER } else { TX_GOLDTRIM };
+        let col = if i % 2 == 0 {
+            Color::new(2.25, 0.72, 0.30, 1.0)
+        } else { Color::new(2.25, 1.55, 0.48, 1.0) };
+        cube_at(bt, vec3(lpos.x / T + a.cos() * 0.82, hgt,
+                         lpos.y / T + a.sin() * 0.82), 0.15, cell, col);
+    }
+    bt.y_off = prev_y;
+}
 // tanda "!" voxel di atas kepala (alert/cue parry/penghuni)
 // kotak voxel monster: pusat + ukuran (x,y,z), tekstur + tint
 fn mbox(b: &mut B, c: Vec3, size: Vec3, cell: usize, tint: Color) {
@@ -5223,6 +5287,55 @@ fn bang_cubes(b: &mut B, x: f32, z: f32, base_y: f32, s: f32, tint: Color) {
            TX_WALL_WHITE, tint);
 }
 
+/// Kite / Heater Shield Dark Souls terpadu untuk Pedang (`weapon == 0`) & Tombak 1T (`weapon == 1`).
+#[allow(clippy::too_many_arguments)]
+fn draw_kite_shield(bt: &mut B, sc: Vec3, side: Vec2, d: Vec2,
+                    tier: i32, gems: usize, rune_col: Color,
+                    shield_buff: bool) {
+    let shield_tint = if shield_buff {
+        Color::new(0.82, 0.98, 1.32, 1.0)
+    } else if tier >= 2 {
+        Color::new(0.72, 0.68, 0.92, 1.0)
+    } else {
+        Color::new(0.84, 0.86, 1.05, 1.0)
+    };
+    for (off, dep) in [(-0.22f32, -0.04f32), (0.0, 0.04), (0.22, -0.04)] {
+        let c = sc + vec3(side.x * off + d.x * dep, 0.0,
+                          side.y * off + d.y * dep);
+        obox(bt, c, side, d, 0.125, 0.036,
+             c.y - 0.10, c.y + 0.36, TX_SHIELD, shield_tint);
+    }
+    obox(bt, sc + vec3(d.x * 0.01, 0.0, d.y * 0.01), side, d, 0.22, 0.04,
+         sc.y - 0.30, sc.y - 0.09, TX_SHIELD, shield_tint);
+    obox(bt, sc, side, d, 0.11, 0.04,
+         sc.y - 0.42, sc.y - 0.29, TX_SHIELD, shield_tint);
+    let trim_tex = if tier >= 2 { TX_GOLDTRIM } else { TX_BLADE };
+    let trim_col = if tier >= 2 { WHITE }
+        else { Color::new(0.82, 0.84, 0.90, 1.0) };
+    obox(bt, sc + vec3(d.x * 0.045, 0.0, d.y * 0.045), side, d, 0.38, 0.035,
+         sc.y + 0.31, sc.y + 0.38, trim_tex, trim_col);
+    obox(bt, sc + vec3(d.x * 0.055, 0.0, d.y * 0.055), side, d, 0.06, 0.035,
+         sc.y - 0.36, sc.y + 0.33, trim_tex, trim_col);
+    obox(bt, sc + vec3(d.x * 0.055, 0.0, d.y * 0.055), side, d, 0.28, 0.035,
+         sc.y + 0.03, sc.y + 0.11, trim_tex, trim_col);
+    cube_at(bt, sc + vec3(d.x * 0.08, 0.07, d.y * 0.08),
+            0.16, trim_tex, trim_col);
+    if tier >= 1 {
+        cube_at(bt, sc + vec3(d.x * 0.07, 0.22, d.y * 0.07),
+                0.095, TX_ACCENT_MAROON,
+                Color::new(1.55, 0.40, 0.40, 1.0));
+    }
+    for k in 0..gems {
+        cube_at(bt, sc + vec3(side.x * (k as f32 - 1.0) * 0.16
+            + d.x * 0.085, 0.24, side.y * (k as f32 - 1.0) * 0.16
+            + d.y * 0.085), 0.072, TX_GEM, rune_col);
+    }
+    if shield_buff {
+        cube_at(bt, sc + vec3(d.x * 0.10, 0.07, d.y * 0.10),
+                0.12, TX_GEM, Color::new(0.65, 1.85, 2.35, 1.0));
+    }
+}
+
 // senjata terlihat di tangan orang voxel: katana 0,85 m, tombak
 // 1,9 m, busur + anak panah saat menarik, tongkat + orb sihir.
 // atk/skill = progres 0..1 atau -1 (pose sama seperti draw_hero
@@ -5235,7 +5348,7 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
             dash: bool, move_dot: f32, twohand: f32,
             thrust: bool, broken: f32, bow_class: u8,
             mage_cast: f32, mage_kind: u8, tier: i32,
-            variant: u8) {
+            variant: u8, sword_buff: [f32; 2], rage_t: f32) {
     bt.y_off = ground_y(pos);
     let d = dir.normalize_or_zero();
     let d = if d == Vec2::ZERO { vec2(0.0, 1.0) } else { d };
@@ -5261,9 +5374,19 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
                            1.55 * glow, 1.0);
     let dark = Color::new(0.35, 0.24, 0.30, 1.0);
     match weapon {
-        0 => { // katana: ayunan khas langkah combo / cast buff
+        0 => { // greatsword & kite shield Dark Souls: panjang/guard/rune naik per tier
+            let tier = tier.clamp(0, 3);
             let st = combo_step_data(combo);
             let tw = twohand.clamp(0.0, 1.0);
+            let (blade_rgb, rune_rgb, has_flame) =
+                sword_blade_palette(tier, sword_buff[0], sword_buff[1]);
+            let blade_col = Color::new(blade_rgb.0 * glow, blade_rgb.1 * glow,
+                                       blade_rgb.2 * glow, 1.0);
+            let edge_col = Color::new((blade_rgb.0 + 0.35) * glow,
+                                      (blade_rgb.1 + 0.35) * glow,
+                                      (blade_rgb.2 + 0.40) * glow, 1.0);
+            let rune_col = Color::new(rune_rgb.0 * glow, rune_rgb.1 * glow,
+                                      rune_rgb.2 * glow, 1.0);
             // semua sudut/lift di-blend kontinu: twohand
             // (bukan ambang 0,5), thrust (amplop), guard
             // break (faktor terbuka) -- tanpa pop bilah
@@ -5289,6 +5412,7 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
                 base_ang * (1.0 - thrust_envelope(atk))
             } else { base_ang };
             let bd = rot2(d, ang);
+            let bside = vec2(-bd.y, bd.x);
             let lift = if thrust && atk >= 0.0 {
                 -0.30 + 0.34 * thrust_envelope(atk)
             } else if broken > 0.0 {
@@ -5303,53 +5427,78 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
                         _ => 0.10,
                     }
                 } else { -0.30 };
-            let tip = hand + vec3(bd.x * 0.85, lift, bd.y * 0.85);
-            // gagang lilitan berlian merah-hitam + tsuba silang emas
-            beam_cubes(bt, hand - vec3(bd.x * 0.20, 0.0, bd.y * 0.20),
-                       hand, 0.095, TX_WOOD, dark);
+            let len = 0.96 + tier as f32 * 0.06;
+            let tip = hand + vec3(bd.x * len, lift, bd.y * len);
+            // gagang obsidian gelap + lilitan crimson + pommel runcing
+            let grip_col = Color::new(0.24, 0.16, 0.22, 1.0);
+            beam_cubes(bt, hand - vec3(bd.x * 0.24, 0.0, bd.y * 0.24),
+                       hand, 0.092, TX_WOOD, grip_col);
             for k in 1..4 {
-                let gp = hand - vec3(bd.x * 0.05 * k as f32, 0.0,
-                                     bd.y * 0.05 * k as f32);
-                cube_at(bt, gp, 0.075, TX_ACCENT_MAROON,
-                        Color::new(1.7, 0.45, 0.45, 1.0));
+                let gp = hand - vec3(bd.x * 0.055 * k as f32, 0.0,
+                                     bd.y * 0.055 * k as f32);
+                cube_at(bt, gp, 0.072, TX_ACCENT_MAROON,
+                        Color::new(1.55, 0.40, 0.42, 1.0));
             }
-            cube_at(bt, hand, 0.17, TX_GOLDTRIM, WHITE);
-            cube_at(bt, hand + vec3(-bd.y * 0.13, 0.0, bd.x * 0.13),
-                    0.10, TX_GOLDTRIM, WHITE);
-            cube_at(bt, hand + vec3(bd.y * 0.13, 0.0, -bd.x * 0.13),
-                    0.10, TX_GOLDTRIM, WHITE);
-            // bilah melengkung 3 segmen + tepi hamon putih
-            let mid1 = hand + vec3(bd.x * 0.34, lift * 0.4 + 0.05,
-                                   bd.y * 0.34);
-            let mid2 = hand + vec3(bd.x * 0.62, lift * 0.8 + 0.06,
-                                   bd.y * 0.62);
-            beam_cubes(bt, hand, mid1, 0.085, TX_BLADE, steel);
-            beam_cubes(bt, mid1, mid2, 0.078, TX_BLADE, steel);
-            beam_cubes(bt, mid2, tip, 0.062, TX_BLADE,
-                       Color::new(1.6 * glow, 1.68 * glow,
-                                  1.85 * glow, 1.0));
-            // ukiran emas + permata tier di bilah/gagang:
-            // siluet katana tetap, detail naik per upgrade
+            let pommel_tex = if tier >= 2 { TX_GOLDTRIM } else { TX_SHIELD };
+            cube_at(bt, hand - vec3(bd.x * 0.26, 0.0, bd.y * 0.26),
+                    0.125, pommel_tex, WHITE);
+            if tier >= 1 {
+                cube_at(bt, hand - vec3(bd.x * 0.31, 0.0, bd.y * 0.31),
+                        0.075, TX_GEM, rune_col);
+            }
+            // crossguard bersayap Dark Souls (sayap ganda mulai Tier 2)
+            let guard_tex = if tier >= 2 { TX_GOLDTRIM } else { TX_BLADE };
+            let guard_col = if tier >= 2 { WHITE } else { dark };
+            cube_at(bt, hand, 0.18, guard_tex, guard_col);
+            for sgn in [-1.0f32, 1.0] {
+                let q1 = hand + vec3(bside.x * sgn * 0.15 + bd.x * 0.05,
+                                     0.015,
+                                     bside.y * sgn * 0.15 + bd.y * 0.05);
+                cube_at(bt, q1, 0.105, guard_tex, guard_col);
+                if tier >= 2 {
+                    let horn = hand + vec3(bside.x * sgn * 0.23 + bd.x * 0.12,
+                                           0.035,
+                                           bside.y * sgn * 0.23 + bd.y * 0.12);
+                    cube_at(bt, horn, 0.082, TX_GOLDTRIM, WHITE);
+                }
+            }
+            // bilah greatsword 3 segmen lebar + alur fuller tengah + ujung tajam
+            let mid1 = hand + vec3(bd.x * len * 0.36, lift * 0.36 + 0.04,
+                                   bd.y * len * 0.36);
+            let mid2 = hand + vec3(bd.x * len * 0.72, lift * 0.74 + 0.05,
+                                   bd.y * len * 0.72);
+            beam_cubes(bt, hand, mid1, 0.098, TX_BLADE, blade_col);
+            beam_cubes(bt, mid1, mid2, 0.088, TX_BLADE, blade_col);
+            beam_cubes(bt, mid2, tip, 0.064, TX_BLADE, edge_col);
+            beam_cubes(bt, hand + vec3(0.0, 0.03, 0.0),
+                       mid2 + vec3(0.0, 0.03, 0.0), 0.046, TX_BLADE, edge_col);
+            // ukiran rune & fuller emas/ember per tier
             for k in 0..gems {
-                let f = 0.28 + k as f32 * 0.24;
-                let gp = hand + vec3(bd.x * 0.85 * f,
-                    lift * f + 0.075, bd.y * 0.85 * f);
-                cube_at(bt, gp, 0.075, TX_GEM,
-                        Color::new(0.55 * glow, 1.55 * glow,
-                                   2.0 * glow, 1.0));
-                cube_at(bt, hand - vec3(bd.x * (0.06 + k as f32 * 0.055),
-                    0.055, bd.y * (0.06 + k as f32 * 0.055)),
-                    0.055, TX_GOLDTRIM, WHITE);
+                let f = 0.25 + k as f32 * 0.23;
+                let gp = hand + vec3(bd.x * len * f,
+                    lift * f + 0.08, bd.y * len * f);
+                cube_at(bt, gp, 0.078, TX_GEM, rune_col);
+                cube_at(bt, hand - vec3(bd.x * (0.06 + k as f32 * 0.05),
+                    0.05, bd.y * (0.06 + k as f32 * 0.05)),
+                    0.054, TX_GOLDTRIM, WHITE);
             }
-            if tier >= 3 { // aura ujung tier maks
-                cube_at(bt, tip + vec3(0.0, 0.10, 0.0), 0.14,
-                        TX_GEM, Color::new(1.2, 1.9, 2.4, 0.9));
+            if has_flame { // bara Cinder / kabut Darkmoon di bilah
+                let flame_n = if tier >= 3 { 4 } else { 2 };
+                for k in 0..flame_n {
+                    let f = 0.38 + k as f32 * 0.16;
+                    let wisp = (time * 8.0 + k as f32 * 1.9).sin() * 0.05;
+                    let fp = hand + vec3(bd.x * len * f + bside.x * wisp,
+                        lift * f + 0.09 + (time * 6.5 + k as f32).cos().abs() * 0.05,
+                        bd.y * len * f + bside.y * wisp);
+                    cube_at(bt, fp, if tier >= 3 { 0.09 } else { 0.072 },
+                            if k % 2 == 0 { TX_FLAME } else { TX_EMBER }, rune_col);
+                }
             }
-            // tameng fisik di tangan kiri (titik grip sama):
-            // bidang melengkung 3 panel + boss emas + rim;
-            // depan saat block/siaga, counter-balance ayun
-            // tameng: tangan kiri (1T) -> punggung (2T blend)
-            // -> terlempar terbuka (guard break)
+            if tier >= 3 { // aura puncak Greatsword Lord of Cinder
+                cube_at(bt, tip + vec3(0.0, 0.09, 0.0), 0.135,
+                        TX_GEM, rune_col);
+            }
+            // Kite / Heater Shield Dark Souls di tangan kiri (runcing di bawah)
             let back_c = vec3(pos.x / T - d.x * 0.30,
                               1.05 + jump,
                               pos.y / T - d.y * 0.30);
@@ -5362,148 +5511,112 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
             } else {
                 front_c + (back_c - front_c) * tw
             };
-            for (off, dep) in [(-0.24f32, -0.05f32), (0.0, 0.03),
-                               (0.24, -0.05)] {
-                let c = sc + vec3(side.x * off + d.x * dep, 0.0,
-                                  side.y * off + d.y * dep);
-                obox(bt, c, side, d, 0.13, 0.035,
-                     c.y - 0.34, c.y + 0.34, TX_WALL_WHITE,
-                     Color::new(0.42, 0.30, 0.62, 1.0));
-            }
-            obox(bt, sc, side, d, 0.40, 0.045,
-                 sc.y + 0.30, sc.y + 0.38, TX_GOLDTRIM, WHITE);
-            obox(bt, sc, side, d, 0.40, 0.045,
-                 sc.y - 0.38, sc.y - 0.30, TX_GOLDTRIM, WHITE);
-            cube_at(bt, sc + vec3(d.x * 0.08, 0.0, d.y * 0.08),
-                    0.18, TX_GOLDTRIM, WHITE);
-            for k in 0..gems { // permata tameng per tier
-                cube_at(bt, sc + vec3(side.x * (k as f32 - 1.0) * 0.17
-                    + d.x * 0.09, 0.22, side.y * (k as f32 - 1.0) * 0.17
-                    + d.y * 0.09), 0.075, TX_GEM,
-                    Color::new(0.65 * glow, 1.25 * glow,
-                               2.0 * glow, 1.0));
-            }
-            cube_at(bt, sc + vec3(d.x * 0.06, 0.20, d.y * 0.06),
-                    0.10, TX_ACCENT_MAROON,
-                    Color::new(1.7, 0.45, 0.45, 1.0));
+            draw_kite_shield(bt, sc, side, d, tier, gems, rune_col,
+                             sword_buff[0] > 0.0);
         }
-        1 => { // tombak Souls: poros lurus coil/thrust/
-            // retract; 2T lewat kedua tangan, 1T lewat tangan
-            // kanan di samping tameng kiri
+        1 => { // tombak Dragonslayer Souls: poros coil/thrust/retract + sayap/rune/tameng
+            let tier = tier.clamp(0, 3);
             let st = spear_step_data(combo);
             let two = twohand.clamp(0.0, 1.0);
             let poke = guard && atk >= 0.0 && two < 0.5;
             let sp = souls_spear_pose(atk, combo, two, poke);
-            let ext = if skill >= 0.0 { 0.85 }
-                else { sp.sweep };
-            // arah poros: dua tangan = garis tangan kanan->
-            // kiri (pivot); satu tangan = hadap karakter
-            // (lock-on), sedikit lift per bentuk langkah
+            let ext = if skill >= 0.0 { 0.85 } else { sp.sweep };
+            let (blade_rgb, aura_rgb, has_storm) = spear_tip_palette(tier, rage_t);
+            let blade_col = Color::new(blade_rgb.0 * glow, blade_rgb.1 * glow,
+                                       blade_rgb.2 * glow, 1.0);
+            let edge_col = Color::new((blade_rgb.0 + 0.35) * glow,
+                                      (blade_rgb.1 + 0.35) * glow,
+                                      (blade_rgb.2 + 0.38) * glow, 1.0);
+            let aura_col = Color::new(aura_rgb.0 * glow, aura_rgb.1 * glow,
+                                      aura_rgb.2 * glow, 1.0);
             let lift = match st.shape {
                 6 => 0.30 - 0.42 * ext.max(0.0),
                 7 => -0.20, 8 => 0.12, _ => 0.04 };
             let shaft1 = vec3(d.x, lift, d.y).normalize();
             let shaft2 = (hand_l - hand).normalize_or_zero();
-            let shaft2 = if shaft2 == Vec3::ZERO { shaft1 }
-                         else { shaft2 };
-            let shaft = (shaft1 + (shaft2 - shaft1) * two)
-                .normalize_or_zero();
-            let shaft = if shaft == Vec3::ZERO { shaft1 }
-                        else { shaft };
-            // grip tengah: belakang poros panjang seimbang;
-            // poke ujung lebih pendek (reach mekanik x0,68)
-            let back = hand - shaft * 0.82;
+            let shaft2 = if shaft2 == Vec3::ZERO { shaft1 } else { shaft2 };
+            let shaft = (shaft1 + (shaft2 - shaft1) * two).normalize_or_zero();
+            let shaft = if shaft == Vec3::ZERO { shaft1 } else { shaft };
+            let back = hand - shaft * (0.84 + tier as f32 * 0.03);
             let tip_len = if poke { 0.78 + ext.max(0.0) * 0.55 }
-                else { 1.08 + ext.max(0.0) * 0.62 };
+                else { 1.10 + tier as f32 * 0.04 + ext.max(0.0) * 0.62 };
             let tip1 = hand + shaft * tip_len;
-            let tip2 = hand_l + shaft
-                * (0.68 + ext.max(0.0) * 0.55);
+            let tip2 = hand_l + shaft * (0.68 + ext.max(0.0) * 0.55);
             let tip = tip1 + (tip2 - tip1) * two;
-            let d = vec2(shaft.x, shaft.z).normalize_or_zero();
-            let d = if d == Vec2::ZERO { vec2(0.0, 1.0) }
-                    else { d };
-            beam_cubes(bt, back, tip, 0.085, TX_WOOD,
-                       Color::new(0.95, 0.72, 0.48, 1.0));
-            // mata daun lebar bersegmen + garis tengah putih
-            // (Naga Petir: mata + tanduk emas lebih besar)
-            let tip_s = if atk >= 0.0 && st.shape == 8 { 0.30 }
-                else { 0.19 };
+            let sd = vec2(shaft.x, shaft.z).normalize_or_zero();
+            let sd = if sd == Vec2::ZERO { vec2(0.0, 1.0) } else { sd };
+            let s_side = vec2(-sd.y, sd.x);
+            let shaft_col = if tier >= 2 { Color::new(0.34, 0.28, 0.40, 1.0) }
+                else { Color::new(0.84, 0.62, 0.40, 1.0) };
+            beam_cubes(bt, back, tip, 0.088, TX_WOOD, shaft_col);
+            // butt-spike penyeimbang bawah per tier
+            let butt_tex = if tier >= 2 { TX_GOLDTRIM } else { TX_BLADE };
+            let butt_col = if tier >= 2 { WHITE } else { edge_col };
+            cube_at(bt, back, 0.12, butt_tex, butt_col);
+            if tier >= 2 {
+                cube_at(bt, back - shaft * 0.14, 0.082, TX_BLADE, edge_col);
+            }
+            // mata tombak Dragonslayer lebar + puncak runcing + tanduk Naga Petir
+            let tip_s = if atk >= 0.0 && st.shape == 8 { 0.30 } else { 0.21 };
             cube_at(bt, tip, tip_s, TX_BLADE,
                     if atk >= 0.0 && st.shape == 8 {
-                        Color::new(2.0, 1.25, 0.55, 1.0)
-                    } else { steel });
+                        Color::new(2.15, 1.35, 0.52, 1.0)
+                    } else { blade_col });
             if atk >= 0.0 && st.shape == 8 {
-                for sgn in [-1.0f32, 1.0] { // tanduk naga
+                for sgn in [-1.0f32, 1.0] {
                     beam_cubes(bt, tip,
-                        tip + vec3(-d.x * 0.3 - d.y * sgn * 0.22,
-                                   0.34,
-                                   -d.y * 0.3 + d.x * sgn * 0.22),
-                        0.07, TX_GOLDTRIM, WHITE);
+                        tip + vec3(-sd.x * 0.3 - sd.y * sgn * 0.22,
+                                   0.34, -sd.y * 0.3 + sd.x * sgn * 0.22),
+                        0.075, TX_GOLDTRIM, WHITE);
                 }
             }
-            cube_at(bt, tip + shaft * 0.16,
-                    0.13, TX_BLADE, Color::new(1.6, 1.68, 1.85, 1.0));
-            cube_at(bt, tip + shaft * 0.30,
-                    0.08, TX_WALL_WHITE, Color::new(1.9, 1.95, 2.05, 1.0));
-            // rumbai merah di pangkal mata + cincin emas gagang
+            cube_at(bt, tip + shaft * 0.18, 0.14, TX_BLADE, edge_col);
+            cube_at(bt, tip + shaft * 0.34, 0.085, TX_WALL_WHITE,
+                    Color::new(1.95, 1.98, 2.1, 1.0));
+            // cross-lugs & sayap berkait Dragonslayer (berkembang Tier 2+)
             let base_p = tip - shaft * 0.22;
-            cube_at(bt, base_p, 0.14, TX_GOLDTRIM, WHITE);
-            for k in -1..=1 {
-                beam_cubes(bt, base_p,
-                           base_p + vec3(-d.x * 0.16
-                                         - d.y * 0.09 * k as f32,
-                                         -0.24,
-                                         -d.y * 0.16
-                                         + d.x * 0.09 * k as f32),
-                           0.05, TX_ACCENT_MAROON,
-                           Color::new(1.8, 0.42, 0.42, 1.0));
+            let lug_tex = if tier >= 2 { TX_GOLDTRIM } else { TX_BLADE };
+            let lug_col = if tier >= 2 { WHITE } else { steel };
+            cube_at(bt, base_p, 0.145, lug_tex, lug_col);
+            for sgn in [-1.0f32, 1.0] {
+                cube_at(bt, base_p + vec3(s_side.x * sgn * 0.15, 0.02, s_side.y * sgn * 0.15)
+                    + shaft * 0.04, 0.095, lug_tex, lug_col);
+                if tier >= 2 {
+                    cube_at(bt, base_p + vec3(s_side.x * sgn * 0.24, 0.05, s_side.y * sgn * 0.24)
+                        + shaft * 0.12, 0.082, TX_GOLDTRIM, WHITE);
+                }
             }
-            // cincin ukiran + permata pangkal mata per tier
-            for k in 0..gems {
+            for k in -1..=1 { // rumbai crimson perang
+                beam_cubes(bt, base_p,
+                           base_p + vec3(-sd.x * 0.16 - sd.y * 0.09 * k as f32,
+                                         -0.24, -sd.y * 0.16 + sd.x * 0.09 * k as f32),
+                           0.05, TX_ACCENT_MAROON, Color::new(1.8, 0.42, 0.42, 1.0));
+            }
+            for k in 0..gems { // cincin ukiran + rune per tier
                 let gp = hand + shaft * (-0.34 + k as f32 * 0.30);
                 cube_at(bt, gp, 0.115, TX_GOLDTRIM, WHITE);
                 cube_at(bt, base_p + vec3(0.0, 0.10 + k as f32 * 0.07, 0.0),
-                        0.075, TX_GEM,
-                        Color::new(2.0 * glow, 0.75 * glow,
-                                   0.45 * glow, 1.0));
+                        0.078, TX_GEM, aura_col);
+            }
+            if has_storm { // kilau petir / bara Rage di ujung tombak
+                let flame_n = if tier >= 3 { 4 } else { 2 };
+                for k in 0..flame_n {
+                    let f = 0.06 + k as f32 * 0.10;
+                    let wisp = (time * 8.5 + k as f32 * 2.1).sin() * 0.06;
+                    let fp = tip + shaft * f + vec3(s_side.x * wisp, 0.08, s_side.y * wisp);
+                    cube_at(bt, fp, if tier >= 3 { 0.09 } else { 0.072 },
+                            if k % 2 == 0 { TX_FLAME } else { TX_EMBER }, aura_col);
+                }
             }
             if tier >= 3 {
-                cube_at(bt, tip + shaft * 0.42, 0.10, TX_GEM,
-                        Color::new(2.4, 1.35, 0.55, 0.9));
+                cube_at(bt, tip + shaft * 0.44, 0.11, TX_GEM, aura_col);
             }
-            // tameng fisik: tangan kiri 1T (terkunci depan
-            // saat poke) -> punggung 2T, blend kontinu;
-            // orientasi ikut hadap badan, bukan arah shaft
-            let d = dir.normalize_or_zero();
-            let d = if d == Vec2::ZERO { vec2(0.0, 1.0) }
-                    else { d };
-            let back_c = vec3(pos.x / T - d.x * 0.30,
-                              1.05 + jump,
+            // tameng fisik kiri 1T -> punggung 2T pakai Kite Shield terpadu
+            let back_c = vec3(pos.x / T - d.x * 0.30, 1.05 + jump,
                               pos.y / T - d.y * 0.30);
-            let front_c = hand_l + vec3(d.x * 0.10, 0.02,
-                                        d.y * 0.10);
+            let front_c = hand_l + vec3(d.x * 0.10, 0.02, d.y * 0.10);
             let sc = front_c + (back_c - front_c) * two;
-            for (off, dep) in [(-0.24f32, -0.05f32), (0.0, 0.03),
-                               (0.24, -0.05)] {
-                let c = sc + vec3(side.x * off + d.x * dep, 0.0,
-                                  side.y * off + d.y * dep);
-                obox(bt, c, side, d, 0.13, 0.035,
-                     c.y - 0.34, c.y + 0.34, TX_WALL_WHITE,
-                     Color::new(0.42, 0.30, 0.62, 1.0));
-            }
-            obox(bt, sc, side, d, 0.40, 0.045,
-                 sc.y + 0.30, sc.y + 0.38, TX_GOLDTRIM, WHITE);
-            obox(bt, sc, side, d, 0.40, 0.045,
-                 sc.y - 0.38, sc.y - 0.30, TX_GOLDTRIM, WHITE);
-            cube_at(bt, sc + vec3(d.x * 0.08, 0.0, d.y * 0.08),
-                    0.18, TX_GOLDTRIM, WHITE);
-            for k in 0..gems { // permata tameng per tier
-                cube_at(bt, sc + vec3(side.x * (k as f32 - 1.0) * 0.17
-                    + d.x * 0.09, 0.22, side.y * (k as f32 - 1.0) * 0.17
-                    + d.y * 0.09), 0.075, TX_GEM,
-                    Color::new(0.65 * glow, 1.25 * glow,
-                               2.0 * glow, 1.0));
-            }
+            draw_kite_shield(bt, sc, side, d, tier, gems, aura_col, false);
         }
         2 => { // busur vertikal + tali + anak panah saat menarik
             // grip busur persis tangan kiri; pusat busur di
@@ -5820,7 +5933,7 @@ pub(crate) fn weapon_mesh_tier(weapon: usize, tier: i32)
     weapon3d(&mut b, vec2(0.0, 0.0), vec2(1.0, 0.0), weapon,
              0.5, -1.0, false, 0.55, 0.0, 0.0, 8, true, 2, false,
              0.0, false, false, 1.0, 0.0, false, 0.0, 0,
-             -1.0, 255, tier, VAR_NEUTRAL);
+             -1.0, 255, tier, VAR_NEUTRAL, [0.0, 0.0], 0.0);
     let gy = ground_y(vec2(0.0, 0.0));
     for v in &mut b.v { v.position.y -= gy; }
     MeshData { vertices: b.v, indices: b.i, dropped_quads: b.dropped }
@@ -8139,9 +8252,10 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
             continue;
         }
         let mut style = npc_style_v(v.variant, v.role, v.node);
-        if v.age == 2 { // lansia: rambut abu, wajah tua
+        if v.age == 2 { // lansia: rambut abu, wajah tua, Upia Karanji bila pria
             style.face = 2;
             style.hair = Color::new(0.78, 0.80, 0.84, 1.0);
+            if style.hat == 0 { style.hat = 7; }
         }
         if v.bandit { // bandit: gelap + aksen merah, terbaca hostile
             style.top = Color::new(0.22, 0.16, 0.26, 1.0);
@@ -8472,7 +8586,10 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                      g.guard.mage_cast_kind } else { 255 },
                  g.progress.weapon_up[weapon.min(3)],
                  if is_leader { g.combat.melee_variant }
-                 else { VAR_NEUTRAL });
+                 else { VAR_NEUTRAL },
+                 if is_leader { g.guard.sword_buff_t }
+                 else { [0.0, 0.0] },
+                 if is_leader { g.guard.rage_t } else { 0.0 });
         }
         bt.alpha_mul = 1.0;
     }
@@ -8994,9 +9111,11 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                 // Terjang: garis ujung tombak sepanjang kapsul.
                 let st = spear_step_data(g.guard.swing_step);
                 let glow = if g.guard.counter_swing {
-                    Color::new(2.0, 1.6, 0.55, 1.0)
+                    Color::new(2.4, 1.85, 0.72, 1.0)
                 } else if g.guard.rage_t > 0.0 {
-                    Color::new(2.1, 0.85, 0.45, 1.0)
+                    Color::new(2.35, 0.82, 0.35, 1.0)
+                } else if st.shape == 8 || st.shape == 2 {
+                    Color::new(2.35, 1.45, 0.42, 1.0)
                 } else {
                     Color::new(st.col.0 * 1.9, st.col.1 * 1.9,
                                st.col.2 * 1.9, 1.0)
@@ -9028,20 +9147,38 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                         && g.combat.melee_spear_mode
                             != SPEAR_MODE_POKE {
                         // Putaran Lontar: cincin = radius hitbox
-                        ring_cubes(&mut bt, lpos, 1.0,
+                        ring_cubes(&mut bt, lpos, 1.0 + g.player.jump_z[leader],
                                    reach / T, 0.16,
                                    TX_WALL_WHITE, glow);
-                        ring_cubes(&mut bt, lpos, 0.45,
+                        ring_cubes(&mut bt, lpos, 0.45 + g.player.jump_z[leader],
                                    reach / T * 0.80, 0.10,
                                    TX_WALL_WHITE,
                                    Color::new(1.9, 1.9, 1.9, 1.0));
+                        ring_cubes(&mut bt, lpos, 0.18 + g.player.jump_z[leader],
+                                   reach / T * 0.96, 0.08,
+                                   TX_EMBER, Color::new(2.2, 1.15, 0.35, 0.9));
                     } else {
                         beam_cubes(&mut bt, from, to, thick,
                                    TX_WALL_WHITE, glow);
                         beam_cubes(&mut bt, from, to, thick * 0.5,
                                    TX_WALL_WHITE,
                                    Color::new(2.0, 2.0, 2.0, 1.0));
+                        let tip_w = vec2(to.x * T, to.z * T);
+                        ring_cubes(&mut bt, tip_w, y, 0.38 + p * 0.20,
+                                   0.075, TX_GEM, glow);
                         if g.guard.spear_dash {
+                            ring_cubes(&mut bt, vec2((from.x + to.x) * 0.5 * T,
+                                                     (from.z + to.z) * 0.5 * T),
+                                       y, 0.46, 0.085, TX_GOLDTRIM, glow);
+                            for k in 0..4 {
+                                let t = 0.2 + k as f32 * 0.22;
+                                let sa = p * 9.0 + k as f32 * 1.57;
+                                let sp = from + (to - from) * t + vec3(
+                                    -ldir.y * sa.cos() * 0.24,
+                                    sa.sin() * 0.24,
+                                    ldir.x * sa.cos() * 0.24);
+                                cube_at(&mut bt, sp, 0.09, TX_EMBER, glow);
+                            }
                             // garis tepi kapsul badan Terjang
                             // (radius hitbox, sepanjang jalur
                             // yang sudah dilalui + ke depan)
@@ -9116,14 +9253,14 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                                 0.12, TX_WALL_WHITE, glow);
                         }
                         6 if !g.guard.spear_dash => {
-                            // Jatuh Langit: balok vertikal di ujung
+                            // Jatuh Langit: balok vertikal + cincin hantam tanah
                             beam_cubes(&mut bt,
                                 vec3(to.x, 2.5, to.z),
                                 vec3(to.x, 0.2, to.z),
                                 0.15, TX_WALL_WHITE, glow);
                             ring_cubes(&mut bt,
-                                lpos + ldir * ext * T, 0.22,
-                                0.85, 0.10, TX_WALL_WHITE, glow);
+                                lpos + ldir * ext * T, 0.18 + g.player.jump_z[leader],
+                                0.90, 0.11, TX_EMBER, glow);
                         }
                         7 if !g.guard.spear_dash => {
                             // Arus Danau: busur gelombang tanah
@@ -9135,7 +9272,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                                       glow, 20);
                         }
                         8 if !g.guard.spear_dash => {
-                            // Naga Petir: garis surai + kepala
+                            // Naga Petir: garis surai + kepala + cincin petir emas
                             for sgn in [-1.0f32, 1.0] {
                                 let off = vec3(-ldir.y * sgn * 0.5,
                                                0.28,
@@ -9150,6 +9287,9 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                                     to + vec3(ldir.x * 0.3, 0.05,
                                               ldir.y * 0.3),
                                     0.26, TX_GOLDTRIM, WHITE);
+                            ring_cubes(&mut bt, vec2(to.x * T, to.z * T), y,
+                                       0.58, 0.10, TX_GOLDTRIM,
+                                       Color::new(2.4, 1.7, 0.52, 1.0));
                         }
                         _ => {}
                     }
@@ -9160,7 +9300,11 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                 // (silang/putaran/jatuhan/gelombang/mahkota)
                 let st = combo_step_data(g.guard.swing_step);
                 let glow = if g.guard.counter_swing {
-                    Color::new(2.0, 1.6, 0.55, 1.0)
+                    Color::new(2.4, 1.85, 0.72, 1.0)
+                } else if g.guard.sword_buff_t[1] > 0.0 {
+                    Color::new(1.45, 1.05, 2.25, 1.0)
+                } else if st.shape == 5 || st.shape == 7 {
+                    Color::new(2.35, 1.25, 0.42, 1.0)
                 } else {
                     Color::new(st.col.0 * 1.9, st.col.1 * 1.9,
                                st.col.2 * 1.9, 1.0)
@@ -9207,6 +9351,21 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                                               glow.g * 0.6,
                                               glow.b * 0.6, 1.0));
                     }
+                    // cincin kejut ujung tusuk Piercing Fang + ember spiral
+                    let tip2 = vec2(to.x * T, to.z * T);
+                    ring_cubes(&mut bt, tip2, from.y, 0.42 + p * 0.25,
+                               0.085, TX_GEM,
+                               Color::new(1.3, 2.0, 2.4, 0.95));
+                    for k in 0..4 {
+                        let t = 0.2 + k as f32 * 0.22;
+                        let sa = p * 9.0 + k as f32 * 1.57;
+                        let sp = from + (to - from) * t + vec3(
+                            -ldir.y * sa.cos() * 0.22,
+                            sa.sin() * 0.22,
+                            ldir.x * sa.cos() * 0.22);
+                        cube_at(&mut bt, sp, 0.085, TX_EMBER,
+                                Color::new(1.2, 1.85, 2.35, 1.0));
+                    }
                 }
                 for ghost in (0..4).rev() {
                     if g.guard.thrust { break; }
@@ -9237,6 +9396,14 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                               sweep / 9.0, thick * 0.55, TX_WALL_WHITE,
                               Color::new(2.1 * fade, 2.1 * fade,
                                          2.1 * fade, 1.0), 10);
+                    if g.guard.twohand || st.shape >= 5 {
+                        arc_cubes(&mut bt, lpos, y_arc - 0.12,
+                                  rad / T * 0.78, mid,
+                                  sweep / 7.5, thick * 0.42, TX_EMBER,
+                                  Color::new(glow.r * 0.75 * fade,
+                                             glow.g * 0.42 * fade,
+                                             glow.b * 0.28 * fade, 1.0), 8);
+                    }
                     if st.shape == 3 && ghost == 0 {
                         // Silang Cahaya: busur kedua cermin (X)
                         arc_cubes(&mut bt, lpos, y_arc + 0.42,
@@ -9250,10 +9417,10 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                                   Color::new(glow.r, glow.g, glow.b, 1.0),
                                   10);
                     }
-                    if ghost == 0 { // spark di ujung tebasan
-                        for k in 0..4 {
+                    if ghost == 0 { // spark & bara api Cinder di ujung tebasan
+                        for k in 0..5 {
                             let sa = base_ang + (off + sweep / 8.0
-                                + k as f32 * 0.15)
+                                + k as f32 * 0.14)
                                 .clamp(-sweep / 2.0, sweep / 2.0);
                             cube_at(&mut bt,
                                     vec3(lpos.x / T
@@ -9261,20 +9428,22 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                                          y_arc + k as f32 * 0.13,
                                          lpos.y / T
                                          + sa.sin() * rad / T * 0.94),
-                                    0.10, TX_GOLDTRIM,
-                                    Color::new(2.1, 1.8, 0.8, 1.0));
+                                    0.105, if k % 2 == 0 { TX_EMBER } else { TX_GOLDTRIM },
+                                    Color::new(2.25, 1.55, 0.65, 1.0));
                         }
                     }
                 }
                 if 1.0 - a >= 0.35 { match st.shape {
                     4 => ring_cubes(&mut bt, lpos, 0.95, rad / T * 0.92,
                                     0.13, TX_WALL_WHITE, glow),
-                    5 => { // garis jatuhan vertikal di depan
+                    5 => { // garis jatuhan vertikal + retak tanah Souls
                         let p0 = vec3(lpos.x / T + ldir.x * (rad / T - 0.07),
                                       2.3, lpos.y / T + ldir.y * (rad / T - 0.07));
                         let p1 = vec3(p0.x, 0.25, p0.z);
                         beam_cubes(&mut bt, p0, p1, 0.14,
                                    TX_WALL_WHITE, glow);
+                        ring_cubes(&mut bt, lpos + ldir * (rad - 4.0),
+                                   0.18, 0.95, 0.11, TX_EMBER, glow);
                     }
                     6 => arc_cubes(&mut bt, lpos, 0.22, rad / T - 0.05,
                                    base_ang, sweep / 2.0, 0.10,
@@ -9408,24 +9577,11 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                         Color::new(1.7, 1.35, 0.5, 1.0));
             }
         }
-        // aura buff pedang: cincin Tameng di pinggang (cyan),
-        // cincin Anti-Sihir di kepala (ungu); jalan walau senjata
-        // diganti, hilang saat timer habis/tumbang
+        // aura buff pedang: cincin + rune mengorbit (Tameng cyan-emas,
+        // Anti-Sihir ungu-perak); tetap jalan walau senjata diganti
         if g.progress.state == State::Play {
-            if g.guard.sword_buff_t[0] > 0.0 {
-                ring_cubes(&mut bt, lpos, 0.85, 0.78, 0.09,
-                           TX_SHIELD, Color::new(0.9, 1.6, 2.1, 0.95));
-                ring_cubes(&mut bt, lpos, 0.30, 0.92, 0.07,
-                           TX_WALL_WHITE,
-                           Color::new(0.7, 1.4, 1.9, 0.9));
-            }
-            if g.guard.sword_buff_t[1] > 0.0 {
-                ring_cubes(&mut bt, lpos, 1.92, 0.58, 0.09,
-                           TX_GEM, Color::new(1.5, 1.0, 2.1, 0.95));
-                ring_cubes(&mut bt, lpos, 1.45, 0.72, 0.06,
-                           TX_WALL_WHITE,
-                           Color::new(1.3, 0.9, 1.9, 0.85));
-            }
+            draw_sword_buff_aura(&mut bt, lpos, g.player.jump_z[leader],
+                                 fr.time, g.guard.sword_buff_t);
             if g.guard.bow_fire_t > 0.0 {
                 // aura Api: cincin oranye selama buff aktif
                 ring_cubes(&mut bt, lpos, 0.18, 1.05, 0.10,
@@ -9463,38 +9619,8 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                             0.13, TX_GEM, ecol);
                 }
             }
-            if g.guard.rage_t > 0.0
-                && (g.progress.weapon == 1
-                    || g.progress.weapon == 2) {
-                // aura Rage hanya senjata yang memanfaatkannya
-                // (tombak/panah); mage/pedang: sembunyi, timer
-                // tetap terbaca di chip
-                let dim = 1.0;
-                ring_cubes(&mut bt, lpos, 0.22, 0.95, 0.12,
-                           TX_WALL_WHITE,
-                           Color::new(2.1 * dim, 0.75 * dim, 0.35 * dim, 0.95));
-                ring_cubes(&mut bt, lpos, 0.85, 0.80, 0.08,
-                           TX_WALL_WHITE,
-                           Color::new(2.1 * dim, 1.15 * dim, 0.45 * dim, 0.9));
-                for i in 0..10 {
-                    let a = fr.time * 3.2
-                        + i as f32 * std::f32::consts::TAU / 10.0;
-                    let hgt = 0.45
-                        + ((fr.time * 7.0 + i as f32 * 1.7).sin()
-                           * 0.5 + 0.5) * 0.85;
-                    cube_at(&mut bt,
-                            vec3(lpos.x / T + a.cos() * 0.82, hgt,
-                                 lpos.y / T + a.sin() * 0.82),
-                            0.17, TX_ACCENT_MAROON,
-                            if i % 2 == 0 {
-                                Color::new(2.1 * dim, 0.65 * dim,
-                                           0.3 * dim, 1.0)
-                            } else {
-                                Color::new(2.1 * dim, 1.45 * dim,
-                                           0.5 * dim, 1.0)
-                            });
-                }
-            }
+            draw_rage_aura(&mut bt, lpos, g.player.jump_z[leader],
+                           fr.time, g.guard.rage_t, g.progress.weapon);
         }
         if g.progress.state == State::Play && g.guard.guard_break_t > 0.0 {
             for i in 0..3 { // bintang pusing guard break
@@ -9985,7 +10111,10 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
                      g.guard.mage_cast_kind } else { 255 },
                  g.progress.weapon_up[weapon.min(3)],
                  if f == leader { g.combat.melee_variant }
-                 else { VAR_NEUTRAL });
+                 else { VAR_NEUTRAL },
+                 if f == leader { g.guard.sword_buff_t }
+                 else { [0.0, 0.0] },
+                 if f == leader { g.guard.rage_t } else { 0.0 });
         bt.alpha_mul = 1.0;
         if f == leader && g.progress.tool_equipped == 3 {
             let hp = g.player.hero_pos[f];
@@ -10013,20 +10142,9 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
                        Color::new(ec.0 * 1.8, ec.1 * 1.8,
                                   ec.2 * 1.8, 0.95));
         }
-        if f == leader && g.guard.rage_t > 0.0
-            && (g.progress.weapon == 1
-                || g.progress.weapon == 2) {
-            // aura Rage interior: hanya tombak/panah
-            let lpos = g.player.hero_pos[f];
-            let dim = 1.0;
-            ring_cubes(&mut bt, lpos, 0.22, 0.95, 0.12,
-                       TX_WALL_WHITE,
-                       Color::new(2.1 * dim, 0.75 * dim,
-                                  0.35 * dim, 0.95));
-            ring_cubes(&mut bt, lpos, 0.85, 0.80, 0.08,
-                       TX_WALL_WHITE,
-                       Color::new(2.1 * dim, 1.15 * dim,
-                                  0.45 * dim, 0.9));
+        if f == leader {
+            draw_rage_aura(&mut bt, g.player.hero_pos[f], g.player.jump_z[f],
+                           fr.time, g.guard.rage_t, g.progress.weapon);
         }
         if f == leader && g.combat.slash > 0.0
             && g.progress.weapon == 0 {
@@ -10040,18 +10158,10 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
                       Color::new(st.col.0 * 1.9, st.col.1 * 1.9,
                                  st.col.2 * 1.9, 1.0), 14);
         }
-        if f == leader && g.progress.weapon == 0
-            && (g.guard.sword_buff_t[0] > 0.0
-                || g.guard.sword_buff_t[1] > 0.0) {
-            // cincin buff Tameng/Anti-Sihir interior
-            let lpos = g.player.hero_pos[f];
-            let col = if g.guard.sword_buff_t[0] > 0.0 {
-                Color::new(1.9, 1.55, 0.75, 0.95)
-            } else { Color::new(1.1, 1.85, 2.2, 0.95) };
-            ring_cubes(&mut bt, lpos, 0.30, 0.85, 0.09,
-                       TX_SHIELD, col);
-            ring_cubes(&mut bt, lpos, 1.25, 0.80, 0.07,
-                       TX_GOLDTRIM, col);
+        if f == leader {
+            draw_sword_buff_aura(&mut bt, g.player.hero_pos[f],
+                                 g.player.jump_z[f], fr.time,
+                                 g.guard.sword_buff_t);
         }
         if f == leader && g.combat.slash > 0.0
             && g.progress.weapon == 1 && !g.guard.spear_dash {

@@ -1,129 +1,165 @@
-// Preview tombak Souls Muse N One (Codixel): coil ->
-// thrust -> retract, shield-poke, Partizan dua tangan,
-// koridor sempit. Palet terbatas, cluster pixel, band datar.
-const P = require(process.env.HOME +
-  "/workspace/custom-skills/codixel/core/pixel.js");
-const W = 960, H = 520;
-const un = a => a.map(c => P.unpack(c));
-const grass = un(P.hueRamp(4, { hue: 112, sat: 0.55, light: [0.22, 0.50] }));
-const ink = [22, 20, 38], cream = [255, 243, 214];
-const gold = [255, 196, 84], steel = [225, 232, 240];
-const teal = [28, 128, 132], navy = [52, 56, 96];
-const maroon = [146, 44, 52], skin = [242, 196, 150];
-const cyan = [140, 220, 255], wood = [150, 100, 60];
-const dust = [196, 170, 120], leaf = [96, 190, 92];
-const shield = [108, 76, 158];
+// Preview Codixel: Upgrade Tombak Dragonslayer Dark Souls (Tier 0..3 + VFX + Skill)
+// - Tier 0..3: Tombak Besi -> Partizan -> Kesatria Gelap -> Naga Petir (Dragonslayer)
+// - Kite Shield pelindung 1-Tangan per tier
+// - 4 VFX/Skill: Dragonspike (Tusuk+Partizan), Terjang Charge, Rage Warcry, Naga Petir Finisher
 
-function panel(b, x, y, label) {
-  b.rect(x, y, x + 300, y + 190, grass[1]);
-  b.rect(x, y + 152, x + 300, y + 190, grass[2]);
-  b.rect(x, y, x + 300, y + 16, ink);
-  P.text(b, x + 6, y + 5, label, gold, 1);
-  for (let i = 0; i < 48; i++) {
-    const gx = x + 8 + (i * 53) % 284, gy = y + 148 + (i * 29) % 36;
-    b.line(gx, gy, gx + 2, gy - 6, i % 3 ? leaf : grass[3]);
+const fs = require("fs");
+const path = require("path");
+const pCandidates = [
+  path.join(process.env.HOME, ".gemini/config/skills/codixel/core/pixel.js"),
+  path.join(process.env.HOME, "workspace/custom-skills/codixel/core/pixel.js"),
+];
+const P = require(pCandidates.find((p) => fs.existsSync(p)));
+
+function hex(s) {
+  const n = parseInt(s.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255, 255];
+}
+
+function drawTierSpearAndShield(tier, label) {
+  const W = 58, H = 74;
+  const b = new P.Buf(W, H);
+  b.rect(0, 0, W, H, [20, 18, 28, 255]);
+
+  const headEdge = tier === 3 ? "#fff3c8" : tier === 2 ? "#e8ecff" : "#dce6f5";
+  const headCore = tier === 3 ? "#e09a3c" : tier === 2 ? "#7368a4" : tier === 1 ? "#8ea8d0" : "#707f96";
+  const shaftCol = tier >= 2 ? "#3b324a" : "#7c5434";
+  const trimCol = tier >= 2 ? "#f0be4a" : "#9ba3b5";
+  const trimShade = tier >= 2 ? "#8c5620" : "#4b5263";
+  const runeCol = tier === 3 ? "#ffae38" : tier === 2 ? "#ff6838" : "#5ee0ff";
+
+  // Poros tombak Dragonslayer (x=18, panjang penuh vertical 5..64)
+  const sx = 18;
+  b.rect(sx - 1, 18, sx + 2, 62, hex(shaftCol));
+  // Butt-spike penyeimbang bawah + cincin logam
+  b.rect(sx - 2, 57, sx + 3, 60, hex(trimCol));
+  if (tier >= 2) {
+    b.rect(sx - 1, 61, sx + 2, 64, hex(headEdge));
+    b.pset(sx, 65, hex(headEdge));
   }
-}
-function spear(b, back, tip) {
-  b.line(back[0], back[1], tip[0], tip[1], wood);
-  b.line(back[0], back[1] - 2, tip[0], tip[1] - 2, wood);
-  b.blob(tip[0], tip[1], 7, steel);
-  b.blob(tip[0] + 8, tip[1], 3, cream);
-  b.blob(tip[0] - 14, tip[1] + 6, 4, maroon);
-  b.blob(tip[0] - 14, tip[1] - 6, 3, gold);
-}
-function shieldDraw(b, x, y) {
-  b.poly([[x - 13, y - 27], [x + 13, y - 27],
-          [x + 10, y + 24], [x, y + 34], [x - 10, y + 24]], shield);
-  b.rect(x - 13, y - 27, x + 13, y - 21, gold);
-  b.blob(x, y, 6, gold);
-  b.blob(x, y - 14, 4, maroon);
-}
-function hero(b, x, y, pose) {
-  // pose: coil thrust retract poke partizan
-  const crouch = pose === "coil" ? 8 : 4;
-  const lean = pose === "thrust" || pose === "partizan" ? 10
-    : pose === "coil" ? -6 : 2;
-  b.rect(x - 24, y + 2, x + 34, y + 5, grass[0]);
-  // kaki: depan lunge panjang saat thrust, belakang menekuk coil
-  const front = pose === "thrust" ? 42 : 24;
-  const back = pose === "coil" ? -30 : -22;
-  b.line(x, y - 36 + crouch, x + front, y, navy);
-  b.line(x - 2, y - 36 + crouch, x + back, y, navy);
-  b.line(x + front, y, x + front + 12, y, ink);
-  b.line(x + back, y, x + back + 10, y, ink);
-  // badan rendah menyamping
-  b.poly([[x - 12, y - 34 + crouch], [x + 12, y - 34 + crouch],
-          [x + 14 + lean, y - 64 + crouch],
-          [x - 8 + lean, y - 64 + crouch]], teal);
-  b.rect(x - 12, y - 42 + crouch, x + 13, y - 35 + crouch, maroon);
-  b.blob(x + 4 + lean, y - 78 + crouch, 11, skin);
-  b.blob(x - 2 + lean, y - 86 + crouch, 8, ink);
-  b.rect(x - 10 + lean, y - 82 + crouch, x - 5 + lean, y - 64 + crouch, ink);
-  const sy = y - 62 + crouch;
-  if (pose === "partizan") {
-    // dua tangan pivot: kiri depan, poros menyapu lebar
-    spear(b, [x - 58, sy + 34], [x + 118, sy - 26]);
-    b.line(x + 8, sy + 6, x + 44, sy - 12, teal);
-    b.line(x - 6, sy + 6, x - 10, sy + 17, teal);
-    b.blob(x + 44, sy - 12, 5, skin);
-    b.blob(x - 10, sy + 17, 5, skin);
-    shieldDraw(b, x - 24, sy + 4); // di punggung
-    for (let i = 0; i < 16; i++) {
-      const a = -0.8 + i * 0.10;
-      b.blob(x + 30 + Math.cos(a) * 104, sy + Math.sin(a) * 58, 3, cyan);
+
+  // Mata tombak daun/berlian lebar
+  b.poly([[sx, 4], [sx + 4, 15], [sx, 20], [sx - 4, 15]], hex(headCore));
+  b.line(sx, 4, sx + 3, 15, hex(headEdge));
+  b.line(sx, 4, sx - 3, 15, hex(headEdge));
+  b.rect(sx, 7, sx + 1, 18, hex("#ffffff"));
+
+  // Cross-lugs / sayap Naga Petir di pangkal mata (y=19..22)
+  const wing = 4 + tier * 2;
+  b.rect(sx - wing, 19, sx + wing + 1, 22, hex(trimCol));
+  b.rect(sx - wing, 21, sx + wing + 1, 22, hex(trimShade));
+  if (tier >= 2) {
+    // Sayap berkait Dragonslayer melengkung ke atas
+    b.line(sx - wing, 19, sx - wing - 3, 13, hex(trimCol));
+    b.line(sx + wing, 19, sx + wing + 3, 13, hex(trimCol));
+    b.pset(sx - wing - 3, 12, hex("#fff3c8"));
+    b.pset(sx + wing + 3, 12, hex("#fff3c8"));
+  }
+
+  // Rumbai crimson perang di bawah crossguard
+  b.line(sx - 2, 22, sx - 4, 29, hex("#d9363e"));
+  b.line(sx - 1, 22, sx - 2, 31, hex("#ff595e"));
+  b.line(sx + 2, 22, sx + 4, 29, hex("#d9363e"));
+
+  // Cincin emas + rune permata sepanjang poros per tier
+  for (let k = 0; k < tier; k++) {
+    const gy = 33 + k * 8;
+    b.rect(sx - 2, gy, sx + 3, gy + 2, hex("#f0be4a"));
+    b.rect(sx - 1, gy + 3, sx + 2, gy + 5, hex(runeCol));
+    b.pset(sx, gy + 4, hex("#ffffff"));
+  }
+
+  // Nyala petir/bara Naga di sekitar mata tombak untuk Tier 2..3
+  if (tier >= 2) {
+    b.pset(sx - 5, 11, hex(runeCol));
+    b.pset(sx + 5, 9, hex(runeCol));
+    if (tier >= 3) {
+      b.pset(sx - 6, 7, hex("#ffe48f"));
+      b.pset(sx + 6, 13, hex("#ffe48f"));
+      b.pset(sx, 2, hex("#ffe48f"));
     }
-    return;
   }
-  if (pose === "poke") {
-    // tameng terkunci depan dada, kanan menusuk di samping
-    shieldDraw(b, x + 30, sy + 10);
-    spear(b, [x - 52, sy - 22], [x + 104, sy - 22]);
-    b.line(x + 8, sy + 4, x + 18, sy - 22, teal);
-    b.blob(x + 18, sy - 22, 5, skin);
-    b.blob(x + 24, sy + 4, 5, skin);
-    return;
+
+  // Kite Shield di kanan (x=42)
+  const kx = 42;
+  b.poly([[kx - 9, 30], [kx + 9, 30], [kx + 8, 46], [kx, 56], [kx - 8, 46]], hex("#2e2645"));
+  b.poly([[kx - 7, 32], [kx + 7, 32], [kx + 6, 45], [kx, 53], [kx - 6, 45]], hex("#46386b"));
+  b.line(kx - 9, 30, kx + 9, 30, hex(trimCol));
+  b.line(kx - 9, 30, kx - 8, 46, hex(trimCol));
+  b.line(kx + 9, 30, kx + 8, 46, hex(trimCol));
+  b.line(kx - 8, 46, kx, 56, hex(trimShade));
+  b.line(kx + 8, 46, kx, 56, hex(trimShade));
+  b.rect(kx - 1, 33, kx + 2, 50, hex(trimCol));
+  b.rect(kx - 6, 39, kx + 7, 41, hex(trimCol));
+  b.rect(kx - 2, 38, kx + 3, 43, hex(tier >= 1 ? runeCol : "#f0be4a"));
+
+  P.text(b, 3, 68, label, hex("#e8e4f0"), 1);
+  return b;
+}
+
+function drawVfxCard(title, kind) {
+  const W = 114, H = 72;
+  const b = new P.Buf(W, H);
+  b.rect(0, 0, W, H, [18, 16, 26, 255]);
+  const cx = 57, cy = 41;
+  if (kind === "dragonspike") {
+    // Tusuk lurus + cincin kejut sonik + busur Partizan crimson-emas
+    b.line(18, cy, 96, cy, hex("#ffffff"));
+    b.line(18, cy - 1, 90, cy - 1, hex("#ff9642"));
+    b.line(18, cy + 1, 90, cy + 1, hex("#ff9642"));
+    b.ring(84, cy, 9, 2, hex("#ffd166"));
+    for (let a = -1.2; a <= 1.2; a += 0.05) {
+      b.pset(Math.round(44 + Math.cos(a) * 34), Math.round(cy + Math.sin(a) * 20), hex("#d9363e"));
+    }
+  } else if (kind === "terjang") {
+    // Skill 1: Terjang Dragonslayer Charge (dua cincin lintasan + tombak maju)
+    b.ring(36, cy, 12, 2, hex("#f0be4a"));
+    b.ring(74, cy, 14, 2, hex("#ff6838"));
+    b.line(22, cy, 96, cy, hex("#ffffff"));
+    b.line(28, cy - 4, 88, cy - 2, hex("#ff9642"));
+    b.line(28, cy + 4, 88, cy + 2, hex("#ff9642"));
+    b.rect(92, cy - 2, 98, cy + 3, hex("#ffe48f"));
+  } else if (kind === "rage") {
+    // Skill 2: Rage Warcry (raungan gelombang merah-emas + 8 bara orbit)
+    b.ring(cx, cy + 2, 23, 2, hex("#ff5938"));
+    b.ring(cx, cy + 2, 16, 2, hex("#f0be4a"));
+    b.ring(cx, cy + 2, 9, 2, hex("#ffffff"));
+    for (let i = 0; i < 8; i++) {
+      const a = i * Math.PI / 4;
+      b.rect(Math.round(cx + Math.cos(a) * 20) - 1, Math.round(cy + 2 + Math.sin(a) * 20) - 1,
+             Math.round(cx + Math.cos(a) * 20) + 2, Math.round(cy + 2 + Math.sin(a) * 20) + 2, hex("#ffe48f"));
+    }
+  } else {
+    // Finisher Naga Petir: tanduk naga emas kembar + ledakan petir
+    b.line(24, cy, 92, cy, hex("#fff3c8"));
+    b.line(70, cy, 90, cy - 16, hex("#f0be4a"));
+    b.line(70, cy, 90, cy + 16, hex("#f0be4a"));
+    b.ring(84, cy, 12, 2, hex("#ffae38"));
+    b.ring(84, cy, 7, 2, hex("#ffffff"));
   }
-  const ext = pose === "coil" ? -34 : pose === "thrust" ? 52 : 8;
-  spear(b, [x - 72 + ext, sy], [x + 92 + ext, sy]);
-  b.line(x + 8 + lean, sy + 4, x + 16 + ext, sy, teal);
-  b.blob(x + 16 + ext, sy, 5, skin);
-  shieldDraw(b, x + 26, sy + 10);
-  if (pose === "coil")
-    for (let i = 0; i < 12; i++)
-      b.blob(x + 70 - i * 6, sy - 26 + (i % 4) * 12, 3, cyan);
-  if (pose === "thrust")
-    for (let i = 0; i < 7; i++)
-      b.line(x + 60 + i * 14, sy - 12 + (i % 3) * 10,
-             x + 86 + i * 14, sy - 12 + (i % 3) * 10, cyan);
-  if (pose === "retract")
-    for (let i = 0; i < 8; i++)
-      b.blob(x + 92 - i * 9, sy + 18 - (i % 3) * 7, 3, dust);
+  P.text(b, 4, 5, title, hex("#f0be4a"), 1);
+  return b;
 }
-const b = new P.Buf(W, H);
-b.rect(0, 0, W, H, ink);
-P.text(b, 16, 14, "TOMBAK SOULS - COIL THRUST RETRACT", gold, 2);
-panel(b, 16, 44, "1 COIL 0-0,38 TARIK + PUTAR PINGGUL");
-hero(b, 140, 210, "coil");
-panel(b, 332, 44, "2 THRUST 0,38-0,58 LUNGE PANJANG");
-hero(b, 450, 210, "thrust");
-panel(b, 648, 44, "3 RETRACT WHIFF = KAKU +0,16 DTK");
-hero(b, 770, 210, "retract");
-panel(b, 16, 250, "4 SHIELD-POKE TAMENG TERKUNCI");
-hero(b, 140, 416, "poke");
-P.text(b, 28, 424, "REACH X0,68 STAMINA X1,45 DMG -1", cyan, 1);
-panel(b, 332, 250, "5 DUA TANGAN PARTIZAN SWEEP");
-hero(b, 450, 416, "partizan");
-P.text(b, 344, 424, "DMG +1 CEPAT X0,88 BLOCK RAPUH", cyan, 1);
-// koridor sempit: garis lurus tidak bounce dinding samping
-panel(b, 648, 250, "6 KORIDOR SEMPIT GARIS LURUS");
-b.rect(664, 282, 716, 424, navy);
-b.rect(884, 282, 936, 424, navy);
-for (let y = 292; y < 420; y += 22) {
-  b.rect(664, y, 716, y + 3, ink);
-  b.rect(884, y, 936, y + 3, ink);
-}
-hero(b, 770, 416, "thrust");
-P.text(b, 660, 424, "DINDING SAMPING TIDAK BOUNCE", cyan, 1);
-P.save(b, __dirname + "/tombak-souls.png");
-console.log("tombak-souls.png");
+
+const rowTiers = P.sheet([
+  { buf: drawTierSpearAndShield(0, "T0 BESI"), label: "TIER 0", scale: 3 },
+  { buf: drawTierSpearAndShield(1, "T1 PARTIZAN"), label: "TIER 1", scale: 3 },
+  { buf: drawTierSpearAndShield(2, "T2 KESATRIA"), label: "TIER 2", scale: 3 },
+  { buf: drawTierSpearAndShield(3, "T3 NAGA"), label: "TIER 3", scale: 3 },
+], { cols: 4, gap: 12, labelScale: 2 });
+
+const rowVfx = P.sheet([
+  { buf: drawVfxCard("DRAGONSPIKE", "dragonspike"), label: "TUSUK + PARTIZAN", scale: 2 },
+  { buf: drawVfxCard("TERJANG CHARGE", "terjang"), label: "SKILL 1 TERJANG", scale: 2 },
+  { buf: drawVfxCard("RAGE WARCRY", "rage"), label: "SKILL 2 RAGE", scale: 2 },
+  { buf: drawVfxCard("NAGA PETIR", "nagapetir"), label: "FINISHER + RIPOSTE", scale: 2 },
+], { cols: 2, gap: 12, labelScale: 2 });
+
+const sheet = P.sheet([
+  { buf: rowTiers, label: "TOMBAK DRAGONSLAYER + SHIELD (TIER 0..3)", scale: 1 },
+  { buf: rowVfx, label: "EFEK TUSUK + TERJANG + RAGE WARCRY", scale: 1 },
+], { cols: 1, gap: 16, labelScale: 2 });
+
+const outPath = path.join(__dirname, "tombak-darksouls.png");
+P.save(sheet, outPath);
+console.log("Saved preview:", outPath, sheet.w + "x" + sheet.h);

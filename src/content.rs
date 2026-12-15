@@ -1,7 +1,7 @@
 // Konten grinding: senjata, dialog warga, ekonomi warung, quest.
 pub(crate) const WEAPONS: [(&str, &str); 4] = [
-    ("Pedang", "combo arah variatif; Tameng + Anti-Sihir"),
-    ("Tombak", "coil-thrust-retract 4-8 dmg; 1T shield-poke, 2T Partizan; Terjang + Rage"),
+    ("Pedang", "greatsword & tameng Souls; Tusuk + Tameng (kejut) + Anti-Sihir (+1 bilah)"),
+    ("Tombak", "dragonslayer & tameng Souls; 1T poke, 2T Partizan; Terjang (stagger) + Rage (warcry)"),
     ("Panah", "combo kipas + varian arah; Api + Rage"),
     ("Sihir", "5 elemen, cast varian arah, heal; tanpa Rage"),
 ];
@@ -10,7 +10,7 @@ pub(crate) const WEAPONS: [(&str, &str); 4] = [
 pub(crate) fn idx_clamp(i: usize, len: usize) -> usize {
     if len == 0 { 0 } else { i.min(len - 1) }
 }
-pub(crate) const HEROES: [&str; 2] = ["Muse si Samurai", "Hana si Miko"];
+pub(crate) const HEROES: [&str; 2] = ["Muse Hulontalo", "Hana Bili'u"];
 pub(crate) const NPC_NAMES: [&str; 3] = ["Kakek Gen", "Ibu Sari", "Pak Bimo"];
 // dialog warga hub: petunjuk grinding (tanpa cerita/bab)
 pub(crate) fn npc_lines(npc: usize) -> &'static [&'static str] {
@@ -551,25 +551,25 @@ pub(crate) struct Outfit {
     pub(crate) accent: [f32; 3], // sabuk/syal/pita
 }
 pub(crate) const OUTFITS: [[Outfit; OUTFIT_COUNT]; 2] = [
-    [ // Muse si Samurai
-        Outfit { name: "Samurai Biru", top: [0.14, 0.32, 0.78],
-                 bottom: [0.13, 0.16, 0.34], accent: [0.85, 0.68, 0.25] },
-        Outfit { name: "Kimono Merah", top: [0.82, 0.20, 0.26],
-                 bottom: [0.30, 0.12, 0.16], accent: [0.95, 0.85, 0.55] },
-        Outfit { name: "Petualang Hijau", top: [0.16, 0.54, 0.34],
-                 bottom: [0.42, 0.32, 0.20], accent: [0.90, 0.55, 0.25] },
-        Outfit { name: "Hitam Emas", top: [0.10, 0.10, 0.14],
-                 bottom: [0.16, 0.14, 0.20], accent: [1.05, 0.80, 0.30] },
+    [ // Muse Hulontalo
+        Outfit { name: "Takowa Biru", top: [0.18, 0.34, 0.68],
+                 bottom: [0.80, 0.20, 0.25], accent: [0.94, 0.75, 0.29] },
+        Outfit { name: "Paluwala Merah", top: [0.72, 0.17, 0.22],
+                 bottom: [0.19, 0.22, 0.36], accent: [0.94, 0.75, 0.29] },
+        Outfit { name: "Karawo Hijau", top: [0.16, 0.49, 0.29],
+                 bottom: [0.49, 0.32, 0.16], accent: [0.94, 0.75, 0.29] },
+        Outfit { name: "Adat Ungu Emas", top: [0.43, 0.22, 0.56],
+                 bottom: [0.16, 0.13, 0.22], accent: [0.97, 0.83, 0.39] },
     ],
-    [ // Hana si Miko
-        Outfit { name: "Miko Putih Merah", top: [0.96, 0.94, 0.90],
-                 bottom: [0.78, 0.18, 0.22], accent: [0.85, 0.25, 0.30] },
-        Outfit { name: "Sakura", top: [0.98, 0.78, 0.85],
-                 bottom: [0.85, 0.42, 0.55], accent: [0.98, 0.95, 0.90] },
-        Outfit { name: "Langit Kampus", top: [0.45, 0.70, 0.95],
-                 bottom: [0.20, 0.32, 0.65], accent: [0.98, 0.85, 0.40] },
-        Outfit { name: "Ungu Kuil", top: [0.42, 0.25, 0.62],
-                 bottom: [0.28, 0.16, 0.45], accent: [0.95, 0.75, 0.35] },
+    [ // Hana Bili'u
+        Outfit { name: "Karawo Putih Merah", top: [0.97, 0.94, 0.89],
+                 bottom: [0.80, 0.20, 0.25], accent: [0.94, 0.75, 0.29] },
+        Outfit { name: "Bili'u Ungu Emas", top: [0.92, 0.85, 0.97],
+                 bottom: [0.43, 0.22, 0.56], accent: [0.97, 0.83, 0.39] },
+        Outfit { name: "Teluk Tomini", top: [0.90, 0.95, 0.98],
+                 bottom: [0.18, 0.34, 0.68], accent: [0.15, 0.49, 0.46] },
+        Outfit { name: "Moyidu Daun", top: [0.95, 0.97, 0.91],
+                 bottom: [0.16, 0.49, 0.29], accent: [0.94, 0.75, 0.29] },
     ],
 ];
 // outfit berikutnya dalam siklus (untuk baris warung + tombol O)
