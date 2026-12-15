@@ -12611,3 +12611,43 @@ fn pedang_darksouls_tier_skill_dan_vfx() {
     assert!(m3 > m0, "Greatsword tier 3 harus lebih detail ({m3} > {m0})");
     assert_eq!(weapon_mesh_tier(0, 99).vertices.len(), m3);
 }
+
+#[test]
+fn tombak_darksouls_tier_skill_dan_vfx() {
+    let p0 = spear_tip_palette(0, 0.0);
+    let p1 = spear_tip_palette(1, 0.0);
+    let p2 = spear_tip_palette(2, 0.0);
+    let p3 = spear_tip_palette(3, 0.0);
+    let pr = spear_tip_palette(1, 5.0);
+    assert!(!p0.2 && !p1.2 && p2.2 && p3.2 && pr.2);
+    assert_ne!(p0.0, p3.0);
+    assert_ne!(p3.1, pr.1);
+    assert_eq!(spear_tip_palette(99, 0.0), p3);
+    assert_eq!(spear_tip_palette(1, f32::NAN), p1);
+
+    let c = vec2(200.0, 200.0);
+    let dir = vec2(1.0, 0.0);
+    assert!(spear_rage_roar_hits(c, c + vec2(SPEAR_RAGE_ROAR_RADIUS - 1.0, 0.0)));
+    assert!(!spear_rage_roar_hits(c, c + vec2(SPEAR_RAGE_ROAR_RADIUS + 4.0, 0.0)));
+    assert!(!spear_rage_roar_hits(c, vec2(f32::NAN, 0.0)));
+
+    assert!(spear_impact_trauma(false, false, false, false)
+        < spear_impact_trauma(true, true, true, true));
+    assert!(spear_impact_trauma(true, true, true, true) <= 0.30);
+
+    for idx in 0..3 {
+        let q0 = spear_skill_fx_plan(idx, c, dir, 0);
+        let q1 = spear_skill_fx_plan(idx, c, dir, 1);
+        let q2 = spear_skill_fx_plan(idx, c, dir, 2);
+        assert!(q0.len() < q1.len() && q1.len() < q2.len());
+        assert!(q2.len() <= sword_fx_cap(2));
+        assert!(q2.iter().all(|p| p.pos.is_finite() && p.vel.is_finite() && p.life > 0.0));
+    }
+    assert!(spear_skill_fx_plan(9, c, dir, 2).is_empty());
+    assert!(spear_skill_fx_plan(0, vec2(f32::NAN, 0.0), dir, 2).is_empty());
+
+    let s0 = weapon_mesh_tier(1, 0).vertices.len();
+    let s3 = weapon_mesh_tier(1, 3).vertices.len();
+    assert!(s3 > s0, "Tombak tier 3 harus lebih detail ({s3} > {s0})");
+    assert_eq!(weapon_mesh_tier(1, 99).vertices.len(), s3);
+}

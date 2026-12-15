@@ -5249,6 +5249,28 @@ fn draw_sword_buff_aura(bt: &mut B, lpos: Vec2, jump_z: f32, time: f32,
     }
     bt.y_off = prev_y;
 }
+/// Aura Rage tombak/panah Souls: cincin bara + 8 bara warcry mengorbit (konsisten luar ruangan & interior).
+fn draw_rage_aura(bt: &mut B, lpos: Vec2, jump_z: f32, time: f32,
+                  rage_t: f32, weapon: usize) {
+    if rage_t <= 0.0 || (weapon != 1 && weapon != 2) { return; }
+    let prev_y = bt.y_off;
+    bt.y_off = ground_y(lpos);
+    ring_cubes(bt, lpos, 0.22 + jump_z, 0.95, 0.12,
+               TX_FLAME, Color::new(2.2, 0.78, 0.32, 0.95));
+    ring_cubes(bt, lpos, 0.88 + jump_z, 0.80, 0.08,
+               TX_GOLDTRIM, Color::new(2.2, 1.35, 0.45, 0.92));
+    for i in 0..8 {
+        let a = time * 3.4 + i as f32 * std::f32::consts::TAU / 8.0;
+        let hgt = 0.48 + ((time * 7.0 + i as f32 * 1.7).sin() * 0.5 + 0.5) * 0.88 + jump_z;
+        let cell = if i % 2 == 0 { TX_EMBER } else { TX_GOLDTRIM };
+        let col = if i % 2 == 0 {
+            Color::new(2.25, 0.72, 0.30, 1.0)
+        } else { Color::new(2.25, 1.55, 0.48, 1.0) };
+        cube_at(bt, vec3(lpos.x / T + a.cos() * 0.82, hgt,
+                         lpos.y / T + a.sin() * 0.82), 0.15, cell, col);
+    }
+    bt.y_off = prev_y;
+}
 // tanda "!" voxel di atas kepala (alert/cue parry/penghuni)
 // kotak voxel monster: pusat + ukuran (x,y,z), tekstur + tint
 fn mbox(b: &mut B, c: Vec3, size: Vec3, cell: usize, tint: Color) {
@@ -5265,6 +5287,55 @@ fn bang_cubes(b: &mut B, x: f32, z: f32, base_y: f32, s: f32, tint: Color) {
            TX_WALL_WHITE, tint);
 }
 
+/// Kite / Heater Shield Dark Souls terpadu untuk Pedang (`weapon == 0`) & Tombak 1T (`weapon == 1`).
+#[allow(clippy::too_many_arguments)]
+fn draw_kite_shield(bt: &mut B, sc: Vec3, side: Vec2, d: Vec2,
+                    tier: i32, gems: usize, rune_col: Color,
+                    shield_buff: bool) {
+    let shield_tint = if shield_buff {
+        Color::new(0.82, 0.98, 1.32, 1.0)
+    } else if tier >= 2 {
+        Color::new(0.72, 0.68, 0.92, 1.0)
+    } else {
+        Color::new(0.84, 0.86, 1.05, 1.0)
+    };
+    for (off, dep) in [(-0.22f32, -0.04f32), (0.0, 0.04), (0.22, -0.04)] {
+        let c = sc + vec3(side.x * off + d.x * dep, 0.0,
+                          side.y * off + d.y * dep);
+        obox(bt, c, side, d, 0.125, 0.036,
+             c.y - 0.10, c.y + 0.36, TX_SHIELD, shield_tint);
+    }
+    obox(bt, sc + vec3(d.x * 0.01, 0.0, d.y * 0.01), side, d, 0.22, 0.04,
+         sc.y - 0.30, sc.y - 0.09, TX_SHIELD, shield_tint);
+    obox(bt, sc, side, d, 0.11, 0.04,
+         sc.y - 0.42, sc.y - 0.29, TX_SHIELD, shield_tint);
+    let trim_tex = if tier >= 2 { TX_GOLDTRIM } else { TX_BLADE };
+    let trim_col = if tier >= 2 { WHITE }
+        else { Color::new(0.82, 0.84, 0.90, 1.0) };
+    obox(bt, sc + vec3(d.x * 0.045, 0.0, d.y * 0.045), side, d, 0.38, 0.035,
+         sc.y + 0.31, sc.y + 0.38, trim_tex, trim_col);
+    obox(bt, sc + vec3(d.x * 0.055, 0.0, d.y * 0.055), side, d, 0.06, 0.035,
+         sc.y - 0.36, sc.y + 0.33, trim_tex, trim_col);
+    obox(bt, sc + vec3(d.x * 0.055, 0.0, d.y * 0.055), side, d, 0.28, 0.035,
+         sc.y + 0.03, sc.y + 0.11, trim_tex, trim_col);
+    cube_at(bt, sc + vec3(d.x * 0.08, 0.07, d.y * 0.08),
+            0.16, trim_tex, trim_col);
+    if tier >= 1 {
+        cube_at(bt, sc + vec3(d.x * 0.07, 0.22, d.y * 0.07),
+                0.095, TX_ACCENT_MAROON,
+                Color::new(1.55, 0.40, 0.40, 1.0));
+    }
+    for k in 0..gems {
+        cube_at(bt, sc + vec3(side.x * (k as f32 - 1.0) * 0.16
+            + d.x * 0.085, 0.24, side.y * (k as f32 - 1.0) * 0.16
+            + d.y * 0.085), 0.072, TX_GEM, rune_col);
+    }
+    if shield_buff {
+        cube_at(bt, sc + vec3(d.x * 0.10, 0.07, d.y * 0.10),
+                0.12, TX_GEM, Color::new(0.65, 1.85, 2.35, 1.0));
+    }
+}
+
 // senjata terlihat di tangan orang voxel: katana 0,85 m, tombak
 // 1,9 m, busur + anak panah saat menarik, tongkat + orb sihir.
 // atk/skill = progres 0..1 atau -1 (pose sama seperti draw_hero
@@ -5277,7 +5348,7 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
             dash: bool, move_dot: f32, twohand: f32,
             thrust: bool, broken: f32, bow_class: u8,
             mage_cast: f32, mage_kind: u8, tier: i32,
-            variant: u8, sword_buff: [f32; 2]) {
+            variant: u8, sword_buff: [f32; 2], rage_t: f32) {
     bt.y_off = ground_y(pos);
     let d = dir.normalize_or_zero();
     let d = if d == Vec2::ZERO { vec2(0.0, 1.0) } else { d };
@@ -5440,167 +5511,114 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
             } else {
                 front_c + (back_c - front_c) * tw
             };
-            let shield_tint = if sword_buff[0] > 0.0 {
-                Color::new(0.82, 0.98, 1.32, 1.0)
-            } else if tier >= 2 {
-                Color::new(0.72, 0.68, 0.92, 1.0)
-            } else {
-                Color::new(0.84, 0.86, 1.05, 1.0)
-            };
-            for (off, dep) in [(-0.22f32, -0.04f32), (0.0, 0.04),
-                               (0.22, -0.04)] {
-                let c = sc + vec3(side.x * off + d.x * dep, 0.0,
-                                  side.y * off + d.y * dep);
-                obox(bt, c, side, d, 0.125, 0.036,
-                     c.y - 0.10, c.y + 0.36, TX_SHIELD, shield_tint);
-            }
-            obox(bt, sc + vec3(d.x * 0.01, 0.0, d.y * 0.01), side, d, 0.22, 0.04,
-                 sc.y - 0.30, sc.y - 0.09, TX_SHIELD, shield_tint);
-            obox(bt, sc, side, d, 0.11, 0.04,
-                 sc.y - 0.42, sc.y - 0.29, TX_SHIELD, shield_tint);
-            let trim_tex = if tier >= 2 { TX_GOLDTRIM } else { TX_BLADE };
-            let trim_col = if tier >= 2 { WHITE }
-                else { Color::new(0.82, 0.84, 0.90, 1.0) };
-            obox(bt, sc + vec3(d.x * 0.045, 0.0, d.y * 0.045), side, d, 0.38, 0.035,
-                 sc.y + 0.31, sc.y + 0.38, trim_tex, trim_col);
-            obox(bt, sc + vec3(d.x * 0.055, 0.0, d.y * 0.055), side, d, 0.06, 0.035,
-                 sc.y - 0.36, sc.y + 0.33, trim_tex, trim_col);
-            obox(bt, sc + vec3(d.x * 0.055, 0.0, d.y * 0.055), side, d, 0.28, 0.035,
-                 sc.y + 0.03, sc.y + 0.11, trim_tex, trim_col);
-            cube_at(bt, sc + vec3(d.x * 0.08, 0.07, d.y * 0.08),
-                    0.16, trim_tex, trim_col);
-            if tier >= 1 {
-                cube_at(bt, sc + vec3(d.x * 0.07, 0.22, d.y * 0.07),
-                        0.095, TX_ACCENT_MAROON,
-                        Color::new(1.55, 0.40, 0.40, 1.0));
-            }
-            for k in 0..gems { // permata & paku tameng per tier
-                cube_at(bt, sc + vec3(side.x * (k as f32 - 1.0) * 0.16
-                    + d.x * 0.085, 0.24, side.y * (k as f32 - 1.0) * 0.16
-                    + d.y * 0.085), 0.072, TX_GEM, rune_col);
-            }
-            if sword_buff[0] > 0.0 {
-                cube_at(bt, sc + vec3(d.x * 0.10, 0.07, d.y * 0.10),
-                        0.12, TX_GEM, Color::new(0.65, 1.85, 2.35, 1.0));
-            }
+            draw_kite_shield(bt, sc, side, d, tier, gems, rune_col,
+                             sword_buff[0] > 0.0);
         }
-        1 => { // tombak Souls: poros lurus coil/thrust/
-            // retract; 2T lewat kedua tangan, 1T lewat tangan
-            // kanan di samping tameng kiri
+        1 => { // tombak Dragonslayer Souls: poros coil/thrust/retract + sayap/rune/tameng
+            let tier = tier.clamp(0, 3);
             let st = spear_step_data(combo);
             let two = twohand.clamp(0.0, 1.0);
             let poke = guard && atk >= 0.0 && two < 0.5;
             let sp = souls_spear_pose(atk, combo, two, poke);
-            let ext = if skill >= 0.0 { 0.85 }
-                else { sp.sweep };
-            // arah poros: dua tangan = garis tangan kanan->
-            // kiri (pivot); satu tangan = hadap karakter
-            // (lock-on), sedikit lift per bentuk langkah
+            let ext = if skill >= 0.0 { 0.85 } else { sp.sweep };
+            let (blade_rgb, aura_rgb, has_storm) = spear_tip_palette(tier, rage_t);
+            let blade_col = Color::new(blade_rgb.0 * glow, blade_rgb.1 * glow,
+                                       blade_rgb.2 * glow, 1.0);
+            let edge_col = Color::new((blade_rgb.0 + 0.35) * glow,
+                                      (blade_rgb.1 + 0.35) * glow,
+                                      (blade_rgb.2 + 0.38) * glow, 1.0);
+            let aura_col = Color::new(aura_rgb.0 * glow, aura_rgb.1 * glow,
+                                      aura_rgb.2 * glow, 1.0);
             let lift = match st.shape {
                 6 => 0.30 - 0.42 * ext.max(0.0),
                 7 => -0.20, 8 => 0.12, _ => 0.04 };
             let shaft1 = vec3(d.x, lift, d.y).normalize();
             let shaft2 = (hand_l - hand).normalize_or_zero();
-            let shaft2 = if shaft2 == Vec3::ZERO { shaft1 }
-                         else { shaft2 };
-            let shaft = (shaft1 + (shaft2 - shaft1) * two)
-                .normalize_or_zero();
-            let shaft = if shaft == Vec3::ZERO { shaft1 }
-                        else { shaft };
-            // grip tengah: belakang poros panjang seimbang;
-            // poke ujung lebih pendek (reach mekanik x0,68)
-            let back = hand - shaft * 0.82;
+            let shaft2 = if shaft2 == Vec3::ZERO { shaft1 } else { shaft2 };
+            let shaft = (shaft1 + (shaft2 - shaft1) * two).normalize_or_zero();
+            let shaft = if shaft == Vec3::ZERO { shaft1 } else { shaft };
+            let back = hand - shaft * (0.84 + tier as f32 * 0.03);
             let tip_len = if poke { 0.78 + ext.max(0.0) * 0.55 }
-                else { 1.08 + ext.max(0.0) * 0.62 };
+                else { 1.10 + tier as f32 * 0.04 + ext.max(0.0) * 0.62 };
             let tip1 = hand + shaft * tip_len;
-            let tip2 = hand_l + shaft
-                * (0.68 + ext.max(0.0) * 0.55);
+            let tip2 = hand_l + shaft * (0.68 + ext.max(0.0) * 0.55);
             let tip = tip1 + (tip2 - tip1) * two;
             let d = vec2(shaft.x, shaft.z).normalize_or_zero();
-            let d = if d == Vec2::ZERO { vec2(0.0, 1.0) }
-                    else { d };
-            beam_cubes(bt, back, tip, 0.085, TX_WOOD,
-                       Color::new(0.95, 0.72, 0.48, 1.0));
-            // mata daun lebar bersegmen + garis tengah putih
-            // (Naga Petir: mata + tanduk emas lebih besar)
-            let tip_s = if atk >= 0.0 && st.shape == 8 { 0.30 }
-                else { 0.19 };
+            let d = if d == Vec2::ZERO { vec2(0.0, 1.0) } else { d };
+            let s_side = vec2(-d.y, d.x);
+            let shaft_col = if tier >= 2 { Color::new(0.34, 0.28, 0.40, 1.0) }
+                else { Color::new(0.84, 0.62, 0.40, 1.0) };
+            beam_cubes(bt, back, tip, 0.088, TX_WOOD, shaft_col);
+            // butt-spike penyeimbang bawah per tier
+            let butt_tex = if tier >= 2 { TX_GOLDTRIM } else { TX_BLADE };
+            let butt_col = if tier >= 2 { WHITE } else { edge_col };
+            cube_at(bt, back, 0.12, butt_tex, butt_col);
+            if tier >= 2 {
+                cube_at(bt, back - shaft * 0.14, 0.082, TX_BLADE, edge_col);
+            }
+            // mata tombak Dragonslayer lebar + puncak runcing + tanduk Naga Petir
+            let tip_s = if atk >= 0.0 && st.shape == 8 { 0.30 } else { 0.21 };
             cube_at(bt, tip, tip_s, TX_BLADE,
                     if atk >= 0.0 && st.shape == 8 {
-                        Color::new(2.0, 1.25, 0.55, 1.0)
-                    } else { steel });
+                        Color::new(2.15, 1.35, 0.52, 1.0)
+                    } else { blade_col });
             if atk >= 0.0 && st.shape == 8 {
-                for sgn in [-1.0f32, 1.0] { // tanduk naga
+                for sgn in [-1.0f32, 1.0] {
                     beam_cubes(bt, tip,
                         tip + vec3(-d.x * 0.3 - d.y * sgn * 0.22,
-                                   0.34,
-                                   -d.y * 0.3 + d.x * sgn * 0.22),
-                        0.07, TX_GOLDTRIM, WHITE);
+                                   0.34, -d.y * 0.3 + d.x * sgn * 0.22),
+                        0.075, TX_GOLDTRIM, WHITE);
                 }
             }
-            cube_at(bt, tip + shaft * 0.16,
-                    0.13, TX_BLADE, Color::new(1.6, 1.68, 1.85, 1.0));
-            cube_at(bt, tip + shaft * 0.30,
-                    0.08, TX_WALL_WHITE, Color::new(1.9, 1.95, 2.05, 1.0));
-            // rumbai merah di pangkal mata + cincin emas gagang
+            cube_at(bt, tip + shaft * 0.18, 0.14, TX_BLADE, edge_col);
+            cube_at(bt, tip + shaft * 0.34, 0.085, TX_WALL_WHITE,
+                    Color::new(1.95, 1.98, 2.1, 1.0));
+            // cross-lugs & sayap berkait Dragonslayer (berkembang Tier 2+)
             let base_p = tip - shaft * 0.22;
-            cube_at(bt, base_p, 0.14, TX_GOLDTRIM, WHITE);
-            for k in -1..=1 {
-                beam_cubes(bt, base_p,
-                           base_p + vec3(-d.x * 0.16
-                                         - d.y * 0.09 * k as f32,
-                                         -0.24,
-                                         -d.y * 0.16
-                                         + d.x * 0.09 * k as f32),
-                           0.05, TX_ACCENT_MAROON,
-                           Color::new(1.8, 0.42, 0.42, 1.0));
+            let lug_tex = if tier >= 2 { TX_GOLDTRIM } else { TX_BLADE };
+            let lug_col = if tier >= 2 { WHITE } else { steel };
+            cube_at(bt, base_p, 0.145, lug_tex, lug_col);
+            for sgn in [-1.0f32, 1.0] {
+                cube_at(bt, base_p + vec3(s_side.x * sgn * 0.15, 0.02, s_side.y * sgn * 0.15)
+                    + shaft * 0.04, 0.095, lug_tex, lug_col);
+                if tier >= 2 {
+                    cube_at(bt, base_p + vec3(s_side.x * sgn * 0.24, 0.05, s_side.y * sgn * 0.24)
+                        + shaft * 0.12, 0.082, TX_GOLDTRIM, WHITE);
+                }
             }
-            // cincin ukiran + permata pangkal mata per tier
-            for k in 0..gems {
+            for k in -1..=1 { // rumbai crimson perang
+                beam_cubes(bt, base_p,
+                           base_p + vec3(-d.x * 0.16 - d.y * 0.09 * k as f32,
+                                         -0.24, -d.y * 0.16 + d.x * 0.09 * k as f32),
+                           0.05, TX_ACCENT_MAROON, Color::new(1.8, 0.42, 0.42, 1.0));
+            }
+            for k in 0..gems { // cincin ukiran + rune per tier
                 let gp = hand + shaft * (-0.34 + k as f32 * 0.30);
                 cube_at(bt, gp, 0.115, TX_GOLDTRIM, WHITE);
                 cube_at(bt, base_p + vec3(0.0, 0.10 + k as f32 * 0.07, 0.0),
-                        0.075, TX_GEM,
-                        Color::new(2.0 * glow, 0.75 * glow,
-                                   0.45 * glow, 1.0));
+                        0.078, TX_GEM, aura_col);
+            }
+            if has_storm { // kilau petir / bara Rage di ujung tombak
+                let flame_n = if tier >= 3 { 4 } else { 2 };
+                for k in 0..flame_n {
+                    let f = 0.06 + k as f32 * 0.10;
+                    let wisp = (time * 8.5 + k as f32 * 2.1).sin() * 0.06;
+                    let fp = tip + shaft * f + vec3(s_side.x * wisp, 0.08, s_side.y * wisp);
+                    cube_at(bt, fp, if tier >= 3 { 0.09 } else { 0.072 },
+                            if k % 2 == 0 { TX_FLAME } else { TX_EMBER }, aura_col);
+                }
             }
             if tier >= 3 {
-                cube_at(bt, tip + shaft * 0.42, 0.10, TX_GEM,
-                        Color::new(2.4, 1.35, 0.55, 0.9));
+                cube_at(bt, tip + shaft * 0.44, 0.11, TX_GEM, aura_col);
             }
-            // tameng fisik: tangan kiri 1T (terkunci depan
-            // saat poke) -> punggung 2T, blend kontinu;
-            // orientasi ikut hadap badan, bukan arah shaft
+            // tameng fisik kiri 1T -> punggung 2T pakai Kite Shield terpadu
             let d = dir.normalize_or_zero();
-            let d = if d == Vec2::ZERO { vec2(0.0, 1.0) }
-                    else { d };
-            let back_c = vec3(pos.x / T - d.x * 0.30,
-                              1.05 + jump,
+            let d = if d == Vec2::ZERO { vec2(0.0, 1.0) } else { d };
+            let back_c = vec3(pos.x / T - d.x * 0.30, 1.05 + jump,
                               pos.y / T - d.y * 0.30);
-            let front_c = hand_l + vec3(d.x * 0.10, 0.02,
-                                        d.y * 0.10);
+            let front_c = hand_l + vec3(d.x * 0.10, 0.02, d.y * 0.10);
             let sc = front_c + (back_c - front_c) * two;
-            for (off, dep) in [(-0.24f32, -0.05f32), (0.0, 0.03),
-                               (0.24, -0.05)] {
-                let c = sc + vec3(side.x * off + d.x * dep, 0.0,
-                                  side.y * off + d.y * dep);
-                obox(bt, c, side, d, 0.13, 0.035,
-                     c.y - 0.34, c.y + 0.34, TX_WALL_WHITE,
-                     Color::new(0.42, 0.30, 0.62, 1.0));
-            }
-            obox(bt, sc, side, d, 0.40, 0.045,
-                 sc.y + 0.30, sc.y + 0.38, TX_GOLDTRIM, WHITE);
-            obox(bt, sc, side, d, 0.40, 0.045,
-                 sc.y - 0.38, sc.y - 0.30, TX_GOLDTRIM, WHITE);
-            cube_at(bt, sc + vec3(d.x * 0.08, 0.0, d.y * 0.08),
-                    0.18, TX_GOLDTRIM, WHITE);
-            for k in 0..gems { // permata tameng per tier
-                cube_at(bt, sc + vec3(side.x * (k as f32 - 1.0) * 0.17
-                    + d.x * 0.09, 0.22, side.y * (k as f32 - 1.0) * 0.17
-                    + d.y * 0.09), 0.075, TX_GEM,
-                    Color::new(0.65 * glow, 1.25 * glow,
-                               2.0 * glow, 1.0));
-            }
+            draw_kite_shield(bt, sc, side, d, tier, gems, aura_col, false);
         }
         2 => { // busur vertikal + tali + anak panah saat menarik
             // grip busur persis tangan kiri; pusat busur di
@@ -5917,7 +5935,7 @@ pub(crate) fn weapon_mesh_tier(weapon: usize, tier: i32)
     weapon3d(&mut b, vec2(0.0, 0.0), vec2(1.0, 0.0), weapon,
              0.5, -1.0, false, 0.55, 0.0, 0.0, 8, true, 2, false,
              0.0, false, false, 1.0, 0.0, false, 0.0, 0,
-             -1.0, 255, tier, VAR_NEUTRAL, [0.0, 0.0]);
+             -1.0, 255, tier, VAR_NEUTRAL, [0.0, 0.0], 0.0);
     let gy = ground_y(vec2(0.0, 0.0));
     for v in &mut b.v { v.position.y -= gy; }
     MeshData { vertices: b.v, indices: b.i, dropped_quads: b.dropped }
@@ -8572,7 +8590,8 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                  if is_leader { g.combat.melee_variant }
                  else { VAR_NEUTRAL },
                  if is_leader { g.guard.sword_buff_t }
-                 else { [0.0, 0.0] });
+                 else { [0.0, 0.0] },
+                 if is_leader { g.guard.rage_t } else { 0.0 });
         }
         bt.alpha_mul = 1.0;
     }
@@ -9094,9 +9113,11 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                 // Terjang: garis ujung tombak sepanjang kapsul.
                 let st = spear_step_data(g.guard.swing_step);
                 let glow = if g.guard.counter_swing {
-                    Color::new(2.0, 1.6, 0.55, 1.0)
+                    Color::new(2.4, 1.85, 0.72, 1.0)
                 } else if g.guard.rage_t > 0.0 {
-                    Color::new(2.1, 0.85, 0.45, 1.0)
+                    Color::new(2.35, 0.82, 0.35, 1.0)
+                } else if st.shape == 8 || st.shape == 2 {
+                    Color::new(2.35, 1.45, 0.42, 1.0)
                 } else {
                     Color::new(st.col.0 * 1.9, st.col.1 * 1.9,
                                st.col.2 * 1.9, 1.0)
@@ -9128,19 +9149,39 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                         && g.combat.melee_spear_mode
                             != SPEAR_MODE_POKE {
                         // Putaran Lontar: cincin = radius hitbox
-                        ring_cubes(&mut bt, lpos, 1.0,
+                        ring_cubes(&mut bt, lpos, 1.0 + g.player.jump_z[leader],
                                    reach / T, 0.16,
                                    TX_WALL_WHITE, glow);
-                        ring_cubes(&mut bt, lpos, 0.45,
+                        ring_cubes(&mut bt, lpos, 0.45 + g.player.jump_z[leader],
                                    reach / T * 0.80, 0.10,
                                    TX_WALL_WHITE,
                                    Color::new(1.9, 1.9, 1.9, 1.0));
+                        ring_cubes(&mut bt, lpos, 0.18 + g.player.jump_z[leader],
+                                   reach / T * 0.96, 0.08,
+                                   TX_EMBER, Color::new(2.2, 1.15, 0.35, 0.9));
                     } else {
                         beam_cubes(&mut bt, from, to, thick,
                                    TX_WALL_WHITE, glow);
                         beam_cubes(&mut bt, from, to, thick * 0.5,
                                    TX_WALL_WHITE,
                                    Color::new(2.0, 2.0, 2.0, 1.0));
+                        let tip_w = vec2(to.x * T, to.z * T);
+                        ring_cubes(&mut bt, tip_w, y, 0.38 + p * 0.20,
+                                   0.075, TX_GEM, glow);
+                        if g.guard.spear_dash {
+                            ring_cubes(&mut bt, vec2((from.x + to.x) * 0.5 * T,
+                                                     (from.z + to.z) * 0.5 * T),
+                                       y, 0.46, 0.085, TX_GOLDTRIM, glow);
+                            for k in 0..4 {
+                                let t = 0.2 + k as f32 * 0.22;
+                                let sa = p * 9.0 + k as f32 * 1.57;
+                                let sp = from + (to - from) * t + vec3(
+                                    -ldir.y * sa.cos() * 0.24,
+                                    sa.sin() * 0.24,
+                                    ldir.x * sa.cos() * 0.24);
+                                cube_at(&mut bt, sp, 0.09, TX_EMBER, glow);
+                            }
+                        }
                         if g.guard.spear_dash {
                             // garis tepi kapsul badan Terjang
                             // (radius hitbox, sepanjang jalur
@@ -9216,14 +9257,14 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                                 0.12, TX_WALL_WHITE, glow);
                         }
                         6 if !g.guard.spear_dash => {
-                            // Jatuh Langit: balok vertikal di ujung
+                            // Jatuh Langit: balok vertikal + cincin hantam tanah
                             beam_cubes(&mut bt,
                                 vec3(to.x, 2.5, to.z),
                                 vec3(to.x, 0.2, to.z),
                                 0.15, TX_WALL_WHITE, glow);
                             ring_cubes(&mut bt,
-                                lpos + ldir * ext * T, 0.22,
-                                0.85, 0.10, TX_WALL_WHITE, glow);
+                                lpos + ldir * ext * T, 0.18 + g.player.jump_z[leader],
+                                0.90, 0.11, TX_EMBER, glow);
                         }
                         7 if !g.guard.spear_dash => {
                             // Arus Danau: busur gelombang tanah
@@ -9235,7 +9276,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                                       glow, 20);
                         }
                         8 if !g.guard.spear_dash => {
-                            // Naga Petir: garis surai + kepala
+                            // Naga Petir: garis surai + kepala + cincin petir emas
                             for sgn in [-1.0f32, 1.0] {
                                 let off = vec3(-ldir.y * sgn * 0.5,
                                                0.28,
@@ -9250,6 +9291,9 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                                     to + vec3(ldir.x * 0.3, 0.05,
                                               ldir.y * 0.3),
                                     0.26, TX_GOLDTRIM, WHITE);
+                            ring_cubes(&mut bt, vec2(to.x * T, to.z * T), y,
+                                       0.58, 0.10, TX_GOLDTRIM,
+                                       Color::new(2.4, 1.7, 0.52, 1.0));
                         }
                         _ => {}
                     }
@@ -9579,38 +9623,8 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                             0.13, TX_GEM, ecol);
                 }
             }
-            if g.guard.rage_t > 0.0
-                && (g.progress.weapon == 1
-                    || g.progress.weapon == 2) {
-                // aura Rage hanya senjata yang memanfaatkannya
-                // (tombak/panah); mage/pedang: sembunyi, timer
-                // tetap terbaca di chip
-                let dim = 1.0;
-                ring_cubes(&mut bt, lpos, 0.22, 0.95, 0.12,
-                           TX_WALL_WHITE,
-                           Color::new(2.1 * dim, 0.75 * dim, 0.35 * dim, 0.95));
-                ring_cubes(&mut bt, lpos, 0.85, 0.80, 0.08,
-                           TX_WALL_WHITE,
-                           Color::new(2.1 * dim, 1.15 * dim, 0.45 * dim, 0.9));
-                for i in 0..10 {
-                    let a = fr.time * 3.2
-                        + i as f32 * std::f32::consts::TAU / 10.0;
-                    let hgt = 0.45
-                        + ((fr.time * 7.0 + i as f32 * 1.7).sin()
-                           * 0.5 + 0.5) * 0.85;
-                    cube_at(&mut bt,
-                            vec3(lpos.x / T + a.cos() * 0.82, hgt,
-                                 lpos.y / T + a.sin() * 0.82),
-                            0.17, TX_ACCENT_MAROON,
-                            if i % 2 == 0 {
-                                Color::new(2.1 * dim, 0.65 * dim,
-                                           0.3 * dim, 1.0)
-                            } else {
-                                Color::new(2.1 * dim, 1.45 * dim,
-                                           0.5 * dim, 1.0)
-                            });
-                }
-            }
+            draw_rage_aura(&mut bt, lpos, g.player.jump_z[leader],
+                           fr.time, g.guard.rage_t, g.progress.weapon);
         }
         if g.progress.state == State::Play && g.guard.guard_break_t > 0.0 {
             for i in 0..3 { // bintang pusing guard break
@@ -10103,7 +10117,8 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
                  if f == leader { g.combat.melee_variant }
                  else { VAR_NEUTRAL },
                  if f == leader { g.guard.sword_buff_t }
-                 else { [0.0, 0.0] });
+                 else { [0.0, 0.0] },
+                 if f == leader { g.guard.rage_t } else { 0.0 });
         bt.alpha_mul = 1.0;
         if f == leader && g.progress.tool_equipped == 3 {
             let hp = g.player.hero_pos[f];
@@ -10131,20 +10146,9 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
                        Color::new(ec.0 * 1.8, ec.1 * 1.8,
                                   ec.2 * 1.8, 0.95));
         }
-        if f == leader && g.guard.rage_t > 0.0
-            && (g.progress.weapon == 1
-                || g.progress.weapon == 2) {
-            // aura Rage interior: hanya tombak/panah
-            let lpos = g.player.hero_pos[f];
-            let dim = 1.0;
-            ring_cubes(&mut bt, lpos, 0.22, 0.95, 0.12,
-                       TX_WALL_WHITE,
-                       Color::new(2.1 * dim, 0.75 * dim,
-                                  0.35 * dim, 0.95));
-            ring_cubes(&mut bt, lpos, 0.85, 0.80, 0.08,
-                       TX_WALL_WHITE,
-                       Color::new(2.1 * dim, 1.15 * dim,
-                                  0.45 * dim, 0.9));
+        if f == leader {
+            draw_rage_aura(&mut bt, g.player.hero_pos[f], g.player.jump_z[f],
+                           fr.time, g.guard.rage_t, g.progress.weapon);
         }
         if f == leader && g.combat.slash > 0.0
             && g.progress.weapon == 0 {
