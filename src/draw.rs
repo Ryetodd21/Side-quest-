@@ -948,9 +948,12 @@ pub(crate) fn button_layout(view_w: f32, s: f32, oy: f32, btn_scale: f32,
     // terlalu besar): busur jempol dua baris rapat ke tepi
     // aman kanan-bawah, bukan grid 3x3 menjulang ke tengah.
     // Serang terbesar mentok safe-edge; Skill/Lompat diagonal
-    // dekat Serang; Bantu ikon kecil tambahan di baris bawah
-    // ujung busur (Konteks hanya tampil saat ada konteks, di
-    // atas Bantu); Heal/Anti ikon kecil bawah Karakter.
+    // dekat Serang; Lock di atas Parry (kolom Serang);
+    // Dash di baris atas busur (bekas Lock, diagonal kiri
+    // Lompat) supaya baris bawah bebas; Bantu ikon kecil di
+    // bawah tengah antar UI kiri/kanan (revisi user);
+    // Konteks hanya tampil saat ada konteks, di atas skill
+    // kedua; Heal/Anti ikon kecil bawah Karakter.
     // Indeks tetap: 0 Tas 1 Konteks/Gali 2 Serang 3 Karakter
     // 4 Bantu 5 Parry 6 Skill/Tameng 7 Dash 8 Lompat
     // 9 skill kedua 10 Heal/Anti 11 Lock-on.
@@ -969,7 +972,7 @@ pub(crate) fn button_layout(view_w: f32, s: f32, oy: f32, btn_scale: f32,
     let right = view_w * s - SAFE_MARGIN * s;
     let bottom = oy + VIEW_H * s - SAFE_MARGIN * s;
     // kolom busur dari Serang ke kiri; baris 0 bawah, 1 atas,
-    // 2 khusus Konteks di atas Bantu
+    // 2 khusus Konteks + Lock di atas Parry
     let col = [0.0f32, 76.0, 146.0, 212.0]
         .map(|d| d * btn_scale * s);
     let row = 76.0 * btn_scale * s;
@@ -981,17 +984,17 @@ pub(crate) fn button_layout(view_w: f32, s: f32, oy: f32, btn_scale: f32,
         // Tas kecil kiri Peta (pojok total 146 + gap 6 + r14)
         (right - (146.0 + 6.0 + btn_r[0]) * s,
          oy + (8.0 + btn_r[0]).max(22.0) * s),
-        at(3, 2),  // Konteks/Gali di atas Bantu
+        at(3, 2),  // Konteks/Gali di atas skill kedua
         at(0, 0),  // Serang mentok safe-edge kanan-bawah
         ((SAFE_MARGIN + btn_r[3]).max(52.0) * s, oy + 100.0 * s),
-        at(3, 0),  // Bantu ikon kecil baris bawah
+        (view_w * s / 2.0, bottom - btn_r[4] * s), // Bantu kecil bawah tengah
         at(0, 1),  // Parry di atas Serang
         at(1, 0),  // Skill kiri Serang
-        at(2, 0),  // Dash
+        at(2, 1),  // Dash baris atas busur
         at(1, 1),  // Lompat diagonal dekat Serang
-        at(3, 1),  // skill kedua di atas Bantu
+        at(3, 1),  // skill kedua
         ((SAFE_MARGIN + btn_r[10]).max(52.0) * s, oy + 154.0 * s),
-        at(2, 1), // Lock-on
+        at(0, 2), // Lock-on di atas Parry
     ];
     let joy_r = 44.0 * s * btn_scale;
     // pusat ikut radius: lingkaran tidak keluar safe area
