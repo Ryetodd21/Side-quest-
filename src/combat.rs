@@ -2184,6 +2184,19 @@ pub(crate) fn mage_heal_ready(weapon: usize, buf: f32, cd: f32,
         && buff_cast_ready(weapon, 3, buf, cd, blocking,
         recover, dash_t, guard_break_t, aboard)
 }
+// release cast yang sudah dibayar FP (skill/heal/switch):
+// efek keluar tanpa gerbang ulang -- blocking/dash/udara/
+// mancing/HP-penuh yang muncul selama cast tidak boleh
+// menahan buffer sampai bocor jadi cast kedua (FP dobel).
+// Cukup senjata mage + buffer release + cooldown siap
+// (cooldown sudah dicek saat cast mulai). Tekan Heal saat
+// HP penuh SEBELUM cast tetap ditolak mage_heal_ready;
+// HP keburu penuh selama cast = heal +0, fear bersih,
+// cooldown terbakar (pemanggil, popup jujur).
+pub(crate) fn mage_release_execute_ready(weapon: usize,
+        buf: f32, cd: f32) -> bool {
+    weapon == 3 && buf > 0.0 && cd <= 0.0
+}
 // heal aktual yang benar-benar masuk (popup/chip jujur saat
 // HP hampir penuh): min(amount, ruang HP), tidak negatif
 pub(crate) fn mage_heal_actual(hp: i32, max_hp: i32,
@@ -2194,15 +2207,18 @@ pub(crate) fn mage_heal_actual(hp: i32, max_hp: i32,
 // ditolak gerbang yang sama, jadi "—" bukan "siap" walau
 // cooldown sudah habis
 pub(crate) fn mage_chip_status(short: &str, cd: f32, aboard: bool,
-        fishing: bool, airborne: bool) -> String {
-    if aboard || fishing || airborne { format!("{short} —") }
+        fishing: bool, airborne: bool, stamina: f32) -> String {
+    if aboard || fishing || airborne || stamina <= 0.0 {
+        format!("{short} —")
+    }
     else if cd > 0.0 { format!("{short} cd {}d", timer_label(cd)) }
     else { format!("{short} siap") }
 }
 pub(crate) fn mage_heal_chip_label(cd: f32, aboard: bool,
         fishing: bool, airborne: bool, hp: i32,
-        max_hp: i32) -> String {
-    if aboard || fishing || airborne || hp >= max_hp {
+        max_hp: i32, stamina: f32) -> String {
+    if aboard || fishing || airborne || hp >= max_hp
+        || stamina <= 0.0 {
         "Heal 30% (min 4) —".to_string()
     } else if cd > 0.0 {
         format!("Heal 30% (min 4) cd {}d", timer_label(cd))
@@ -2217,10 +2233,19 @@ pub(crate) fn mage_heal_chip_label(cd: f32, aboard: bool,
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn mage_touch_cast_blocked(btn: usize, weapon: usize,
         aboard: bool, fishing: bool, airborne: bool,
-        hp: i32, max_hp: i32) -> bool {
-    weapon == 3 && matches!(btn, 6 | 9 | 10)
-        && (aboard || fishing || airborne
-            || (btn == 10 && hp >= max_hp))
+        hp: i32, max_hp: i32, stamina: f32) -> bool {
+    weapon == 3 && ((matches!(btn, 6 | 9 | 10)
+        && (aboard || fishing || airborne || stamina <= 0.0
+            || (btn == 10 && hp >= max_hp)))
+        // Serang mage = cast orb: FP 0 ikut digelapkan
+        || (btn == 2 && stamina <= 0.0))
+}
+// label FP HUD: ceil supaya FP fraksional >0 (cast masih
+// boleh) tidak tampil 0; tepat 0 tetap 0, nilai tak valid 0
+pub(crate) fn mage_fp_label(stamina: f32) -> i32 {
+    if stamina.is_finite() && stamina > 0.0 {
+        stamina.ceil() as i32
+    } else { 0 }
 }
 // stamina Tanah yang benar-benar masuk (popup jujur saat
 // stamina hampir/penuh): min(+20, ruang stamina), tidak negatif
@@ -2340,7 +2365,8 @@ pub(crate) fn mage_upgrade_orb_gain(bonus_before: i32) -> i32 {
 // berkelanjutan 1/MAGE_BURN_TICK. Panah = damage utama
 // full-draw / siklus (jeda 1,0 + tarik penuh 0,55 = 1,55 dtk).
 #[cfg(test)]
-pub(crate) fn mage_combo_dps(level: i32, bonus: i32) -> f32 {
+pub(crate) fn mage_combo_dps(level: i32, bonus: i32,
+        twohand: bool) -> f32 {
     let steps = combo_steps(level);
     let (mut dmg, mut cd) = (0.0f32, 0.0f32);
     for step in 0..steps {
@@ -2349,7 +2375,9 @@ pub(crate) fn mage_combo_dps(level: i32, bonus: i32) -> f32 {
         if mage_step_data(step).orbs > 1 {
             dmg += MAGE_DAMAGE as f32 + MAGE_WEAK_PER_HIT;
         }
-        cd += mage_step_data(step).cd;
+        // 2T cooldown x1,15 menurunkan DPS combo; rolling
+        // tidak mengubah cooldown (DPS berkelanjutan sama)
+        cd += mage_orb_cd(step, twohand, false);
     }
     dmg / cd + BURN_DAMAGE as f32 / MAGE_BURN_TICK
 }
@@ -2369,12 +2397,14 @@ pub(crate) fn bow_combo_dps(level: i32, bonus: i32) -> f32 {
 // di sini aman. Ganti elemen (cd 10) untuk skill lain tidak
 // mengalahkan mengulang elemen terbaik (Petir cd 8 tanpa ganti).
 #[cfg(test)]
-pub(crate) fn mage_full_rotation_dps(level: i32, bonus: i32) -> f32 {
-    let combo = mage_combo_dps(level, bonus);
+pub(crate) fn mage_full_rotation_dps(level: i32, bonus: i32,
+        twohand: bool) -> f32 {
+    let combo = mage_combo_dps(level, bonus, twohand);
     (0..ELEMENT_COUNT).map(|e| {
         let sk = mage_skill(e, level);
         combo - if e == 0 { 0.0 } else { BURN_DAMAGE as f32 / MAGE_BURN_TICK }
-            + ((sk.dmg + bonus) as f32 + MAGE_WEAK_PER_HIT) / sk.cd
+            + (mage_skill_damage(sk.dmg, bonus, twohand) as f32
+               + MAGE_WEAK_PER_HIT) / sk.cd
     }).fold(0.0f32, f32::max)
 }
 // DPS rotasi penuh panah + Api (cd 18): combo full-draw +
@@ -2447,12 +2477,416 @@ pub(crate) fn mage_skill(element: u8, level: i32) -> MageSkill {
         tier, targeted: e == 0 || e == 2,
     }
 }
-// durasi efek skill per tier (detik): burn/slow/root menguat
-pub(crate) fn mage_skill_effect(element: u8, tier: u8)
-    -> (f32, f32, f32) {
-    let (slow, pow, root) = mage_slow(element);
-    let k = mage_skill_mult(tier);
-    (slow * k, pow, root * k)
+
+// ---- mage Souls: catalyst cast berkomitmen (angka agent) ----
+// FP = pool stamina yang sama (bukan pool baru): orb 10+
+// langkah, skill 24, heal 20, ganti elemen 6; dua tangan
+// x1,30, rolling cast +6. Boleh cast selama FP/stamina >0;
+// menyentuh 0 = exhausted (cast +25% lama, cooldown orb
+// x1,45 seperti recovery pedang). Fase: anticipation
+// 0..0,32 angkat catalyst, channel 0,32..release kumpul
+// elemen, release = efek keluar (orb/skill/heal/elemen
+// baru), recovery sampai 1; cancel ke guard/roll/lompat/
+// Tas/panel/konteks hanya sesudah 82% (sebelumnya komitmen
+// penuh: konteks/pintu/dialog/peta/pengaturan/mancing
+// ditolak, transisi/teleport membersihkan cast). Orb
+// berikut tetap menunggu cooldown orb-nya (cancel tidak
+// memotong anti-spam).
+pub(crate) const MAGE_CAST_ORB: u8 = 0;
+pub(crate) const MAGE_CAST_SKILL: u8 = 1;
+pub(crate) const MAGE_CAST_HEAL: u8 = 2;
+pub(crate) const MAGE_CAST_SWITCH: u8 = 3;
+pub(crate) const MAGE_CAST_NONE: u8 = 255;
+pub(crate) const MAGE_CAST_ANTICIPATION_END: f32 = 0.32;
+pub(crate) const MAGE_CAST_CANCEL_FRAC: f32 = 0.82;
+pub(crate) const MAGE_ROLL_WINDOW: f32 = 0.45;
+pub(crate) const MAGE_ROLL_FP: f32 = 6.0;
+pub(crate) const MAGE_TWOHAND_CD_MULT: f32 = 1.15;
+pub(crate) const MAGE_TWOHAND_EFFECT_MULT: f32 = 1.25;
+pub(crate) fn mage_cast_release_frac(kind: u8) -> f32 {
+    match kind { MAGE_CAST_SKILL => 0.62,
+        MAGE_CAST_HEAL => 0.66,
+        MAGE_CAST_SWITCH => 0.55, _ => 0.58 }
+}
+// durasi cast 1T: orb naik per langkah, skill/heal paling
+// berkomitmen, switch paling singkat. 2T x1,22 (switch
+// x0,85: dua tangan menyelaraskan elemen lebih cepat);
+// rolling x0,55 (cooldown TIDAK ikut pendek, lihat
+// mage_orb_cd); exhausted x1,25.
+pub(crate) fn mage_cast_duration(kind: u8, step: u8,
+        twohand: bool, rolling: bool, exhausted: bool) -> f32 {
+    let base = match kind {
+        MAGE_CAST_SKILL => 0.78, MAGE_CAST_HEAL => 0.92,
+        MAGE_CAST_SWITCH => 0.46,
+        _ => 0.52 + step.min(8) as f32 * 0.02,
+    };
+    base * if twohand {
+            if kind == MAGE_CAST_SWITCH { 0.85 } else { 1.22 }
+        } else { 1.0 }
+        * if rolling { 0.55 } else { 1.0 }
+        * if exhausted { 1.25 } else { 1.0 }
+}
+pub(crate) fn mage_fp_cost(kind: u8, step: u8,
+        twohand: bool, rolling: bool) -> f32 {
+    let base = match kind {
+        MAGE_CAST_SKILL => 24.0, MAGE_CAST_HEAL => 20.0,
+        MAGE_CAST_SWITCH => 6.0,
+        _ => 10.0 + step.min(8) as f32,
+    };
+    base * if twohand { 1.30 } else { 1.0 }
+        + if rolling { MAGE_ROLL_FP } else { 0.0 }
+}
+pub(crate) fn mage_cast_progress(remaining: f32, dur: f32)
+    -> f32 {
+    if !remaining.is_finite() || !dur.is_finite() || dur <= 0.0 {
+        return 1.0;
+    }
+    (1.0 - remaining / dur).clamp(0.0, 1.0)
+}
+// fase: 0 anticipation, 1 channel, 2 recovery (release di
+// batas 1->2); nilai tak valid = recovery selesai
+pub(crate) fn mage_cast_phase(p: f32, kind: u8) -> u8 {
+    if !p.is_finite() || p >= mage_cast_release_frac(kind) { 2 }
+    else if p < MAGE_CAST_ANTICIPATION_END { 0 } else { 1 }
+}
+pub(crate) fn mage_cast_cancel_ready(p: f32) -> bool {
+    !p.is_finite() || p >= MAGE_CAST_CANCEL_FRAC
+}
+// gerak selama cast (upper/lower: kaki strafe pelan, badan
+// atas tetap bidik): heal berlutut hampir diam, switch
+// paling mobile, 2T lebih berat, recovery lebih bebas.
+pub(crate) fn mage_cast_move_scale(kind: u8, p: f32,
+        twohand: bool) -> f32 {
+    let p = if p.is_finite() { p.clamp(0.0, 1.0) } else { 1.0 };
+    let base = match (kind, mage_cast_phase(p, kind)) {
+        (MAGE_CAST_HEAL, 0 | 1) => 0.12,
+        (MAGE_CAST_SWITCH, 0 | 1) => 0.45,
+        (_, 0 | 1) => 0.32,
+        (MAGE_CAST_HEAL, _) => 0.40,
+        _ => 0.55,
+    };
+    base * if twohand { 0.85 } else { 1.0 }
+}
+// cooldown orb: 2T x1,15 lebih lambat (tukar efek/skill
+// lebih kuat), exhausted x1,45; rolling TIDAK memotong.
+pub(crate) fn mage_orb_cd(step: u8, twohand: bool,
+        exhausted: bool) -> f32 {
+    mage_step_data(step).cd
+        * if twohand { MAGE_TWOHAND_CD_MULT } else { 1.0 }
+        * if exhausted { EXHAUSTED_RECOVERY_MULT } else { 1.0 }
+}
+// dua tangan catalyst: skill +1 damage, efek elemen
+// x1,25, burst orb +16 radius, heal +2 HP; orb utama
+// TIDAK +damage (DPS combo tetap di bawah panah, dites).
+pub(crate) fn mage_skill_damage(dmg: i32, bonus: i32,
+        twohand: bool) -> i32 {
+    dmg + bonus + if twohand { 1 } else { 0 }
+}
+pub(crate) fn mage_burst_radius(burst: f32, twohand: bool)
+    -> f32 {
+    if burst > 0.0 && twohand { burst + 16.0 } else { burst }
+}
+pub(crate) fn mage_heal_amount_two(max_hp: i32,
+        twohand: bool) -> i32 {
+    mage_heal_amount(max_hp) + if twohand { 2 } else { 0 }
+}
+pub(crate) fn mage_effect_mult(twohand: bool) -> f32 {
+    if twohand { MAGE_TWOHAND_EFFECT_MULT } else { 1.0 }
+}
+// multiplier efek satu kena sebelum dua tangan: resist
+// monster (0,5/1) x tier skill (1 orb). Dua tangan x1,25
+// diterapkan TEPAT SEKALI di mage_effect_durations untuk
+// burn+slow+root semua situs (orb/skill/burst/rantai,
+// monster/NPC) -- jangan kalikan lagi di pemanggil/apply.
+pub(crate) fn mage_effect_total(resist_scale: f32,
+        tier_mult: f32) -> f32 {
+    resist_scale.max(0.0) * tier_mult.max(0.0)
+}
+// durasi efek satu kena (bara, slow, root): total di atas
+// lalu dua tangan x1,25 sekali. Bara: lantai satu tick
+// ember_duration diterapkan SEBELUM x1,25 supaya bara
+// tertahan dua tangan tetap persis 1,25x (3,6 -> 4,5),
+// bukan tertelan lantai. Faktor kecepatan slow tak diskala.
+pub(crate) fn mage_effect_durations(element: u8, mult: f32,
+        twohand: bool) -> (f32, f32, f32) {
+    let (slow, _, root) = mage_slow(element);
+    let two = mage_effect_mult(twohand);
+    let burn = if element_clamp(element) == 0 {
+        ember_duration(mult, 1.0) * two
+    } else { 0.0 };
+    let k = mult.max(0.0) * two;
+    (burn, slow * k, root * k)
+}
+// aksi pembatal/panel/konteks boleh jalan: tidak cast, atau
+// cast sudah >=82% (aksi itu membatalkan recovery cast).
+// Sebelum 82% konteks/pintu/dialog/peta/pengaturan/Tas/
+// lompat ditolak -- cast tidak bocor menyeberang konteks.
+pub(crate) fn mage_cast_action_allowed(kind: u8, p: f32)
+    -> bool {
+    kind == MAGE_CAST_NONE || mage_cast_cancel_ready(p)
+}
+// Rolling Cast: tekan Serang saat dash/roll atau <=0,45
+// dtk sesudahnya = cast orb cepat (durasi x0,55). Cooldown
+// orb harus sudah siap sebelum trigger dan tetap penuh
+// sesudahnya (anti-spam tidak dipotong, pola Rolling Shot).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn rolling_cast_ready(window_t: f32, atk_buf: bool,
+        cooldown: f32, stamina: f32, blocking: bool,
+        guard_break_t: f32, aboard: bool, atk_gate: bool,
+        locked: bool) -> bool {
+    rolling_shot_ready(window_t, atk_buf, cooldown, stamina,
+        blocking, guard_break_t, aboard, atk_gate, locked)
+}
+// pose badan cast per elemen+kind: Api condong depan
+// agresif, Air twist mengalir, Petir tegak kaku, Tanah
+// jongkok rendah, Cahaya tegak terbuka; heal berlutut
+// (crouch dalam + broken=kneel), switch catalyst berputar.
+pub(crate) fn souls_mage_pose(p: f32, kind: u8, element: u8,
+        twohand: f32) -> SoulsPose {
+    let two = if twohand.is_finite() {
+        twohand.clamp(0.0, 1.0) } else { 0.0 };
+    if !p.is_finite() || p < 0.0 {
+        // stance catalyst siaga: sedikit rendah, orb di
+        // samping depan, tangan kiri gestur terbuka
+        return SoulsPose { sweep: 0.0, crouch: 0.05,
+            twist: -0.14, step: 0.06, shield_back: 0.0,
+            lean: 0.03, twohand: two, thrust: -1.0,
+            broken: 0.0 };
+    }
+    let p = p.clamp(0.0, 1.0);
+    let rel = mage_cast_release_frac(kind);
+    // charge 0->1 selama anticipation+channel, lepas di
+    // release lalu meluruh ke stance di recovery
+    let charge = if p < rel {
+        smooth01(p / rel)
+    } else { 1.0 - smooth01((p - rel) / (1.0 - rel)) };
+    let (twist_e, crouch_e, lean_e) = match element_clamp(element) {
+        0 => (-0.30, 0.04, 0.20),  // Api: condong menyerang
+        1 => (0.42, 0.02, 0.02),   // Air: twist mengalir
+        2 => (-0.08, -0.02, -0.06), // Petir: tegak kaku
+        3 => (-0.18, 0.14, 0.10),  // Tanah: jongkok rendah
+        _ => (0.10, -0.03, -0.10), // Cahaya: tegak terbuka
+    };
+    let kneel = if kind == MAGE_CAST_HEAL {
+        smooth01(p / 0.40)
+            * (1.0 - smooth01((p - 0.78) / 0.22))
+    } else { 0.0 };
+    SoulsPose {
+        sweep: charge,
+        crouch: 0.05 + crouch_e * charge + 0.30 * kneel,
+        twist: -0.14 + twist_e * charge
+            + if kind == MAGE_CAST_SWITCH {
+                0.55 * (p * std::f32::consts::TAU).sin()
+                    * charge
+              } else { 0.0 },
+        step: 0.06 + 0.16 * charge - 0.10 * kneel,
+        shield_back: -0.30 * charge, // kiri gestur ke depan
+        lean: 0.03 + lean_e * charge - 0.16 * kneel,
+        twohand: two, thrust: p, broken: kneel,
+    }
+}
+// titik tangan cast (samping, depan, tinggi m): kanan
+// catalyst, kiri gestur; 2T kiri ikut memegang catalyst.
+// Beda per elemen: Api angkat tinggi depan, Air menyapu
+// samping, Petir lurus ke target, Tanah rendah ke tanah,
+// Cahaya dua tangan terbuka ke atas; heal berlutut angkat
+// catalyst di atas kepala (miracle), switch berputar.
+pub(crate) fn mage_cast_hands(p: f32, kind: u8, element: u8,
+        twohand: f32) -> ((f32, f32, f32), (f32, f32, f32)) {
+    let two = if twohand.is_finite() {
+        twohand.clamp(0.0, 1.0) } else { 0.0 };
+    let sp = souls_mage_pose(p, kind, element, two);
+    let charge = sp.sweep;
+    let idle_r = (0.36, 0.26, 1.02);
+    let idle_l = (-0.30, 0.30, 1.02);
+    if !p.is_finite() || p < 0.0 {
+        let l = (idle_l.0 + (0.24 - idle_l.0) * two,
+                 idle_l.1 + (0.20 - idle_l.1) * two,
+                 idle_l.2 + (0.94 - idle_l.2) * two);
+        return (idle_r, l);
+    }
+    let p = p.clamp(0.0, 1.0);
+    let (mut r, mut l) = match kind {
+        MAGE_CAST_HEAL => {
+            // berlutut: catalyst diangkat dua tangan di
+            // atas kepala saat release, turun di recovery
+            let lift = smooth01(p / 0.66)
+                * (1.0 - smooth01((p - 0.80) / 0.20));
+            ((0.16, 0.18, 1.10 + 0.62 * lift - 0.30 * sp.broken),
+             (-0.16, 0.18, 1.10 + 0.62 * lift - 0.30 * sp.broken))
+        }
+        MAGE_CAST_SWITCH => {
+            // catalyst berputar mengelilingi badan, tangan
+            // kiri membuka elemen baru di release
+            let a = p * std::f32::consts::TAU;
+            ((0.30 * a.cos(), 0.30 + 0.22 * a.sin(),
+              1.28 + 0.18 * charge),
+             (-0.34, 0.38, 1.08 + 0.30 * charge))
+        }
+        _ => {
+            let (rx, rf, rh, lx, lf, lh) =
+                match element_clamp(element) {
+                0 => (0.30, 0.44, 1.52, -0.22, 0.30, 1.00),
+                1 => (0.52, 0.20, 1.24, -0.48, 0.34, 1.30),
+                2 => (0.14, 0.62, 1.34, -0.28, 0.18, 1.18),
+                3 => (0.34, 0.36, 0.78, -0.30, 0.42, 0.72),
+                _ => (0.24, 0.34, 1.62, -0.24, 0.34, 1.62),
+            };
+            let k = if kind == MAGE_CAST_SKILL {
+                (charge * 1.15).min(1.0) } else { charge };
+            ((idle_r.0 + (rx - idle_r.0) * k,
+              idle_r.1 + (rf - idle_r.1) * k,
+              idle_r.2 + (rh - idle_r.2) * k),
+             (idle_l.0 + (lx - idle_l.0) * k,
+              idle_l.1 + (lf - idle_l.1) * k,
+              idle_l.2 + (lh - idle_l.2) * k))
+        }
+    };
+    if two > 0.0 && kind != MAGE_CAST_HEAL {
+        // kiri pindah ke catalyst dekat kanan (grip sama)
+        let grip = (r.0 - 0.13, r.1 - 0.08, r.2 - 0.10);
+        l = (l.0 + (grip.0 - l.0) * two,
+             l.1 + (grip.1 - l.1) * two,
+             l.2 + (grip.2 - l.2) * two);
+        r.2 += 0.05 * two;
+    }
+    // ujung cast = stance idle persis (tanpa pop): heal/
+    // switch tidak memakai charge untuk posisi tangan, jadi
+    // blend keseluruhan pose ke idle dengan envelope yang
+    // 0 di p=0 dan p=1, 1 di tengah cast
+    let env = if kind == MAGE_CAST_HEAL {
+        smooth01(p / 0.30)
+            * (1.0 - smooth01((p - 0.80) / 0.20))
+    } else { charge };
+    let idle_l2 = (idle_l.0 + (0.24 - idle_l.0) * two,
+                   idle_l.1 + (0.20 - idle_l.1) * two,
+                   idle_l.2 + (0.94 - idle_l.2) * two);
+    let blend = |a: (f32, f32, f32), b: (f32, f32, f32)| {
+        (b.0 + (a.0 - b.0) * env, b.1 + (a.1 - b.1) * env,
+         b.2 + (a.2 - b.2) * env)
+    };
+    (blend(r, idle_r), blend(l, idle_l2))
+}
+// partikel cast cinematic per elemen (Codixel): gather
+// menyempit ke catalyst, release pola elemen (Api lidah
+// naik, Air cincin keluar, Petir zigzag, Tanah bongkah
+// rendah, Cahaya salib), heal mote naik, switch cincin
+// orbit. Rencana murni, cap preset sama pedang.
+pub(crate) const MAGE_FX_GATHER: u8 = 0;
+pub(crate) const MAGE_FX_RELEASE: u8 = 1;
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn mage_fx_plan(phase: u8, center: Vec2, dir: Vec2,
+        element: u8, kind: u8, twohand: bool, quality: u8,
+        gather_dur: f32) -> Vec<SwordFxParticle> {
+    if phase > MAGE_FX_RELEASE { return Vec::new(); }
+    let dir = if dir.length_squared() > 0.001 {
+        dir.normalize() } else { vec2(0.0, 1.0) };
+    let side = vec2(-dir.y, dir.x);
+    let base = if kind == MAGE_CAST_HEAL {
+        (0.45, 1.0, 0.60)
+    } else { element_col(element) };
+    let base = if twohand {
+        (base.0 * 0.65 + 0.35, base.1 * 0.65 + 0.35,
+         base.2 * 0.65 + 0.35)
+    } else { base };
+    let mut out = Vec::with_capacity(48);
+    let push = |out: &mut Vec<SwordFxParticle>, pos, vel,
+                    life, alpha, fx| out.push(SwordFxParticle {
+        pos, vel, life, color: (base.0, base.1, base.2, alpha),
+        fx });
+    if phase == MAGE_FX_GATHER {
+        let n = sword_fx_count(
+            if kind == MAGE_CAST_ORB { 13 } else { 18 }, quality);
+        let dur = if gather_dur.is_finite() {
+            gather_dur.clamp(0.08, 0.70) } else { 0.30 };
+        let catalyst = center + dir * 30.0 + vec2(0.0, -18.0);
+        for i in 0..n {
+            let f = i as f32 / n as f32;
+            let a = f * std::f32::consts::TAU
+                + (i % 5) as f32 * 0.17;
+            let r = 62.0 + (i * 37 % 10) as f32 * 3.0;
+            let pos = center + vec2(a.cos(), a.sin() * 0.55) * r
+                + vec2(0.0, 10.0);
+            // pola elemen saat gather: Api naik, Tanah
+            // rendah, Petir menyentak menyamping
+            let lift = match element_clamp(element) {
+                0 => -55.0, 3 => 18.0, 2 => -20.0, _ => -34.0 };
+            push(&mut out, pos, (catalyst - pos) * (0.94 / dur)
+                 + vec2(0.0, lift), dur, 0.60, FX_GATHER);
+        }
+        return out;
+    }
+    // release
+    match kind {
+        MAGE_CAST_HEAL => {
+            let n = sword_fx_count(20, quality);
+            for i in 0..n {
+                let f = i as f32 / n as f32;
+                let a = f * std::f32::consts::TAU;
+                push(&mut out,
+                     center + vec2(a.cos() * 34.0, 14.0),
+                     vec2(a.cos() * 26.0, -135.0
+                          - (i % 4) as f32 * 18.0),
+                     0.55, 0.70, FX_IMPACT);
+            }
+        }
+        MAGE_CAST_SWITCH => {
+            let n = sword_fx_count(22, quality);
+            for i in 0..n {
+                let f = i as f32 / n as f32;
+                let a = f * std::f32::consts::TAU;
+                let radial = vec2(a.cos(), a.sin() * 0.55);
+                let tangent = vec2(-radial.y, radial.x);
+                push(&mut out, center + radial * 44.0,
+                     tangent * 190.0 + vec2(0.0, -46.0),
+                     0.42, 0.72, FX_TRAIL);
+            }
+        }
+        _ => {
+            let n = sword_fx_count(
+                if kind == MAGE_CAST_SKILL { 26 } else { 18 },
+                quality);
+            for i in 0..n {
+                let f = if n > 1 { i as f32 / (n - 1) as f32 }
+                        else { 0.5 };
+                let lane = (f - 0.5) * 2.0;
+                let (pos, vel, life, fx) =
+                    match element_clamp(element) {
+                    0 => (center + dir * 30.0 + side * lane * 16.0,
+                          dir * (120.0 + f * 80.0)
+                              + vec2(0.0, -150.0 - f * 60.0),
+                          0.42, FX_SPARK), // lidah api naik
+                    1 => { let a = f * std::f32::consts::TAU;
+                           let radial = vec2(a.cos(),
+                                             a.sin() * 0.6);
+                           (center + radial * 26.0,
+                            radial * 210.0 + vec2(0.0, -30.0),
+                            0.40, FX_TRAIL) } // cincin ombak
+                    2 => { let jag = if i % 2 == 0 { 26.0 }
+                                       else { -26.0 };
+                           (center + dir * (26.0 + f * 90.0)
+                                + side * jag * f,
+                            dir * 320.0 + side * -jag * 3.0
+                                + vec2(0.0, -70.0),
+                            0.26, FX_SPARK) } // zigzag petir
+                    3 => (center + dir * 24.0 + side * lane * 38.0
+                              + vec2(0.0, 14.0),
+                          dir * 70.0 + side * lane * 55.0
+                              + vec2(0.0, -105.0),
+                          0.50, FX_LEAF_DUST), // bongkah tanah
+                    _ => { // salib cahaya: lengan tegak+melintang
+                           let arm = if i % 2 == 0 {
+                               vec2(0.0, lane * 52.0)
+                           } else { side * lane * 52.0 };
+                           (center + dir * 30.0 + arm,
+                            dir * 150.0 + vec2(0.0, -80.0),
+                            0.45, FX_IMPACT) }
+                };
+                push(&mut out, pos, vel, life, 0.72, fx);
+            }
+        }
+    }
+    out
 }
 // kena AoE skill/burst: dalam radius (batas termasuk) dan
 // tidak di balik dinding (predikat shot_blocked pemanggil)

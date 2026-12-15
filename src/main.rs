@@ -341,6 +341,19 @@ struct Guard {
     mage_switch_cd: f32, // cooldown ganti elemen (10 dtk)
     mage_heal_cd: f32, // cooldown heal (45 dtk)
     mage_skill_cd: [f32; 5], // cd skill PER ELEMEN (ganti elemen tidak berbagi)
+    mage_cast_t: f32, // sisa cast catalyst Souls; 0 = tidak cast
+    mage_cast_dur: f32, // durasi penuh cast berjalan
+    mage_cast_kind: u8, // MAGE_CAST_* / MAGE_CAST_NONE
+    mage_cast_element: u8, // snapshot elemen cast (switch: elemen baru)
+    mage_cast_step: u8, // snapshot langkah combo orb
+    mage_cast_bonus: i32, // snapshot bonus damage orb
+    mage_cast_counter: bool, // snapshot counter parry orb
+    mage_cast_twohand: bool, // snapshot pegangan catalyst
+    mage_cast_rolling: bool, // cast berjalan = Rolling Cast
+    mage_cast_released: bool, // release sudah keluar (efek jalan)
+    mage_cast_dir: Vec2, // arah bidik cast (lock/karakter)
+    mage_roll_t: f32, // jendela Rolling Cast sesudah dash mage
+    mage_roll_armed: bool, // Serang ditekan saat roll: cast di akhir roll
     rel_popup_cd: f32, // throttle popup Lemah/Tahan
     cahaya_heal_cd: f32, // cooldown internal heal-per-kena Cahaya
     tanah_volley: u32, // volley terakhir yang memberi stamina
@@ -388,7 +401,7 @@ struct Settings {
     hud_cache: Option<HudCache>,
     // cache teks chip pedang: kunci (level, senjata, detik
     // buff/cd ter-ceil, skala) -> (baris1, baris2, lebar perlu)
-    chip_cache: Option<([i32; 27],
+    chip_cache: Option<([i32; 31],
                         String, String, f32)>,
     panic_note: Option<String>, // log crash terakhir, tampil di judul sampai dihapus user
     map_open: bool, // overlay minimap (pause lembut saat Play)
@@ -595,26 +608,30 @@ fn hit_enemy(w: &mut World, e: Entity, dmg: i32, dir: Vec2,
 // mage_slow, diskala kelemahan (tahan = separuh) dan tier skill.
 // Refresh mengambil yang lebih lama, tanpa stack.
 fn apply_element_effect(w: &mut World, e: Entity, element: u8,
-                        effect: (f32, f32, f32), scale: f32,
-                        tier_mult: f32, allow_root: bool) {
-    let (slow, pow, root) = effect;
+                        mult: f32, twohand: bool,
+                        allow_root: bool) {
+    // mult = mage_effect_total(resist, tier); dua tangan
+    // x1,25 sekali di durations untuk burn/slow/root
+    let (burn, slow, root) =
+        mage_effect_durations(element, mult, twohand);
+    let pow = mage_slow(element).1;
     let boss = mage_is_boss(w.monster.get_or_default(e).kind);
     w.feedback.with_mut(e, |fb| {
         if element_clamp(element) == 0 {
             // bara mage di field ember_*: burn panah tidak
             // diperpanjang/dipercepat, dan sebaliknya
             let (t, acc) = burn_apply(fb.ember_t, fb.ember_acc,
-                ember_duration(scale, tier_mult));
+                burn);
             fb.ember_t = t; fb.ember_acc = acc;
         }
         if slow > 0.0 {
-            fb.slow = slow_apply(fb.slow, slow * scale, pow);
+            fb.slow = slow_apply(fb.slow, slow, pow);
         }
         // root hanya orb utama/skill (allow_root), diminishing
         // + imun + resist boss: tidak bisa root-lock permanen
         if root > 0.0 && allow_root {
             let (r, immune, chain, chain_t) = mage_root_apply(
-                root * scale, boss, fb.root_immune_t,
+                root, boss, fb.root_immune_t,
                 fb.root_chain, fb.root_chain_t);
             if r > 0.0 { fb.root_t = fb.root_t.max(r); }
             fb.root_immune_t = immune;
@@ -666,13 +683,15 @@ fn npc_far_lod_step(v: &mut Villager, dist: f32,
     true
 }
 fn apply_npc_element(v: &mut Villager, element: u8,
-                     effect: (f32, f32, f32), tier_mult: f32,
+                     mult: f32, twohand: bool,
                      allow_root: bool, was_windup: bool) {
-    let (slow, pow, root) = effect;
+    let (burn, slow, root) =
+        mage_effect_durations(element, mult, twohand);
+    let pow = mage_slow(element).1;
     match element_clamp(element) {
         0 => {
             let (t, acc) = burn_apply(v.ember_t, v.ember_acc,
-                ember_duration(1.0, tier_mult));
+                burn);
             v.ember_t = t; v.ember_acc = acc;
         }
         2 => { (v.state, v.timer) =
@@ -958,6 +977,13 @@ impl Game {
         };
         Game { world: TileWorld { edits, seed, visited, interior: None, shops, stocks, restock_t, escort: None, resident: None, resident_up: None, door_grace: 0.0, villagers, pois, clock, rep, boat, sim_frame: 0 }, player: Player { hero_pos, hero_dir, hero_walk, leader, vel, trail, follower_speed, follower_vel, cam, cam_yaw: 0.0, cam_pitch: cam_pitch_default(cam_mode), cam_yaw_s: 0.0, cam_pitch_s: cam_pitch_default(cam_mode), cam_dist_s: cam_effective_mode(0.0, cam_pitch_default(cam_mode), false, cam_mode).2, cam_pitch_eff: cam_pitch_default(cam_mode), last_view_w, orbit_id: None, orbit_last: vec2(0.0, 0.0), orbit2_id: None, orbit2_last: vec2(0.0, 0.0), mouse_orbit: None, mouse_last: vec2(0.0, 0.0), mouse_dragging: false, joy_id, joy_origin, joy_pos, anim_speed, hurt_t, hurt, jump_z: [0.0; 2], jump_v: [0.0; 2], jump_buf: 0.0, land_t: [0.0; 2], turn_lean: [0.0; 2], turn_prev: hero_dir }, progress: Progress { state, weapon, hp, invuln, kills, level: 1, xp: 0, inti: 0, weapon_up: [0; 4], boss_cd: 0.0, ponggo_cd: 0.0, golem_kills: 0, ponggo_kills: 0, save_t: 0.0, fear_t: 0.0, saved, title_confirm: false, popups: Vec::new(), bahan, ikan, koin, fish_state, fish_t, bobber, talk_npc, talk_line, talk_text: Vec::new(), talk_name: String::new(), quest, quest_cds, loot_claimed: Vec::new(), talk_action: TalkAction::None, outfit_sel, outfit_owned, tool_owned: tool_owned_m, tool_equipped, title_seed: seed, keypad: None, splash_t: 0.0, splash_sting: 0 }, entities: Entities { world: World::new(), spawn_timer }, combat: Combat { cooldown, slash, slash_dur, atk_buf, banner, banner_timer, banner_prio, banner_queue, trauma, hit_stop, atk_gate, cue_cd, contact_cue_cd, lock_monster: None, lock_villager: None, lock_pos: None, lock_boss: false, lock_los_t: 0.0, lock_flick: 0.0, melee_hit_t: 0.0, melee_dir: vec2(0.0, 1.0), melee_bonus: 0, melee_weapon: 0, melee_step: 0, melee_thrust: false, melee_twohand: false, melee_spear_mode: 0, fov_kick_t: 0.0, fov_kick_deg: 0.0 }, companion: Companion { comp_cd, cmd_cd, comp_atk, volley, volley_t, callout, callout_t, callout_cd, low_hp_warned, dash_t: comp_dash_t, dash_cd: comp_dash_cd, dash_dir: comp_dash_dir, dash_ghost_t: comp_dash_ghost_t, target_id: u64::MAX, behind_off: vec2(0.0, 0.0) }, guard: Guard { parry_t, parry_cd, counter_t, parry_fx_t, counter_swing, block_armed, blocking, block_hit, block_brute, prev_parry_held, block_held_t, block_recover, stamina, stamina_idle, guard_break_t, combo_step, swing_step, combo_t, skill_cd, sword_buff_t, sword_skill_cd, rage_t, rage_cd, spear_dash: false, spear_dash_dmg: 0, spear_dash_hit: Vec::new(), spear_dash_npc: Vec::new(), skill_buf, skill2_buf, skill_t, bow_draw_t, bow_fire_t: 0.0, bow_gap_t: 0.0, bow_gap_max: 1.0, bow_volley_seq: 0, bow_roll_t: 0.0, bow_roll_armed: false, bow_rolling: false, bow_class: 0, mage_element: 0, mage_switch_cd: 0.0,
             mage_heal_cd: 0.0, mage_skill_cd: [0.0; 5],
+            mage_cast_t: 0.0, mage_cast_dur: 0.0,
+            mage_cast_kind: MAGE_CAST_NONE, mage_cast_element: 0,
+            mage_cast_step: 0, mage_cast_bonus: 0,
+            mage_cast_counter: false, mage_cast_twohand: false,
+            mage_cast_rolling: false, mage_cast_released: false,
+            mage_cast_dir: vec2(0.0, 1.0), mage_roll_t: 0.0,
+            mage_roll_armed: false,
             rel_popup_cd: 0.0,
             cahaya_heal_cd: 0.0, tanah_volley: 0, heal_buf: 0.0, dash_t, dash_cd, dash_buf, dash_dir, dash_ghost_t, dash_ghosts, twohand: false, twohand_t: 0.0, twohand_blend: 0.0, thrust: false, block_stun_t: 0.0, stamina_flash_t: 0.0, anti_tap_t: -9.0, anti_pending: false, twohand_buf: 0.0, guard_queue: false }, settings: Settings { mirror, btn_scale, cam_sens, cam_invert, cam_mode, sounds, sprites, tex, wrap_cache, hud_cache: None, chip_cache: None, panic_note, map_open: false, panel_guard: false, map_confirm: None, map_confirm_tile: None, map_msg: String::new(), shop_open: false, shop_confirm: None, shop_msg: String::new(), social_open: None, social_msg: String::new(), social_lines: Vec::new(), minimap_tex: None, render3d: Render3d::new(),
             perf_on, quality, perf_sub: [0.0; 5],
@@ -1124,6 +1150,266 @@ impl Game {
         self.popup("Rolling Shot!".into());
     }
 
+    // progres cast mage 0..1; -1 = tidak cast
+    fn mage_cast_progress(&self) -> f32 {
+        if self.guard.mage_cast_kind == MAGE_CAST_NONE {
+            -1.0
+        } else {
+            mage_cast_progress(self.guard.mage_cast_t,
+                               self.guard.mage_cast_dur)
+        }
+    }
+    // komitmen cast: sebelum 82% tidak bisa block/dash/
+    // lompat/serang/skill/Tas/ganti karakter
+    fn mage_cast_locked(&self) -> bool {
+        self.guard.mage_cast_kind != MAGE_CAST_NONE
+            && !mage_cast_cancel_ready(self.mage_cast_progress())
+    }
+    // panel/konteks/lompat/Tas: ditolak sebelum 82% cast,
+    // sesudahnya aksi itu membatalkan recovery cast
+    fn mage_action_allowed(&self) -> bool {
+        mage_cast_action_allowed(self.guard.mage_cast_kind,
+                                 self.mage_cast_progress())
+    }
+    fn mage_release_ready(&self, kind: u8) -> bool {
+        self.guard.mage_cast_kind == kind
+            && self.guard.mage_cast_released
+    }
+    fn clear_mage_cast(&mut self) {
+        self.guard.mage_cast_t = 0.0;
+        self.guard.mage_cast_dur = 0.0;
+        self.guard.mage_cast_kind = MAGE_CAST_NONE;
+        self.guard.mage_cast_released = false;
+        self.guard.mage_cast_rolling = false;
+        self.guard.mage_roll_t = 0.0;
+        self.guard.mage_roll_armed = false;
+    }
+    // mulai cast catalyst: FP/stamina dikuras di muka,
+    // efek baru keluar di release (tick_mage_cast).
+    // Kembali exhausted (FP menyentuh 0).
+    fn start_mage_cast(&mut self, kind: u8, step: u8,
+                       bonus: i32, counter: bool,
+                       rolling: bool) -> bool {
+        let two = self.guard.twohand;
+        let exhausted = self.spend_stamina(
+            mage_fp_cost(kind, step, two, rolling));
+        if exhausted {
+            // FP menyentuh 0: tahan Serang tidak mengalir ke
+            // cast berikut, buffer serang dibersihkan (semua
+            // kind, bukan orb saja)
+            self.combat.atk_gate = true;
+            self.combat.atk_buf = 0.0;
+        }
+        let dur = mage_cast_duration(kind, step, two,
+                                     rolling, exhausted);
+        self.guard.mage_cast_t = dur;
+        self.guard.mage_cast_dur = dur;
+        self.guard.mage_cast_kind = kind;
+        self.guard.mage_cast_element =
+            if kind == MAGE_CAST_SWITCH {
+                element_next(self.guard.mage_element)
+            } else { self.guard.mage_element };
+        self.guard.mage_cast_step = step;
+        self.guard.mage_cast_bonus = bonus;
+        self.guard.mage_cast_counter = counter;
+        self.guard.mage_cast_twohand = two;
+        self.guard.mage_cast_rolling = rolling;
+        self.guard.mage_cast_released = false;
+        let c = self.player.hero_pos[self.player.leader]
+            - vec2(0.0, 14.0);
+        self.guard.mage_cast_dir = self.combat.lock_pos.map_or(
+            self.player.hero_dir[self.player.leader],
+            |lp| lock_facing(c, lp,
+                self.player.hero_dir[self.player.leader]));
+        self.player.hero_dir[self.player.leader] =
+            self.guard.mage_cast_dir;
+        self.combat.slash_dur = dur;
+        self.combat.slash = dur;
+        self.guard.skill_t = dur;
+        self.guard.mage_roll_t = 0.0;
+        self.guard.mage_roll_armed = false;
+        // gather cinematic ke catalyst (warna elemen cast;
+        // heal hijau miracle)
+        spawn_sword_fx(&mut self.entities.world,
+            mage_fx_plan(MAGE_FX_GATHER, c,
+                self.guard.mage_cast_dir,
+                self.guard.mage_cast_element, kind, two,
+                self.settings.quality,
+                dur * mage_cast_release_frac(kind)),
+            self.settings.quality);
+        let (snd, svol) = element_orb_sound(
+            self.guard.mage_cast_element);
+        self.play_sfx(snd, 0.32 * svol);
+        if rolling { self.popup("Rolling Cast!".into()); }
+        exhausted
+    }
+    // mulai cast orb (Serang biasa / Rolling Cast):
+    // combo maju di muka, cooldown penuh sejak cast mulai
+    // (rolling tidak memotong anti-spam orb)
+    fn start_mage_orb_cast(&mut self, rolling: bool) {
+        self.combat.atk_buf = 0.0;
+        self.guard.swing_step = combo_step_for(
+            self.guard.combo_step, self.guard.combo_t,
+            self.progress.level);
+        let step = self.guard.swing_step;
+        self.guard.combo_step = (step + 1)
+            % combo_steps(self.progress.level);
+        self.guard.combo_t = MAGE_COMBO_WINDOW;
+        self.guard.counter_swing = self.guard.counter_t > 0.0;
+        if self.guard.counter_swing {
+            self.guard.counter_t = 0.0;
+        }
+        let bonus = self.dmg_bonus()
+            + if self.guard.counter_swing {
+                counter_damage(0) } else { 0 };
+        let counter = self.guard.counter_swing;
+        let exhausted = self.start_mage_cast(MAGE_CAST_ORB,
+            step, bonus, counter, rolling);
+        self.combat.cooldown = mage_orb_cd(step,
+            self.guard.mage_cast_twohand, exhausted);
+    }
+    // release orb: aim dihitung saat orb keluar (lock/
+    // auto-aim hadap karakter), bukan saat cast mulai
+    fn release_mage_orb(&mut self) {
+        let step = self.guard.mage_cast_step;
+        let mst = mage_step_data(step);
+        let element = self.guard.mage_cast_element;
+        let two = self.guard.mage_cast_twohand;
+        let bonus = self.guard.mage_cast_bonus;
+        let counter = self.guard.mage_cast_counter;
+        let c = self.player.hero_pos[self.player.leader]
+            - vec2(0.0, 14.0);
+        let mut dir = aim_direction_mode(self.settings.cam_mode,
+            outdoor_candidates(self.world.interior.is_some(),
+            join3(&self.entities.world.ai,
+                  &self.entities.world.pos,
+                  &self.entities.world.vel)
+                .filter(|(e, _, _, _)| self.entities.world
+                    .health.get_or_default(*e).hp > 0)
+                .map(|(e, _, p, v)| { let fb = self.entities
+                    .world.feedback.get_or_default(e);
+                    (p.0, v.0, aim_speed_factor(fb.slow,
+                                               fb.root_t)) })
+                .chain(self.world.villagers.iter()
+                    .filter(|v| v.state >= 5)
+                    .map(|v| (v.pos, v.dir * 60.0,
+                        aim_speed_factor(v.slow, v.root_t))))),
+                c, self.guard.mage_cast_dir,
+                380.0 * mst.speed_mult, 560.0, 0.35,
+                cam_shoulder_off2(self.player.cam_yaw_s,
+                                  self.settings.cam_mode));
+        if let Some(lp) = self.combat.lock_pos {
+            dir = lock_facing(c, lp, dir);
+        }
+        self.guard.mage_cast_dir = dir;
+        self.player.hero_dir[self.player.leader] = dir;
+        self.player.vel += dir * 35.0;
+        let (snd, svol) = element_orb_sound(element);
+        self.play_sfx(snd, mst.snd_vol * svol);
+        if step >= 3 {
+            self.play_sfx(combo_sound(3, step),
+                          0.20 + 0.03 * step as f32);
+        }
+        spawn_sword_fx(&mut self.entities.world,
+            mage_fx_plan(MAGE_FX_RELEASE, c, dir, element,
+                MAGE_CAST_ORB, two, self.settings.quality, 0.0),
+            self.settings.quality);
+        if combo_is_finisher(step, self.progress.level) {
+            let ec = element_col(element);
+            self.entities.world.spawn_ring(c,
+                Color::new(ec.0, ec.1, ec.2, 1.0));
+            self.combat.fov_kick_t = SWORD_FOV_KICK_T;
+            self.combat.fov_kick_deg = 2.2;
+        }
+        self.guard.bow_volley_seq = self.guard.bow_volley_seq
+            .wrapping_add(1).max(1);
+        let volley = self.guard.bow_volley_seq;
+        let speed = 380.0 * mst.speed_mult;
+        let base_ang = dir.y.atan2(dir.x);
+        let main_i = mage_main_orb(step);
+        let order: Vec<u8> = std::iter::once(main_i)
+            .chain((0..mst.orbs).filter(|&i| i != main_i))
+            .collect();
+        for i in order {
+            let a = base_ang + mage_orb_angle(step, i);
+            let adir = vec2(a.cos(), a.sin());
+            self.entities.world.spawn_mage_orb(
+                proj_origin(self.player.hero_pos[
+                    self.player.leader]),
+                adir * speed,
+                mage_orb_damage(step, i,
+                    bonus - if counter { 1 } else { 0 })
+                    + if i == main_i && counter { 1 } else { 0 },
+                2.2, mst.pierce, element,
+                if i == main_i {
+                    mage_burst_radius(mst.burst, two)
+                } else { 0.0 },
+                i == main_i, volley, step + 1, two);
+        }
+    }
+    // tick cast: release menyalakan efek (orb langsung;
+    // skill/heal/switch lewat buffer yang sama dengan
+    // cast lama, dieksekusi bloknya frame ini juga)
+    fn tick_mage_cast(&mut self, dt: f32) {
+        if self.guard.mage_cast_kind == MAGE_CAST_NONE
+            || self.progress.state != State::Play {
+            return; // dialog/judul membekukan cast
+        }
+        if self.world.boat.aboard
+            || self.guard.guard_break_t > 0.0 {
+            // perahu/guard-break membatalkan cast yang
+            // belum release; FP yang sudah dibayar hangus
+            if !self.guard.mage_cast_released {
+                self.clear_mage_cast();
+                return;
+            }
+        }
+        self.guard.mage_cast_t =
+            (self.guard.mage_cast_t - dt.max(0.0)).max(0.0);
+        self.combat.slash = self.guard.mage_cast_t;
+        self.combat.slash_dur = self.guard.mage_cast_dur;
+        self.guard.skill_t = self.guard.mage_cast_t;
+        let p = self.mage_cast_progress();
+        if !self.guard.mage_cast_released
+            && p >= mage_cast_release_frac(
+                self.guard.mage_cast_kind) {
+            self.guard.mage_cast_released = true;
+            let kind = self.guard.mage_cast_kind;
+            let c = self.player.hero_pos[self.player.leader]
+                - vec2(0.0, 14.0);
+            if kind != MAGE_CAST_ORB {
+                spawn_sword_fx(&mut self.entities.world,
+                    mage_fx_plan(MAGE_FX_RELEASE, c,
+                        self.guard.mage_cast_dir,
+                        self.guard.mage_cast_element, kind,
+                        self.guard.mage_cast_twohand,
+                        self.settings.quality, 0.0),
+                    self.settings.quality);
+            }
+            match kind {
+                MAGE_CAST_ORB => self.release_mage_orb(),
+                MAGE_CAST_SKILL => {
+                    self.guard.skill_buf = skill_buffer_step(
+                        self.guard.skill_buf, 0.0, true);
+                }
+                MAGE_CAST_HEAL => {
+                    self.guard.heal_buf = skill_buffer_step(
+                        self.guard.heal_buf, 0.0, true);
+                }
+                _ => {
+                    self.guard.skill2_buf = skill_buffer_step(
+                        self.guard.skill2_buf, 0.0, true);
+                }
+            }
+        }
+        if self.guard.mage_cast_t <= 0.0 {
+            let roll = self.guard.mage_roll_t;
+            self.clear_mage_cast();
+            self.guard.mage_roll_t = roll;
+            self.guard.skill_t = 0.0;
+            self.combat.slash = 0.0;
+        }
+    }
     // bonus damage grinding: level + upgrade senjata terpasang
     // (+ Rage hanya saat tombak terpasang)
     // kuras stamina aksi + kilat bar; kembali exhausted
@@ -1317,6 +1603,11 @@ impl Game {
         self.snap_weather(); // spawn kampus, jam awal
         self.progress.weapon = 0;
         self.guard.mage_element = 0; // run baru: Api
+        // stance 2T + cast tidak disimpan di save
+        self.guard.twohand = false;
+        self.guard.twohand_blend = 0.0;
+        self.guard.twohand_t = 0.0;
+        self.clear_mage_cast();
         self.guard.bow_class = 0; // run baru: Shortbow
         self.guard.mage_switch_cd = 0.0;
         self.guard.mage_heal_cd = 0.0;
@@ -1614,6 +1905,7 @@ impl Game {
         self.companion.volley = 0; self.companion.comp_atk = 0.0;
         self.progress.fish_state = FishState::Idle;
         self.cancel_bow_draw();
+        self.clear_mage_cast(); // cast tidak menyeberang pintu
         // dash/block/parry tidak menyeberang pintu: dash yang masih
         // berjalan tidak boleh lanjut meluncur di dalam ruangan, dan
         // guard yang ditahan tidak tetap naik di interior
@@ -1675,6 +1967,7 @@ impl Game {
 
     fn exit_building(&mut self) {
         self.cancel_bow_draw(); // tarikan interior tidak menyeberang pintu
+        self.clear_mage_cast();
         self.entities.world.clear_projs(); // proyektil lokal tidak menyeberang
         self.entities.world.clear_fx(); // FX ruangan tidak keluar
         self.companion.volley = 0; self.companion.comp_atk = 0.0;
@@ -1754,6 +2047,7 @@ impl Game {
         let cloned = interior.clone();
         set_interior(Some(cloned));
         self.cancel_bow_draw();
+        self.clear_mage_cast(); // cast tidak menyeberang lantai
         self.entities.world.clear_projs();
         self.entities.world.clear_fx();
         self.companion.volley = 0; self.companion.comp_atk = 0.0;
@@ -1829,6 +2123,7 @@ impl Game {
         self.combat.slash = 0.0; self.guard.skill_t = 0.0; self.guard.counter_swing = false;
         self.guard.dash_t = 0.0; self.guard.dash_buf = 0.0;
         self.clear_spear_dash();
+        self.clear_mage_cast(); // cast tidak menyeberang teleport
         self.guard.heal_buf = 0.0;
                                 reset_skill_buffers(&mut self.guard.skill_buf,
                             &mut self.guard.skill2_buf);
@@ -2521,6 +2816,7 @@ impl Game {
             self.guard.combo_step = 0; self.guard.combo_t = 0.0;
             self.combat.slash = 0.0; self.guard.skill_t = 0.0; self.guard.counter_swing = false;
             self.cancel_bow_draw(); // mati saat menarik: respawn tanpa panah bocor
+            self.clear_mage_cast(); // cast belum release batal saat tumbang
             self.guard.skill_buf = 0.0; self.guard.skill2_buf = 0.0;
             self.guard.heal_buf = 0.0; // elemen+cooldown mage tetap
             self.guard.sword_buff_t = [0.0; 2]; // buff hilang saat tumbang, cooldown tetap
@@ -2566,6 +2862,7 @@ impl Game {
     #[allow(clippy::too_many_arguments)]
     fn mage_burst_chain(&mut self, center: Vec2, el: u8,
             burst: f32, volley: u32, source_idx: usize,
+            twohand: bool,
             exclude_e: Option<Entity>, exclude_vi: Option<usize>,
             direct_npc: Option<(usize, NpcHitOutcome)>)
         -> Vec<(usize, NpcHitOutcome)> {
@@ -2609,8 +2906,9 @@ impl Game {
                     (p2 - center).normalize_or_zero(),
                     mage_knockback(el), el == 2);
                 apply_element_effect(&mut self.entities.world, e2,
-                    el, mage_slow(el), mage_effect_scale(k2, el),
-                    1.0, false);
+                    el, mage_effect_total(
+                        mage_effect_scale(k2, el), 1.0), twohand,
+                    false);
             }
             if self.world.interior.is_none() {
                 for vi in 0..self.world.villagers.len() {
@@ -2635,7 +2933,8 @@ impl Game {
                         npc_hits.push((vi, o));
                         apply_npc_element(
                             &mut self.world.villagers[vi], el,
-                            mage_slow(el), 1.0, false, was_windup);
+                            mage_effect_total(1.0, 1.0), twohand,
+                            false, was_windup);
                     }
                 }
             }
@@ -2709,8 +3008,9 @@ impl Game {
                         dir, mage_knockback(el), true);
                     apply_element_effect(
                         &mut self.entities.world, e2, el,
-                        mage_slow(el), mage_effect_scale(k2, el),
-                        1.0, false);
+                        mage_effect_total(
+                            mage_effect_scale(k2, el), 1.0),
+                        twohand, false);
                 } else {
                     let vi = j - ai_len;
                     if volley != 0 {
@@ -2723,7 +3023,8 @@ impl Game {
                         npc_hits.push((vi, o));
                         apply_npc_element(
                             &mut self.world.villagers[vi], el,
-                            mage_slow(el), 1.0, false, was_windup);
+                            mage_effect_total(1.0, 1.0), twohand,
+                            false, was_windup);
                     }
                 }
             }
@@ -3234,9 +3535,14 @@ impl Game {
             return;
         }
         // toggle peta (M): hanya Play di luar bangunan
-        if self.progress.state == State::Play && !self.settings.bind_open && self.toggle_pressed(ACT_SOUND, self.settings.sound_open) && !self.settings.help_open && !self.settings.map_open && !self.settings.shop_open && !self.settings.settings_open && !self.settings.bag_open && self.settings.social_open.is_none() {
+        if self.progress.state == State::Play && !self.settings.bind_open && self.toggle_pressed(ACT_SOUND, self.settings.sound_open) && !self.settings.help_open && !self.settings.map_open && !self.settings.shop_open && !self.settings.settings_open && !self.settings.bag_open && self.settings.social_open.is_none()
+            && (self.settings.sound_open || self.mage_action_allowed()) {
             if !self.settings.sound_open {
                 self.cancel_bow_draw();
+                self.clear_mage_cast();
+                self.guard.heal_buf = 0.0;
+                reset_skill_buffers(&mut self.guard.skill_buf,
+                                    &mut self.guard.skill2_buf);
                 self.settings.sound_sel = 0;
                 self.settings.panel_guard = true;
             }
@@ -3250,11 +3556,16 @@ impl Game {
             self.settings.sound_open = !self.settings.sound_open;
             self.player.joy_id = None;
         }
-        if self.progress.state == State::Play && !self.settings.bind_open && self.toggle_pressed(ACT_SETTINGS, self.settings.settings_open) && !self.settings.help_open && !self.settings.map_open && !self.settings.shop_open && !self.settings.sound_open && !self.settings.bag_open && self.settings.social_open.is_none() {
+        if self.progress.state == State::Play && !self.settings.bind_open && self.toggle_pressed(ACT_SETTINGS, self.settings.settings_open) && !self.settings.help_open && !self.settings.map_open && !self.settings.shop_open && !self.settings.sound_open && !self.settings.bag_open && self.settings.social_open.is_none()
+            && (self.settings.settings_open || self.mage_action_allowed()) {
             // Pengaturan (P / roda gigi pojok atas): Kidal, FPS,
             // Tombol, Suara, info grinding
             if !self.settings.settings_open {
                 self.cancel_bow_draw();
+                self.clear_mage_cast();
+                self.guard.heal_buf = 0.0;
+                reset_skill_buffers(&mut self.guard.skill_buf,
+                                    &mut self.guard.skill2_buf);
                 self.settings.menu_sel = 0;
                 self.settings.panel_guard = true;
             }
@@ -3266,11 +3577,17 @@ impl Game {
             self.settings.delete_confirm = false;
             self.player.joy_id = None;
         }
-        if self.progress.state == State::Play && !self.settings.bind_open && self.toggle_pressed(ACT_MAP, self.settings.map_open) && !self.settings.help_open && self.world.interior.is_none() && !self.settings.shop_open && !self.settings.sound_open && !self.settings.settings_open && !self.settings.bag_open && self.settings.social_open.is_none() {
+        if self.progress.state == State::Play && !self.settings.bind_open && self.toggle_pressed(ACT_MAP, self.settings.map_open) && !self.settings.help_open && self.world.interior.is_none() && !self.settings.shop_open && !self.settings.sound_open && !self.settings.settings_open && !self.settings.bag_open && self.settings.social_open.is_none()
+            && (self.settings.map_open || self.mage_action_allowed()) {
             // overlay membekukan update: tarikan panah yang dilepas
-            // selama peta terbuka tidak boleh menembak saat ditutup
+            // selama peta terbuka tidak boleh menembak saat ditutup;
+            // cast terkunci tidak bisa membuka peta, >=82% batal
             if !self.settings.map_open {
                 self.cancel_bow_draw();
+                self.clear_mage_cast();
+                self.guard.heal_buf = 0.0;
+                reset_skill_buffers(&mut self.guard.skill_buf,
+                                    &mut self.guard.skill2_buf);
                 self.settings.panel_guard = true;
             }
             else {
@@ -3911,11 +4228,12 @@ impl Game {
                         0..=3 => { // senjata (semua dimiliki)
                             if self.progress.weapon != i {
                                 self.progress.weapon = i;
-                                if i != 0 {
-                                    self.guard.twohand = false;
-                                    self.guard.twohand_blend = 0.0;
-                                    self.guard.twohand_t = 0.0;
-                                }
+                                // stance 2T tidak disimpan:
+                                // ganti senjata = kembali 1T
+                                self.guard.twohand = false;
+                                self.guard.twohand_blend = 0.0;
+                                self.guard.twohand_t = 0.0;
+                                self.clear_mage_cast();
                                 self.guard.thrust = false;
                                 self.cancel_bow_draw();
                                 self.clear_spear_dash();
@@ -4218,7 +4536,8 @@ impl Game {
         if DESKTOP && is_key_pressed(KeyCode::F1)
             && self.progress.state == State::Play
             && (self.settings.help_open
-                || (!self.settings.map_open && !self.settings.shop_open
+                || (self.mage_action_allowed()
+                    && !self.settings.map_open && !self.settings.shop_open
                     && !self.settings.sound_open
                     && !self.settings.settings_open
                     && !self.settings.bag_open
@@ -4227,6 +4546,10 @@ impl Game {
             if self.settings.help_open {
                 self.settings.panel_guard = true;
                 self.cancel_bow_draw();
+                self.clear_mage_cast();
+                self.guard.heal_buf = 0.0;
+                reset_skill_buffers(&mut self.guard.skill_buf,
+                                    &mut self.guard.skill2_buf);
             }
             else { self.combat.atk_gate = true; }
             self.player.joy_id = None;
@@ -4396,7 +4719,7 @@ impl Game {
         if self.progress.weapon == 3 {
             labels[6] = mage_skill(self.guard.mage_element,
                                    self.progress.level).short;
-            labels[9] = "Elemen"; labels[10] = "Heal";
+            labels[9] = "Elemen"; labels[10] = "Heal/2T";
         }
         if let Some(r) = near_resident {
             labels[1] = if r.shop { "Toko" }
@@ -4851,6 +5174,12 @@ impl Game {
         for cd in self.guard.mage_skill_cd.iter_mut() {
             *cd = sword_timer_step(*cd, dt);
         }
+        self.guard.mage_roll_t =
+            sword_timer_step(self.guard.mage_roll_t, dt);
+        if self.guard.mage_roll_t <= 0.0 {
+            self.guard.mage_roll_armed = false;
+        }
+        self.tick_mage_cast(dt);
         self.guard.rel_popup_cd =
             sword_timer_step(self.guard.rel_popup_cd, dt);
         self.guard.dash_cd = (self.guard.dash_cd - dt).max(0.0);
@@ -4864,9 +5193,15 @@ impl Game {
         if top_tap.is_some() { self.cancel_bow_draw(); }
         match top_tap {
             Some(0) => { // Peta satu ketuk
-                if self.world.interior.is_some() {
+                if !self.mage_action_allowed() {
+                    self.show_banner("Selesaikan cast dulu untuk membuka peta.".into(), 1.4, BANNER_NORMAL);
+                } else if self.world.interior.is_some() {
                     self.show_banner("Keluar bangunan dulu untuk membuka peta.".into(), 1.8, BANNER_NORMAL);
                 } else {
+                    self.clear_mage_cast();
+                    self.guard.heal_buf = 0.0;
+                    reset_skill_buffers(&mut self.guard.skill_buf,
+                                        &mut self.guard.skill2_buf);
                     self.settings.map_open = true;
                     self.settings.panel_guard = true;
                     self.settings.map_confirm = None;
@@ -4876,11 +5211,19 @@ impl Game {
                 }
             }
             Some(_) => { // Pengaturan: Kidal/FPS/Tombol/Suara/grinding
+                if !self.mage_action_allowed() {
+                    self.show_banner("Selesaikan cast dulu untuk membuka Pengaturan.".into(), 1.4, BANNER_NORMAL);
+                } else {
+                self.clear_mage_cast();
+                self.guard.heal_buf = 0.0;
+                reset_skill_buffers(&mut self.guard.skill_buf,
+                                    &mut self.guard.skill2_buf);
                 self.settings.settings_open = true;
                 self.settings.panel_guard = true;
                 self.settings.menu_sel = 0;
                 self.settings.delete_confirm = false;
                 self.player.joy_id = None;
+                }
             }
             None => {}
         }
@@ -5921,7 +6264,7 @@ impl Game {
                                         // drain/stun/guard-break sama
                                         // monster: bandit = brute,
                                         // dua tangan lebih rapuh
-                                        let two = self.progress.weapon <= 1
+                                        let two = self.progress.weapon != 2
                                             && self.guard.twohand;
                                         let bh = blocked_hit(
                                             self.guard.stamina,
@@ -6326,12 +6669,24 @@ impl Game {
             if fr.pressed[0] || self.act_pressed(ACT_BAG) {
                 let blocking = self.guard.block_armed
                     && (fr.held[5] || self.act_down(ACT_PARRY));
-                if can_open_bag(if self.guard.bow_draw_t > 0.0 { 0.0 }
+                // cast >=82%: slash/skill_t adalah sisa cast,
+                // Tas membatalkannya (konsisten guard/roll)
+                let cast_cancel = self.guard.mage_cast_kind
+                        != MAGE_CAST_NONE
+                    && self.mage_action_allowed();
+                if can_open_bag(if self.guard.bow_draw_t > 0.0
+                                    || cast_cancel { 0.0 }
                                 else { self.combat.slash },
                                 self.guard.dash_t,
-                                blocking, self.guard.guard_break_t, self.guard.skill_t)
-                    && !locks0.bag() {
+                                blocking, self.guard.guard_break_t,
+                                if cast_cancel { 0.0 }
+                                else { self.guard.skill_t })
+                    && !locks0.bag()
+                    && self.mage_action_allowed() {
                     self.cancel_bow_draw();
+                    self.clear_mage_cast();
+                    self.combat.slash = 0.0;
+                    self.guard.skill_t = 0.0;
                     // frame Tas dibuka tempur masih jalan:
                     // Serang/skill frame yang sama tidak bocor
                     self.combat.atk_gate = true;
@@ -6360,7 +6715,8 @@ impl Game {
                 self.play_sfx(SND_BLIP, 0.6);
             }
             if (fr.pressed[3] || self.act_pressed(ACT_CHAR))
-                && locks0.char_switch() {
+                && (locks0.char_switch()
+                    || self.mage_cast_locked()) {
                 // guard-break/block-stun/transisi 2T/komitmen
                 // pedang: ganti karakter bukan jalan kabur
                 self.show_banner(
@@ -6379,6 +6735,7 @@ impl Game {
                 self.companion.dash_t = 0.0; // peran bertukar: dash pendamping lama batal (cd tetap)
                 self.guard.dash_ghosts.clear();
                 self.cancel_bow_draw();
+                self.clear_mage_cast();
                 if self.progress.weapon == 2 && fr.held[2] {
                     self.combat.atk_gate = true;
                 }
@@ -6586,13 +6943,20 @@ impl Game {
             // tahan parry di tengah ayunan: antre guard, naik
             // tepat di cancel 62% tanpa parry segar; lepas
             // sebelum itu = antrean batal
-            if parry_pressed && locks.melee {
+            if parry_pressed
+                && (locks.melee || self.mage_cast_locked()) {
                 self.guard.guard_queue = true;
             }
             if !parry_held { self.guard.guard_queue = false; }
             if self.guard.guard_queue && parry_held && !aboard
-                && self.guard.dash_t <= 0.0 && !locks.block() {
+                && self.guard.dash_t <= 0.0 && !locks.block()
+                && !self.mage_cast_locked() {
                 self.guard.guard_queue = false;
+                if self.guard.mage_cast_kind != MAGE_CAST_NONE {
+                    // cancel recovery cast ke guard (>=82%)
+                    self.clear_mage_cast();
+                    self.guard.skill_t = 0.0;
+                }
                 if self.combat.slash > 0.0 {
                     self.combat.slash = 0.0;
                     self.combat.melee_hit_t = 0.0;
@@ -6604,12 +6968,17 @@ impl Game {
                 // tanpa parry_t: ini guard, bukan tangkisan segar
             }
             if parry_pressed && self.guard.parry_cd <= 0.0 && self.guard.block_recover <= 0.0
-                && !locks.parry() {
+                && !locks.parry() && !self.mage_cast_locked() {
                 if self.progress.weapon <= 1
                     && self.combat.slash > 0.0 {
                     self.combat.slash = 0.0;
                     self.combat.melee_hit_t = 0.0;
                     self.guard.thrust = false;
+                }
+                if self.guard.mage_cast_kind != MAGE_CAST_NONE {
+                    self.clear_mage_cast(); // cancel recovery
+                    self.combat.slash = 0.0;
+                    self.guard.skill_t = 0.0;
                 }
                 self.guard.parry_t = PARRY_STARTUP + PARRY_WINDOW;
                 self.guard.parry_cd = PARRY_RECOVERY;
@@ -6619,6 +6988,7 @@ impl Game {
                 self.play_sfx(SND_SWING, 0.45);
             }
             let blocking_now = !aboard && self.guard.dash_t <= 0.0
+                && !self.mage_cast_locked()
                 && self.guard.block_armed && parry_held && self.guard.block_recover <= 0.0
                 && self.guard.guard_break_t <= 0.0
                 && self.guard.twohand_t <= 0.0
@@ -6680,7 +7050,8 @@ impl Game {
             if self.guard.dash_buf > 0.0 && dash_ready(self.guard.dash_cd,
                 self.guard.dash_t, self.guard.blocking, self.guard.guard_break_t)
                 && self.guard.stamina > 0.0
-                && !locks.any() && self.guard.parry_t <= 0.0 {
+                && !locks.any() && self.guard.parry_t <= 0.0
+                && !self.mage_cast_locked() {
                 self.spend_stamina(DASH_STAMINA);
                 self.guard.dash_dir = dash_direction(input,
                     self.player.hero_dir[self.player.leader]);
@@ -6701,11 +7072,22 @@ impl Game {
                                 reset_skill_buffers(&mut self.guard.skill_buf,
                                     &mut self.guard.skill2_buf);
                 self.cancel_bow_draw(); // dash membatalkan tarikan panah
+                // dash cancel recovery cast mage (>=82%
+                // saja; sebelum itu gerbang di atas menolak)
+                if self.guard.mage_cast_kind != MAGE_CAST_NONE {
+                    self.clear_mage_cast();
+                }
                 // Rolling Shot: dash panah membuka jendela
                 // quick-draw selama roll + 0,45 dtk sesudahnya
                 if self.progress.weapon == 2 {
                     self.guard.bow_roll_t =
                         DASH_TIME + ROLLING_SHOT_WINDOW;
+                }
+                // Rolling Cast: dash mage membuka jendela
+                // cast orb cepat yang sama
+                if self.progress.weapon == 3 {
+                    self.guard.mage_roll_t =
+                        DASH_TIME + MAGE_ROLL_WINDOW;
                 }
                 self.guard.parry_t = 0.0;
                 self.progress.fish_state = FishState::Idle;
@@ -6730,12 +7112,22 @@ impl Game {
                 (self.player.jump_buf - fr.dt).max(0.0);
             let ld0 = self.player.leader;
             if self.player.jump_buf > 0.0 && !locks.jump()
+                && !self.mage_cast_locked()
                 && self.guard.parry_t <= 0.0
                 && jump_can(
                 self.player.jump_z[ld0] <= 0.0, self.guard.blocking,
                 self.guard.guard_break_t > 0.0, aboard, false,
                 self.guard.dash_t > 0.0) {
                 self.player.jump_buf = 0.0;
+                if self.guard.mage_cast_kind != MAGE_CAST_NONE {
+                    // cancel recovery cast ke lompat (>=82%)
+                    self.clear_mage_cast();
+                    self.combat.slash = 0.0;
+                    self.guard.skill_t = 0.0;
+                    self.guard.heal_buf = 0.0;
+                    reset_skill_buffers(&mut self.guard.skill_buf,
+                                        &mut self.guard.skill2_buf);
+                }
                 self.player.jump_v[ld0] = JUMP_V;
                 self.player.jump_z[ld0] = 0.01;
                 self.play_sfx(SND_DASH, 0.35);
@@ -6790,7 +7182,14 @@ impl Game {
             // (komitmen serangan) tapi badan tidak membeku kaku
             // tombak menusuk lambat & berkomitmen (gerak jauh lebih
             // lambat selama tusukan), menarik tali panah juga melambat
-            let atk_scale = if self.guard.bow_draw_t > 0.0 {
+            let atk_scale = if self.guard.mage_cast_kind
+                    != MAGE_CAST_NONE {
+                // cast catalyst: kaki strafe pelan (heal
+                // berlutut hampir diam), badan atas bidik
+                mage_cast_move_scale(self.guard.mage_cast_kind,
+                    self.mage_cast_progress(),
+                    self.guard.mage_cast_twohand)
+            } else if self.guard.bow_draw_t > 0.0 {
                 bow_class_data(self.guard.bow_class).move_scale
             } else if self.combat.slash > 0.0 && self.progress.weapon == 1 {
                 0.22 + 0.35 * (1.0 - self.combat.slash / self.combat.slash_dur)
@@ -6813,6 +7212,7 @@ impl Game {
             // tidak saat block/tarik panah/guard break, tanpa drain stamina
             let sprint_key = self.act_down(ACT_SPRINT);
             let can_sprint = !self.guard.blocking && self.guard.bow_draw_t <= 0.0
+                && self.guard.mage_cast_kind == MAGE_CAST_NONE
                 && self.guard.guard_break_t <= 0.0;
             let scaled = scaled_move_input(input, sprint_key, can_sprint)
                 * if self.progress.weapon == 1
@@ -6843,6 +7243,17 @@ impl Game {
                         self.player.hero_pos[self.player.leader],
                         self.combat.lock_pos.unwrap(),
                         self.player.hero_dir[self.player.leader]);
+            } else if self.guard.mage_cast_kind != MAGE_CAST_NONE
+                    && !aboard {
+                // upper/lower: badan atas tetap menghadap
+                // lock/bidik cast, kaki strafe di bawahnya
+                if let Some(lp) = self.combat.lock_pos {
+                    self.guard.mage_cast_dir = lock_facing(
+                        self.player.hero_pos[self.player.leader],
+                        lp, self.guard.mage_cast_dir);
+                }
+                self.player.hero_dir[self.player.leader] =
+                    self.guard.mage_cast_dir;
             } else if self.guard.blocking && input.length() > 0.15 {
                 // block berarah: joystick memutar hadap perlahan menghadapi
                 // ancaman (peringatan pendamping "Di belakangmu!" kini
@@ -7493,10 +7904,10 @@ impl Game {
                 && (fr.pressed[9] || self.act_pressed(ACT_SKILL2)) {
                 self.guard.skill2_buf = skill_buffer_step(self.guard.skill2_buf, 0.0, true);
             }
-            if !aboard && !mage_cast_blocked && self.progress.weapon == 3
-                && (fr.pressed[10] || self.act_pressed(ACT_HEAL)) {
-                self.guard.heal_buf = skill_buffer_step(self.guard.heal_buf, 0.0, true);
-            }
+            // mage Heal sentuh/Dpad = tombol Heal/2T: ketuk
+            // sekali Heal ditunda 0,40 dtk, dua kali = dua
+            // tangan catalyst (pola Anti/2T pedang di bawah);
+            // keyboard H langsung seperti Anti pedang
             // pedang: Anti-Sihir tombol Heal/H keyboard langsung;
             // sentuh Anti/2T + gamepad Dpad Atas: ketuk sekali
             // = Anti DITUNDA sampai jendela 0,40 dtk lewat,
@@ -7509,19 +7920,23 @@ impl Game {
             if self.guard.anti_pending
                 && fr.time - self.guard.anti_tap_t >= 0.40 {
                 self.guard.anti_pending = false;
-                if !aboard && self.progress.weapon == 0 {
+                if !aboard && (self.progress.weapon == 0
+                        || self.progress.weapon == 3) {
                     self.guard.heal_buf = skill_buffer_step(
                         self.guard.heal_buf, 0.0, true);
                 }
             }
-            if !aboard && self.progress.weapon == 0
+            if !aboard && (self.progress.weapon == 0
+                    || self.progress.weapon == 3)
+                && !mage_cast_blocked
                 && (is_key_pressed(
                         self.settings.bindings.0[ACT_HEAL])
                     || self.settings.bindings.alt_active(ACT_HEAL)
                         .map_or(false, is_key_pressed)) {
                 self.guard.heal_buf = skill_buffer_step(self.guard.heal_buf, 0.0, true);
             }
-            if !aboard && self.progress.weapon <= 1
+            if !aboard && (self.progress.weapon <= 1
+                    || self.progress.weapon == 3)
                 && self.act_pressed(ACT_TWOHAND) {
                 self.guard.twohand_buf = 0.45f32.max(self.combat.slash + 0.10);
             }
@@ -7575,7 +7990,8 @@ impl Game {
             }
             let anti_tap = fr.pressed[10]
                 || self.settings.pad_edge & (1u32 << 11) != 0;
-            if !aboard && self.progress.weapon == 0 && anti_tap {
+            if !aboard && (self.progress.weapon == 0
+                    || self.progress.weapon == 3) && anti_tap {
                 if self.guard.anti_pending
                     && fr.time - self.guard.anti_tap_t < 0.40 {
                     self.guard.anti_pending = false;
@@ -7589,7 +8005,9 @@ impl Game {
             // tidak di tengah ayun/block/dash/guard-break/stun/
             // parry whiff; buffer menunggu kunci lepas
             if self.guard.twohand_buf > 0.0 && !aboard
-                && self.progress.weapon <= 1
+                && (self.progress.weapon <= 1
+                    || self.progress.weapon == 3)
+                && self.guard.mage_cast_kind == MAGE_CAST_NONE
                 && self.guard.twohand_t <= 0.0
                 && self.combat.slash <= 0.0 && !self.guard.blocking
                 && self.guard.dash_t <= 0.0
@@ -7604,7 +8022,13 @@ impl Game {
                 reset_skill_buffers(&mut self.guard.skill_buf,
                                     &mut self.guard.skill2_buf);
                 self.play_sfx(SND_SWING, 0.55);
-                self.popup(if self.progress.weapon == 1 {
+                self.popup(if self.progress.weapon == 3 {
+                    if self.guard.twohand {
+                        "Catalyst dua tangan: skill +1, efek x1,25, cast+cd lambat, block rapuh".into()
+                    } else {
+                        "Catalyst satu tangan: cast cepat, gestur bebas".into()
+                    }
+                } else if self.progress.weapon == 1 {
                     if self.guard.twohand {
                         "Tombak dua tangan: dmg +1, cepat, Partizan sweep, block rapuh".into()
                     } else {
@@ -7689,13 +8113,44 @@ impl Game {
             // 30% HP maks min 4, cooldown 45 dtk, HP penuh ditolak
             // tanpa membakar cooldown, fear bersih. Elemen +
             // cooldown tetap jalan saat ganti senjata/karakter.
-            if !locks2.buff() && mage_switch_ready(self.progress.weapon,
+            // cast Souls: buffer switch/heal memulai channel
+            // dulu (FP dibayar di muka), efek keluar di
+            // release lewat buffer yang sama; FP 0 = ditolak
+            if !locks2.buff()
+                && self.guard.mage_cast_kind == MAGE_CAST_NONE
+                && self.guard.stamina > 0.0
+                && mage_switch_ready(self.progress.weapon,
                     self.guard.skill2_buf, self.guard.mage_switch_cd,
                     self.guard.blocking, self.guard.block_recover,
                     self.guard.dash_t, self.guard.guard_break_t,
                     aboard,
                     self.progress.fish_state != FishState::Idle,
                     self.player.jump_z[self.player.leader] > 0.0) {
+                self.guard.skill2_buf = 0.0;
+                self.guard.combo_step = 0; self.guard.combo_t = 0.0;
+                self.start_mage_cast(MAGE_CAST_SWITCH, 0, 0,
+                                     false, false);
+            }
+            if !locks2.buff()
+                && self.guard.mage_cast_kind == MAGE_CAST_NONE
+                && self.guard.stamina > 0.0
+                && mage_heal_ready(self.progress.weapon,
+                    self.guard.heal_buf, self.guard.mage_heal_cd,
+                    self.progress.hp, max_hp(self.progress.level),
+                    self.guard.blocking, self.guard.block_recover,
+                    self.guard.dash_t, self.guard.guard_break_t,
+                    aboard,
+                    self.progress.fish_state != FishState::Idle,
+                    self.player.jump_z[self.player.leader] > 0.0) {
+                self.guard.heal_buf = 0.0;
+                self.guard.combo_step = 0; self.guard.combo_t = 0.0;
+                self.start_mage_cast(MAGE_CAST_HEAL, 0, 0,
+                                     false, false);
+            }
+            if self.mage_release_ready(MAGE_CAST_SWITCH)
+                && mage_release_execute_ready(
+                    self.progress.weapon, self.guard.skill2_buf,
+                    self.guard.mage_switch_cd) {
                 // buffer Skill lama tidak boleh menyalakan skill
                 // elemen baru frame yang sama sesudah ganti elemen
                 (self.guard.skill_buf, self.guard.skill2_buf,
@@ -7727,6 +8182,7 @@ impl Game {
                 self.show_banner(format!("Elemen {} - {}", element_name(e), ELEMENTS[e as usize].1), 1.8, BANNER_NORMAL);
             }
             if self.progress.weapon == 3 && self.guard.heal_buf > 0.0
+                && !self.mage_release_ready(MAGE_CAST_HEAL)
                 && self.guard.mage_heal_cd <= 0.0
                 && self.progress.hp >= max_hp(self.progress.level)
                 && !self.guard.blocking
@@ -7739,19 +8195,17 @@ impl Game {
                 self.popup("HP penuh - Heal disimpan".into());
                 self.play_sfx(SND_BLIP, 0.6);
             }
-            if !locks2.buff() && mage_heal_ready(self.progress.weapon,
-                    self.guard.heal_buf, self.guard.mage_heal_cd,
-                    self.progress.hp, max_hp(self.progress.level),
-                    self.guard.blocking, self.guard.block_recover,
-                    self.guard.dash_t, self.guard.guard_break_t,
-                    aboard,
-                    self.progress.fish_state != FishState::Idle,
-                    self.player.jump_z[self.player.leader] > 0.0) {
+            if self.mage_release_ready(MAGE_CAST_HEAL)
+                && mage_release_execute_ready(
+                    self.progress.weapon, self.guard.heal_buf,
+                    self.guard.mage_heal_cd) {
                 self.guard.heal_buf = 0.0;
                 self.guard.mage_heal_cd = MAGE_HEAL_CD;
                 let amt = mage_heal_actual(self.progress.hp,
                     max_hp(self.progress.level),
-                    mage_heal_amount(max_hp(self.progress.level)));
+                    mage_heal_amount_two(
+                        max_hp(self.progress.level),
+                        self.guard.mage_cast_twohand));
                 self.progress.hp += amt;
                 self.progress.fear_t = 0.0;
                 self.guard.combo_step = 0; self.guard.combo_t = 0.0;
@@ -7772,7 +8226,14 @@ impl Game {
                         vec2(a.cos(), a.sin()) * 90.0
                             + vec2(0.0, -110.0), 0.55, col);
                 }
-                self.popup(format!("Heal +{} HP (cd 45 dtk)", amt));
+                // HP keburu penuh selama cast: +0 jujur, fear
+                // tetap bersih + cd terbakar di atas (FP yang
+                // sudah dibayar tidak jadi buffer bocor)
+                self.popup(if amt > 0 {
+                    format!("Heal +{} HP (cd 45 dtk)", amt)
+                } else {
+                    "Heal +0 HP, takut bersih (cd 45 dtk)".into()
+                });
             }
             if self.progress.weapon == 0 {
                 for (i, buf) in [(0usize, self.guard.skill_buf),
@@ -7882,16 +8343,40 @@ impl Game {
                 self.guard.mage_skill_cd
                     [self.guard.mage_element as usize]
             } else { self.guard.skill_cd[self.progress.weapon.min(2)] };
-            if !aboard && self.progress.weapon != 0
+            // skill mage: channel dulu, AoE keluar di release
+            if !aboard && self.progress.weapon == 3
+                && self.guard.mage_cast_kind == MAGE_CAST_NONE
+                && self.guard.skill_buf > 0.0
+                && skill_cd_cur <= 0.0
+                && self.guard.stamina > 0.0
+                && !self.guard.blocking
+                && self.guard.block_recover <= 0.0
+                && !locks2.any()
+                && self.guard.dash_t <= 0.0
+                && self.guard.guard_break_t <= 0.0
+                && self.progress.fish_state == FishState::Idle
+                && self.player.jump_z[self.player.leader] <= 0.0 {
+                self.guard.skill_buf = 0.0;
+                self.guard.combo_step = 0; self.guard.combo_t = 0.0;
+                self.start_mage_cast(MAGE_CAST_SKILL, 0, 0,
+                                     false, false);
+            }
+            // mage skill release: FP sudah dibayar, eksekusi
+            // tanpa gerbang ulang (buffer tidak bocor);
+            // Terjang tombak gerbang penuh seperti biasa
+            let mage_skill_release = self.progress.weapon == 3
+                && self.mage_release_ready(MAGE_CAST_SKILL)
+                && mage_release_execute_ready(
+                    self.progress.weapon, self.guard.skill_buf,
+                    skill_cd_cur);
+            if (mage_skill_release || (!aboard
+                && self.progress.weapon != 0
+                && self.progress.weapon != 3
                 && self.progress.weapon != 2
                 && self.guard.skill_buf > 0.0
                 && skill_cd_cur <= 0.0 && !self.guard.blocking && self.guard.block_recover <= 0.0
                 && !locks2.any()
-                && self.guard.dash_t <= 0.0 && self.guard.guard_break_t <= 0.0
-                && (self.progress.weapon != 3
-                    || (self.progress.fish_state == FishState::Idle
-                        && self.player.jump_z[self.player.leader]
-                            <= 0.0))
+                && self.guard.dash_t <= 0.0 && self.guard.guard_break_t <= 0.0))
                 && (self.progress.weapon != 1
                     || spear_terjang_ready(self.progress.weapon,
                         self.guard.skill_buf,
@@ -8159,7 +8644,9 @@ impl Game {
                                 let acc = self.entities.world.feedback
                                     .get_or_default(e).weak_acc;
                                 let (dmg, acc) = mage_element_damage(
-                                    sk.dmg + bonus, kind, element, acc);
+                                    mage_skill_damage(sk.dmg, bonus,
+                                        self.guard.mage_cast_twohand),
+                                    kind, element, acc);
                                 self.entities.world.feedback.with_mut(e,
                                     |fb| fb.weak_acc = acc);
                                 hit_enemy(&mut self.entities.world, e,
@@ -8168,11 +8655,12 @@ impl Game {
                                     element == 2);
                                 apply_element_effect(
                                     &mut self.entities.world, e,
-                                    element,
-                                    mage_skill_effect(element,
-                                                      sk.tier),
-                                    mage_effect_scale(kind, element),
-                                    tier_mult, true);
+                                    element, mage_effect_total(
+                                        mage_effect_scale(kind,
+                                                          element),
+                                        tier_mult),
+                                    self.guard.mage_cast_twohand,
+                                    true);
                                 hit_any = true;
                             }
                         }
@@ -8187,7 +8675,10 @@ impl Game {
                                     .villagers[vi].state == 6;
                                 if let Some(o) =
                                     self.hurt_npc_outcome(vi,
-                                        sk.dmg + bonus,
+                                        mage_skill_damage(sk.dmg,
+                                            bonus,
+                                            self.guard
+                                                .mage_cast_twohand),
                                         to.normalize_or_zero(),
                                         true, false) {
                                     npc_summary.add(o);
@@ -8196,10 +8687,11 @@ impl Game {
                                     // penuh seperti monster
                                     apply_npc_element(
                                         &mut self.world.villagers[vi],
-                                        element,
-                                        mage_skill_effect(element,
-                                                          sk.tier),
-                                        tier_mult, true, was_windup);
+                                        element, mage_effect_total(
+                                            1.0, tier_mult),
+                                        self.guard
+                                            .mage_cast_twohand,
+                                        true, was_windup);
                                     if element == 1
                                         && npc_air_push_allowed(
                                             self.world.villagers[vi]
@@ -8673,10 +9165,44 @@ impl Game {
                     }
                 }
             }
+            // Rolling Cast mage: tekan Serang saat roll =
+            // armed, cast cepat persis frame akhir roll;
+            // tekan di jendela sesudah roll = cast langsung.
+            // Cooldown orb tidak dipotong (ready mensyaratkan
+            // cooldown siap, cast memasang cooldown penuh).
+            if self.progress.weapon == 3 {
+                let roll_locked = self.guard.parry_t > 0.0
+                    || self.guard.block_recover > 0.0
+                    || self.guard.block_stun_t > 0.0
+                    || self.guard.twohand_t > 0.0
+                    || self.guard.mage_cast_kind != MAGE_CAST_NONE;
+                let roll_ready = |buf: bool| {
+                    rolling_cast_ready(self.guard.mage_roll_t,
+                        buf, self.combat.cooldown,
+                        self.guard.stamina, self.guard.blocking,
+                        self.guard.guard_break_t, aboard,
+                        self.combat.atk_gate, roll_locked)
+                };
+                if roll_ready(self.combat.atk_buf > 0.0)
+                    && self.guard.dash_t > 0.0 {
+                    self.guard.mage_roll_armed = true;
+                    self.combat.atk_buf = 0.0;
+                } else if self.guard.dash_t <= 0.0
+                    && roll_ready(self.combat.atk_buf > 0.0
+                        || self.guard.mage_roll_armed) {
+                    self.start_mage_orb_cast(true);
+                }
+            }
             if !aboard && self.progress.weapon != 2
                 && (self.combat.atk_buf > 0.0 || (!self.combat.atk_gate && atk_held))
-                && attack_gate_open(self.progress.weapon,
+                && (attack_gate_open(self.progress.weapon,
                     self.combat.cooldown, self.guard.skill_t)
+                    || (self.progress.weapon == 3
+                        && self.combat.cooldown <= 0.0
+                        && self.guard.mage_cast_kind
+                            != MAGE_CAST_NONE
+                        && mage_cast_cancel_ready(
+                            self.mage_cast_progress())))
                 && (!self.guard.blocking
                     || (self.progress.weapon == 1
                         && !self.guard.twohand))
@@ -8689,8 +9215,20 @@ impl Game {
                         self.guard.parry_t, self.guard.block_stun_t,
                         self.guard.guard_break_t,
                         self.guard.twohand_t).attack()
-                && (self.progress.weapon > 1
-                    || self.guard.stamina > 0.0) {
+                && self.guard.stamina > 0.0
+                && (self.progress.weapon != 3
+                    || self.guard.mage_cast_kind == MAGE_CAST_NONE
+                    || mage_cast_cancel_ready(
+                        self.mage_cast_progress())) {
+                if self.progress.weapon == 3 {
+                    // orb = cast catalyst berkomitmen; orb
+                    // keluar di release (tick_mage_cast)
+                    if self.guard.mage_cast_kind
+                            != MAGE_CAST_NONE {
+                        self.clear_mage_cast();
+                    }
+                    self.start_mage_orb_cast(false);
+                } else {
                 self.combat.atk_buf = 0.0;
                 // combo pedang: langkah berikut selama jendela combo hidup;
                 // tahan Serang mengalir lewat combo, jeda lama = reset
@@ -8958,9 +9496,11 @@ impl Game {
                                 self.guard.mage_element,
                                 if i == main_i { mst.burst }
                                 else { 0.0 },
-                                i == main_i, volley, step + 1);
+                                i == main_i, volley, step + 1,
+                                false);
                         }
                     }
+                }
                 }
             }
             let mut died = false; // kematian frame ini: konteks basi tak menembus respawn
@@ -9040,7 +9580,7 @@ impl Game {
                             // proyektil berat (dmg>=2) = brute,
                             // dua tangan lebih rapuh
                             let brute = shot.dmg >= 2;
-                            let two = self.progress.weapon <= 1
+                            let two = self.progress.weapon != 2
                                 && self.guard.twohand;
                             let bh = blocked_hit(
                                 self.guard.stamina, brute, two);
@@ -9236,9 +9776,10 @@ impl Game {
                                 if let Some(el) = elem {
                                     apply_element_effect(
                                         &mut self.entities.world, e, el,
-                                        mage_slow(el),
-                                        mage_effect_scale(kind, el),
-                                        1.0, shot.main);
+                                        mage_effect_total(
+                                            mage_effect_scale(kind, el),
+                                            1.0), shot.twohand,
+                                        shot.main);
                                     let rel = mage_relation(kind, el);
                                     if rel != 0
                                         && self.guard.rel_popup_cd <= 0.0 {
@@ -9261,6 +9802,7 @@ impl Game {
                                             .mage_burst_chain(epos,
                                             el, shot.burst,
                                             shot.volley, sidx,
+                                            shot.twohand,
                                             Some(e), None, None) {
                                             npc_fan.add(nvi, o);
                                         }
@@ -9373,7 +9915,8 @@ impl Game {
                                     // stagger seperti monster
                                     apply_npc_element(
                                         &mut self.world.villagers[vi],
-                                        el, mage_slow(el), 1.0,
+                                        el, mage_effect_total(
+                                            1.0, 1.0), shot.twohand,
                                         shot.main, was_windup);
                                     // burst + rantai dari NPC:
                                     // monster/NPC sekitar ikut kena
@@ -9386,6 +9929,7 @@ impl Game {
                                             .mage_burst_chain(vpos,
                                             el, shot.burst,
                                             shot.volley, src,
+                                            shot.twohand,
                                             None, Some(vi),
                                             direct_npc
                                                 .map(|o| (vi, o))) {
@@ -10311,7 +10855,7 @@ impl Game {
                         }
                         // block stun + knockback stability:
                         // tameng stabil, dua tangan terpental
-                        let two = self.progress.weapon <= 1
+                        let two = self.progress.weapon != 2
                             && self.guard.twohand;
                         let bh = blocked_hit(
                             self.guard.stamina, brute, two);
@@ -10447,13 +10991,24 @@ impl Game {
             // tarik kail / gali: tombol konteks ikut terkunci
             let ctx_pressed = (fr.pressed[1] || self.act_pressed(ACT_CONTEXT))
                 && self.guard.guard_break_t <= 0.0
-                && self.guard.dash_t <= 0.0; // tak ada konteks di tengah dash/Terjang
+                && self.mage_action_allowed()
+                && self.guard.dash_t <= 0.0; // tak ada konteks di tengah dash/Terjang/cast terkunci
             if self.progress.fish_state != FishState::Idle
                 && (self.player.hero_pos[self.player.leader] - self.progress.bobber).length() > 170.0 {
                 self.progress.fish_state = FishState::Idle; // menjauh: kail ditarik pulang
                 self.show_banner("Kail ditarik pulang.".into(), 1.6, BANNER_NORMAL);
             }
             if self.progress.fish_state != FishState::Idle {
+                if ctx_pressed
+                    && self.guard.mage_cast_kind != MAGE_CAST_NONE {
+                    // tarik kail >=82%: cast batal, tidak bocor
+                    self.clear_mage_cast();
+                    self.combat.slash = 0.0;
+                    self.guard.skill_t = 0.0;
+                    self.guard.heal_buf = 0.0;
+                    reset_skill_buffers(&mut self.guard.skill_buf,
+                                        &mut self.guard.skill2_buf);
+                }
                 let (ns, nt, ev) = fish_step(self.progress.fish_state, self.progress.fish_t, fr.dt, ctx_pressed);
                 self.progress.fish_state = ns;
                 self.progress.fish_t = nt;
@@ -10491,6 +11046,17 @@ impl Game {
                 }
             } else if ctx_pressed && self.progress.state == State::Play && !died {
                 self.cancel_bow_draw(); // aksi konteks membatalkan tarikan
+                // konteks >=82% (dialog/pintu/toko/sosial/perahu/
+                // mancing/gali/loot): cast batal + buffer bersih,
+                // FP hangus tanpa release menyeberang konteks
+                if self.guard.mage_cast_kind != MAGE_CAST_NONE {
+                    self.clear_mage_cast();
+                    self.combat.slash = 0.0;
+                    self.guard.skill_t = 0.0;
+                    self.guard.heal_buf = 0.0;
+                    reset_skill_buffers(&mut self.guard.skill_buf,
+                                        &mut self.guard.skill2_buf);
+                }
                 // self.progress.state bisa baru berubah ke Story di frame ini (kill pemicu
                 // dialog) atau pemain baru mati/respawn: tombol konteks
                 // tidak boleh menimpa dialog dengan Talk/memancing/menggali
@@ -10845,6 +11411,7 @@ impl Game {
             // keluar mencegah masuk lagi tanpa sengaja)
             if self.world.interior.is_none() && self.world.door_grace <= 0.0
                 && self.guard.guard_break_t <= 0.0
+                && self.mage_action_allowed()
                 && self.progress.state == State::Play {
                 let lt = ((self.player.hero_pos[self.player.leader].x / T).floor() as i32,
                           (self.player.hero_pos[self.player.leader].y / T).floor() as i32);
@@ -11239,7 +11806,7 @@ impl Game {
             "Panah jeda 1 dtk (Rage 0,6) | Api 2x+burn+tembus 6 dtk cd 18 | Rage 10 dtk cd 25"
                 .to_string()
         } else if self.progress.weapon == 3 {
-            format!("{}: orb 1+efek | Skill {} cd {} | Elemen cd 10 | Heal 30% (min 4) cd 45 | tanpa Rage",
+            format!("{}: cast FP/stamina | Y/2xHeal 2T skill+1 efek x1,25 | Dash+Serang Rolling Cast | Skill {} cd {} | Elemen cd 10 | Heal 30% cd 45",
                 element_name(self.guard.mage_element),
                 mage_skill(self.guard.mage_element,
                            self.progress.level).name,
@@ -11585,7 +12152,21 @@ impl Game {
                     && self.guard.stamina > 0.0) as i32,
                 self.guard.bow_rolling as i32,
                 self.guard.bow_class as i32,
-                self.guard.blocking as i32];
+                self.guard.blocking as i32,
+                self.guard.stamina.floor() as i32,
+                (self.guard.mage_roll_t > 0.0
+                    && self.combat.cooldown <= 0.0
+                    && self.guard.stamina > 0.0) as i32,
+                self.guard.mage_cast_rolling as i32,
+                if self.guard.mage_cast_kind == MAGE_CAST_NONE {
+                    -1
+                } else {
+                    self.guard.mage_cast_kind as i32 * 4
+                        + mage_cast_phase(
+                            mage_cast_progress(self.guard.mage_cast_t,
+                            self.guard.mage_cast_dur),
+                            self.guard.mage_cast_kind) as i32
+                }];
             if self.settings.chip_cache.as_ref()
                 .map_or(true, |c| c.0 != key) {
                 let short = ["Tmg", "Anti"];
@@ -11599,10 +12180,30 @@ impl Game {
                     } else { format!("{} siap", short[i]) }
                 };
                 let line1 = if self.progress.weapon == 3 {
-                    format!("{} | {}",
+                    let cast = if self.guard.mage_cast_kind
+                            == MAGE_CAST_NONE {
+                        String::new()
+                    } else {
+                        let kind = match self.guard.mage_cast_kind {
+                            MAGE_CAST_SKILL => "Skill",
+                            MAGE_CAST_HEAL => "Heal",
+                            MAGE_CAST_SWITCH => "Elemen",
+                            _ => "Orb",
+                        };
+                        let phase = match mage_cast_phase(
+                                mage_cast_progress(self.guard.mage_cast_t,
+                            self.guard.mage_cast_dur),
+                                self.guard.mage_cast_kind) {
+                            0 => "ancang", 1 => "channel",
+                            _ => "pulih",
+                        };
+                        format!(" | {kind} {phase}")
+                    };
+                    format!("{} | {}{}",
                         weapon_combo_chip_label(3,
                             self.progress.level),
-                        element_name(self.guard.mage_element))
+                        element_name(self.guard.mage_element),
+                        cast)
                 } else if self.progress.weapon <= 2 {
                     weapon_combo_chip_label(self.progress.weapon,
                                             self.progress.level)
@@ -11684,17 +12285,31 @@ impl Game {
                     let airborne = self.player.jump_z
                         [self.player.leader] > 0.0;
                     let skill = mage_chip_status(sk.short, skill_cd,
-                        self.world.boat.aboard, fishing, airborne);
+                        self.world.boat.aboard, fishing, airborne,
+                        self.guard.stamina);
                     let elem = mage_chip_status("Elemen",
                         self.guard.mage_switch_cd,
-                        self.world.boat.aboard, fishing, airborne);
+                        self.world.boat.aboard, fishing, airborne,
+                        self.guard.stamina);
                     let heal = mage_heal_chip_label(
                         self.guard.mage_heal_cd,
                         self.world.boat.aboard, fishing, airborne,
                         self.progress.hp,
-                        max_hp(self.progress.level));
-                    let mut line = format!("{} | {} | {}",
+                        max_hp(self.progress.level),
+                        self.guard.stamina);
+                    let mut line = format!(
+                        "{} FP {} | {} | {} | {}",
+                        if self.guard.twohand { "2T" }
+                        else { "1T" },
+                        mage_fp_label(self.guard.stamina),
                         skill, elem, heal);
+                    if self.guard.mage_cast_rolling {
+                        line += " | Rolling Cast";
+                    } else if self.guard.mage_roll_t > 0.0
+                            && self.combat.cooldown <= 0.0
+                            && self.guard.stamina > 0.0 {
+                        line += " | Serang: Rolling Cast";
+                    }
                     // buff aktif dari senjata lain tetap terlihat
                     for i in 0..2 {
                         if self.guard.sword_buff_t[i] > 0.0 {
@@ -12085,7 +12700,8 @@ impl Game {
                     self.progress.fish_state != FishState::Idle,
                     self.player.jump_z[self.player.leader] > 0.0,
                     self.progress.hp,
-                    max_hp(self.progress.level));
+                    max_hp(self.progress.level),
+                    self.guard.stamina);
                 let a = if cast_blocked { 0.20 }
                     else if fr.held[i] { 0.68 } else { 0.44 };
                 draw_circle(bx + 3.0 * fr.s, by + 4.0 * fr.s, r,

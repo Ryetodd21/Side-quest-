@@ -116,6 +116,7 @@ pub(crate) struct Shot {
     pub(crate) element: u8, // orb mage: 0 bukan mage, 1..=5 elemen+1
     pub(crate) burst: f32, // radius burst AoE orb utama mage; 0 tidak
     pub(crate) main: bool, // orb/panah utama volley (efek khusus mage)
+    pub(crate) twohand: bool, // orb catalyst 2T: efek elemen x1,25
 }
 
 // Storage kolom satu tipe komponen: ids[i] pemilik data[i].
@@ -266,7 +267,8 @@ impl World {
         self.life.insert(e, Life(life));
         self.shot.insert(e, Shot { dmg, magic, ally, power,
             pierce: 0, burn: false, hit: [0; 32], hit_n: 0, volley: 0,
-            tier: 0, element: 0, burst: 0.0, main: false });
+            tier: 0, element: 0, burst: 0.0, main: false,
+            twohand: false });
         e
     }
     // proyektil panah combo/api: penetrasi + burn + power jejak
@@ -287,13 +289,15 @@ impl World {
     pub(crate) fn spawn_mage_orb(&mut self, pos: Vec2, vel: Vec2,
                               dmg: i32, life: f32, pierce: i32,
                               element: u8, burst: f32, main: bool,
-                              volley: u32, tier: u8) -> Entity {
+                              volley: u32, tier: u8,
+                              twohand: bool) -> Entity {
         let e = self.spawn_proj(pos, vel, dmg, true, life, false, 7);
         self.shot.with_mut(e, |sh| {
             sh.pierce = pierce;
             sh.element = element_clamp(element) + 1;
             sh.burst = burst; sh.main = main;
             sh.volley = volley; sh.tier = tier;
+            sh.twohand = twohand;
         });
         e
     }

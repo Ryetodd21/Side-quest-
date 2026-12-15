@@ -5650,21 +5650,21 @@ fn mage_combo_sembilan_langkah_unlock_dan_orb() {
     for lvl in 1..=30 {
         for up in 0..=3 {
             let bonus = level_damage_bonus(lvl) + up;
-            assert!(mage_combo_dps(lvl, bonus)
+            assert!(mage_combo_dps(lvl, bonus, false)
                     < bow_combo_dps(lvl, bonus),
                 "Lv{lvl} bonus {bonus}: mage {:.3} vs panah {:.3}",
-                mage_combo_dps(lvl, bonus),
+                mage_combo_dps(lvl, bonus, false),
                 bow_combo_dps(lvl, bonus));
         }
     }
     // angka persis: Lv1 mage 4,75/4,50+1/3,6=1,333 vs panah
     // 7/4,65=1,505; Lv30 maks mage 66,50/14,55+1/3,6=4,848
     // vs panah 85/13,95=6,093
-    assert!((mage_combo_dps(1, 0) - 1.333).abs() < 0.001,
-            "Lv1 mage {}", mage_combo_dps(1, 0));
+    assert!((mage_combo_dps(1, 0, false) - 1.333).abs() < 0.001,
+            "Lv1 mage {}", mage_combo_dps(1, 0, false));
     assert!((bow_combo_dps(1, 0) - 1.505).abs() < 0.001);
-    assert!((mage_combo_dps(30, 7) - 4.848).abs() < 0.001,
-            "Lv30 mage {}", mage_combo_dps(30, 7));
+    assert!((mage_combo_dps(30, 7, false) - 4.848).abs() < 0.001,
+            "Lv30 mage {}", mage_combo_dps(30, 7, false));
     assert!((bow_combo_dps(30, 7) - 6.093).abs() < 0.001);
     // jendela combo menutup cd orb terlama + ruang tekan
     assert!(MAGE_COMBO_WINDOW
@@ -5718,9 +5718,14 @@ fn mage_skill_elemen_tier_aoe_dan_rantai() {
     assert_eq!(mage_skill(4, 30).heal, 5);
     assert_eq!(mage_skill(0, 30).heal, 0);
     // efek skill diskala tier (x1+0,125 tier, maks x1,75)
-    assert_eq!(mage_skill_effect(3, 0).2, 1.0);
-    assert!((mage_skill_effect(3, 6).2 - 1.75).abs() < 1e-6);
-    assert!((mage_skill_effect(1, 2).0 - 3.5 * 1.25).abs() < 1e-6);
+    assert_eq!(mage_effect_durations(3,
+        mage_effect_total(1.0, mage_skill_mult(0)), false).2, 1.0);
+    assert!((mage_effect_durations(3,
+        mage_effect_total(1.0, mage_skill_mult(6)), false).2
+        - 1.75).abs() < 1e-6);
+    assert!((mage_effect_durations(1,
+        mage_effect_total(1.0, mage_skill_mult(2)), false).1
+        - 3.5 * 1.25).abs() < 1e-6);
     // cincin visual berhenti tepat di radius hitbox
     for radius in [96.0f32, 120.0, 144.0] {
         assert_eq!(ring_radius(0.38, radius), radius);
@@ -5856,26 +5861,26 @@ fn mage_review_round2_volley_separasi_chip() {
     assert_eq!(separation_push(pi, vec2(30.0, 0.0), false, false),
                (Vec2::ZERO, Vec2::ZERO), "tepat 30 tidak didorong");
     // chip: mancing/udara/perahu = —, bukan siap, walau cd habis
-    assert_eq!(mage_chip_status("Meteor", 0.0, false, true, false),
+    assert_eq!(mage_chip_status("Meteor", 0.0, false, true, false, 50.0),
                "Meteor —");
-    assert_eq!(mage_chip_status("Elemen", 0.0, false, false, true),
+    assert_eq!(mage_chip_status("Elemen", 0.0, false, false, true, 50.0),
                "Elemen —");
-    assert_eq!(mage_chip_status("Meteor", 0.0, true, false, false),
+    assert_eq!(mage_chip_status("Meteor", 0.0, true, false, false, 50.0),
                "Meteor —");
-    assert_eq!(mage_chip_status("Meteor", 0.0, false, false, false),
+    assert_eq!(mage_chip_status("Meteor", 0.0, false, false, false, 50.0),
                "Meteor siap");
-    assert_eq!(mage_chip_status("Meteor", 3.2, false, false, false),
+    assert_eq!(mage_chip_status("Meteor", 3.2, false, false, false, 50.0),
                "Meteor cd 4d");
     // label Heal menyebut 30% (min 4) di semua keadaan
-    assert_eq!(mage_heal_chip_label(0.0, false, true, false, 5, 10),
+    assert_eq!(mage_heal_chip_label(0.0, false, true, false, 5, 10, 50.0),
                "Heal 30% (min 4) —");
-    assert_eq!(mage_heal_chip_label(0.0, false, false, true, 5, 10),
+    assert_eq!(mage_heal_chip_label(0.0, false, false, true, 5, 10, 50.0),
                "Heal 30% (min 4) —");
-    assert_eq!(mage_heal_chip_label(0.0, false, false, false, 10, 10),
+    assert_eq!(mage_heal_chip_label(0.0, false, false, false, 10, 10, 50.0),
                "Heal 30% (min 4) —", "HP penuh");
-    assert_eq!(mage_heal_chip_label(0.0, false, false, false, 5, 10),
+    assert_eq!(mage_heal_chip_label(0.0, false, false, false, 5, 10, 50.0),
                "Heal 30% (min 4) siap");
-    assert_eq!(mage_heal_chip_label(44.2, false, false, false, 5, 10),
+    assert_eq!(mage_heal_chip_label(44.2, false, false, false, 5, 10, 50.0),
                "Heal 30% (min 4) cd 45d");
 }
 
@@ -6016,23 +6021,23 @@ fn mage_review_round5_stagger_bandit_far_dps_ombak() {
     // elemen terbaik/cd (taksiran atas, skill memutus combo)
     // tetap di bawah panah combo + Api (double 6/18 + burn)
     // di Lv1 dan Lv30, dan di semua level/upgrade realistis
-    assert!((mage_full_rotation_dps(1, 0) - 1.658).abs() < 0.001,
-            "Lv1 mage rotasi {}", mage_full_rotation_dps(1, 0));
+    assert!((mage_full_rotation_dps(1, 0, false) - 1.658).abs() < 0.001,
+            "Lv1 mage rotasi {}", mage_full_rotation_dps(1, 0, false));
     assert!((bow_api_full_rotation_dps(1, 0) - 2.524).abs() < 0.001,
             "Lv1 panah Api {}", bow_api_full_rotation_dps(1, 0));
-    assert!((mage_full_rotation_dps(30, 7) - 6.227).abs() < 0.001,
+    assert!((mage_full_rotation_dps(30, 7, false) - 6.227).abs() < 0.001,
             "Lv30 mage rotasi {} (Petir cd8 terbaik)",
-            mage_full_rotation_dps(30, 7));
+            mage_full_rotation_dps(30, 7, false));
     assert!((bow_api_full_rotation_dps(30, 7) - 8.692).abs() < 0.001,
             "Lv30 panah Api {}", bow_api_full_rotation_dps(30, 7));
     for lvl in 1..=30 {
         for up in 0..=3 {
             let bonus = level_damage_bonus(lvl) + up;
-            assert!(mage_full_rotation_dps(lvl, bonus)
+            assert!(mage_full_rotation_dps(lvl, bonus, false)
                     < bow_api_full_rotation_dps(lvl, bonus),
                 "Lv{lvl} bonus {bonus}: mage rotasi {:.3} vs \
                  panah Api {:.3}",
-                mage_full_rotation_dps(lvl, bonus),
+                mage_full_rotation_dps(lvl, bonus, false),
                 bow_api_full_rotation_dps(lvl, bonus));
         }
     }
@@ -6535,24 +6540,24 @@ fn mage_review_round9_lod_counter_aoe_tombol_upgrade_suara_bantuan() {
     // khusus Heal; keadaan normal + senjata lain tidak dim
     for btn in [6usize, 9, 10] {
         assert!(mage_touch_cast_blocked(btn, 3, true, false,
-                    false, 5, 10), "perahu tombol {btn}");
+                    false, 5, 10, 50.0), "perahu tombol {btn}");
         assert!(mage_touch_cast_blocked(btn, 3, false, true,
-                    false, 5, 10), "mancing tombol {btn}");
+                    false, 5, 10, 50.0), "mancing tombol {btn}");
         assert!(mage_touch_cast_blocked(btn, 3, false, false,
-                    true, 5, 10), "udara tombol {btn}");
+                    true, 5, 10, 50.0), "udara tombol {btn}");
         assert!(!mage_touch_cast_blocked(btn, 3, false, false,
-                    false, 5, 10), "normal tombol {btn} siap");
+                    false, 5, 10, 50.0), "normal tombol {btn} siap");
         assert!(!mage_touch_cast_blocked(btn, 0, true, true,
-                    true, 10, 10), "bukan mage tombol {btn}");
+                    true, 10, 10, 50.0), "bukan mage tombol {btn}");
     }
     assert!(mage_touch_cast_blocked(10, 3, false, false, false,
-                10, 10), "Heal HP penuh ditolak");
+                10, 10, 50.0), "Heal HP penuh ditolak");
     assert!(!mage_touch_cast_blocked(6, 3, false, false, false,
-                10, 10), "skill tetap siap saat HP penuh");
+                10, 10, 50.0), "skill tetap siap saat HP penuh");
     assert!(!mage_touch_cast_blocked(9, 3, false, false, false,
-                10, 10), "elemen tetap siap saat HP penuh");
+                10, 10, 50.0), "elemen tetap siap saat HP penuh");
     assert!(!mage_touch_cast_blocked(2, 3, true, true, true,
-                10, 10), "tombol Serang bukan cast mage");
+                10, 10, 50.0), "tombol Serang bukan cast mage");
 
     // 5) teks upgrade mage jujur: orb utama 3/4 bonus total,
     // +1 upgrade tidak selalu +1 orb (skill tetap +1 penuh
@@ -12135,4 +12140,306 @@ fn tombak_souls_coil_poke_dua_tangan_whiff_dinding() {
         assert!((q.crouch - idle.crouch).abs() < 0.01);
     }
     assert_eq!(SPEAR_HIT_FRAC, 0.50);
+}
+
+#[test]
+fn mage_souls_cast_fp_rolling_twohand_dps() {
+    // durasi distinct per kind; orb naik per langkah
+    assert!((mage_cast_duration(MAGE_CAST_ORB, 0, false,
+        false, false) - 0.52).abs() < 1e-6);
+    assert!((mage_cast_duration(MAGE_CAST_ORB, 8, false,
+        false, false) - 0.68).abs() < 1e-6);
+    assert!(mage_cast_duration(MAGE_CAST_HEAL, 0, false,
+        false, false) > mage_cast_duration(MAGE_CAST_SKILL,
+        0, false, false, false));
+    assert!(mage_cast_duration(MAGE_CAST_SWITCH, 0, false,
+        false, false) < mage_cast_duration(MAGE_CAST_ORB,
+        0, false, false, false));
+    // 2T lambat (switch justru cepat), rolling cepat,
+    // exhausted lambat; batas langkah di-clamp
+    assert!(mage_cast_duration(MAGE_CAST_ORB, 0, true,
+        false, false) > mage_cast_duration(MAGE_CAST_ORB,
+        0, false, false, false));
+    assert!(mage_cast_duration(MAGE_CAST_SWITCH, 0, true,
+        false, false) < mage_cast_duration(MAGE_CAST_SWITCH,
+        0, false, false, false));
+    assert!((mage_cast_duration(MAGE_CAST_ORB, 0, false,
+        true, false) - 0.52 * 0.55).abs() < 1e-6);
+    assert!(mage_cast_duration(MAGE_CAST_ORB, 99, false,
+        false, true) > mage_cast_duration(MAGE_CAST_ORB,
+        8, false, false, false));
+    // FP = stamina: orb 10+langkah, skill 24, heal 20,
+    // switch 6; 2T x1,30, rolling +6
+    assert_eq!(mage_fp_cost(MAGE_CAST_ORB, 0, false, false),
+               10.0);
+    assert_eq!(mage_fp_cost(MAGE_CAST_ORB, 8, false, false),
+               18.0);
+    assert_eq!(mage_fp_cost(MAGE_CAST_SKILL, 0, false, false),
+               24.0);
+    assert_eq!(mage_fp_cost(MAGE_CAST_HEAL, 0, false, false),
+               20.0);
+    assert_eq!(mage_fp_cost(MAGE_CAST_SWITCH, 0, false, false),
+               6.0);
+    assert!((mage_fp_cost(MAGE_CAST_SKILL, 0, true, true)
+             - (24.0 * 1.30 + 6.0)).abs() < 1e-6);
+    // fase di batas anticipation/release/cancel persis
+    for kind in [MAGE_CAST_ORB, MAGE_CAST_SKILL,
+                 MAGE_CAST_HEAL, MAGE_CAST_SWITCH] {
+        let rel = mage_cast_release_frac(kind);
+        assert_eq!(mage_cast_phase(0.0, kind), 0);
+        assert_eq!(mage_cast_phase(
+            MAGE_CAST_ANTICIPATION_END - 0.001, kind), 0);
+        assert_eq!(mage_cast_phase(
+            MAGE_CAST_ANTICIPATION_END, kind), 1);
+        assert_eq!(mage_cast_phase(rel - 0.001, kind), 1);
+        assert_eq!(mage_cast_phase(rel, kind), 2);
+        assert_eq!(mage_cast_phase(1.0, kind), 2);
+    }
+    assert!(!mage_cast_cancel_ready(
+        MAGE_CAST_CANCEL_FRAC - 0.001));
+    assert!(mage_cast_cancel_ready(MAGE_CAST_CANCEL_FRAC));
+    assert_eq!(mage_cast_progress(0.26, 0.52), 0.5);
+    assert_eq!(mage_cast_progress(0.0, 0.52), 1.0);
+    assert_eq!(mage_cast_progress(f32::NAN, 0.52), 1.0);
+    // gerak cast: heal berlutut paling lambat, switch
+    // paling mobile, recovery lebih bebas, 2T lebih berat
+    assert!(mage_cast_move_scale(MAGE_CAST_HEAL, 0.5, false)
+            < mage_cast_move_scale(MAGE_CAST_ORB, 0.5, false));
+    assert!(mage_cast_move_scale(MAGE_CAST_SWITCH, 0.5, false)
+            > mage_cast_move_scale(MAGE_CAST_ORB, 0.5, false));
+    assert!(mage_cast_move_scale(MAGE_CAST_ORB, 0.9, false)
+            > mage_cast_move_scale(MAGE_CAST_ORB, 0.5, false));
+    assert!(mage_cast_move_scale(MAGE_CAST_ORB, 0.5, true)
+            < mage_cast_move_scale(MAGE_CAST_ORB, 0.5, false));
+    // Rolling Cast: jendela/cooldown/stamina di batas;
+    // cooldown orb TIDAK dipotong rolling, 2T x1,15,
+    // exhausted x1,45
+    let roll = |w: f32, cd: f32, st: f32| rolling_cast_ready(
+        w, true, cd, st, false, 0.0, false, false, false);
+    assert!(roll(0.45, 0.0, 1.0));
+    assert!(!roll(0.0, 0.0, 100.0), "jendela habis");
+    assert!(!roll(0.45, 0.01, 100.0), "anti-spam utuh");
+    assert!(!roll(0.45, 0.0, 0.0), "FP 0 ditolak");
+    assert_eq!(mage_orb_cd(0, false, false),
+               mage_step_data(0).cd);
+    assert!((mage_orb_cd(0, true, false)
+             - mage_step_data(0).cd * 1.15).abs() < 1e-6);
+    assert!((mage_orb_cd(0, false, true)
+             - mage_step_data(0).cd * 1.45).abs() < 1e-6);
+    // kekuatan 2T: skill +1, efek x1,25, burst +16,
+    // heal +2; orb utama tanpa +damage
+    assert_eq!(mage_skill_damage(3, 2, true), 6);
+    assert_eq!(mage_skill_damage(3, 2, false), 5);
+    assert_eq!(mage_effect_mult(true), 1.25);
+    assert_eq!(mage_burst_radius(64.0, true), 80.0);
+    assert_eq!(mage_burst_radius(0.0, true), 0.0);
+    assert_eq!(mage_heal_amount_two(20, true),
+               mage_heal_amount(20) + 2);
+    // DPS: 2T combo + rotasi penuh tetap di bawah panah
+    // di semua level/upgrade; rolling = cd sama jadi DPS
+    // berkelanjutan sama dengan 1T (bukan jalan pintas)
+    for lvl in 1..=30 {
+        for up in 0..=3 {
+            let bonus = level_damage_bonus(lvl) + up;
+            assert!(mage_combo_dps(lvl, bonus, true)
+                    < bow_combo_dps(lvl, bonus),
+                "Lv{lvl} 2T combo {:.3} vs panah {:.3}",
+                mage_combo_dps(lvl, bonus, true),
+                bow_combo_dps(lvl, bonus));
+            assert!(mage_full_rotation_dps(lvl, bonus, true)
+                    < bow_api_full_rotation_dps(lvl, bonus),
+                "Lv{lvl} 2T rotasi {:.3} vs panah Api {:.3}",
+                mage_full_rotation_dps(lvl, bonus, true),
+                bow_api_full_rotation_dps(lvl, bonus));
+            assert!(mage_combo_dps(lvl, bonus, true)
+                    < mage_combo_dps(lvl, bonus, false));
+        }
+    }
+}
+
+#[test]
+fn mage_souls_pose_tangan_fx_elemen() {
+    // pose ujung = stance siaga (tanpa pop), charge
+    // memuncak di release lalu meluruh
+    let idle = souls_mage_pose(-1.0, MAGE_CAST_ORB, 0, 0.0);
+    for p in [0.0f32, 1.0] {
+        let q = souls_mage_pose(p, MAGE_CAST_ORB, 0, 0.0);
+        assert!((q.crouch - idle.crouch).abs() < 0.01);
+        assert!((q.twist - idle.twist).abs() < 0.01);
+        assert_eq!(q.sweep, 0.0);
+    }
+    let rel = mage_cast_release_frac(MAGE_CAST_ORB);
+    assert_eq!(souls_mage_pose(rel, MAGE_CAST_ORB, 0, 0.0)
+               .sweep, 1.0);
+    // beda elemen di release: Tanah jongkok, Api condong,
+    // Air twist, Cahaya tegak
+    let pose = |e: u8| souls_mage_pose(rel, MAGE_CAST_ORB,
+                                       e, 0.0);
+    assert!(pose(3).crouch > pose(0).crouch);
+    assert!(pose(0).lean > pose(4).lean);
+    assert!(pose(1).twist > pose(2).twist);
+    // heal berlutut di tengah, bangkit di ujung
+    let kneel = souls_mage_pose(0.55, MAGE_CAST_HEAL, 4, 0.0);
+    assert!(kneel.broken > 0.8 && kneel.crouch > 0.3);
+    assert_eq!(souls_mage_pose(1.0, MAGE_CAST_HEAL, 4, 0.0)
+               .broken, 0.0);
+    // tangan beda elemen; heal dua tangan terangkat;
+    // 2T tangan kiri menempel catalyst kanan
+    let hands = |e: u8| mage_cast_hands(rel, MAGE_CAST_ORB,
+                                         e, 0.0);
+    assert!(hands(0).0.2 > hands(3).0.2, "Api tinggi Tanah rendah");
+    assert!(hands(1).0.0 > hands(2).0.0, "Air menyapu samping");
+    assert!(hands(4).0.2 > 1.5 && hands(4).1.2 > 1.5);
+    let heal = mage_cast_hands(0.66, MAGE_CAST_HEAL, 4, 0.0);
+    assert!(heal.0.2 > 1.3 && heal.1.2 > 1.3);
+    let (r2, l2) = mage_cast_hands(rel, MAGE_CAST_ORB, 0, 1.0);
+    assert!((r2.0 - l2.0).abs() < 0.2
+            && (r2.1 - l2.1).abs() < 0.2, "grip 2T {r2:?} {l2:?}");
+    let (ri, li) = mage_cast_hands(-1.0, 255, 0, 1.0);
+    assert!((ri.0 - li.0).abs() < 0.2, "idle 2T grip");
+    // FX gather menyempit ke catalyst, release pola
+    // elemen distinct, cap preset, fase invalid kosong
+    let (from, dir) = (vec2(0.0, 0.0), vec2(1.0, 0.0));
+    for e in 0..5u8 {
+        let g = mage_fx_plan(MAGE_FX_GATHER, from, dir, e,
+                             MAGE_CAST_ORB, false, 2, 0.3);
+        assert!(!g.is_empty() && g.len() <= sword_fx_cap(2));
+        let catalyst = from + dir * 30.0 + vec2(0.0, -18.0);
+        assert!(g.iter().filter(|q| q.vel.dot(
+            catalyst - q.pos) > 0.0).count() * 2 > g.len(),
+            "gather elemen {e} menuju catalyst");
+        let r = mage_fx_plan(MAGE_FX_RELEASE, from, dir, e,
+                             MAGE_CAST_ORB, false, 2, 0.0);
+        assert!(!r.is_empty() && r.len() <= sword_fx_cap(2));
+        assert!(r.iter().all(|q| q.pos.x.is_finite()
+            && q.vel.y.is_finite() && q.life > 0.0));
+    }
+    let avg_vy = |e: u8| {
+        let r = mage_fx_plan(MAGE_FX_RELEASE, from, dir, e,
+                             MAGE_CAST_ORB, false, 2, 0.0);
+        r.iter().map(|q| q.vel.y).sum::<f32>() / r.len() as f32
+    };
+    assert!(avg_vy(0) < -100.0, "Api lidah naik");
+    let petir = mage_fx_plan(MAGE_FX_RELEASE, from, dir, 2,
+                             MAGE_CAST_ORB, false, 2, 0.0);
+    assert!(petir.iter().map(|q| q.vel.length())
+            .fold(0.0f32, f32::max) > 300.0, "Petir cepat zigzag");
+    let heal_fx = mage_fx_plan(MAGE_FX_RELEASE, from, dir, 4,
+                               MAGE_CAST_HEAL, false, 2, 0.0);
+    assert!(heal_fx.iter().all(|q| q.vel.y < 0.0));
+    assert!(mage_fx_plan(99, from, dir, 0, MAGE_CAST_ORB,
+                         false, 2, 0.3).is_empty());
+}
+
+#[test]
+fn mage_souls_review_gate_efek_hud_tangan() {
+    // 1/6: konteks/panel/lompat/Tas ditolak sebelum 82%
+    // semua kind, boleh tepat di 82% (aksi membatalkan cast);
+    // tidak cast selalu boleh
+    for kind in [MAGE_CAST_ORB, MAGE_CAST_SKILL,
+                 MAGE_CAST_HEAL, MAGE_CAST_SWITCH] {
+        assert!(!mage_cast_action_allowed(kind,
+                    MAGE_CAST_CANCEL_FRAC - 0.001), "kind {kind}");
+        assert!(mage_cast_action_allowed(kind,
+                    MAGE_CAST_CANCEL_FRAC), "kind {kind}");
+        assert!(mage_cast_action_allowed(kind, 1.0));
+    }
+    assert!(mage_cast_action_allowed(MAGE_CAST_NONE, 0.0));
+    assert!(mage_cast_action_allowed(MAGE_CAST_NONE, -1.0));
+    // 9: cancel tidak memotong cooldown orb: di 82% cast orb
+    // langkah 0 cooldown masih jauh di atas 0 (anti-spam utuh)
+    let dur = mage_cast_duration(MAGE_CAST_ORB, 0, false,
+                                 false, false);
+    assert!(mage_orb_cd(0, false, false)
+            - dur * MAGE_CAST_CANCEL_FRAC > 0.8);
+    // 2: efek dua tangan x1,25 TEPAT SEKALI di burn/slow/root,
+    // untuk orb (tier 1), skill (tier), resist monster, NPC
+    // (resist 1): rasio 2T/1T persis 1,25, bukan 1,0/1,5625
+    for (el, idx) in [(0u8, 0usize), (1, 1), (2, 1), (3, 1),
+                      (3, 2)] {
+        for (resist, tier) in [(1.0f32, 1.0f32), (0.5, 1.0),
+                               (1.0, mage_skill_mult(6)),
+                               (0.5, mage_skill_mult(3))] {
+            let d = |two: bool| {
+                let (b, sl, r) = mage_effect_durations(el,
+                    mage_effect_total(resist, tier), two);
+                [b, sl, r][idx]
+            };
+            assert!(d(false) > 0.0, "el {el} idx {idx}");
+            assert!((d(true) / d(false) - 1.25).abs() < 1e-6,
+                "el {el} idx {idx} resist {resist} tier {tier}: \
+                 {} vs {}", d(true), d(false));
+        }
+    }
+    // angka persis: bara orb 2T 4,8x1,25=6,0; root Tanah
+    // skill tier6 2T 1x1,75x1,25; slow Air 2T 3,5x1,25
+    assert!((mage_effect_durations(0,
+        mage_effect_total(1.0, 1.0), true).0 - 6.0).abs() < 1e-6);
+    assert!((mage_effect_durations(0,
+        mage_effect_total(0.5, 1.0), true).0 - 4.5).abs() < 1e-6,
+        "bara tertahan 2T persis 1,25x lantai tick");
+    assert!((mage_effect_durations(3, mage_effect_total(1.0,
+        mage_skill_mult(6)), true).2 - 2.1875).abs() < 1e-6);
+    assert!((mage_effect_durations(1,
+        mage_effect_total(1.0, 1.0), true).1 - 4.375).abs() < 1e-6);
+    // 3: release yang sudah dibayar FP selalu eksekusi
+    // (HP penuh bukan syarat di gerbang release), buffer/cd/
+    // senjata tetap dicek; tekan sebelum cast HP penuh ditolak
+    assert!(mage_release_execute_ready(3, 0.35, 0.0));
+    assert!(!mage_release_execute_ready(3, 0.0, 0.0));
+    assert!(!mage_release_execute_ready(3, 0.35, 0.01));
+    assert!(!mage_release_execute_ready(0, 0.35, 0.0));
+    assert!(!mage_heal_ready(3, 0.35, 0.0, 10, 10, false,
+        0.0, 0.0, 0.0, false, false, false), "HP penuh pra-cast");
+    assert_eq!(mage_heal_actual(10, 10,
+        mage_heal_amount_two(10, true)), 0, "release +0 jujur");
+    // 8: FP label ceil (fraksi >0 bukan 0), chip/touch FP 0
+    assert_eq!(mage_fp_label(0.0), 0);
+    assert_eq!(mage_fp_label(0.01), 1);
+    assert_eq!(mage_fp_label(9.0), 9);
+    assert_eq!(mage_fp_label(9.01), 10);
+    assert_eq!(mage_fp_label(f32::NAN), 0);
+    assert_eq!(mage_chip_status("Meteor", 0.0, false, false,
+        false, 0.0), "Meteor —");
+    assert_eq!(mage_chip_status("Meteor", 0.0, false, false,
+        false, 0.01), "Meteor siap");
+    assert_eq!(mage_heal_chip_label(0.0, false, false, false,
+        5, 10, 0.0), "Heal 30% (min 4) —");
+    for btn in [6usize, 9, 10] {
+        assert!(mage_touch_cast_blocked(btn, 3, false, false,
+                    false, 5, 10, 0.0), "FP0 tombol {btn}");
+        assert!(!mage_touch_cast_blocked(btn, 3, false, false,
+                    false, 5, 10, 0.01), "FP fraksi tombol {btn}");
+    }
+    assert!(mage_touch_cast_blocked(2, 3, false, false, false,
+                5, 10, 0.0), "Serang orb FP0 digelapkan");
+    assert!(!mage_touch_cast_blocked(2, 3, false, false, false,
+                5, 10, 0.01), "Serang orb FP fraksi siap");
+    // 4: tangan semua kind/elemen/pegangan di p=0 dan p=1
+    // persis stance idle (tanpa pop), tengah heal/switch beda
+    for kind in [MAGE_CAST_ORB, MAGE_CAST_SKILL,
+                 MAGE_CAST_HEAL, MAGE_CAST_SWITCH] {
+        for el in 0..5u8 {
+            for two in [0.0f32, 1.0] {
+                let idle = mage_cast_hands(-1.0, kind, el, two);
+                for p in [0.0f32, 1.0] {
+                    let h = mage_cast_hands(p, kind, el, two);
+                    for (a, b) in [(h.0, idle.0), (h.1, idle.1)] {
+                        assert!((a.0 - b.0).abs() < 1e-6
+                            && (a.1 - b.1).abs() < 1e-6
+                            && (a.2 - b.2).abs() < 1e-6,
+                            "kind {kind} el {el} two {two} p {p}: \
+                             {a:?} vs idle {b:?}");
+                    }
+                }
+            }
+        }
+    }
+    let heal_mid = mage_cast_hands(0.66, MAGE_CAST_HEAL, 4, 0.0);
+    assert!(heal_mid.0.2 > 1.3 && heal_mid.1.2 > 1.3);
+    let sw_mid = mage_cast_hands(0.55, MAGE_CAST_SWITCH, 0, 0.0);
+    let sw_idle = mage_cast_hands(-1.0, MAGE_CAST_SWITCH, 0, 0.0);
+    assert!((sw_mid.0.0 - sw_idle.0.0).abs() > 0.1
+            || (sw_mid.0.2 - sw_idle.0.2).abs() > 0.1,
+            "switch tengah tetap berputar {sw_mid:?}");
 }
