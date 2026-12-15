@@ -273,6 +273,11 @@ struct Combat {
     melee_thrust: bool,  // tusuk koridor pedang (bukan busur)
     melee_twohand: bool, // snapshot pegangan saat ayun mulai
     melee_spear_mode: u8, // snapshot normal/poke/dua tangan tombak
+    input_dir: Vec2, // input gerak dunia frame ini (varian arah)
+    variant: u8, // varian arah serangan terakhir/berjalan
+    melee_variant: u8, // snapshot varian melee pending
+    bow_variant: u8,
+    mage_variant: u8,
     fov_kick_t: f32, // sisa FOV kick pedang cinematic
     fov_kick_deg: f32, // amplitudo kick (derajat, maks 3)
 }
@@ -401,7 +406,7 @@ struct Settings {
     hud_cache: Option<HudCache>,
     // cache teks chip pedang: kunci (level, senjata, detik
     // buff/cd ter-ceil, skala) -> (baris1, baris2, lebar perlu)
-    chip_cache: Option<([i32; 31],
+    chip_cache: Option<([i32; 33],
                         String, String, f32)>,
     panic_note: Option<String>, // log crash terakhir, tampil di judul sampai dihapus user
     map_open: bool, // overlay minimap (pause lembut saat Play)
@@ -975,7 +980,7 @@ impl Game {
                      cam_invert, quality_default(DESKTOP),
                      cam_mode),
         };
-        Game { world: TileWorld { edits, seed, visited, interior: None, shops, stocks, restock_t, escort: None, resident: None, resident_up: None, door_grace: 0.0, villagers, pois, clock, rep, boat, sim_frame: 0 }, player: Player { hero_pos, hero_dir, hero_walk, leader, vel, trail, follower_speed, follower_vel, cam, cam_yaw: 0.0, cam_pitch: cam_pitch_default(cam_mode), cam_yaw_s: 0.0, cam_pitch_s: cam_pitch_default(cam_mode), cam_dist_s: cam_effective_mode(0.0, cam_pitch_default(cam_mode), false, cam_mode).2, cam_pitch_eff: cam_pitch_default(cam_mode), last_view_w, orbit_id: None, orbit_last: vec2(0.0, 0.0), orbit2_id: None, orbit2_last: vec2(0.0, 0.0), mouse_orbit: None, mouse_last: vec2(0.0, 0.0), mouse_dragging: false, joy_id, joy_origin, joy_pos, anim_speed, hurt_t, hurt, jump_z: [0.0; 2], jump_v: [0.0; 2], jump_buf: 0.0, land_t: [0.0; 2], turn_lean: [0.0; 2], turn_prev: hero_dir }, progress: Progress { state, weapon, hp, invuln, kills, level: 1, xp: 0, inti: 0, weapon_up: [0; 4], boss_cd: 0.0, ponggo_cd: 0.0, golem_kills: 0, ponggo_kills: 0, save_t: 0.0, fear_t: 0.0, saved, title_confirm: false, popups: Vec::new(), bahan, ikan, koin, fish_state, fish_t, bobber, talk_npc, talk_line, talk_text: Vec::new(), talk_name: String::new(), quest, quest_cds, loot_claimed: Vec::new(), talk_action: TalkAction::None, outfit_sel, outfit_owned, tool_owned: tool_owned_m, tool_equipped, title_seed: seed, keypad: None, splash_t: 0.0, splash_sting: 0 }, entities: Entities { world: World::new(), spawn_timer }, combat: Combat { cooldown, slash, slash_dur, atk_buf, banner, banner_timer, banner_prio, banner_queue, trauma, hit_stop, atk_gate, cue_cd, contact_cue_cd, lock_monster: None, lock_villager: None, lock_pos: None, lock_boss: false, lock_los_t: 0.0, lock_flick: 0.0, melee_hit_t: 0.0, melee_dir: vec2(0.0, 1.0), melee_bonus: 0, melee_weapon: 0, melee_step: 0, melee_thrust: false, melee_twohand: false, melee_spear_mode: 0, fov_kick_t: 0.0, fov_kick_deg: 0.0 }, companion: Companion { comp_cd, cmd_cd, comp_atk, volley, volley_t, callout, callout_t, callout_cd, low_hp_warned, dash_t: comp_dash_t, dash_cd: comp_dash_cd, dash_dir: comp_dash_dir, dash_ghost_t: comp_dash_ghost_t, target_id: u64::MAX, behind_off: vec2(0.0, 0.0) }, guard: Guard { parry_t, parry_cd, counter_t, parry_fx_t, counter_swing, block_armed, blocking, block_hit, block_brute, prev_parry_held, block_held_t, block_recover, stamina, stamina_idle, guard_break_t, combo_step, swing_step, combo_t, skill_cd, sword_buff_t, sword_skill_cd, rage_t, rage_cd, spear_dash: false, spear_dash_dmg: 0, spear_dash_hit: Vec::new(), spear_dash_npc: Vec::new(), skill_buf, skill2_buf, skill_t, bow_draw_t, bow_fire_t: 0.0, bow_gap_t: 0.0, bow_gap_max: 1.0, bow_volley_seq: 0, bow_roll_t: 0.0, bow_roll_armed: false, bow_rolling: false, bow_class: 0, mage_element: 0, mage_switch_cd: 0.0,
+        Game { world: TileWorld { edits, seed, visited, interior: None, shops, stocks, restock_t, escort: None, resident: None, resident_up: None, door_grace: 0.0, villagers, pois, clock, rep, boat, sim_frame: 0 }, player: Player { hero_pos, hero_dir, hero_walk, leader, vel, trail, follower_speed, follower_vel, cam, cam_yaw: 0.0, cam_pitch: cam_pitch_default(cam_mode), cam_yaw_s: 0.0, cam_pitch_s: cam_pitch_default(cam_mode), cam_dist_s: cam_effective_mode(0.0, cam_pitch_default(cam_mode), false, cam_mode).2, cam_pitch_eff: cam_pitch_default(cam_mode), last_view_w, orbit_id: None, orbit_last: vec2(0.0, 0.0), orbit2_id: None, orbit2_last: vec2(0.0, 0.0), mouse_orbit: None, mouse_last: vec2(0.0, 0.0), mouse_dragging: false, joy_id, joy_origin, joy_pos, anim_speed, hurt_t, hurt, jump_z: [0.0; 2], jump_v: [0.0; 2], jump_buf: 0.0, land_t: [0.0; 2], turn_lean: [0.0; 2], turn_prev: hero_dir }, progress: Progress { state, weapon, hp, invuln, kills, level: 1, xp: 0, inti: 0, weapon_up: [0; 4], boss_cd: 0.0, ponggo_cd: 0.0, golem_kills: 0, ponggo_kills: 0, save_t: 0.0, fear_t: 0.0, saved, title_confirm: false, popups: Vec::new(), bahan, ikan, koin, fish_state, fish_t, bobber, talk_npc, talk_line, talk_text: Vec::new(), talk_name: String::new(), quest, quest_cds, loot_claimed: Vec::new(), talk_action: TalkAction::None, outfit_sel, outfit_owned, tool_owned: tool_owned_m, tool_equipped, title_seed: seed, keypad: None, splash_t: 0.0, splash_sting: 0 }, entities: Entities { world: World::new(), spawn_timer }, combat: Combat { cooldown, slash, slash_dur, atk_buf, banner, banner_timer, banner_prio, banner_queue, trauma, hit_stop, atk_gate, cue_cd, contact_cue_cd, lock_monster: None, lock_villager: None, lock_pos: None, lock_boss: false, lock_los_t: 0.0, lock_flick: 0.0, melee_hit_t: 0.0, melee_dir: vec2(0.0, 1.0), melee_bonus: 0, melee_weapon: 0, melee_step: 0, melee_thrust: false, melee_twohand: false, melee_spear_mode: 0, input_dir: vec2(0.0, 0.0), variant: 0, melee_variant: 0, bow_variant: 0, mage_variant: 0, fov_kick_t: 0.0, fov_kick_deg: 0.0 }, companion: Companion { comp_cd, cmd_cd, comp_atk, volley, volley_t, callout, callout_t, callout_cd, low_hp_warned, dash_t: comp_dash_t, dash_cd: comp_dash_cd, dash_dir: comp_dash_dir, dash_ghost_t: comp_dash_ghost_t, target_id: u64::MAX, behind_off: vec2(0.0, 0.0) }, guard: Guard { parry_t, parry_cd, counter_t, parry_fx_t, counter_swing, block_armed, blocking, block_hit, block_brute, prev_parry_held, block_held_t, block_recover, stamina, stamina_idle, guard_break_t, combo_step, swing_step, combo_t, skill_cd, sword_buff_t, sword_skill_cd, rage_t, rage_cd, spear_dash: false, spear_dash_dmg: 0, spear_dash_hit: Vec::new(), spear_dash_npc: Vec::new(), skill_buf, skill2_buf, skill_t, bow_draw_t, bow_fire_t: 0.0, bow_gap_t: 0.0, bow_gap_max: 1.0, bow_volley_seq: 0, bow_roll_t: 0.0, bow_roll_armed: false, bow_rolling: false, bow_class: 0, mage_element: 0, mage_switch_cd: 0.0,
             mage_heal_cd: 0.0, mage_skill_cd: [0.0; 5],
             mage_cast_t: 0.0, mage_cast_dur: 0.0,
             mage_cast_kind: MAGE_CAST_NONE, mage_cast_element: 0,
@@ -1120,12 +1125,43 @@ impl Game {
         }
     }
 
+    fn current_variant(&self, rolling: bool) -> u8 {
+        // relatif kamera TPS: W/joystick atas = maju,
+        // S = mundur, A/D = strafe; lock-on kamera di
+        // belakang hero jadi sama dengan relatif target.
+        // Hadap badan tidak dipakai (badan berputar ikut
+        // gerak tanpa lock, varian jadi terbalik).
+        let facing = cam_forward2(self.player.cam_yaw_s);
+        directional_variant(self.combat.input_dir, facing,
+            rolling || self.guard.dash_t > 0.0
+                || self.guard.dash_cd > 0.40,
+            self.player.jump_z[self.player.leader] > 0.05)
+    }
+    fn spawn_variant_fx(&mut self, weapon: usize, v: u8,
+                        dir: Vec2) {
+        let changed = self.combat.variant != v;
+        self.combat.variant = v;
+        if v == VAR_NEUTRAL { return; }
+        let c = self.player.hero_pos[self.player.leader]
+            - vec2(0.0, 14.0);
+        spawn_sword_fx(&mut self.entities.world,
+            variant_fx_plan(weapon, v, c, dir,
+                self.settings.quality),
+            self.settings.quality);
+        self.combat.fov_kick_t = SWORD_FOV_KICK_T;
+        self.combat.fov_kick_deg = self.combat.fov_kick_deg
+            .max(1.0 + variant_mods(v).fov);
+        if changed {
+            self.popup(variant_name(weapon, v).into());
+        }
+    }
     // Rolling Shot: seed tarikan setengah + stamina ekstra
     // + partikel busur cinematic; jeda anti-spam tidak disentuh
     fn start_rolling_shot(&mut self) {
         let bc = bow_class_data(self.guard.bow_class);
         self.guard.bow_draw_t = bc.seed;
         self.guard.bow_rolling = true;
+        self.combat.bow_variant = VAR_ROLL;
         self.guard.bow_roll_t = 0.0;
         self.guard.bow_roll_armed = false;
         self.combat.atk_buf = 0.0;
@@ -1191,8 +1227,13 @@ impl Game {
                        bonus: i32, counter: bool,
                        rolling: bool) -> bool {
         let two = self.guard.twohand;
+        let variant = self.current_variant(rolling);
+        self.combat.mage_variant = variant;
+        let vm = variant_mods(variant);
         let exhausted = self.spend_stamina(
-            mage_fp_cost(kind, step, two, rolling));
+            mage_fp_cost(kind, step, two, rolling)
+            + if kind == MAGE_CAST_ORB && !rolling {
+                vm.stamina } else { 0.0 });
         if exhausted {
             // FP menyentuh 0: tahan Serang tidak mengalir ke
             // cast berikut, buffer serang dibersihkan (semua
@@ -1201,7 +1242,9 @@ impl Game {
             self.combat.atk_buf = 0.0;
         }
         let dur = mage_cast_duration(kind, step, two,
-                                     rolling, exhausted);
+                                     rolling, exhausted)
+            * if kind == MAGE_CAST_ORB && !rolling {
+                vm.cd } else { 1.0 };
         self.guard.mage_cast_t = dur;
         self.guard.mage_cast_dur = dur;
         self.guard.mage_cast_kind = kind;
@@ -1303,7 +1346,12 @@ impl Game {
         }
         self.guard.mage_cast_dir = dir;
         self.player.hero_dir[self.player.leader] = dir;
-        self.player.vel += dir * 35.0;
+        let vm = variant_mods(self.combat.mage_variant);
+        self.player.vel += dir * 35.0 * vm.step
+            + vec2(-dir.y, dir.x) * vm.side_step * 55.0;
+        self.spawn_variant_fx(3, self.combat.mage_variant, dir);
+        self.combat.trauma = (self.combat.trauma
+            + vm.trauma).min(1.0);
         let (snd, svol) = element_orb_sound(element);
         self.play_sfx(snd, mst.snd_vol * svol);
         if step >= 3 {
@@ -1324,7 +1372,7 @@ impl Game {
         self.guard.bow_volley_seq = self.guard.bow_volley_seq
             .wrapping_add(1).max(1);
         let volley = self.guard.bow_volley_seq;
-        let speed = 380.0 * mst.speed_mult;
+        let speed = 380.0 * mst.speed_mult * vm.speed;
         let base_ang = dir.y.atan2(dir.x);
         let main_i = mage_main_orb(step);
         let order: Vec<u8> = std::iter::once(main_i)
@@ -7041,6 +7089,7 @@ impl Game {
                 self.world.interior.is_some(),
                 self.settings.cam_mode).0;
             let input = cam_move_input(input, cam_yaw_eff);
+            self.combat.input_dir = input;
             // dash/dodge: buffer singkat, arah joystick atau hadap;
             // membatalkan recovery serangan/skill, tidak bisa saat block
             // ditahan atau guard break stagger. Stamina 16, boleh saat >0.
@@ -8057,14 +8106,18 @@ impl Game {
                 && self.player.jump_z[self.player.leader] <= 0.0 {
                 self.guard.skill2_buf = 0.0;
                 let two = self.guard.twohand;
+                let variant = self.current_variant(false);
+                self.combat.melee_variant = variant;
                 let exhausted = self.spend_stamina(
-                    THRUST_STAMINA * if two { 1.35 } else { 1.0 });
+                    THRUST_STAMINA * if two { 1.35 } else { 1.0 }
+                    + variant_mods(variant).stamina);
                 if exhausted {
                     // tahan Serang tidak mengalir: lepas dulu
                     self.combat.atk_gate = true;
                     self.combat.atk_buf = 0.0;
                 }
                 self.combat.cooldown = THRUST_CD
+                    * variant_mods(variant).cd
                     * if exhausted {
                         EXHAUSTED_RECOVERY_MULT } else { 1.0 };
                 self.combat.slash_dur = THRUST_DUR;
@@ -8096,6 +8149,7 @@ impl Game {
                 // (action garis koridor menyusul di melee_hit_t)
                 let c = self.player.hero_pos[self.player.leader]
                     - vec2(0.0, 14.0);
+                self.spawn_variant_fx(0, variant, dir);
                 spawn_sword_fx(&mut self.entities.world,
                     sword_fx_plan(SWORD_FX_ANTICIPATION, c, dir,
                         self.guard.swing_step, false, two, true,
@@ -8814,6 +8868,10 @@ impl Game {
                     }
                     BowStep::Drawing(t) => {
                         if self.guard.bow_draw_t <= 0.0 {
+                            if !self.guard.bow_rolling {
+                                self.combat.bow_variant =
+                                    self.current_variant(false);
+                            }
                             // lewat wrapper: bus SFX + mute
                             // berlaku (dulu bypass slider/mute)
                             self.play_sfx(SND_BOW_DRAW, 0.8);
@@ -8836,7 +8894,21 @@ impl Game {
                     let was_rolling = self.guard.bow_rolling;
                     self.guard.bow_rolling = false;
                     self.combat.atk_buf = 0.0;
-                    self.guard.bow_gap_t = bow_gap_c(self.guard.rage_t, self.guard.bow_class);
+                    let mut variant = if was_rolling {
+                        VAR_ROLL } else { self.combat.bow_variant };
+                    if !was_rolling && self.guard.stamina
+                        < variant_mods(variant).stamina {
+                        variant = VAR_NEUTRAL;
+                    }
+                    self.combat.bow_variant = variant;
+                    let vm = variant_mods(variant);
+                    if variant != VAR_NEUTRAL
+                        && !was_rolling {
+                        self.spend_stamina(vm.stamina);
+                    }
+                    // anti-spam spek user lantai mutlak:
+                    // varian tidak memotong jeda
+                    self.guard.bow_gap_t = bow_gap_c(self.guard.rage_t, self.guard.bow_class) * vm.cd.max(1.0);
                     self.guard.bow_gap_max = self.guard.bow_gap_t;
                     self.guard.bow_volley_seq =
                         self.guard.bow_volley_seq.wrapping_add(1).max(1);
@@ -8856,7 +8928,7 @@ impl Game {
                         + if self.guard.counter_swing { counter_damage(0) } else { 0 };
                     let fire = self.guard.bow_fire_t > 0.0;
                     let c = self.player.hero_pos[self.player.leader] - vec2(0.0, 14.0);
-                    let speed = bow_speed_c(draw_t, self.guard.bow_class) * bst.speed_mult;
+                    let speed = bow_speed_c(draw_t, self.guard.bow_class) * bst.speed_mult * vm.speed;
                     let dir = aim_direction_mode(self.settings.cam_mode,
                         outdoor_candidates(self.world.interior.is_some(),
                         join3(&self.entities.world.ai, &self.entities.world.pos, &self.entities.world.vel)
@@ -8875,7 +8947,12 @@ impl Game {
                     let dir = self.combat.lock_pos
                         .map_or(dir, |lp| lock_facing(c, lp, dir));
                     self.player.hero_dir[self.player.leader] = dir;
-                    self.player.vel += dir * 35.0;
+                    self.player.vel += dir * 35.0 * vm.step
+                        + vec2(-dir.y, dir.x)
+                            * vm.side_step * 55.0;
+                    self.spawn_variant_fx(2, variant, dir);
+                    self.combat.trauma = (self.combat.trauma
+                        + vm.trauma).min(1.0);
                     // timbre per langkah combo (pitch ladder
                     // varian), bukan lepas tali yang sama
                     self.play_sfx(combo_sound(2, step),
@@ -8953,12 +9030,16 @@ impl Game {
                     let bonus = self.combat.melee_bonus;
                     let c = self.player.hero_pos[self.player.leader]
                         - vec2(0.0, 14.0);
-                    self.player.vel += dir * if self.combat.melee_thrust {
+                    let vm = variant_mods(
+                        self.combat.melee_variant);
+                    self.player.vel += dir * (if self.combat.melee_thrust {
                         150.0 // lunge tusuk koridor
                     } else if weapon == 0 {
                         combo_step_data(step).step_in
                     } else { spear_step_in(step,
-                        self.combat.melee_spear_mode) };
+                        self.combat.melee_spear_mode) }) * vm.step
+                        + vec2(-dir.y, dir.x)
+                            * vm.side_step * 95.0;
                     let st = if weapon == 0 {
                         combo_step_data(step)
                     } else { spear_step_data(step) };
@@ -9033,14 +9114,17 @@ impl Game {
                         let e = self.entities.world.ai.entity_at(idx);
                         let to = self.entities.world.pos_of(e) - c;
                         if (if weapon == 1 {
-                                spear_hits_mode(step,
+                                spear_hits_variant(step,
                                     self.combat.melee_spear_mode,
                                     origin, dir,
-                                    self.entities.world.pos_of(e))
+                                    self.entities.world.pos_of(e),
+                                    self.combat.melee_variant)
                             } else if self.combat.melee_thrust {
-                                thrust_hits(dir, to)
-                            } else { combo_hits2(step, dir, to,
-                                self.combat.melee_twohand) })
+                                thrust_hits_variant(dir, to,
+                                    self.combat.melee_variant)
+                            } else { combo_hits_variant(step, dir, to,
+                                self.combat.melee_twohand,
+                                self.combat.melee_variant) })
                             && !shot_blocked(origin,
                                 self.entities.world.pos_of(e)
                                     - vec2(0.0, 10.0)) {
@@ -9060,13 +9144,16 @@ impl Game {
                     for vi in 0..self.world.villagers.len() {
                         let vp = self.world.villagers[vi].pos;
                         if (if weapon == 1 {
-                                spear_hits_mode(step,
+                                spear_hits_variant(step,
                                     self.combat.melee_spear_mode,
-                                    origin, dir, vp)
+                                    origin, dir, vp,
+                                    self.combat.melee_variant)
                             } else if self.combat.melee_thrust {
-                                thrust_hits(dir, vp - c)
-                            } else { combo_hits2(step, dir, vp - c,
-                                self.combat.melee_twohand) })
+                                thrust_hits_variant(dir, vp - c,
+                                    self.combat.melee_variant)
+                            } else { combo_hits_variant(step, dir, vp - c,
+                                self.combat.melee_twohand,
+                                self.combat.melee_variant) })
                             && !shot_blocked(origin, vp - vec2(0.0, 10.0))
                             && self.hurt_npc(vi, dmg, dir, true) {
                             hit_any = true;
@@ -9101,6 +9188,8 @@ impl Game {
                                     self.settings.quality, limit);
                             }
                             self.combat.trauma = (self.combat.trauma
+                                + variant_mods(
+                                    self.combat.melee_variant).trauma
                                 + sword_impact_trauma(fin,
                                     self.combat.melee_twohand,
                                     self.combat.melee_thrust,
@@ -9131,6 +9220,8 @@ impl Game {
                                     self.settings.quality);
                             }
                             self.combat.trauma = (self.combat.trauma
+                                + variant_mods(
+                                    self.combat.melee_variant).trauma
                                 + if fin { 0.16 } else { 0.09 })
                                 .min(1.0);
                         }
@@ -9244,6 +9335,9 @@ impl Game {
                 let spear_mode_now = spear_mode(
                     self.guard.blocking, self.guard.twohand);
                 self.combat.melee_spear_mode = spear_mode_now;
+                let variant = self.current_variant(false);
+                self.combat.melee_variant = variant;
+                let vm = variant_mods(variant);
                 self.combat.cooldown = match self.progress.weapon {
                     0 => combo_cooldown(self.guard.swing_step),
                     // Rage x0,85; poke x0,82; dua tangan x0,88
@@ -9252,7 +9346,7 @@ impl Game {
                                         spear_mode_now),
                     3 => mage_step_data(self.guard.swing_step).cd,
                     _ => 0.55,
-                };
+                } * vm.cd;
                 self.combat.slash_dur = match self.progress.weapon {
                     0 => combo_step_data(self.guard.swing_step)
                         .slash_dur,
@@ -9260,7 +9354,7 @@ impl Game {
                                          spear_mode_now),
                     3 => 0.16 + self.guard.swing_step as f32 * 0.012,
                     _ => 0.16,
-                };
+                } * (0.92 + vm.cd * 0.08);
                 self.combat.slash = self.combat.slash_dur;
                 self.guard.thrust = false;
                 self.combat.melee_thrust = false;
@@ -9271,7 +9365,8 @@ impl Game {
                         self.guard.swing_step, self.progress.level);
                     let exhausted = self.spend_stamina(
                         spear_stamina_cost(self.guard.swing_step,
-                                           fin, spear_mode_now));
+                                           fin, spear_mode_now)
+                        + vm.stamina);
                     if exhausted {
                         self.combat.cooldown *=
                             EXHAUSTED_RECOVERY_MULT;
@@ -9286,7 +9381,8 @@ impl Game {
                         self.guard.swing_step, self.progress.level);
                     let exhausted = self.spend_stamina(
                         sword_stamina_cost(self.guard.swing_step,
-                                           fin, self.guard.twohand));
+                                           fin, self.guard.twohand)
+                        + vm.stamina);
                     if exhausted {
                         self.combat.cooldown *=
                             EXHAUSTED_RECOVERY_MULT;
@@ -9417,6 +9513,8 @@ impl Game {
                     self.combat.melee_weapon = self.progress.weapon;
                     self.combat.melee_step = self.guard.swing_step;
                 }
+                self.spawn_variant_fx(self.progress.weapon,
+                                      variant, dir);
                 if self.progress.weapon == 0 {
                     // anticipation gather sinkron suara ayun;
                     // trail action menyusul awal fase action.
@@ -12166,7 +12264,8 @@ impl Game {
                             mage_cast_progress(self.guard.mage_cast_t,
                             self.guard.mage_cast_dur),
                             self.guard.mage_cast_kind) as i32
-                }];
+                }, self.combat.variant as i32,
+                self.progress.weapon_up[self.progress.weapon.min(3)]];
             if self.settings.chip_cache.as_ref()
                 .map_or(true, |c| c.0 != key) {
                 let short = ["Tmg", "Anti"];
@@ -12208,6 +12307,15 @@ impl Game {
                     weapon_combo_chip_label(self.progress.weapon,
                                             self.progress.level)
                 } else { "Buff aktif".to_string() };
+                let line1 = format!("+{} {} | {}",
+                    self.progress.weapon_up[self.progress.weapon.min(3)],
+                    if self.combat.variant == VAR_NEUTRAL {
+                        variant_hint(VAR_NEUTRAL)
+                    } else {
+                        variant_name(self.progress.weapon,
+                                     self.combat.variant)
+                    },
+                    line1);
                 let line2 = if self.progress.weapon == 1 {
                     // siap hanya bila cd skill DAN cd dash siap
                     let tcd = self.guard.skill_cd[1]

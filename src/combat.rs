@@ -599,6 +599,15 @@ pub(crate) fn thrust_damage(twohand: bool) -> i32 {
 // damage tusuk mendarat 60% pose (puncak ekstensi 62%):
 // bilah + hitbox sinkron, bukan ancang 42%
 pub(crate) const THRUST_HIT_FRAC: f32 = 0.60;
+pub(crate) fn thrust_hits_variant(dir: Vec2, to: Vec2,
+                                 v: u8) -> bool {
+    let m = variant_mods(v);
+    let d = dir.normalize_or_zero();
+    let along = to.dot(d);
+    let side = to.dot(vec2(-d.y, d.x)).abs();
+    (0.0..=THRUST_REACH * m.reach).contains(&along)
+        && side <= THRUST_HALF_W * m.sweep
+}
 pub(crate) fn thrust_hits(dir: Vec2, to: Vec2) -> bool {
     let d = dir.normalize_or_zero();
     if d == Vec2::ZERO { return false; }
@@ -1222,6 +1231,195 @@ pub(crate) fn sword_fx_plan(phase: u8, center: Vec2, dir: Vec2,
         }
     }
     out
+}
+
+
+// ---- varian arah semua senjata (cinematic variatif) ----
+// Input relatif hadap karakter/lock memilih moveset: maju
+// lunge, mundur spacing, strafe busur samping, roll quick,
+// udara jatuh. Damage tidak berubah (hierarki DPS utuh);
+// yang beda reach/sweep/step/cooldown/stamina/FX/pose.
+pub(crate) const VAR_NEUTRAL: u8 = 0;
+pub(crate) const VAR_FORWARD: u8 = 1;
+pub(crate) const VAR_BACK: u8 = 2;
+pub(crate) const VAR_LEFT: u8 = 3;
+pub(crate) const VAR_RIGHT: u8 = 4;
+pub(crate) const VAR_ROLL: u8 = 5;
+pub(crate) const VAR_AIR: u8 = 6;
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct VariantMods {
+    pub(crate) reach: f32, pub(crate) sweep: f32,
+    pub(crate) step: f32, pub(crate) side_step: f32,
+    pub(crate) cd: f32, pub(crate) stamina: f32,
+    pub(crate) speed: f32, pub(crate) trauma: f32,
+    pub(crate) fov: f32,
+}
+pub(crate) fn directional_variant(input: Vec2, facing: Vec2,
+        rolling: bool, airborne: bool) -> u8 {
+    if rolling { return VAR_ROLL; }
+    if airborne { return VAR_AIR; }
+    if !input.x.is_finite() || !input.y.is_finite()
+        || input.length() < 0.35 { return VAR_NEUTRAL; }
+    let f = facing.normalize_or_zero();
+    if f == Vec2::ZERO { return VAR_NEUTRAL; }
+    let i = input.normalize();
+    let dot = i.dot(f);
+    if dot > 0.55 { VAR_FORWARD }
+    else if dot < -0.55 { VAR_BACK }
+    else if i.dot(vec2(-f.y, f.x)) < 0.0 { VAR_LEFT }
+    else { VAR_RIGHT }
+}
+pub(crate) fn variant_mods(v: u8) -> VariantMods {
+    match v {
+        VAR_FORWARD => VariantMods { reach: 1.15, sweep: 0.92,
+            step: 1.45, side_step: 0.0, cd: 1.05,
+            stamina: 2.0, speed: 1.08, trauma: 0.04, fov: 0.5 },
+        VAR_BACK => VariantMods { reach: 0.90, sweep: 1.10,
+            step: -0.85, side_step: 0.0, cd: 0.92,
+            stamina: 1.0, speed: 0.96, trauma: 0.0, fov: 0.2 },
+        VAR_LEFT => VariantMods { reach: 1.0, sweep: 1.22,
+            step: 0.35, side_step: -1.0, cd: 0.97,
+            stamina: 1.0, speed: 1.0, trauma: 0.02, fov: 0.3 },
+        VAR_RIGHT => VariantMods { reach: 1.0, sweep: 1.22,
+            step: 0.35, side_step: 1.0, cd: 0.97,
+            stamina: 1.0, speed: 1.0, trauma: 0.02, fov: 0.3 },
+        VAR_ROLL => VariantMods { reach: 0.95, sweep: 1.08,
+            step: 0.70, side_step: 0.0, cd: 0.85,
+            stamina: 4.0, speed: 1.05, trauma: 0.03, fov: 0.6 },
+        VAR_AIR => VariantMods { reach: 1.05, sweep: 1.15,
+            step: 0.55, side_step: 0.0, cd: 1.08,
+            stamina: 3.0, speed: 1.0, trauma: 0.06, fov: 0.8 },
+        _ => VariantMods { reach: 1.0, sweep: 1.0, step: 1.0,
+            side_step: 0.0, cd: 1.0, stamina: 0.0,
+            speed: 1.0, trauma: 0.0, fov: 0.0 },
+    }
+}
+pub(crate) fn variant_name(weapon: usize, v: u8) -> &'static str {
+    match (weapon.min(3), v) {
+        (_, VAR_NEUTRAL) => "Netral",
+        (0, VAR_FORWARD) => "Lunge Bayu", (0, VAR_BACK) => "Tebasan Mundur",
+        (0, VAR_LEFT) => "Bulan Kiri", (0, VAR_RIGHT) => "Bulan Kanan",
+        (0, VAR_ROLL) => "Rolling Slash", (0, VAR_AIR) => "Jatuh Langit",
+        (1, VAR_FORWARD) => "Tusuk Maju", (1, VAR_BACK) => "Tusuk Jarak",
+        (1, VAR_LEFT) => "Sapu Kiri", (1, VAR_RIGHT) => "Sapu Kanan",
+        (1, VAR_ROLL) => "Rolling Thrust", (1, VAR_AIR) => "Tusuk Jatuh",
+        (2, VAR_FORWARD) => "Panah Maju", (2, VAR_BACK) => "Panah Mundur",
+        (2, VAR_LEFT) => "Panah Strafe Kiri",
+        (2, VAR_RIGHT) => "Panah Strafe Kanan",
+        (2, VAR_ROLL) => "Rolling Shot", (2, VAR_AIR) => "Panah Udara",
+        (3, VAR_FORWARD) => "Cast Maju", (3, VAR_BACK) => "Cast Mundur",
+        (3, VAR_LEFT) => "Cast Strafe Kiri",
+        (3, VAR_RIGHT) => "Cast Strafe Kanan",
+        (3, VAR_ROLL) => "Rolling Cast", (3, VAR_AIR) => "Cast Udara",
+        _ => "Netral",
+    }
+}
+pub(crate) fn variant_hint(_v: u8) -> &'static str {
+    "arah+Serang: varian"
+}
+// hitbox varian pedang: reach/sweep dari modifier yang sama
+// dengan FX/step, bukan angka visual terpisah.
+pub(crate) fn combo_hits_variant(step: u8, dir: Vec2, to: Vec2,
+        twohand: bool, v: u8) -> bool {
+    let m = variant_mods(v);
+    let st = combo_step_data(step);
+    let sweep = (st.sweep * m.sweep
+        * if twohand { 1.18 } else { 1.0 })
+        .min(std::f32::consts::TAU);
+    let dot = if sweep >= 6.28 { -2.0 } else { (sweep / 2.0).cos() };
+    let dist = to.length();
+    dist < st.reach * m.reach
+        && (dist < 30.0 || to.normalize_or_zero().dot(dir) > dot)
+}
+pub(crate) fn spear_hits_variant(step: u8, mode: u8, from: Vec2,
+        dir: Vec2, target: Vec2, v: u8) -> bool {
+    let m = variant_mods(v);
+    let st = spear_step_data(step);
+    let to = target - from;
+    if to.length() < 30.0 { return true; }
+    let reach = spear_reach(step, mode) * m.reach;
+    if st.shape == 5 && mode != SPEAR_MODE_POKE {
+        return to.length() < reach;
+    }
+    let along = to.dot(dir);
+    (0.0..=reach).contains(&along)
+        && (to - dir * along).length()
+            < spear_sweep_width(step, mode) * m.sweep
+}
+// FX cinematic varian semua senjata: bentuk mengikuti arah
+// (streak maju, crescent mundur, arc strafe, spiral roll,
+// hujan spark udara), cap preset sama pedang, alpha aman TPS.
+pub(crate) fn variant_fx_plan(weapon: usize, v: u8, center: Vec2,
+        dir: Vec2, quality: u8) -> Vec<SwordFxParticle> {
+    if v == VAR_NEUTRAL { return Vec::new(); }
+    let dir = if dir.length_squared() > 0.001 {
+        dir.normalize() } else { vec2(0.0, 1.0) };
+    let side = vec2(-dir.y, dir.x);
+    let base = match weapon.min(3) {
+        0 => (0.65, 0.90, 1.0), 1 => (1.0, 0.72, 0.38),
+        2 => (0.55, 0.95, 0.75), _ => (0.78, 0.62, 1.0),
+    };
+    let n = sword_fx_count(22, quality);
+    let mut out = Vec::with_capacity(n + 8);
+    for i in 0..n {
+        let f = i as f32 / (n - 1).max(1) as f32;
+        let (pos, vel, fx) = match v {
+            VAR_FORWARD => (center + dir * (24.0 + f * 92.0)
+                + side * ((i % 5) as f32 - 2.0) * 7.0 * f,
+                dir * (210.0 + f * 120.0) + vec2(0.0, -24.0),
+                FX_TRAIL),
+            VAR_BACK => {
+                let a = dir.y.atan2(dir.x) + std::f32::consts::PI
+                    + (f - 0.5) * 2.2;
+                let r = vec2(a.cos(), a.sin());
+                (center + r * 58.0, r * 120.0 + vec2(0.0, -36.0),
+                 FX_TRAIL)
+            }
+            VAR_LEFT | VAR_RIGHT => {
+                let sgn = if v == VAR_LEFT { -1.0 } else { 1.0 };
+                let a = dir.y.atan2(dir.x)
+                    + sgn * (0.25 + f * 1.65);
+                let r = vec2(a.cos(), a.sin());
+                (center + r * (52.0 + f * 34.0),
+                 vec2(-r.y, r.x) * sgn * 220.0
+                     + vec2(0.0, -28.0), FX_TRAIL)
+            }
+            VAR_ROLL => {
+                let a = f * std::f32::consts::TAU * 1.5;
+                let r = vec2(a.cos(), a.sin());
+                (center + r * (30.0 + f * 42.0),
+                 vec2(-r.y, r.x) * 240.0 + dir * 70.0
+                     + vec2(0.0, -30.0), FX_SPARK)
+            }
+            _ => (center + dir * (18.0 + f * 76.0)
+                + side * ((i % 7) as f32 - 3.0) * 13.0
+                + vec2(0.0, -46.0 - f * 30.0),
+                dir * 90.0 + vec2(0.0, 150.0), FX_SPARK),
+        };
+        out.push(SwordFxParticle { pos, vel, life: 0.34,
+            color: (base.0, base.1, base.2,
+                    if i % 3 == 0 { 0.72 } else { 0.46 }), fx });
+    }
+    for i in 0..sword_fx_count(8, quality) {
+        let f = i as f32 / 7.0;
+        out.push(SwordFxParticle {
+            pos: center + side * (f - 0.5) * 64.0
+                + vec2(0.0, 13.0),
+            vel: side * (f - 0.5) * 130.0
+                - dir * if v == VAR_BACK { 70.0 } else { -35.0 }
+                + vec2(0.0, -44.0),
+            life: 0.42, color: (base.0, base.1, base.2, 0.38),
+            fx: FX_LEAF_DUST });
+    }
+    out
+}
+// visual tier upgrade senjata: material/glow/permata naik
+// per tier 0..3, siluet terbaca TPS, grip tidak berubah.
+pub(crate) fn weapon_tier_glow(tier: i32) -> f32 {
+    1.0 + tier.clamp(0, 3) as f32 * 0.28
+}
+pub(crate) fn weapon_tier_gems(tier: i32) -> usize {
+    tier.clamp(0, 3) as usize
 }
 
 // recoil block: bahu/punggung melengkung menyerap + kaki

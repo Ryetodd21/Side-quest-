@@ -1,9 +1,9 @@
 // Konten grinding: senjata, dialog warga, ekonomi warung, quest.
 pub(crate) const WEAPONS: [(&str, &str); 4] = [
-    ("Pedang", "combo tumbuh per 5 Lv; Tameng + Anti-Sihir"),
+    ("Pedang", "combo arah variatif; Tameng + Anti-Sihir"),
     ("Tombak", "coil-thrust-retract 4-8 dmg; 1T shield-poke, 2T Partizan; Terjang + Rage"),
-    ("Panah", "combo kipas per 5 Lv; Api + Rage"),
-    ("Sihir", "5 elemen, combo orb, heal; tanpa Rage"),
+    ("Panah", "combo kipas + varian arah; Api + Rage"),
+    ("Sihir", "5 elemen, cast varian arah, heal; tanpa Rage"),
 ];
 // indeks state/save/input ke array tetap: clamp, jangan panic
 // (crash strip HP: len 5 index 14 dari build lama)
