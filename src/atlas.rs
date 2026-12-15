@@ -518,23 +518,24 @@ fn env_map(cell: usize, x: usize, y: usize) -> Option<Option<[u8; 3]>> {
                 b'C' => ROCK[2], _ => ROCK[0],
             })),
         TX_WATER => (&[
-            "................",
-            "..ffff....WW....",
+            "..ffff....WW..dd",
             ".ff..ff..WWWW...",
-            "..........WW....",
+            "dd........WW..ff",
             "....WW..........",
-            "...WWWW...ffff..",
-            "....WW...ff..ff.",
+            "...WWWW..ffff...",
+            "....WW..ff..ff.d",
+            ".dd.............",
+            "..ffff.....WW...",
+            ".ff..ff...WWWW..",
+            "....dd.....WW...",
+            ".....WW.........",
+            "....WWWW..ffff..",
+            "..dd.WW..ff..ff.",
             "................",
-            "..ffff..........",
-            ".ff..ff....WW...",
-            "..........WWWW..",
-            "....WW....WW....",
-            "...WWWW.........",
-            "..........ffff..",
-            "..WW.....ff..ff.",
-            "................"], |ch, _| Some(match ch {
-                b'f' => WATER[3], b'W' => WATER[2], _ => WATER[1],
+            "..WW....dd..ffff",
+            ".WWWW......ff..f"], |ch, _| Some(match ch {
+                b'f' => WATER[3], b'W' => WATER[2], b'd' => WATER[0],
+                _ => WATER[1],
             })),
         TX_SAND => (&[
             "....ssss....ssss",
@@ -862,34 +863,41 @@ fn env_map(cell: usize, x: usize, y: usize) -> Option<Option<[u8; 3]>> {
                 b'L' => Some(GRN[4]), _ => Some(GRN[2]),
             }),
         TX_FLAME => (&[
-            ".......FF.......","......FyyF......","......FyyFF.....",
-            ".....FyyyyF.....",".....FyYYyFF....","....FFyYYyFF....",
-            "....FyYYYYyF....","...FFyYYYYyFF...","...FyYYYYYYyF...",
-            "..FFyYYYYYYyFF..","..FyYYYYYYYYyF..",".FFyYYYYYYYYyFF.",
-            ".FyyYYYYYYYYyF..",".FFyyyyyyyyyyFF.","..FFxxxxxxxxFF..",
-            "...xxxxxxxxxx..."], |ch, _| match ch {
+            ".......F........","......FyF...F...",
+            "......FyF..FyF..",".....FyyF..FyF..",
+            "....FFyyFF.FyyF.","....FyyyyFFyyF..",
+            "...FFyYYyyFyyF..","...FyYYYYyyyyF..",
+            "..FFyYYYYYYyFF..","..FyYYYYYYYYyF..",
+            "..FyYYYYYYYYyF..",".FFyYYxYYYYYyFF.",
+            ".FyyYxYxYYYYyyF.","..FyyyyyyyyyyF..",
+            "..xFFxxxxxxFFx..","...xxxxxxxxxx..."], |ch, _| match ch {
                 b'.' => None, b'F' => Some([232, 110, 40]),
                 b'y' => Some([250, 180, 60]), b'Y' => Some([255, 240, 180]),
                 _ => Some([168, 60, 30]),
             }),
         TX_LEAF => (&[
-            "................",".....LL.........","....LLLL...l....",
-            "...LLlLLL..lll..","...LLLLLL..lLl..","....LLLL....l...",
-            ".....GG.........","..l.............",".lll.....LL.....",
-            ".lLl....LLLL....","..l....LLlLLL...",".......LLLL.....",
-            "........GG......","................","....P...........",
-            "...PPP.........."], |ch, _| match ch {
+            "................","....lL..........","...lLLL....lL...",
+            "..LLlLLL..llLL..","..LLLLLL..lLLL..",
+            "...LLGG....GG...","..l........P....",
+            ".llL......PPP...","..lG.......P....",
+            "......lLL.......",".....llLLL..lL..",
+            ".....LLLLL.llLL.","......GGG...GG..",
+            "....P...........","...PPP..........",
+            "....P..........."], |ch, _| match ch {
                 b'.' => None, b'L' => Some(GRN[4]), b'l' => Some(GRN[5]),
                 b'P' => Some([240, 190, 90]), _ => Some(GRN[2]),
             }),
         TX_SMOKE => (&[
-            "................","......rrrr......","....rrrrrrrr....",
-            "...rrrrrrrrrr...","....rrrrrrrr....",".....rrrrrr.....",
-            "......rrrr......",".....rrrrrr.....","....rrrrrrrr....",
-            "....rrrrrrrr....",".....rrrrrr.....","......rrrr......",
-            ".......rr.......","................","................",
-            "................"], |ch, _| {
-                if ch == b'.' { None } else { Some(ROCK[3]) }
+            "......CCCC......","....CCrrrrCC....",
+            "...CCrr..rrrd...","..Crrrr..rrrrd..",
+            "..Crrrddddrrrd..","...Crrddddddd...",
+            ".....CCrrrr.....","...CCrrrrrrdd...",
+            "..Crrrr..rrrrd..","..Crrdddddddd...",
+            "...dd..ddddd....",".....CCrrrdd....",
+            "....Crrrrdd.....",".....ddddd......",
+            "................","................"], |ch, _| match ch {
+                b'.' => None, b'C' => Some(CREAM[1]),
+                b'r' => Some(ROCK[3]), _ => Some(ROCK[2]),
             }),
         TX_LAUNDRY => (&[
             "nnnnnnnnnnnnnnnn",".jjj..ppp..bbb..",".jjj..ppp..bbb..",
@@ -902,14 +910,16 @@ fn env_map(cell: usize, x: usize, y: usize) -> Option<Option<[u8; 3]>> {
                 b'z' => GOLD, _ => CREAM[2],
             })),
         TX_EMBER => (&[
-            "................","................","................",
-            "....y......F....","................","..........y.....",
-            "..F.............","................","......y....F....",
-            "................",".y..............","...........F....",
-            "................","....F......y....","................",
-            "................"], |ch, _| match ch {
-                b'.' => None, b'y' => Some([250, 180, 60]),
-                _ => Some([232, 110, 40]),
+            ".......y........",".......y........",
+            "..F....y.....F..",".......y........",
+            "......yYy.......",".....yYYYyy.....",
+            "....yYYYYYy.....","yyyyYYYYYYYyyyy.",
+            "....yYYYYYy.....",".....yyYYYy.....",
+            "......yYy.......",".......y........",
+            "..F....y....F...",".......y........",
+            ".......y........","................"], |ch, _| match ch {
+                b'.' => None, b'Y' => Some([255, 240, 180]),
+                b'y' => Some([250, 180, 60]), _ => Some([232, 110, 40]),
             }),
 
         TX_WALL_PLANK => (&[
@@ -1314,13 +1324,13 @@ fn cell_pixel(cell: usize, x: usize, y: usize) -> [u8; 4] {
             else if h % 13 == 0 { [190, 215, 190] }
             else { [215, 235, 215] }
         }
-        // bilah katana: baja ramp + garis hamon bergelombang +
-        // punggung gelap (di-tint baja terang)
+        // bilah katana/pedang: punggung gelap + fuller cekung + hamon berombak + sisi tajam
         TX_BLADE => {
-            if y < 2 { ROCK[1] }
-            else if y == 2 { ROCK[3] }
-            else if y == 9 + (x % 4 == 0) as usize { [168, 200, 235] }
-            else if y > 12 { CREAM[2] } else { [222, 230, 242] }
+            if y == 0 { ROCK[0] }
+            else if y < 3 { ROCK[1] }
+            else if y == 3 { ROCK[3] }
+            else if y == 9 + (x % 4 < 2) as usize { [168, 200, 235] }
+            else if y > 13 { CREAM[2] } else { [222, 230, 242] }
         }
         // permata orb: faset ungu ramp + kilau kecil (Codixel:
         // terang kecil di sumber, bukan blob putih)
@@ -1442,64 +1452,75 @@ fn detail_step(c: [u8;3], dir: i32) -> [u8;3] {
     if dir > 0 { [f(c[0],255), f(c[1],244), f(c[2],214)] }
     else { [f(c[0],38), f(c[1],44), f(c[2],74)] }
 }
-// guratan bahan: Some(+1/-1) di piksel detail ini
+// guratan bahan 64x64: Some(+1/-1) dengan periode pembagi 64 (seam mulus)
 fn detail_dir(cell: usize, lx: usize, ly: usize) -> Option<i32> {
     let h = cl_hash(cell ^ 0xde7a, lx / 4, ly / 4);
     match cell {
-        // helai/serat vertikal: rumput, daun, kayu, bambu,
-        // rambut, janggut, rumbia, tanaman
+        // helai/serat vertikal: rumput, sawah, tanaman, rambut, rumbia
         TX_GRASS | TX_GRASS_DARK | TX_FOREST | TX_FIELD_GREEN
         | TX_FIELD_GOLD | TX_TUFT | TX_CROP | TX_BUSH | TX_FLOWER
-        | TX_BAMBOO | TX_BAMBOO_LEAF | TX_TEAK_BARK | TX_WOOD
-        | TX_WALL_PLANK | TX_THATCH | TX_HAIR_DARK | TX_HAIR_BROWN
-        | TX_BEARD | TX_DOOR | TX_SIGN | TX_BOAT_HULL | TX_FUR => {
-            let col = (lx + (h % 5) as usize) % 9;
-            if col == 0 && ly % 11 < 6 { Some(1) }
-            else if col == 4 && ly % 13 < 5 { Some(-1) }
+        | TX_BAMBOO_LEAF | TX_THATCH | TX_HAIR_DARK | TX_HAIR_BROWN
+        | TX_BEARD | TX_FUR => {
+            let col = (lx + ((ly / 8) % 2) * 2) % 8;
+            if col == 0 && ly % 8 < 5 { Some(1) }
+            else if col == 4 && ly % 8 >= 3 { Some(-1) }
             else { None }
         }
-        // gelombang/band horizontal: air, atap, kubah, layar,
-        // tenda, banner, jemuran, trim
-        TX_WATER | TX_FALLS | TX_ROOF_RED | TX_ROOF_BLUE
-        | TX_ROOF_TEAL | TX_ROOF_BROWN | TX_ROOF_CORRUGATED
-        | TX_DOME | TX_AWNING | TX_BANNER | TX_LAUNDRY | TX_SAIL
-        | TX_GOLDTRIM | TX_CLIFF | TX_CLIFF_VEG | TX_PEAK
+        // kayu/kulit/papan/perahu/bambu: serat panjang beralur
+        TX_BAMBOO | TX_TEAK_BARK | TX_WOOD | TX_WALL_PLANK
+        | TX_DOOR | TX_SIGN | TX_BOAT_HULL => {
+            let col = (lx + ((ly / 16) % 2) * 2) % 8;
+            if col == 1 && ly % 16 < 10 { Some(1) }
+            else if col == 5 && ly % 16 >= 4 { Some(-1) }
+            else { None }
+        }
+        // air & air terjun: kilau kaustik bergelombang periodik
+        TX_WATER | TX_FALLS => {
+            if ly % 8 == 0 && (lx + (ly / 8) * 4) % 16 < 6 { Some(1) }
+            else if ly % 8 == 4 && (lx + (ly / 8) * 6) % 16 < 5 { Some(-1) }
+            else { None }
+        }
+        // atap, kubah, layar, tenda, spanduk, tebing, sisik
+        TX_ROOF_RED | TX_ROOF_BLUE | TX_ROOF_TEAL | TX_ROOF_BROWN
+        | TX_ROOF_CORRUGATED | TX_DOME | TX_AWNING | TX_BANNER
+        | TX_LAUNDRY | TX_SAIL | TX_CLIFF | TX_CLIFF_VEG | TX_PEAK
         | TX_FEATHER | TX_SCALE => {
-            if ly % 9 == 0 && lx % 13 < 7 { Some(1) }
-            else if ly % 9 == 5 && lx % 17 < 6 { Some(-1) }
+            if ly % 8 == 0 && (lx + (ly / 8) * 3) % 16 < 8 { Some(1) }
+            else if ly % 8 == 4 && (lx + (ly / 8) * 5) % 16 < 7 { Some(-1) }
             else { None }
         }
-        // anyaman kain/kulit: checker halus cluster 2px
+        // anyaman kain/Karawo/Sarung/Uppia: benang silang 2px
         TX_CLOTH | TX_CLOTH_BACK | TX_SKIRT | TX_SKIN | TX_APRON
         | TX_STRAW | TX_ACCENT_BLUE | TX_ACCENT_TEAL
         | TX_ACCENT_MAROON | TX_KARAWO | TX_UPPIA | TX_SARUNG => {
             if (lx / 2 + ly / 2) % 4 == 0 { Some(-1) }
-            else if (lx / 2 + ly / 2) % 4 == 2 && h % 3 == 0 { Some(1) }
+            else if (lx / 2 + ly / 2) % 4 == 2 && h % 2 == 0 { Some(1) }
             else { None }
         }
-        // faset diagonal: logam, permata, tameng, slime gel
-        TX_BLADE | TX_GEM | TX_SHIELD | TX_SLIME => {
-            if (lx as i32 - ly as i32).rem_euclid(11) == 0 { Some(1) }
-            else if (lx as i32 - ly as i32).rem_euclid(11) == 5 { Some(-1) }
+        // logam, bilah, permata, tameng, trim emas: faset spekular ganda
+        TX_BLADE | TX_GEM | TX_SHIELD | TX_GOLDTRIM | TX_SLIME => {
+            let d = (lx + 64 - ly) % 16;
+            if d == 0 || d == 1 { Some(1) }
+            else if d == 8 { Some(-1) }
             else { None }
         }
-        // daun kanopi: urat diagonal + sel daun cluster
+        // daun kanopi: scallop urat & puncak klaster cahaya
         TX_TEAK_LEAF | TX_PINE_LEAF | TX_MANGO_LEAF | TX_LEAF_LIGHT
         | TX_LEAF => {
-            if (lx + ly) % 10 == 0 { Some(1) }
-            else if (lx / 4 + ly / 4) % 3 == 0 && lx % 4 == 3 { Some(-1) }
+            if (lx + ly) % 8 == 0 && (lx / 4 + ly / 4) % 2 == 0 { Some(1) }
+            else if (lx / 4 + ly / 4) % 4 == 3 && lx % 4 == 3 { Some(-1) }
             else { None }
         }
-        // api/asap/bara: dither strip band saja
+        // api/asap/bara: dither bergeser ringan
         TX_FLAME | TX_SMOKE | TX_EMBER => {
             if (lx + ly) % 6 == 0 { Some(1) } else { None }
         }
-        // sisanya butiran cluster bahan: tanah, pasir, aspal,
-        // plaza, batu, dinding, jendela, scree
+        // batu, tebing, paving plaza, bata: pahat mikro & guratan cluster
         _ => {
-            let g = cl_hash(cell ^ 0x9a17, lx / 2, ly / 2);
-            if g % 13 == 0 { Some(1) }
-            else if g % 17 == 0 { Some(-1) }
+            let g = cl_hash(cell ^ 0x9a17, (lx % 64) / 2, (ly % 64) / 2);
+            if g % 11 == 0 { Some(1) }
+            else if g % 13 == 0 { Some(-1) }
+            else if (lx % 8 == 0 || ly % 8 == 0) && h % 3 == 0 { Some(-1) }
             else { None }
         }
     }
@@ -1521,18 +1542,24 @@ fn cell_pixel_dense(cell: usize, lx: usize, ly: usize) -> [u8;4] {
     };
     let (sx, sy) = (lx % 4, ly % 4);
     let lum = |n: [u8;4]| n[0] as i32 * 3 + n[1] as i32 * 6 + n[2] as i32;
-    // rim kiri-atas / shade kanan-bawah di pertemuan warna:
-    // 1 px detail, selective outline dari ramp sendiri
-    if sx == 0 && sy == 0 {
-        let n = if lum(nb(-1,0)) > lum(nb(0,-1)) { nb(-1,0) } else { nb(0,-1) };
-        if n[3] == 255 && lum(n) > lum(base) + 300 {
-            return rgba(grade([n[0],n[1],n[2]]));
+    // rim kiri-atas / shade kanan-bawah berpola checker di pertemuan warna:
+    // 1 px detail crisp, selective outline dari palet sel sendiri (0 warna baru)
+    if (sx == 0 || sy == 0) && (lx + ly) % 2 == 0 {
+        let nx = if sx == 0 { nb(-1, 0) } else { nb(0, -1) };
+        let n = if sx == 0 && sy == 0 {
+            if lum(nb(-1, 0)) > lum(nb(0, -1)) { nb(-1, 0) } else { nb(0, -1) }
+        } else { nx };
+        if n[3] == 255 && lum(n) > lum(base) + 260 {
+            return rgba(grade([n[0], n[1], n[2]]));
         }
     }
-    if sx == 3 && sy == 3 {
-        let n = if lum(nb(1,0)) < lum(nb(0,1)) { nb(1,0) } else { nb(0,1) };
-        if n[3] == 255 && lum(n) < lum(base) - 300 {
-            return rgba(grade([n[0],n[1],n[2]]));
+    if (sx == 3 || sy == 3) && (lx + ly) % 2 == 0 {
+        let nx = if sx == 3 { nb(1, 0) } else { nb(0, 1) };
+        let n = if sx == 3 && sy == 3 {
+            if lum(nb(1, 0)) < lum(nb(0, 1)) { nb(1, 0) } else { nb(0, 1) }
+        } else { nx };
+        if n[3] == 255 && lum(n) < lum(base) - 260 {
+            return rgba(grade([n[0], n[1], n[2]]));
         }
     }
     if let Some(dir) = detail_dir(cell, lx, ly) {

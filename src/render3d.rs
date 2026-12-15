@@ -6289,47 +6289,125 @@ pub(crate) fn night_alpha(hour: f32) -> f32 {
     night_factor(hour) * 0.60
 }
 
+// intensitas berkas sinar matahari (pagi & golden hour sore, padam malam/badai)
+pub(crate) fn cinematic_godray_alpha(hour: f32, weather_i: f32) -> f32 {
+    if !hour.is_finite() || !weather_i.is_finite() { return 0.0; }
+    let h = hour.rem_euclid(24.0);
+    if !(5.3..=19.2).contains(&h) { return 0.0; }
+    let morn = (1.0 - ((h - 7.4) / 2.1).abs()).clamp(0.0, 1.0);
+    let eve = (1.0 - ((h - 17.5) / 1.9).abs()).clamp(0.0, 1.0);
+    let noon = if (8.5..=16.5).contains(&h) { 0.03 } else { 0.0 };
+    let base = (morn * 0.14).max(eve * 0.16).max(noon);
+    let clear_k = (1.0 - weather_i.clamp(0.0, 1.0) * 1.15).max(0.0);
+    (base * clear_k).clamp(0.0, 0.17)
+}
+// suhu warna partikel bertahap: inti putih-emas panas -> warna hidup -> bara hangat
+pub(crate) fn particle_heat_color(base: Color, life: f32, fx: u8) -> Color {
+    let l = if life.is_finite() { life.max(0.0) } else { 0.0 };
+    let t = (l / 0.45).clamp(0.0, 1.0);
+    let a = base.a.clamp(0.52, 1.0);
+    if t > 0.70 {
+        let k = (t - 0.70) / 0.30;
+        let core = if fx == FX_BOLT {
+            Color::new(1.85, 2.15, 2.45, a)
+        } else {
+            Color::new(2.35, 2.15, 1.55, a)
+        };
+        Color::new(
+            (base.r * 1.65) + (core.r - base.r * 1.65) * k,
+            (base.g * 1.65) + (core.g - base.g * 1.65) * k,
+            (base.b * 1.65) + (core.b - base.b * 1.65) * k,
+            a,
+        )
+    } else if t >= 0.25 {
+        Color::new(base.r * 1.65, base.g * 1.65, base.b * 1.65, a)
+    } else {
+        let cool = 0.78 + (t / 0.25) * 0.87;
+        let warm_r = (base.r * cool * 1.15).max(0.55);
+        Color::new(warm_r, base.g * cool * 0.85, base.b * cool * 0.75, a)
+    }
+}
+// panjang streak sejajar kecepatan (meter) untuk percik/tebasan/petir
+pub(crate) fn particle_streak_len(vel: Vec2, life: f32, fx: u8) -> f32 {
+    if !vel.is_finite() || !life.is_finite() { return 0.0; }
+    let spd = vel.length();
+    let l = (life / 0.35).clamp(0.20, 1.0);
+    let k = match fx {
+        FX_IMPACT => 0.0036,
+        FX_SPARK => 0.0030,
+        FX_TRAIL => 0.0042,
+        FX_BOLT | FX_METEOR => 0.0032,
+        _ => 0.0,
+    };
+    (spd * k * (0.45 + 0.55 * l)).clamp(0.0, 1.35)
+}
+// bilah streak silang 2-quad ringan (8 vertex) tajam dari segala sudut kamera
+fn streak_beam(b: &mut B, p0: Vec3, p1: Vec3, w0: f32, w1: f32,
+               cell: usize, tint: Color) {
+    let dir = p1 - p0;
+    if dir.length_squared() < 1e-6 { return; }
+    let s1 = if dir.x.abs() + dir.z.abs() < 0.02 {
+        vec3(1.0, 0.0, 0.0)
+    } else {
+        let h = vec2(-dir.z, dir.x).normalize_or_zero();
+        vec3(h.x, 0.0, h.y)
+    };
+    let s2 = dir.normalize().cross(s1).normalize_or_zero();
+    for s in [s1, s2] {
+        b.quad([p0 - s * w0, p0 + s * w0, p1 + s * w1, p1 - s * w1],
+               cell, tint);
+    }
+}
 fn glow_quad(b: &mut B, cx: f32, y: f32, cz: f32, r: f32,
              tint: Color) {
     b.quad([vec3(cx - r, y, cz + r), vec3(cx + r, y, cz + r),
             vec3(cx + r, y, cz - r), vec3(cx - r, y, cz - r)],
            TX_EMBER, tint);
 }
-// api unggun/lentera: silang api berdenyut + bara naik +
-// pijar tanah; skala s, intensitas malam menguatkan pijar
+// api unggun/lentera: dua lapis silang api (luar oranye + inti putih-emas) +
+// bara bintang melingkar naik + pijar tanah hangat
 fn flame_fx(b: &mut B, x: f32, y: f32, z: f32, s: f32, t: f32,
             seed: u32, night: f32, wind: f32, n: &mut usize,
             cap: usize) {
     let flick = 0.9 + 0.18 * (t * 11.0 + seed as f32).sin()
         + 0.08 * (t * 23.0).sin();
-    b.cross(x, y, z, 0.62 * s * flick, 0.85 * s * flick, TX_FLAME,
-            Color::new(2.2, 1.7, 1.1, 1.0));
-    glow_quad(b, x, y + 0.03, z, 1.15 * s,
-              Color::new(2.1, 1.2, 0.4, 0.35 + night * 0.60));
+    b.cross(x, y, z, 0.68 * s * flick, 0.92 * s * flick, TX_FLAME,
+            Color::new(2.25, 1.55, 0.95, 1.0));
+    b.cross(x, y + 0.04 * s, z, 0.36 * s * flick, 0.56 * s * flick,
+            TX_FLAME, Color::new(2.55, 2.30, 1.65, 0.95));
+    glow_quad(b, x, y + 0.03, z, 1.25 * s,
+              Color::new(2.15, 1.25, 0.42, 0.38 + night * 0.58));
     for k in 0..3 {
         if *n >= cap { return; }
-        let cyc = (t * (0.35 + k as f32 * 0.11)
+        let cyc = (t * (0.38 + k as f32 * 0.12)
                    + (seed % 50) as f32 / 50.0 + k as f32 * 0.37)
             .fract();
-        let ex = x + (cyc * 7.0 + k as f32 * 2.1).sin() * 0.16 * s
-            + wind * cyc * 0.5; // bara ikut angin cuaca
-        cube_at(b, vec3(ex, y + 0.5 * s + cyc * 1.3 * s, z),
-                0.045, TX_EMBER, Color::new(2.4, 1.5, 0.6, 1.0));
+        let ex = x + (cyc * 7.5 + k as f32 * 2.1).sin() * 0.22 * s
+            + wind * cyc * 0.55;
+        let ez = z + (cyc * 6.0 + k as f32 * 1.4).cos() * 0.14 * s;
+        let es = (0.14 - cyc * 0.07).max(0.06) * s.max(0.6);
+        let col = Color::new(2.45 - cyc * 0.4, 2.05 - cyc * 0.95,
+                             0.95 - cyc * 0.65, 1.0 - cyc * 0.35);
+        b.cross(ex, y + 0.45 * s + cyc * 1.45 * s - es * 0.5, ez,
+                es, es, TX_EMBER, col);
         *n += 1;
     }
 }
-// asap cerobong/dapur: gumpal naik membesar drift angin
+// asap cerobong/dapur: kepulan 3-nada bergulung membesar lalu menyusut halus
 fn smoke_fx(b: &mut B, x: f32, y: f32, z: f32, t: f32,
             seed: u32, wind: f32, n: &mut usize, cap: usize) {
     for k in 0..3 {
         if *n >= cap { return; }
         let cyc = (t * 0.16 + (seed % 40) as f32 / 40.0
                    + k as f32 / 3.0).fract();
-        let sx = x + wind * cyc * 2.2 // asap ikut angin cuaca
-            + (cyc * 5.0 + k as f32).sin() * 0.2;
-        let w = 0.45 + cyc * 1.15;
-        b.cross(sx, y + cyc * 2.6, z, w, w * 0.8, TX_SMOKE,
-                Color::new(1.0, 1.0, 1.05, 0.55 * (1.0 - cyc) + 0.12));
+        let sx = x + wind * cyc * 2.3
+            + (cyc * 5.0 + k as f32).sin() * 0.22;
+        let sz = z + (cyc * 3.8 + k as f32).cos() * 0.12;
+        let env = if cyc > 0.72 { ((1.0 - cyc) / 0.28).clamp(0.15, 1.0) }
+                  else { 1.0 };
+        let w = (0.42 + cyc * 1.15) * (0.45 + 0.55 * env);
+        b.cross(sx, y + cyc * 2.7, sz, w, w * 0.82, TX_SMOKE,
+                Color::new(1.04, 1.04, 1.10, 0.50 + 0.28 * (1.0 - cyc)));
         *n += 1;
     }
 }
@@ -7061,11 +7139,18 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                                    TX_FALLS,
                                    Color::new(1.5, 1.9, 2.2, 0.9));
                             for k in 0..2 {
+                                let cyc = (t * 1.3 + k as f32 * 0.5).fract();
                                 let fx2 = tx as f32 + 0.25 + k as f32 * 0.5
-                                    + (t * 3.0 + k as f32 * 2.0).sin() * 0.08;
-                                cube_at(b, vec3(fx2, wy + 0.02, ty as f32 + 1.25),
-                                        0.16, TX_WALL_WHITE,
-                                        Color::new(1.7, 2.0, 2.1, 0.9));
+                                    + (t * 3.0 + k as f32 * 2.0).sin() * 0.10;
+                                let msz = 0.42 + cyc * 0.34;
+                                b.cross(fx2, wy + 0.02 + cyc * 0.38,
+                                        ty as f32 + 1.24 + cyc * 0.18,
+                                        msz, msz * 0.8, TX_SMOKE,
+                                        Color::new(1.45, 1.85, 2.15,
+                                                   0.82 - cyc * 0.28));
+                                b.cross(fx2, wy + 0.10 + cyc * 0.22,
+                                        ty as f32 + 1.20, 0.18, 0.18, TX_EMBER,
+                                        Color::new(1.5, 2.0, 2.4, 0.92));
                             }
                             n += 3;
                         }
@@ -7195,25 +7280,28 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                             }
                             n += 2;
                         }
-                        // serbuk sari siang / kunang senja-malam
+                        // serbuk sari bercahaya siang / kunang berdenyut senja-malam
                         if h % 29 == 0 {
                             let ph = t * 0.7 + (h % 41) as f32;
-                            let px = tx as f32 + 0.5 + ph.sin() * 0.8
+                            let px = tx as f32 + 0.5 + ph.sin() * 0.85
                                 + wind * 0.6;
-                            let py = 0.7 + (ph * 1.7).cos().abs() * 0.9;
-                            let (cell, tint) = if night > 0.25 {
-                                (TX_EMBER, Color::new(1.9, 2.2, 0.8,
-                                    0.4 + 0.6 * (ph * 3.0).sin().abs()))
+                            let pz = ty as f32 + 0.5 + (ph * 0.6).cos() * 0.45;
+                            let py = 0.65 + (ph * 1.7).cos().abs() * 0.95;
+                            if night > 0.25 {
+                                let glow = 0.55 + 0.45 * (ph * 3.2).sin().abs();
+                                let sz = 0.15 + glow * 0.09;
+                                b.cross(px, py - sz * 0.5, pz, sz, sz,
+                                        TX_EMBER,
+                                        Color::new(1.95 * glow, 2.25 * glow,
+                                                   0.85, 0.78 + 0.2 * glow));
                             } else {
-                                (TX_LEAF, Color::new(1.6, 1.6, 1.1, 0.55))
-                            };
-                            // serbuk sari menyusut saat hujan
-                            // (kunang malam tetap); rain_amt
-                            // terhaluskan, bukan pop
-                            let sz = if night > 0.25 { 0.06 }
-                                else { 0.06 * (1.0 - rain_amt * 0.75) };
-                            cube_at(b, vec3(px, py, ty as f32 + 0.5),
-                                    sz, cell, tint);
+                                let sz = 0.14 * (1.0 - rain_amt * 0.75);
+                                if sz > 0.03 {
+                                    b.cross(px, py - sz * 0.5, pz, sz, sz,
+                                            TX_EMBER,
+                                            Color::new(2.05, 1.85, 1.15, 0.70));
+                                }
+                            }
                             n += 1;
                         }
                         // aliran daun saat angin cuaca kuat;
@@ -7377,17 +7465,19 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
             for k in 0..4 {
                 let cyc = (t * 2.6 + k as f32 * 0.25).fract();
                 let back = g.player.hero_dir[leader] * -1.0;
-                cube_at(b, vec3(lp.x / T + back.x * cyc * 0.9
-                                    + (k as f32 - 1.5) * 0.14,
-                                0.12 + cyc * 0.35,
-                                lp.y / T + back.y * cyc * 0.9),
-                        0.10 + cyc * 0.12, TX_WORN,
-                        Color::new(1.15, 1.0, 0.8, 0.75 * (1.0 - cyc)));
+                let pw = (0.24 + cyc * 0.34) * (1.0 - cyc * 0.45);
+                b.cross(lp.x / T + back.x * cyc * 0.95
+                            + (k as f32 - 1.5) * 0.14,
+                        0.06 + cyc * 0.32,
+                        lp.y / T + back.y * cyc * 0.95,
+                        pw, pw * 0.75, TX_SMOKE,
+                        Color::new(1.22, 1.05, 0.85,
+                                   0.55 + 0.30 * (1.0 - cyc)));
                 n += 1;
             }
         }
     }
-    // retak tanah: monster berat baru mendarat (Recover dekat pemain)
+    // retak tanah + kepulan debu: monster berat baru mendarat
     let w = &g.entities.world;
     for (e, ai, p) in join2(&w.ai, &w.pos) {
         if n >= env_cap { break; }
@@ -7397,33 +7487,45 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
             let (ex, ez) = (p.0.x / T, p.0.y / T);
             for k in 0..6 {
                 let a = k as f32 * 1.047 + 0.4;
-                beam_cubes(b, vec3(ex, 0.05, ez),
-                           vec3(ex + a.cos() * 1.5, 0.05,
-                                ez + a.sin() * 1.5),
-                           0.09, TX_WORN,
-                           Color::new(0.55, 0.45, 0.35, 1.0));
+                streak_beam(b, vec3(ex, 0.05, ez),
+                            vec3(ex + a.cos() * 1.5, 0.05,
+                                 ez + a.sin() * 1.5),
+                            0.075, 0.025, TX_WORN,
+                            Color::new(0.55, 0.45, 0.35, 1.0));
                 n += 1;
             }
             for k in 0..4 {
                 let cyc = (t * 1.8 + k as f32 * 0.25).fract();
-                cube_at(b, vec3(ex + (k as f32 - 1.5) * 0.4,
-                                0.15 + cyc * 0.5, ez + 0.3),
-                        0.12, TX_WORN,
-                        Color::new(1.1, 0.95, 0.75, 0.8 * (1.0 - cyc)));
+                let dw = (0.28 + cyc * 0.36) * (1.0 - cyc * 0.4);
+                b.cross(ex + (k as f32 - 1.5) * 0.42,
+                        0.12 + cyc * 0.45, ez + 0.3,
+                        dw, dw * 0.8, TX_SMOKE,
+                        Color::new(1.15, 0.98, 0.78,
+                                   0.55 + 0.30 * (1.0 - cyc)));
                 n += 1;
             }
         }
     }
-    // listrik: percik parry sukses (fx timer) + busur kecil
+    // listrik parry sukses: busur kilat zig-zag + bintang percik mengorbit
     b.y_off = ground_y(lp);
     if g.guard.parry_fx_t > 0.0 && n < env_cap {
+        let cx = lp.x / T;
+        let cz = lp.y / T;
         for k in 0..5 {
             let a = t * 17.0 + k as f32 * 1.256;
-            let r = 0.55 + (k % 2) as f32 * 0.3;
-            cube_at(b, vec3(lp.x / T + a.cos() * r,
-                            1.15 + (a * 2.0).sin() * 0.35,
-                            lp.y / T + a.sin() * r),
-                    0.07, TX_EMBER, Color::new(1.8, 2.2, 2.6, 1.0));
+            let r = 0.58 + (k % 2) as f32 * 0.32;
+            let p1 = vec3(cx + a.cos() * r,
+                          1.15 + (a * 2.0).sin() * 0.35,
+                          cz + a.sin() * r);
+            let mid = vec3(cx + (a + 0.25).cos() * r * 0.55,
+                           1.12 + (a * 1.3).cos() * 0.18,
+                           cz + (a + 0.25).sin() * r * 0.55);
+            streak_beam(b, vec3(cx, 1.05, cz), mid, 0.035, 0.028,
+                        TX_BLADE, Color::new(1.45, 2.0, 2.55, 1.0));
+            streak_beam(b, mid, p1, 0.028, 0.014,
+                        TX_BLADE, Color::new(1.9, 2.35, 2.65, 1.0));
+            b.cross(p1.x, p1.y - 0.11, p1.z, 0.22, 0.22, TX_EMBER,
+                    Color::new(2.0, 2.35, 2.6, 1.0));
             n += 1;
         }
     }
@@ -7630,12 +7732,9 @@ fn boat3d(b: &mut B, boat: &Boat, time: f32, wi: f32,
     }
 }
 // cincin + partikel ECS (skill/switch/heal/parry/petir):
-// digambar luar ruangan DAN interior -- koordinatnya lokal
-// ruangan saat di dalam, jadi cast mage di interior terlihat
-// sama seperti di luar (ground_y interior rata 0)
+// streak silang berujung runcing, kilau bintang TX_EMBER, kepulan asap TX_SMOKE,
+// serta gradasi suhu warna agar efek AAA HD-2D tetap tajam dan ringan di GPU.
 fn draw_fx_rings_particles(bt: &mut B, w: &World) {
-    // cincin ECS (parry emas / skill pedang / petir): radius
-    // dan umur sama seperti 2D, kubus di tanah + inti putih
     let rings: Vec<(Vec2, f32, f32, Color)> =
         join3(&w.age, &w.pos, &w.tint)
             .map(|(_, a, p, t)| (p.0, a.t, a.radius, t.color))
@@ -7643,86 +7742,110 @@ fn draw_fx_rings_particles(bt: &mut B, w: &World) {
     for (pos, age, radius, tint) in &rings {
         bt.y_off = ground_y(*pos);
         let f = (age / 0.38).clamp(0.0, 1.0);
-        // berhenti tepat di radius hitbox AoE
         let rad = ring_radius(*age, *radius) / T;
-        let col = Color::new(tint.r * 1.9, tint.g * 1.9,
-                             tint.b * 1.9, 1.0);
-        ring_cubes(bt, *pos, 0.24, rad,
-                   0.15 * (1.0 - f) + 0.05, TX_WALL_WHITE, col);
-        ring_cubes(bt, *pos, 0.30, rad * 0.72, 0.08,
-                   TX_WALL_WHITE,
-                   Color::new(1.9, 1.9, 1.9, 1.0));
-    }
-    // partikel ECS: kubus kecil, tinggi dari kecepatan vertikal
-    // 2D. Baut petir/meteor berpenanda eksplisit (Tint.fx +
-    // anchor target): vertikal tepat di target, tidak ditebak
-    // dari vel/tint/cincin (tebakan lama tak pernah cocok).
-    let parts: Vec<(Vec2, Vec2, f32, Tint)> = w.life.iter()
-    .filter(|(e, _)| w.tint.contains(*e))
-    .map(|(e, l)| (w.pos_of(e), w.vel.get_or_default(e).0,
-                   l.0, w.tint.get_or_default(e)))
-    .collect();
-    for (pos, vel, life, tint) in parts {
-    let is_bolt = tint.fx == FX_BOLT;
-    let is_fx = is_bolt || tint.fx == FX_METEOR;
-    // elevasi tanah di anchor target, bukan di map-y partikel
-    // yang sedang melayang jauh di utara target
-    bt.y_off = ground_y(if is_fx { tint.anchor } else { pos });
-    let (x, z, y) = fx_particle_xyz(tint.fx, pos, tint.anchor,
-                                    vel, T);
-    // meteor pudar+menyusut saat menyentuh tanah anchor
-    let fade = if tint.fx == FX_METEOR {
-        meteor_fade(y) } else { 1.0 };
-    let size = if is_bolt { 0.20 }
-        else if tint.fx == FX_METEOR { 0.24 * fade }
-        else if tint.fx == FX_GATHER { 0.075 }
-        else if tint.fx == FX_TRAIL { 0.13 }
-        else if tint.fx == FX_LEAF_DUST { 0.11 }
-        else if tint.fx == FX_IMPACT { 0.15 }
-        else { 0.10 + life.clamp(0.0, 0.5) * 0.14 };
-    let alpha = tint.color.a.clamp(0.0, 1.0) * fade;
-    cube_at(bt, vec3(x, y, z), size,
-            if is_bolt || tint.fx == FX_TRAIL { TX_BLADE }
-            else { TX_WALL_WHITE },
-            Color::new(tint.color.r * 1.8 * fade,
-                       tint.color.g * 1.8 * fade,
-                       tint.color.b * 1.8 * fade, alpha));
-    if tint.fx == FX_TRAIL {
-        // ekor trail 2 kubus menyusut di belakang vel: busur
-        // terbaca menyapu, alpha rendah tidak menutup target.
-        let back = vec2(vel.x, vel.y).normalize_or_zero() / T;
-        for (d, a) in [(0.34, 0.55), (0.62, 0.30)] {
-            cube_at(bt, vec3(x - back.x * d, y, z - back.y * d),
-                    size * (1.0 - d * 0.55), TX_BLADE,
-                    Color::new(tint.color.r * 1.55,
-                               tint.color.g * 1.55,
-                               tint.color.b * 1.55, alpha * a));
+        let thick = 0.11 * (1.0 - f).powi(2) + 0.025;
+        let col = Color::new(tint.r * 2.05, tint.g * 2.05,
+                             tint.b * 2.05, 1.0);
+        ring_cubes(bt, *pos, 0.22, rad, thick, TX_WALL_WHITE, col);
+        ring_cubes(bt, *pos, 0.34, rad * 0.74, (thick * 0.65).max(0.02),
+                   TX_BLADE, Color::new(2.25, 2.15, 1.85, 0.92));
+        let (cx, cz) = (pos.x / T, pos.y / T);
+        let gs = (0.34 * (1.0 - f * 0.65)).max(0.10);
+        for k in 0..4 {
+            let a = f * 1.4 + k as f32 * std::f32::consts::FRAC_PI_2;
+            bt.cross(cx + a.cos() * rad, 0.24 - gs * 0.5, cz + a.sin() * rad,
+                     gs, gs, TX_EMBER, col);
         }
     }
-    if tint.fx == FX_LEAF_DUST {
-        cube_at(bt, vec3(x + size * 0.9, y - size * 0.35, z),
-                size * 0.72, TX_WALL_WHITE,
-                Color::new(tint.color.r * 1.25,
-                           tint.color.g * 1.25,
-                           tint.color.b * 1.25, alpha * 0.7));
-    }
-    if is_bolt && (y * 2.0) as i32 % 3 == 0 {
-        // cabang petir menyamping (preview Codixel)
-        let sgn = if (y * 2.0) as i32 % 2 == 0 { 1.0 }
-                  else { -1.0 };
-        cube_at(bt, vec3(x + sgn * 0.34, y - 0.22, z),
-                0.13, TX_BLADE,
-                Color::new(1.5, 1.8, 2.2, 1.0));
-        cube_at(bt, vec3(x + sgn * 0.62, y - 0.44, z),
-                0.10, TX_BLADE,
-                Color::new(1.3, 1.6, 2.1, 1.0));
-    }
-    if !is_fx && (size > 0.16 || tint.fx == FX_SPARK
-        || tint.fx == FX_IMPACT) { // partikel salib spark
-        cube_at(bt, vec3(x, y + size * 0.8, z),
-                size * 0.55, TX_GOLDTRIM,
-                Color::new(2.0, 1.85, 1.2, alpha * 0.8));
-    }
+    let parts: Vec<(Vec2, Vec2, f32, Tint)> = w.life.iter()
+        .filter(|(e, _)| w.tint.contains(*e))
+        .map(|(e, l)| (w.pos_of(e), w.vel.get_or_default(e).0,
+                       l.0, w.tint.get_or_default(e)))
+        .collect();
+    for (pos, vel, life, tint) in parts {
+        let is_bolt = tint.fx == FX_BOLT;
+        let is_fx = is_bolt || tint.fx == FX_METEOR;
+        bt.y_off = ground_y(if is_fx { tint.anchor } else { pos });
+        let (x, z, y) = fx_particle_xyz(tint.fx, pos, tint.anchor, vel, T);
+        let fade = if tint.fx == FX_METEOR { meteor_fade(y) } else { 1.0 };
+        let head = vec3(x, y, z);
+        let col = particle_heat_color(tint.color, life, tint.fx);
+        let hdr = Color::new(col.r * fade, col.g * fade, col.b * fade,
+                             (col.a * fade).clamp(0.48, 1.0));
+        let slen = particle_streak_len(vel, life, tint.fx);
+        let v3 = vec3(vel.x, -(vel.y * 0.25), vel.y).normalize_or_zero();
+        let lscale = (life / 0.35).clamp(0.35, 1.0);
+        match tint.fx {
+            FX_SPARK | FX_IMPACT => {
+                let tail = head - v3 * slen.max(0.18);
+                let hw = if tint.fx == FX_IMPACT { 0.055 } else { 0.038 };
+                streak_beam(bt, tail, head + v3 * 0.06, hw * 0.28, hw * lscale,
+                            TX_BLADE, hdr);
+                let gs = (if tint.fx == FX_IMPACT { 0.30 } else { 0.22 }) * lscale;
+                bt.cross(x, y - gs * 0.5, z, gs, gs, TX_EMBER,
+                         Color::new(hdr.r * 1.15, hdr.g * 1.15, hdr.b * 1.05, hdr.a));
+                if tint.fx == FX_IMPACT && life > 0.12 {
+                    let s = gs * 1.25;
+                    bt.quad([vec3(x - s, y, z), vec3(x, y + s * 0.55, z),
+                             vec3(x + s, y, z), vec3(x, y - s * 0.55, z)],
+                            TX_BLADE, Color::new(2.35, 2.25, 1.85, 0.95));
+                }
+            }
+            FX_TRAIL => {
+                let back = v3 * slen.max(0.24);
+                streak_beam(bt, head - back, head, 0.025, 0.085 * lscale,
+                            TX_BLADE, hdr);
+                streak_beam(bt, head - back * 1.85, head - back * 0.85,
+                            0.015, 0.048 * lscale, TX_BLADE,
+                            Color::new(hdr.r * 0.8, hdr.g * 0.8, hdr.b * 0.85, 0.65));
+                let gs = 0.20 * lscale;
+                bt.cross(x, y - gs * 0.5, z, gs, gs, TX_EMBER, hdr);
+            }
+            FX_GATHER => {
+                let tail = head - v3 * 0.28;
+                streak_beam(bt, tail, head, 0.016, 0.036, TX_BLADE, hdr);
+                bt.cross(x, y - 0.09, z, 0.18, 0.18, TX_EMBER, hdr);
+            }
+            FX_LEAF_DUST => {
+                let grow = (1.35 - lscale * 0.55) * fade;
+                let ws = 0.28 * grow;
+                bt.cross(x, y - ws * 0.4, z, ws, ws * 0.85, TX_SMOKE,
+                         Color::new(tint.color.r * 1.25, tint.color.g * 1.25,
+                                    tint.color.b * 1.25, 0.62 * fade));
+                bt.cross(x + 0.10, y - 0.06, z - 0.06, 0.22, 0.22,
+                         TX_LEAF, hdr);
+            }
+            FX_BOLT => {
+                let seg_top = vec3(x, y + 0.45, z);
+                streak_beam(bt, head, seg_top, 0.09, 0.055, TX_BLADE,
+                            Color::new(1.75, 2.15, 2.60, 1.0));
+                if (y * 2.0) as i32 % 3 == 0 {
+                    let sgn = if (y * 2.0) as i32 % 2 == 0 { 1.0 } else { -1.0 };
+                    let elbow = vec3(x + sgn * 0.34, y - 0.20, z);
+                    let tip = vec3(x + sgn * 0.64, y - 0.44, z);
+                    streak_beam(bt, head, elbow, 0.05, 0.03, TX_BLADE,
+                                Color::new(1.6, 2.0, 2.45, 0.95));
+                    streak_beam(bt, elbow, tip, 0.03, 0.012, TX_BLADE,
+                                Color::new(1.35, 1.75, 2.3, 0.9));
+                    bt.cross(tip.x, tip.y - 0.10, tip.z, 0.20, 0.20,
+                             TX_EMBER, Color::new(1.9, 2.25, 2.55, 0.95));
+                }
+            }
+            FX_METEOR => {
+                cube_at(bt, head, 0.20 * fade, TX_ROCK,
+                        Color::new(0.95 * fade, 0.55 * fade, 0.40 * fade, 1.0));
+                let fs = 0.65 * fade;
+                bt.cross(x, y - fs * 0.4, z, fs, fs * 1.2, TX_FLAME, hdr);
+                bt.cross(x, y + 0.35 * fade, z, 0.52 * fade, 0.52 * fade,
+                         TX_SMOKE, Color::new(1.1, 0.85, 0.75, 0.75 * fade));
+                bt.cross(x + 0.14, y + 0.58 * fade, z, 0.26 * fade, 0.26 * fade,
+                         TX_EMBER, Color::new(2.4, 1.85, 0.95, 0.9 * fade));
+            }
+            _ => {
+                let ms = (0.18 + life.clamp(0.0, 0.5) * 0.22) * lscale;
+                bt.cross(x, y - ms * 0.5, z, ms, ms, TX_EMBER, hdr);
+            }
+        }
     }
     bt.y_off = 0.0;
 }
@@ -9795,9 +9918,37 @@ fn draw_world_combat_vfx(g: &mut Game, fr: &Frame, wc: &WorldCam,
 fn draw_world_overlays(g: &mut Game, fr: &Frame, wc: &WorldCam) {
     let leader = g.player.leader;
     let (wi, cam_pos, cam_target) = (wc.wi, wc.cam_pos, wc.cam_target);
+    let hour = clock_hour(g.world.clock);
+    // berkas god-ray matahari pagi/senja + wash golden-hour tipis (sebelum label/HUD)
+    let gra = cinematic_godray_alpha(hour, wi);
+    if gra > 0.005 {
+        let (sw, sh) = (screen_width(), screen_height());
+        let sp = ((hour - 5.0) / 14.2).clamp(0.0, 1.0);
+        let bearing = std::f32::consts::FRAC_PI_2 - sp * std::f32::consts::PI;
+        if let Some(sx) = sky_screen_x_fov(
+            bearing, wc.cam_yaw, sw, fr.aspect, cam_fovy_kick(g)) {
+            let sy = sh * (0.36 - (sp * std::f32::consts::PI).sin() * 0.24);
+            let warm = (1.0 - (sp - 0.5).abs() * 2.0).clamp(0.0, 1.0);
+            let (rc, gc, bc) = (1.0, 0.78 + warm * 0.16, 0.44 + warm * 0.36);
+            draw_rectangle(0.0, 0.0, sw, sh * 0.38,
+                           Color::new(rc, gc, bc, (gra * 0.32).min(0.06)));
+            for k in 0..5 {
+                let pulse = 0.75 + 0.25 * (fr.time * 0.45 + k as f32 * 1.3).sin();
+                let spread = (k as f32 - 2.0) * (sw * 0.15)
+                    + (sx - sw * 0.5) * 0.25;
+                let w_bot = sw * (0.065 + (k % 2) as f32 * 0.03);
+                draw_triangle(
+                    vec2(sx, sy),
+                    vec2(sx + spread - w_bot, sh),
+                    vec2(sx + spread + w_bot, sh),
+                    Color::new(rc, gc, bc, gra * (0.28 + 0.05 * k as f32) * pulse),
+                );
+            }
+        }
+    }
     // tint malam koheren jam dunia (label/HUD sesudahnya tetap
     // terbaca; pijar lampu/api menembus gelap)
-    let na = night_alpha(clock_hour(g.world.clock));
+    let na = night_alpha(hour);
     if na > 0.01 {
         draw_rectangle(0.0, 0.0, screen_width(), screen_height(),
                        Color::new(0.03, 0.04, 0.14, na));

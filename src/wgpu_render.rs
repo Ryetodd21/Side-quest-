@@ -45,7 +45,19 @@ struct Vs {
     var c = textureSample(tex, samp, v.uv) * v.col;
     if (u.mode > 0.5) {
         if (c.a < 0.45) { discard; }
-        c = vec4<f32>(mix(c.rgb, u.fog_color, v.fog_f * v.fog_f), c.a);
+        let over = max(c.rgb - vec3<f32>(1.0), vec3<f32>(0.0));
+        let bloom = dot(over, vec3<f32>(0.299, 0.587, 0.114)) * 0.24;
+        var rgb = c.rgb / (vec3<f32>(1.0) + over * 0.45) + vec3<f32>(bloom);
+        let lum = dot(rgb, vec3<f32>(0.299, 0.587, 0.114));
+        let sh_w = smoothstep(0.42, 0.0, lum) * 0.075;
+        let hi_w = smoothstep(0.58, 1.0, lum) * 0.06;
+        rgb = mix(rgb, rgb * vec3<f32>(0.88, 0.93, 1.12), sh_w);
+        rgb = mix(rgb, rgb * vec3<f32>(1.07, 1.03, 0.95), hi_w);
+        let fog_k = clamp(mix(v.fog_f * 0.18, v.fog_f * v.fog_f, v.fog_f), 0.0, 1.0);
+        rgb = mix(rgb, u.fog_color, fog_k);
+        let sc = v.p.xy / max(u.screen, vec2<f32>(1.0)) - vec2<f32>(0.5);
+        let vig = 1.0 - smoothstep(0.30, 0.85, dot(sc, sc) * 2.35) * 0.22;
+        c = vec4<f32>(rgb * vig, c.a);
     }
     if (u.srgb > 0.5) {
         c = vec4<f32>(pow(clamp(c.rgb, vec3<f32>(0.0), vec3<f32>(1.0)),

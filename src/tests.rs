@@ -12798,3 +12798,59 @@ fn autosave_ditolak_saat_splash_dan_title() {
     g.progress.state = State::Title;
     assert!(!g.autosave(), "autosave tidak boleh menimpa save di Title");
 }
+
+#[test]
+fn grafik_cinematic_partikel_dan_tekstur_aaa() {
+    // 1. God-ray matahari: puncak fajar & senja, padam malam & badai, aman NaN
+    let morn = cinematic_godray_alpha(7.4, 0.0);
+    let eve = cinematic_godray_alpha(17.5, 0.0);
+    let noon = cinematic_godray_alpha(12.0, 0.0);
+    let storm = cinematic_godray_alpha(17.5, 1.0);
+    let night = cinematic_godray_alpha(23.5, 0.0);
+    assert!(morn > noon && eve > noon && eve <= 0.20);
+    assert_eq!(night, 0.0);
+    assert_eq!(storm, 0.0);
+    assert_eq!(cinematic_godray_alpha(f32::NAN, 0.0), 0.0);
+    assert_eq!(cinematic_godray_alpha(17.5, f32::INFINITY), 0.0);
+
+    // 2. Suhu warna partikel & panjang streak
+    let base = Color::new(0.95, 0.55, 0.25, 0.9);
+    let fresh = particle_heat_color(base, 0.45, FX_SPARK);
+    let dying = particle_heat_color(base, 0.05, FX_SPARK);
+    assert!(fresh.r > 1.5 && fresh.g > 1.4 && fresh.a >= 0.45);
+    assert!(fresh.r > dying.r && dying.a >= 0.45);
+    assert!(particle_heat_color(base, f32::NAN, FX_NONE).r.is_finite());
+
+    let s_fast = particle_streak_len(vec2(260.0, 0.0), 0.30, FX_IMPACT);
+    let s_slow = particle_streak_len(vec2(40.0, 0.0), 0.30, FX_IMPACT);
+    assert!(s_fast > s_slow && s_slow > 0.0 && s_fast <= 1.45);
+    assert_eq!(particle_streak_len(vec2(f32::NAN, 0.0), 0.2, FX_SPARK), 0.0);
+
+    // 3. Shader WGSL HD-2D tetap memenuhi kontrak uniform & alpha-test
+    for tok in ["cam_pos", "fog_near", "fog_far", "fog_color",
+                "discard", "textureSample", "smoothstep"] {
+        assert!(WGSL_SHADER.contains(tok), "shader WGSL harus memuat {tok}");
+    }
+
+    // 4. Tekstur partikel 64x64: TX_SMOKE multi-nada & TX_EMBER silang bintang ber-alpha
+    let bytes = build_atlas_bytes();
+    let sample_cell = |cell: usize| {
+        let (cx, cy) = ((cell % ATLAS_COLS) * CELL, (cell / ATLAS_COLS) * CELL);
+        let mut opaque = std::collections::HashSet::new();
+        let mut has_clear = false;
+        for y in 0..CELL {
+            for x in 0..CELL {
+                let i = ((cy + y) * ATLAS_W + cx + x) * 4;
+                let px = [bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]];
+                if px[3] == 0 { has_clear = true; } else { opaque.insert(px); }
+            }
+        }
+        (opaque, has_clear)
+    };
+    let (smoke_col, smoke_clear) = sample_cell(TX_SMOKE);
+    let (ember_col, ember_clear) = sample_cell(TX_EMBER);
+    assert!(smoke_clear && smoke_col.len() >= 3,
+            "TX_SMOKE harus multi-nada: {}", smoke_col.len());
+    assert!(ember_clear && ember_col.iter().any(|c| c[0] >= 245 && c[1] >= 220),
+            "TX_EMBER harus punya inti bintang terang + alpha");
+}
