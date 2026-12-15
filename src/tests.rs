@@ -12443,3 +12443,59 @@ fn mage_souls_review_gate_efek_hud_tangan() {
             || (sw_mid.0.2 - sw_idle.0.2).abs() > 0.1,
             "switch tengah tetap berputar {sw_mid:?}");
 }
+
+#[test]
+fn senjata_cinematic_variatif_dan_tier() {
+    let f = vec2(0.0, 1.0);
+    assert_eq!(directional_variant(vec2(0.0, 0.0), f, false, false), VAR_NEUTRAL);
+    assert_eq!(directional_variant(vec2(0.0, 1.0), f, false, false), VAR_FORWARD);
+    assert_eq!(directional_variant(vec2(0.0, -1.0), f, false, false), VAR_BACK);
+    assert_eq!(directional_variant(vec2(-1.0, 0.0), f, false, false), VAR_RIGHT);
+    assert_eq!(directional_variant(vec2(1.0, 0.0), f, false, false), VAR_LEFT);
+    assert_eq!(directional_variant(vec2(0.0, 1.0), f, true, true), VAR_ROLL);
+    assert_eq!(directional_variant(vec2(0.0, 1.0), f, false, true), VAR_AIR);
+    assert_eq!(directional_variant(vec2(f32::NAN, 0.0), f, false, false), VAR_NEUTRAL);
+    // batas ambang: tepat 0,35 netral, dot tepat .55 strafe
+    assert_eq!(directional_variant(vec2(0.0, 0.34), f, false, false), VAR_NEUTRAL);
+    assert_eq!(directional_variant(vec2(0.0, 0.35), f, false, false), VAR_FORWARD);
+    assert_eq!(directional_variant(vec2(0.0, 1.0), vec2(f32::NAN, 0.0), false, false), VAR_NEUTRAL);
+    assert!(thrust_hits_variant(f, vec2(0.0, THRUST_REACH * 1.08), VAR_FORWARD));
+    assert!(!thrust_hits_variant(f, vec2(0.0, THRUST_REACH * 1.08), VAR_BACK));
+    // tradeoff cd<1 dibayar reach/stamina, bukan DPS gratis
+    assert!(variant_mods(VAR_BACK).cd < 1.0
+        && variant_mods(VAR_BACK).reach < 1.0
+        && variant_mods(VAR_BACK).stamina > 0.0);
+    let edge = vec2((1.0f32 - 0.55 * 0.55).sqrt(), 0.55);
+    assert_eq!(directional_variant(edge, f, false, false), VAR_LEFT);
+    for weapon in 0..4 {
+        let mut names = std::collections::HashSet::new();
+        for v in 0..=6 {
+            assert!(names.insert(variant_name(weapon, v)),
+                "nama varian unik senjata {weapon} v{v}");
+            let fx = variant_fx_plan(weapon, v, vec2(0.0, 0.0), f, 0);
+            assert!(fx.len() <= sword_fx_cap(0));
+            assert!(fx.iter().all(|p| p.pos.x.is_finite()
+                && p.color.3 <= 0.72));
+        }
+    }
+    // hitbox mengikuti modifier: maju lebih jauh, mundur
+    // lebih pendek, strafe lebih lebar dari netral
+    let far = vec2(0.0, combo_reach(0) * 1.08);
+    assert!(combo_hits_variant(0, f, far, false, VAR_FORWARD));
+    assert!(!combo_hits_variant(0, f, far, false, VAR_BACK));
+    assert!(spear_hits_variant(0, SPEAR_MODE_NORMAL,
+        vec2(0.0, 0.0), f, vec2(0.0, spear_reach(0, 0) * 1.08),
+        VAR_FORWARD));
+    // damage tidak berubah oleh varian (hierarki DPS utuh)
+    for v in 0..=6 { assert!(variant_mods(v).cd > 0.8
+        && variant_mods(v).cd < 1.1); }
+    // model tier: vertex/detail naik, glow naik, clamp aman
+    for weapon in 0..4 {
+        let lo = weapon_mesh_tier(weapon, 0).vertices.len();
+        let hi = weapon_mesh_tier(weapon, 3).vertices.len();
+        assert!(hi > lo, "tier3 lebih detail senjata {weapon}: {hi}>{lo}");
+        assert_eq!(weapon_mesh_tier(weapon, 99).vertices.len(), hi);
+    }
+    assert!(weapon_tier_glow(3) > weapon_tier_glow(0));
+    assert_eq!(weapon_tier_gems(-2), 0);
+}

@@ -2211,3 +2211,18 @@ Proyek: `~/workspace/your_files/pixel/` — APK hasil build: `~/workspace/your_f
   Tinggi 72/120/180, gravitasi per jenis FX. Preview Codixel
   art-preview/partikel-pedang-cinematic.png
   (gen_partikel_pedang_cinematic.js, ilustratif).
+
+- Senjata cinematic variatif + model tier (2026-12-15):
+  semua senjata membaca input arah relatif hadap/lock:
+  maju (reach/langkah jauh), mundur (spacing), strafe
+  kiri/kanan (sweep lebar + langkah samping), roll dan
+  udara; nama gerakan per senjata tampil popup + chip HUD.
+  Damage tidak berubah (hierarki DPS utuh); modifier
+  reach/sweep/cooldown/stamina/kecepatan proyektil angka
+  agent. Partikel cinematic per varian (streak, crescent,
+  arc strafe, spiral roll, spark jatuh, debu kaki) cap
+  preset, FOV kick + micro-trauma. Model senjata naik
+  detail per tier upgrade +0..+3: glow material, permata,
+  ukiran emas, aura ujung tier maks; grip/tangan tetap.
+  Preview Codixel art-preview/senjata-cinematic.png
+  (gen_senjata_cinematic.js).

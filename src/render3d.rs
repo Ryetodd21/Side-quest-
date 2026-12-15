@@ -5314,7 +5314,8 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
             element: u8, preview: bool, walk: f32, moving: bool,
             dash: bool, move_dot: f32, twohand: f32,
             thrust: bool, broken: f32, bow_class: u8,
-            mage_cast: f32, mage_kind: u8) {
+            mage_cast: f32, mage_kind: u8, tier: i32,
+            variant: u8) {
     bt.y_off = ground_y(pos);
     let d = dir.normalize_or_zero();
     let d = if d == Vec2::ZERO { vec2(0.0, 1.0) } else { d };
@@ -5334,7 +5335,10 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
         pos.y / T + side.y * h.0 + d.y * h.1);
     let hand = to_world(hr);
     let hand_l = to_world(hl);
-    let steel = Color::new(1.35, 1.42, 1.55, 1.0);
+    let glow = weapon_tier_glow(tier);
+    let gems = weapon_tier_gems(tier);
+    let steel = Color::new(1.35 * glow, 1.42 * glow,
+                           1.55 * glow, 1.0);
     let dark = Color::new(0.35, 0.24, 0.30, 1.0);
     match weapon {
         0 => { // katana: ayunan khas langkah combo / cast buff
@@ -5350,8 +5354,9 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
             } else if atk >= 0.0 && !thrust {
                 // arah + lebar ayun tabel; dua tangan sweep
                 // x1,18 lebih lebar, di-blend selama transisi
-                let sweep = st.sweep
-                    + (twohand_sweep(st.sweep) - st.sweep) * tw;
+                let sweep = (st.sweep
+                    + (twohand_sweep(st.sweep) - st.sweep) * tw)
+                    * variant_mods(variant).sweep;
                 st.sign * (-sweep / 2.0
                     + sweep * souls_sword_pose(atk, st.sign).sweep)
             } else if guard {
@@ -5401,7 +5406,25 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
             beam_cubes(bt, hand, mid1, 0.085, TX_BLADE, steel);
             beam_cubes(bt, mid1, mid2, 0.078, TX_BLADE, steel);
             beam_cubes(bt, mid2, tip, 0.062, TX_BLADE,
-                       Color::new(1.6, 1.68, 1.85, 1.0));
+                       Color::new(1.6 * glow, 1.68 * glow,
+                                  1.85 * glow, 1.0));
+            // ukiran emas + permata tier di bilah/gagang:
+            // siluet katana tetap, detail naik per upgrade
+            for k in 0..gems {
+                let f = 0.28 + k as f32 * 0.24;
+                let gp = hand + vec3(bd.x * 0.85 * f,
+                    lift * f + 0.075, bd.y * 0.85 * f);
+                cube_at(bt, gp, 0.075, TX_GEM,
+                        Color::new(0.55 * glow, 1.55 * glow,
+                                   2.0 * glow, 1.0));
+                cube_at(bt, hand - vec3(bd.x * (0.06 + k as f32 * 0.055),
+                    0.055, bd.y * (0.06 + k as f32 * 0.055)),
+                    0.055, TX_GOLDTRIM, WHITE);
+            }
+            if tier >= 3 { // aura ujung tier maks
+                cube_at(bt, tip + vec3(0.0, 0.10, 0.0), 0.14,
+                        TX_GEM, Color::new(1.2, 1.9, 2.4, 0.9));
+            }
             // tameng fisik di tangan kiri (titik grip sama):
             // bidang melengkung 3 panel + boss emas + rim;
             // depan saat block/siaga, counter-balance ayun
@@ -5433,6 +5456,13 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
                  sc.y - 0.38, sc.y - 0.30, TX_GOLDTRIM, WHITE);
             cube_at(bt, sc + vec3(d.x * 0.08, 0.0, d.y * 0.08),
                     0.18, TX_GOLDTRIM, WHITE);
+            for k in 0..gems { // permata tameng per tier
+                cube_at(bt, sc + vec3(side.x * (k as f32 - 1.0) * 0.17
+                    + d.x * 0.09, 0.22, side.y * (k as f32 - 1.0) * 0.17
+                    + d.y * 0.09), 0.075, TX_GEM,
+                    Color::new(0.65 * glow, 1.25 * glow,
+                               2.0 * glow, 1.0));
+            }
             cube_at(bt, sc + vec3(d.x * 0.06, 0.20, d.y * 0.06),
                     0.10, TX_ACCENT_MAROON,
                     Color::new(1.7, 0.45, 0.45, 1.0));
@@ -5508,6 +5538,19 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
                            0.05, TX_ACCENT_MAROON,
                            Color::new(1.8, 0.42, 0.42, 1.0));
             }
+            // cincin ukiran + permata pangkal mata per tier
+            for k in 0..gems {
+                let gp = hand + shaft * (-0.34 + k as f32 * 0.30);
+                cube_at(bt, gp, 0.115, TX_GOLDTRIM, WHITE);
+                cube_at(bt, base_p + vec3(0.0, 0.10 + k as f32 * 0.07, 0.0),
+                        0.075, TX_GEM,
+                        Color::new(2.0 * glow, 0.75 * glow,
+                                   0.45 * glow, 1.0));
+            }
+            if tier >= 3 {
+                cube_at(bt, tip + shaft * 0.42, 0.10, TX_GEM,
+                        Color::new(2.4, 1.35, 0.55, 0.9));
+            }
             // tameng fisik: tangan kiri 1T (terkunci depan
             // saat poke) -> punggung 2T, blend kontinu;
             // orientasi ikut hadap badan, bukan arah shaft
@@ -5534,6 +5577,13 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
                  sc.y - 0.38, sc.y - 0.30, TX_GOLDTRIM, WHITE);
             cube_at(bt, sc + vec3(d.x * 0.08, 0.0, d.y * 0.08),
                     0.18, TX_GOLDTRIM, WHITE);
+            for k in 0..gems { // permata tameng per tier
+                cube_at(bt, sc + vec3(side.x * (k as f32 - 1.0) * 0.17
+                    + d.x * 0.09, 0.22, side.y * (k as f32 - 1.0) * 0.17
+                    + d.y * 0.09), 0.075, TX_GEM,
+                    Color::new(0.65 * glow, 1.25 * glow,
+                               2.0 * glow, 1.0));
+            }
         }
         2 => { // busur vertikal + tali + anak panah saat menarik
             // grip busur persis tangan kiri; pusat busur di
@@ -5571,6 +5621,21 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
             }
             cube_at(bt, c + vec3(d.x * 0.24, 0.0, d.y * 0.24), 0.13,
                     TX_ACCENT_MAROON, Color::new(1.6, 0.42, 0.42, 1.0));
+            // lilitan ukiran limb + permata grip/ujung tier
+            for k in 0..gems {
+                let yy = (k as f32 - 1.0) * 0.34;
+                cube_at(bt, c + vec3(d.x * 0.20, yy, d.y * 0.20),
+                        0.085, TX_GEM,
+                        Color::new(0.55 * glow, 1.9 * glow,
+                                   1.15 * glow, 1.0));
+                for e in ends {
+                    cube_at(bt, e + vec3(d.x * (0.16 + k as f32 * 0.05),
+                                         (k as f32 - 1.0) * 0.07,
+                                         d.y * (0.16 + k as f32 * 0.05)),
+                            0.065 + k as f32 * 0.018, TX_GOLDTRIM,
+                            WHITE);
+                }
+            }
             // string IK child-of tangan tarik: nock persis
             // tangan kanan selama draw; frame lepas tali
             // snap ke rest + getar (bukan teleport)
@@ -5681,8 +5746,8 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
             // orb permata warna elemen aktif (pendamping ungu)
             let ec = if element <= 4 { element_col(element) }
                 else { (0.68, 0.53, 0.88) };
-            let ecol = Color::new(ec.0 * 1.7, ec.1 * 1.7,
-                                  ec.2 * 1.7, 1.0);
+            let ecol = Color::new(ec.0 * 1.7 * glow, ec.1 * 1.7 * glow,
+                                  ec.2 * 1.7 * glow, 1.0);
             cube_at(bt, top + vec3(0.0, 0.18, 0.0),
                     0.30 * pulse * orb_scale, TX_GEM, ecol);
             // preview kipas orb langkah ini: jumlah + sudut
@@ -5712,6 +5777,11 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
                                            oa.sin() * 0.34),
                             0.09, TX_GEM, ecol);
                 }
+            }
+            for k in 0..gems { // permata ukiran shaft tier
+                cube_at(bt, hand + vec3(0.0,
+                    -0.42 + k as f32 * 0.30, 0.0),
+                    0.085, TX_GEM, ecol);
             }
             cube_at(bt, top + vec3(-0.07, 0.27, 0.07), 0.11 * pulse,
                     TX_WALL_WHITE, Color::new(2.0, 1.9, 2.2, 1.0));
@@ -5821,11 +5891,16 @@ fn orb3d(bt: &mut B, pos: Vec2, vel: Vec2, elem_b: u8,
 // mesh senjata murni untuk tes (tanpa GPU)
 #[cfg(test)]
 pub(crate) fn weapon_mesh(weapon: usize) -> MeshData {
+    weapon_mesh_tier(weapon, 3)
+}
+#[cfg(test)]
+pub(crate) fn weapon_mesh_tier(weapon: usize, tier: i32)
+    -> MeshData {
     let mut b = B::new();
     weapon3d(&mut b, vec2(0.0, 0.0), vec2(1.0, 0.0), weapon,
              0.5, -1.0, false, 0.55, 0.0, 0.0, 8, true, 2, false,
              0.0, false, false, 1.0, 0.0, false, 0.0, 0,
-             -1.0, 255);
+             -1.0, 255, tier, VAR_NEUTRAL);
     let gy = ground_y(vec2(0.0, 0.0));
     for v in &mut b.v { v.position.y -= gy; }
     MeshData { vertices: b.v, indices: b.i, dropped_quads: b.dropped }
@@ -8474,7 +8549,10 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                  if is_leader && weapon == 3 {
                      g.mage_cast_progress() } else { -1.0 },
                  if is_leader && weapon == 3 {
-                     g.guard.mage_cast_kind } else { 255 });
+                     g.guard.mage_cast_kind } else { 255 },
+                 g.progress.weapon_up[weapon.min(3)],
+                 if is_leader { g.combat.melee_variant }
+                 else { VAR_NEUTRAL });
         }
         bt.alpha_mul = 1.0;
     }
@@ -9984,7 +10062,10 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
                  if f == leader && weapon == 3 {
                      g.mage_cast_progress() } else { -1.0 },
                  if f == leader && weapon == 3 {
-                     g.guard.mage_cast_kind } else { 255 });
+                     g.guard.mage_cast_kind } else { 255 },
+                 g.progress.weapon_up[weapon.min(3)],
+                 if f == leader { g.combat.melee_variant }
+                 else { VAR_NEUTRAL });
         bt.alpha_mul = 1.0;
         if f == leader && g.progress.tool_equipped == 3 {
             let hp = g.player.hero_pos[f];
