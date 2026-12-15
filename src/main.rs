@@ -3427,17 +3427,20 @@ impl Game {
         let fr = self.begin_frame();
         self.load_pending_sfx();
         if self.progress.state == State::Splash {
-            // splash 2,6 dtk: generasi audio tertunda tetap jalan
-            // 1/frame di atas (tidak menghalangi), tema judul sudah
-            // bunyi sejak new() dengan mute/volume save; sting
-            // tebas + jingle logo lewat bus efek (mute dihormati)
+            // splash AAA 5,8 dtk (TDS -> Rust -> Fajar): generasi audio tertunda
+            // tetap jalan 1/frame, tema judul bunyi sejak new(); sting kartu,
+            // tebasan samurai, dan jingle logo sinkron timeline splash.
             self.progress.splash_t += fr.raw_dt.min(0.1);
             let t = self.progress.splash_t;
-            if t >= 0.9 && self.progress.splash_sting & 1 == 0 {
+            if t >= 2.0 && self.progress.splash_sting & 4 == 0 {
+                self.progress.splash_sting |= 4;
+                self.play_sfx(SND_BLIP, 0.35);
+            }
+            if t >= SPLASH_WORLD_START + 0.45 && self.progress.splash_sting & 1 == 0 {
                 self.progress.splash_sting |= 1;
                 self.play_sfx(SND_SWING, 0.8);
             }
-            if t >= 1.55 && self.progress.splash_sting & 2 == 0 {
+            if t >= SPLASH_WORLD_START + 1.05 && self.progress.splash_sting & 2 == 0 {
                 self.progress.splash_sting |= 2;
                 self.play_sfx(SND_LEVELUP, 0.7);
             }

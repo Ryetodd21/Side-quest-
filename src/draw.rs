@@ -1540,26 +1540,29 @@ pub(crate) fn rect_hit(r: (f32, f32, f32, f32), p: Vec2) -> bool {
     p.x >= r.0 && p.x <= r.0 + r.2 && p.y >= r.1 && p.y <= r.1 + r.3
 }
 fn draw_ui_btn(r: (f32, f32, f32, f32), label: &str, s: f32, primary: bool) {
-    // tombol pixel: bayangan bawah, band atas terang, sudut
-    // terpotong (chamfer) -- satu bahasa dengan panel HUD
+    // tombol pixel AAA: bayangan jatuh, isi emerald/indigo kaya, bevel atas terang,
+    // bingkai emas hangat + siku corner accent (satu bahasa dengan panel)
     draw_rectangle(r.0 + 3.0 * s, r.1 + 4.0 * s, r.2, r.3,
-        Color::new(0.02, 0.03, 0.10, 0.45));
+        Color::new(0.02, 0.02, 0.08, 0.58));
     draw_rectangle(r.0, r.1, r.2, r.3,
-        if primary { Color::new(0.14, 0.46, 0.26, 0.97) }
-        else { Color::new(0.07, 0.13, 0.42, 0.94) });
+        if primary { Color::new(0.13, 0.45, 0.25, 0.98) }
+        else { Color::new(0.08, 0.13, 0.34, 0.96) });
     draw_rectangle(r.0, r.1, r.2, 5.0 * s,
-        if primary { Color::new(0.28, 0.68, 0.38, 0.97) }
-        else { Color::new(0.16, 0.28, 0.62, 0.94) });
+        if primary { Color::new(0.27, 0.68, 0.40, 0.98) }
+        else { Color::new(0.18, 0.29, 0.60, 0.96) });
     draw_rectangle_lines(r.0, r.1, r.2, r.3, 2.5 * s,
-        Color::new(1.0, 0.92, 0.55, 0.95));
-    for (cx, cy) in [(r.0, r.1), (r.0 + r.2 - 6.0 * s, r.1),
-                     (r.0, r.1 + r.3 - 6.0 * s),
-                     (r.0 + r.2 - 6.0 * s, r.1 + r.3 - 6.0 * s)] {
-        draw_rectangle(cx, cy, 6.0 * s, 6.0 * s,
-            Color::new(0.91, 0.71, 0.30, 1.0));
+        Color::new(0.95, 0.80, 0.40, 0.96));
+    for (cx, cy) in [(r.0, r.1), (r.0 + r.2 - 5.0 * s, r.1),
+                     (r.0, r.1 + r.3 - 5.0 * s),
+                     (r.0 + r.2 - 5.0 * s, r.1 + r.3 - 5.0 * s)] {
+        draw_rectangle(cx, cy, 5.0 * s, 5.0 * s,
+            Color::new(1.0, 0.92, 0.58, 1.0));
     }
     let fs = 24.0 * s;
     let tw = measure_text(label, None, fs as u16, 1.0).width;
+    draw_text(label, r.0 + (r.2 - tw) / 2.0 + 1.5 * s,
+              r.1 + r.3 / 2.0 + fs * 0.36 + 1.5 * s, fs,
+              Color::new(0.04, 0.05, 0.14, 0.85));
     draw_text(label, r.0 + (r.2 - tw) / 2.0, r.1 + r.3 / 2.0 + fs * 0.36, fs, WHITE);
 }
 
@@ -1568,28 +1571,43 @@ fn draw_ui_btn(r: (f32, f32, f32, f32), label: &str, s: f32, primary: bool) {
 // draw_splash_scene, jam scene diteruskan dari splash tanpa
 // reset): langit/matahari/gunung/desa/laut/logo/hero/Ponggo
 // tidak melompat, busa + goyang Ponggo + idle hero tetap hidup
-// halus. Menu melayang translusen di atasnya; tombol opak.
+// halus. Menu melayang translusen bingkai ganda emas di atasnya.
 pub(crate) fn draw_title(atlas: &SpriteAtlas, s: f32, scene_t: f32,
                          seed: u64, saved: Option<(i32, u64)>,
                          confirm_new: bool) {
     draw_splash_scene(atlas, s, scene_t, false);
-    // badge versi (sumber tunggal Cargo.toml) pojok kanan bawah
-    // di atas laut; strip crash menimpanya hanya bila ada crash
+    // kredit tipis developer/engine kiri bawah + badge versi kanan bawah
+    let dev = "TDS / Rust";
+    let dw = measure_text(dev, None, (19.0 * s) as u16, 1.0).width;
+    draw_rectangle(14.0 * s, screen_height() - 40.0 * s, dw + 20.0 * s, 28.0 * s,
+        Color::new(0.04, 0.06, 0.18, 0.82));
+    draw_rectangle_lines(14.0 * s, screen_height() - 40.0 * s, dw + 20.0 * s, 28.0 * s,
+        1.5 * s, Color::new(0.92, 0.72, 0.32, 0.65));
+    draw_text(dev, 24.0 * s, screen_height() - 19.0 * s, 19.0 * s,
+        Color::new(1.0, 0.94, 0.72, 1.0));
     let ver = concat!("v", env!("CARGO_PKG_VERSION"));
     let vw = measure_text(ver, None, (20.0 * s) as u16, 1.0).width;
     draw_rectangle(screen_width() - vw - 36.0 * s,
         screen_height() - 40.0 * s, vw + 20.0 * s, 28.0 * s,
-        Color::new(0.04, 0.07, 0.26, 0.78));
+        Color::new(0.04, 0.06, 0.18, 0.82));
+    draw_rectangle_lines(screen_width() - vw - 36.0 * s,
+        screen_height() - 40.0 * s, vw + 20.0 * s, 28.0 * s,
+        1.5 * s, Color::new(0.92, 0.72, 0.32, 0.65));
     draw_text(ver, screen_width() - vw - 26.0 * s,
         screen_height() - 19.0 * s, 20.0 * s,
         Color::new(0.82, 0.90, 1.0, 1.0));
-    // panel seed + tombol mulai (seed terbaca untuk dibagikan)
+    // panel seed + tombol mulai (bingkai ganda emas berornamen)
     let lay = title_layout(screen_width(), screen_height(), s);
     let (px, py, pw, ph) = lay.panel;
-    // alpha cukup rendah: hero/gunung splash tetap terbaca
-    // menembus panel, teks krem tetap kontras di atasnya
-    draw_rectangle(px, py, pw, ph, Color::new(0.04, 0.07, 0.26, 0.58));
-    draw_rectangle_lines(px, py, pw, ph, 2.5 * s, Color::new(1.0, 1.0, 1.0, 0.65));
+    draw_rectangle(px + 4.0 * s, py + 6.0 * s, pw, ph, Color::new(0.01, 0.02, 0.07, 0.55));
+    draw_rectangle(px, py, pw, ph, Color::new(0.04, 0.06, 0.18, 0.76));
+    draw_rectangle_lines(px, py, pw, ph, 2.5 * s, Color::new(0.96, 0.80, 0.40, 0.92));
+    draw_rectangle_lines(px + 4.0 * s, py + 4.0 * s, pw - 8.0 * s, ph - 8.0 * s,
+        1.5 * s, Color::new(0.32, 0.42, 0.76, 0.75));
+    for (cx, cy) in [(px - 1.0 * s, py - 1.0 * s), (px + pw - 7.0 * s, py - 1.0 * s),
+                     (px - 1.0 * s, py + ph - 7.0 * s), (px + pw - 7.0 * s, py + ph - 7.0 * s)] {
+        draw_rectangle(cx, cy, 8.0 * s, 8.0 * s, Color::new(1.0, 0.90, 0.52, 1.0));
+    }
     draw_ui_btn(lay.minus, "-", s, false);
     draw_ui_btn(lay.plus, "+", s, false);
     // label seed di antara stepper dan tombol acak tidak tumpang tindih:
@@ -1710,13 +1728,14 @@ pub(crate) fn draw_keypad(buf: &str, current_seed: u64, s: f32) {
     draw_ui_btn(lay.confirm, "Pakai Seed ini", s, true);
 }
 
-// Splash pixel saat launch (Codixel + game-feel/game-ui-ux):
-// partikel berkumpul -> fajar gunung/desa/laut -> tebasan
-// samurai -> logo per huruf pop ease-out -> hero + siluet
-// Ponggo. 2,6 dtk, bisa dilewati ketuk/tombol sesudah 0,25
-// dtk (ketuk tak sengaja saat app dibuka tidak menelan splash),
-// sesudahnya judul + strip crash tampil seperti biasa.
-pub(crate) const SPLASH_DUR: f32 = 2.6;
+// Splash pixel AAA saat launch (Codixel + game-feel/game-ui-ux):
+// 1) Kartu Developer (0..2.0s): logo TDS saja + Developer muncul-redup perlahan
+// 2) Kartu Engine (2.0..3.8s): emblem roda gigi Rust + Game Engine muncul-redup
+// 3) Scene Fajar AAA (3.8..5.8s): god-rays + gunung + api unggun + tebasan samurai
+//    -> Muse N One + Hero + Ponggo -> lanjut seamless ke Homescreen.
+// Bisa dilewati kapan saja setelah 0.25s.
+pub(crate) const SPLASH_WORLD_START: f32 = 3.8;
+pub(crate) const SPLASH_DUR: f32 = 5.8;
 pub(crate) fn splash_done(t: f32) -> bool { t >= SPLASH_DUR }
 pub(crate) fn splash_skip(t: f32, pressed: bool) -> bool {
     pressed && t >= 0.25
@@ -1725,43 +1744,190 @@ fn splash_ease(x: f32) -> f32 {
     let x = x.clamp(0.0, 1.0);
     1.0 - (1.0 - x).powi(3)
 }
-// kemajuan huruf logo ke-i: 0 belum, 1 utuh (bertahap kiri->kanan)
+pub(crate) fn splash_card_alpha(t: f32, start: f32, dur: f32) -> f32 {
+    if !t.is_finite() || !start.is_finite() || !dur.is_finite() || dur <= 0.0 {
+        return 0.0;
+    }
+    let local = t - start;
+    if local <= 0.0 || local >= dur { return 0.0; }
+    let fade_in = splash_ease(local / 0.70);
+    let fade_out = if local > dur - 0.50 {
+        1.0 - ((local - (dur - 0.50)) / 0.50).clamp(0.0, 1.0).powi(2)
+    } else { 1.0 };
+    (fade_in * fade_out).clamp(0.0, 1.0)
+}
+// kemajuan huruf logo "Muse N One" ke-i: 0 belum, 1 utuh (bertahap kiri->kanan)
 pub(crate) fn splash_letter(t: f32, i: usize) -> f32 {
-    splash_ease((t - 1.05 - i as f32 * 0.055) / 0.28)
+    splash_ease((t - (SPLASH_WORLD_START + 0.55) - i as f32 * 0.048) / 0.28)
 }
 fn lerp_col(a: Color, b: Color, u: f32) -> Color {
     Color::new(a.r + (b.r - a.r) * u, a.g + (b.g - a.g) * u,
                a.b + (b.b - a.b) * u, a.a + (b.a - a.a) * u)
 }
-// Jam scene homescreen: tidak pernah mundur dari frame final
-// splash; skip awal mendarat di frame final yang sama, sesudah
-// itu jam jalan terus (busa/goyang/idle tetap hidup).
 pub(crate) fn homescreen_scene_t(t: f32) -> f32 {
     if t.is_finite() { t.max(SPLASH_DUR) } else { SPLASH_DUR }
 }
 pub(crate) fn draw_splash(atlas: &SpriteAtlas, s: f32, t: f32) {
     draw_splash_scene(atlas, s, t, true);
 }
+fn draw_splash_vignette(w: f32, h: f32, s: f32, strength: f32) {
+    for k in 0..4 {
+        let inset = k as f32 * 12.0 * s;
+        let a = strength * (1.0 - k as f32 * 0.24);
+        let c = Color::new(0.02, 0.03, 0.08, a);
+        draw_rectangle(0.0, inset, w, 12.0 * s, c);
+        draw_rectangle(0.0, h - inset - 12.0 * s, w, 12.0 * s, c);
+        draw_rectangle(inset, 0.0, 12.0 * s, h, c);
+        draw_rectangle(w - inset - 12.0 * s, 0.0, 12.0 * s, h, c);
+    }
+}
+fn draw_splash_star(cx: f32, cy: f32, r: f32, col: Color, a: f32) {
+    draw_rectangle(cx - r, cy - 1.5, r * 2.0, 3.0, Color::new(col.r, col.g, col.b, a));
+    draw_rectangle(cx - 1.5, cy - r, 3.0, r * 2.0, Color::new(col.r, col.g, col.b, a));
+    draw_rectangle(cx - 2.0, cy - 2.0, 4.0, 4.0, Color::new(1.0, 1.0, 1.0, a));
+}
+fn draw_splash_embers(w: f32, h: f32, s: f32, t: f32, count: u32,
+                      base: Color, hi: Color, alpha: f32) {
+    for i in 0..count {
+        let h0 = hash2(i as i32 * 43, 913);
+        let spd = 28.0 + (h0 % 40) as f32;
+        let ph = ((h0 >> 6) % 200) as f32 * 0.1;
+        let x0 = ((h0 >> 10) % 997) as f32 / 997.0 * w;
+        let x = (x0 + (t * 1.9 + ph).sin() * 14.0 * s).rem_euclid(w);
+        let y = h - ((t * spd * s + ph * 32.0 * s) % (h + 24.0 * s));
+        let tw = 0.35 + 0.65 * (t * 3.1 + ph).sin().abs();
+        let c = if i % 3 == 0 { hi } else { base };
+        let sz = if i % 4 == 0 { 4.0 * s } else { 2.5 * s };
+        draw_rectangle(x, y, sz, sz, Color::new(c.r, c.g, c.b, alpha * tw));
+    }
+}
+fn draw_splash_skip_hint(w: f32, h: f32, s: f32, t: f32) {
+    if t < 0.65 { return; }
+    let hint = "Ketuk / tombol apa saja untuk lewati";
+    let hw = measure_text(hint, None, (18.0 * s) as u16, 1.0).width;
+    let blink = (0.45 + 0.35 * (t * 4.0).sin()) * splash_ease((t - 0.65) / 0.45);
+    draw_text(hint, (w - hw) / 2.0, h * 0.962, 18.0 * s,
+              Color::new(1.0, 0.95, 0.72, blink));
+}
+fn draw_tds_card(w: f32, h: f32, s: f32, t: f32, skip_hint: bool) {
+    for i in 0..8 {
+        let f = i as f32 / 8.0;
+        draw_rectangle(0.0, h * f, w, h / 8.0 + 1.0,
+            Color::new(0.03 + 0.03 * f, 0.04 + 0.04 * f, 0.10 + 0.08 * f, 1.0));
+    }
+    let a = splash_card_alpha(t, 0.0, 2.0);
+    draw_splash_embers(w, h, s, t, 36,
+        Color::new(0.92, 0.70, 0.28, 1.0),
+        Color::new(1.0, 0.92, 0.58, 1.0), 0.72 * a.max(0.22));
+    // Logo hanya "TDS": crest obsidian-crimson-emas ber-bevel
+    let bw = 204.0 * s;
+    let bh = 96.0 * s;
+    let bx = (w - bw) * 0.5;
+    let by = h * 0.27;
+    draw_rectangle(bx + 4.0 * s, by + 5.0 * s, bw, bh, Color::new(0.02, 0.02, 0.06, 0.75 * a));
+    draw_rectangle(bx, by, bw, bh, Color::new(0.08, 0.10, 0.22, a));
+    draw_rectangle(bx + 5.0 * s, by + 5.0 * s, bw - 10.0 * s, bh - 10.0 * s,
+        Color::new(0.42, 0.09, 0.16, a));
+    draw_rectangle(bx + 9.0 * s, by + 9.0 * s, bw - 18.0 * s, bh - 18.0 * s,
+        Color::new(0.06, 0.08, 0.18, a));
+    draw_rectangle_lines(bx, by, bw, bh, 3.0 * s, Color::new(0.98, 0.84, 0.44, a));
+    let logo = "TDS";
+    let fs = 64.0 * s;
+    let tw = measure_text(logo, None, fs as u16, 1.0).width;
+    let tx = (w - tw) * 0.5;
+    let ty = by + bh * 0.5 + fs * 0.34;
+    draw_text(logo, tx + 3.0 * s, ty + 3.0 * s, fs, Color::new(0.05, 0.06, 0.16, 0.9 * a));
+    draw_text(logo, tx, ty, fs, Color::new(1.0, 0.98, 0.92, a));
+    draw_splash_star(bx + 12.0 * s, by + 12.0 * s, 9.0 * s,
+        Color::new(1.0, 0.92, 0.56, 1.0), a);
+    // Garis emas tumbuh perlahan + sublabel Developer
+    let gw = 160.0 * s * splash_ease(t / 0.85);
+    if gw > 2.0 {
+        draw_rectangle(w * 0.5 - gw, by + bh + 22.0 * s, gw * 2.0, 4.0 * s,
+            Color::new(0.92, 0.72, 0.30, a));
+    }
+    let sub = "DEVELOPER";
+    let sw = measure_text(sub, None, (22.0 * s) as u16, 1.0).width;
+    draw_text(sub, (w - sw) * 0.5, by + bh + 56.0 * s, 22.0 * s,
+        Color::new(1.0, 0.92, 0.58, a));
+    draw_splash_vignette(w, h, s, 0.24);
+    if skip_hint { draw_splash_skip_hint(w, h, s, t); }
+}
+fn draw_rust_card(w: f32, h: f32, s: f32, t: f32, skip_hint: bool) {
+    let local = t - 2.0;
+    for i in 0..8 {
+        let f = i as f32 / 8.0;
+        draw_rectangle(0.0, h * f, w, h / 8.0 + 1.0,
+            Color::new(0.06 + 0.06 * f, 0.04 + 0.03 * f, 0.08 + 0.04 * f, 1.0));
+    }
+    let a = splash_card_alpha(t, 2.0, 1.8);
+    draw_splash_embers(w, h, s, t, 42,
+        Color::new(0.88, 0.42, 0.16, 1.0),
+        Color::new(1.0, 0.82, 0.42, 1.0), 0.78 * a.max(0.22));
+    // Emblem roda gigi Rust 8-gigi
+    let (cx, cy) = (w * 0.5, h * 0.34);
+    for k in 0..8 {
+        let ang = k as f32 * std::f32::consts::FRAC_PI_4 + local * 0.22;
+        let gx = cx + ang.cos() * 38.0 * s;
+        let gy = cy + ang.sin() * 38.0 * s;
+        let tc = if k < 4 { Color::new(0.94, 0.52, 0.24, a) }
+                 else { Color::new(0.68, 0.26, 0.14, a) };
+        draw_rectangle(gx - 8.0 * s, gy - 8.0 * s, 16.0 * s, 16.0 * s, tc);
+    }
+    pixel_disc(cx, cy, 34.0 * s, Color::new(0.84, 0.38, 0.18, a));
+    pixel_disc(cx - 2.0 * s, cy - 2.0 * s, 26.0 * s, Color::new(0.96, 0.58, 0.26, a));
+    pixel_disc(cx, cy, 20.0 * s, Color::new(0.10, 0.07, 0.12, a));
+    let r_glyph = "R";
+    let rfs = 38.0 * s;
+    let rw = measure_text(r_glyph, None, rfs as u16, 1.0).width;
+    draw_text(r_glyph, cx - rw * 0.5, cy + rfs * 0.34, rfs,
+        Color::new(1.0, 0.92, 0.58, a));
+    draw_splash_star(cx - 26.0 * s, cy - 26.0 * s, 9.0 * s,
+        Color::new(1.0, 0.92, 0.58, 1.0), a);
+    let title = "RUST";
+    let fs = 54.0 * s;
+    let tw = measure_text(title, None, fs as u16, 1.0).width;
+    draw_text(title, (w - tw) * 0.5 + 3.0 * s, h * 0.60 + 3.0 * s, fs,
+        Color::new(0.08, 0.04, 0.06, 0.9 * a));
+    draw_text(title, (w - tw) * 0.5, h * 0.60, fs,
+        Color::new(0.98, 0.72, 0.42, a));
+    let gw = 140.0 * s * splash_ease(local / 0.75);
+    if gw > 2.0 {
+        draw_rectangle(w * 0.5 - gw, h * 0.60 + 18.0 * s, gw * 2.0, 4.0 * s,
+            Color::new(0.88, 0.42, 0.18, a));
+    }
+    let sub = "GAME ENGINE";
+    let sw = measure_text(sub, None, (22.0 * s) as u16, 1.0).width;
+    draw_text(sub, (w - sw) * 0.5, h * 0.60 + 50.0 * s, 22.0 * s,
+        Color::new(0.98, 0.92, 0.80, a));
+    draw_splash_vignette(w, h, s, 0.24);
+    if skip_hint { draw_splash_skip_hint(w, h, s, t); }
+}
 // Satu scene untuk splash (skip_hint=true) dan homescreen
-// (skip_hint=false, seluruh jam scene di-clamp >= frame final,
-// ease fase jenuh sesudahnya): komposisi, palet, dan posisi
-// logo/hero identik, transisi tanpa lompatan.
+// (skip_hint=false, seluruh jam scene di-clamp >= frame final):
+// transisi seamless dari kartu Rust -> fajar AAA + god-rays -> Homescreen.
 fn draw_splash_scene(atlas: &SpriteAtlas, s: f32, t: f32,
                      skip_hint: bool) {
     let (w, h) = (screen_width(), screen_height());
-    // homescreen: seluruh jam scene (fase + gerak halus) di-clamp,
-    // bukan fasenya saja, supaya frame hasil clamp identik final
     let t = if skip_hint { t } else { homescreen_scene_t(t) };
-    let ph = t;
-    let dawn_raw = splash_ease((ph - 0.35) / 0.9);
-    let dawn = (dawn_raw * 8.0).round() / 8.0; // 8 langkah palet
-    // langit band datar: navy malam -> biru judul (hue-shift)
+    if skip_hint && t < 2.0 {
+        draw_tds_card(w, h, s, t, true);
+        return;
+    }
+    if skip_hint && t < SPLASH_WORLD_START {
+        draw_rust_card(w, h, s, t, true);
+        return;
+    }
+    let ph = (t - SPLASH_WORLD_START).max(0.0);
+    let dawn_raw = splash_ease(ph / 1.05);
+    let dawn = (dawn_raw * 8.0).round() / 8.0;
+    // langit band hue-shifted fajar AAA: indigo malam -> biru & emas horizon
     for i in 0..10 {
         let f = i as f32 / 10.0;
         let dark = Color::new(0.04 + 0.03 * f, 0.06 + 0.05 * f,
                               0.18 + 0.10 * f, 1.0);
-        let lit = Color::new(0.30 + 0.55 * f, 0.42 + 0.25 * f,
-                             0.85 - 0.25 * f, 1.0);
+        let lit = Color::new(0.24 + 0.62 * f * f, 0.36 + 0.36 * f,
+                             0.78 - 0.16 * f, 1.0);
         draw_rectangle(0.0, h * f, w, h / 10.0 + 1.0,
                        lerp_col(dark, lit, dawn));
     }
@@ -1772,84 +1938,118 @@ fn draw_splash_scene(atlas: &SpriteAtlas, s: f32, t: f32,
         if (hy as f32 / 1000.0) < dawn * 0.9 { continue; }
         let px = if i % 7 == 0 { 3.0 } else { 2.0 } * s;
         draw_rectangle(hx as f32 / 1000.0 * w,
-                       hy as f32 / 1000.0 * h * 0.62, px, px,
+                       hy as f32 / 1000.0 * h * 0.58, px, px,
                        Color::new(1.0, 0.95, 0.84,
                                   0.9 * (1.0 - dawn * 0.8)));
     }
-    // matahari terbit kanan
-    let sun_y = h * (0.68 - 0.40 * dawn_raw); // posisi halus, warna berlangkah
-    pixel_disc(w * 0.86, sun_y, 40.0 * s,
-               Color::new(1.0, 0.85, 0.5, 0.35));
-    pixel_disc(w * 0.86, sun_y, 27.0 * s,
-               Color::new(1.0, 0.90, 0.62, 1.0));
-    // gunung naik bertahap + salju (siluet judul, lebih rendah)
-    let rise = splash_ease((ph - 0.3) / 0.8);
-    for i in 0..4 {
-        let hx = w * (i as f32 / 3.0);
-        let peak = h * 0.82 - 165.0 * s * rise;
-        // gunung berundak pixel: baris rect menyempit ke puncak
-        for row in 0..9 {
-            let f = row as f32 / 9.0;
-            let hw = 230.0 * s * (1.0 - f);
-            let y = h * 0.82 - (h * 0.82 - peak) * f;
-            let rh = (h * 0.82 - peak) / 9.0 + 1.0;
-            draw_rectangle(hx - hw, y - rh, hw * 2.0, rh,
-                if row >= 7 { WHITE }
-                else { Color::new(0.32, 0.42, 0.62, 0.8) });
+    // matahari terbit kanan + korona 3-lapis + volumetric god-rays miring
+    let (sun_x, sun_y) = (w * 0.85, h * (0.68 - 0.39 * dawn_raw));
+    pixel_disc(sun_x, sun_y, 56.0 * s, Color::new(1.0, 0.80, 0.44, 0.18 * dawn));
+    pixel_disc(sun_x, sun_y, 38.0 * s, Color::new(1.0, 0.88, 0.56, 0.38));
+    pixel_disc(sun_x, sun_y, 24.0 * s, Color::new(1.0, 0.94, 0.72, 0.98));
+    if dawn > 0.15 {
+        for k in 0..4 {
+            let sway = (t * 0.9 + k as f32 * 1.1).sin() * 14.0 * s;
+            let tx = sun_x - w * (0.42 - k as f32 * 0.14) + sway;
+            let bw = 54.0 * s + (k % 2) as f32 * 22.0 * s;
+            draw_triangle(
+                vec2(sun_x, sun_y),
+                vec2(tx - bw, h * 0.80),
+                vec2(tx + bw, h * 0.80),
+                Color::new(1.0, 0.90, 0.62, 0.085 * dawn),
+            );
         }
     }
-    // laut selatan + busa bergerak, strip rumput desa
+    // awan pixel berpendar matahari melayang pelan
+    for c in 0..4 {
+        let drift = (t * (8.0 + c as f32 * 2.5) * s + c as f32 * 240.0 * s)
+            .rem_euclid(w + 220.0 * s) - 110.0 * s;
+        let cy = h * (0.14 + (c % 2) as f32 * 0.08);
+        let cw = (86.0 + (c % 3) as f32 * 28.0) * s;
+        draw_rectangle(drift, cy, cw, 16.0 * s,
+            Color::new(0.42 + 0.25 * dawn, 0.48 + 0.22 * dawn, 0.72, 0.55));
+        draw_rectangle(drift + 10.0 * s, cy - 6.0 * s, cw * 0.72, 8.0 * s,
+            Color::new(0.98, 0.88, 0.68, 0.48 * dawn.max(0.25)));
+    }
+    // gunung naik bertahap 3 kedalaman (jauh nila + tengah salju + bukit depan)
+    let rise = splash_ease(ph / 0.85);
+    for (cx, mh, col_f, snow) in [
+        (w * 0.18, 152.0, Color::new(0.24, 0.30, 0.50, 0.88), true),
+        (w * 0.50, 185.0, Color::new(0.28, 0.36, 0.58, 0.94), true),
+        (w * 0.84, 146.0, Color::new(0.24, 0.30, 0.50, 0.88), true),
+        (w * 0.33, 108.0, Color::new(0.14, 0.34, 0.28, 0.95), false),
+        (w * 0.69, 104.0, Color::new(0.14, 0.34, 0.28, 0.95), false),
+    ] {
+        let peak = h * 0.82 - mh * s * rise;
+        for row in 0..9 {
+            let f = row as f32 / 9.0;
+            let hw = mh * 1.32 * s * (1.0 - f);
+            let y = h * 0.82 - (h * 0.82 - peak) * f;
+            let rh = (h * 0.82 - peak) / 9.0 + 1.0;
+            draw_rectangle(cx - hw, y - rh, hw * 2.0, rh,
+                if snow && row >= 7 { Color::new(0.98, 0.96, 0.90, 0.95) }
+                else { col_f });
+        }
+    }
+    // laut selatan + refleksi matahari fajar + busa bergerak, strip rumput desa
     draw_rectangle(0.0, h * 0.88, w, h * 0.12,
-                   Color::new(0.10, 0.34, 0.62, 1.0));
+                   Color::new(0.08, 0.28, 0.54, 1.0));
+    for r in 0..4 {
+        let rw = (58.0 - r as f32 * 11.0) * s;
+        let off = (t * 5.0 + r as f32).sin() * 4.0 * s;
+        draw_rectangle(sun_x - rw * 0.5 + off, h * (0.89 + r as f32 * 0.025),
+            rw, 3.0 * s, Color::new(1.0, 0.88, 0.58, (0.55 - r as f32 * 0.1) * dawn));
+    }
     let foam = (t * 46.0 * s) % (52.0 * s);
     let mut fx = -52.0 * s + foam;
     while fx < w {
         draw_rectangle(fx, h * 0.915, 22.0 * s, 3.0 * s,
-                       Color::new(0.55, 0.85, 0.90, 0.8));
+                       Color::new(0.62, 0.88, 0.94, 0.82));
         fx += 52.0 * s;
     }
     draw_rectangle(0.0, h * 0.80, w, h * 0.08,
-                   Color::new(0.24, 0.58, 0.26, 1.0));
+                   Color::new(0.20, 0.48, 0.24, 1.0));
     draw_rectangle(0.0, h * 0.80, w, 8.0 * s,
-                   Color::new(0.38, 0.78, 0.34, 1.0));
-    // rumah + pohon muncul bertahap (skala pop ease-out)
-    let hv = splash_ease((ph - 0.55) / 0.6);
+                   Color::new(0.36, 0.72, 0.34, 1.0));
+    // rumah + pohon + api unggun plaza muncul bertahap
+    let hv = splash_ease((ph - 0.15) / 0.6);
     if hv > 0.05 {
         draw_house(w * 0.08, h * 0.86, s * 1.5 * hv, 0, t);
         draw_house(w * 0.74, h * 0.86, s * 1.5 * hv, 2, t);
-        draw_tree(w * 0.30, h * 0.86, s * 1.4 * hv, 0, 7, t);
-    }
-    // partikel pixel emas berkumpul ke titik logo
-    if ph < 1.15 {
-        let conv = splash_ease(ph / 0.9);
-        for i in 0..70 {
-            let a = i as f32 * 2.39996;
-            let r0 = 30.0 + ((i * 37) % 130) as f32;
-            let sx = w * 0.5 + a.cos() * r0 * 3.4 * s;
-            let sy = h * 0.30 + a.sin() * r0 * 1.1 * s;
-            let tx = w * 0.5 + a.cos() * 52.0 * s;
-            let ty = h * 0.26 + a.sin() * 18.0 * s;
-            let px = 3.0 * s;
-            draw_rectangle(sx + (tx - sx) * conv,
-                           sy + (ty - sy) * conv, px, px,
-                if i % 3 == 0 { Color::new(1.0, 0.95, 0.84, 1.0) }
-                else { Color::new(0.91, 0.71, 0.30, 1.0) });
+        draw_tree(w * 0.28, h * 0.86, s * 1.4 * hv, 0, 7, t);
+        // api unggun + asap naik hidup
+        let (cx_f, cy_f) = (w * 0.35, h * 0.84);
+        let fl = 0.85 + 0.20 * (t * 11.0).sin();
+        draw_rectangle(cx_f - 10.0 * s, cy_f - 3.0 * s, 20.0 * s, 4.0 * s,
+            Color::new(0.32, 0.20, 0.14, hv));
+        draw_rectangle(cx_f - 6.0 * s, cy_f - 18.0 * s * fl, 12.0 * s, 16.0 * s * fl,
+            Color::new(0.95, 0.42, 0.14, 0.9 * hv));
+        draw_rectangle(cx_f - 3.0 * s, cy_f - 12.0 * s * fl, 6.0 * s, 10.0 * s * fl,
+            Color::new(1.0, 0.90, 0.44, hv));
+        for k in 0..3 {
+            let cyc = (t * 0.55 + k as f32 * 0.33).fract();
+            let sx = cx_f + (cyc * 6.0 + k as f32).sin() * 5.0 * s;
+            let sw = (6.0 + cyc * 9.0) * s;
+            draw_rectangle(sx - sw * 0.5, cy_f - (22.0 + cyc * 34.0) * s, sw, 6.0 * s,
+                Color::new(0.80, 0.84, 0.90, (0.50 * (1.0 - cyc)) * hv));
         }
     }
-    // tebasan samurai diagonal menyapu logo
-    if (0.9..1.35).contains(&ph) {
-        let p = (ph - 0.9) / 0.45;
+    // tebasan samurai diagonal bercahaya menyapu logo
+    if (0.45..0.95).contains(&ph) {
+        let p = (ph - 0.45) / 0.50;
         let x0 = w * (0.18 + 0.64 * p);
         for i in 0..46 {
             let f = i as f32;
             draw_rectangle(x0 - f * 5.0 * s,
                            h * 0.16 + f * 3.4 * s, 9.0 * s, 5.0 * s,
                 if i < 8 { WHITE }
-                else { Color::new(0.91, 0.71, 0.30,
+                else { Color::new(0.95, 0.76, 0.32,
                                   1.0 - f / 46.0) });
         }
+        draw_splash_star(x0 + 4.0 * s, h * 0.16, 10.0 * s,
+            Color::new(1.0, 0.92, 0.56, 1.0), 0.95);
     }
-    // logo per huruf jatuh pop + bayangan navy
+    // logo "Muse N One" per huruf jatuh pop + bayangan dalam
     let title = "Muse N One";
     let fs = 76.0 * s;
     let widths: Vec<f32> = title.chars()
@@ -1858,33 +2058,37 @@ fn draw_splash_scene(atlas: &SpriteAtlas, s: f32, t: f32,
     let total: f32 = widths.iter().sum();
     let mut lx = (w - total) / 2.0;
     for (i, c) in title.chars().enumerate() {
-        let p = splash_letter(ph, i);
+        let p = splash_letter(t, i);
         if p > 0.0 && c != ' ' {
             let drop = (1.0 - p) * -34.0 * s;
             let y = h * 0.28 + drop;
             draw_text(&c.to_string(), lx + 3.0 * s, y + 3.0 * s, fs,
-                      Color::new(0.1, 0.15, 0.4, 0.9 * p));
+                      Color::new(0.08, 0.12, 0.34, 0.92 * p));
             draw_text(&c.to_string(), lx, y, fs,
                       Color::new(1.0, 1.0, 1.0, p));
         }
         lx += widths[i];
     }
-    // garis emas + subjudul
-    let bar = splash_ease((ph - 1.55) / 0.4);
+    // garis emas ber-berlian + subjudul
+    let bar = splash_ease((ph - 1.05) / 0.4);
     if bar > 0.0 {
         draw_rectangle(w / 2.0 - 190.0 * s * bar, h * 0.28 + 22.0 * s,
                        380.0 * s * bar, 5.0 * s,
-                       Color::new(0.91, 0.71, 0.30, 1.0));
+                       Color::new(0.95, 0.76, 0.32, 1.0));
+        draw_rectangle(w / 2.0 - 5.0 * s, h * 0.28 + 19.0 * s,
+                       10.0 * s, 10.0 * s, Color::new(1.0, 0.94, 0.62, 1.0));
     }
-    let sub_a = splash_ease((ph - 1.75) / 0.35);
+    let sub_a = splash_ease((ph - 1.2) / 0.35);
     if sub_a > 0.0 {
         let sub = "Grinding Monster Pixel";
         let sw = measure_text(sub, None, (30.0 * s) as u16, 1.0).width;
+        draw_text(sub, (w - sw) / 2.0 + 2.0 * s, h * 0.28 + 64.0 * s, 30.0 * s,
+                  Color::new(0.06, 0.09, 0.26, 0.85 * sub_a));
         draw_text(sub, (w - sw) / 2.0, h * 0.28 + 62.0 * s, 30.0 * s,
                   Color::new(1.0, 0.92, 0.55, sub_a));
     }
-    // hero pop squash di tanah desa
-    let pop = splash_ease((ph - 1.8) / 0.3);
+    // hero pop di tanah desa
+    let pop = splash_ease((ph - 1.25) / 0.3);
     if pop > 0.05 {
         draw_hero(atlas, 0, w * 0.46, h * 0.92, s * 2.0 * pop,
             vec2(0.0, 1.0), 0.0, 0.0, -1.0, 0, t, 0.0, 0.0,
@@ -1895,9 +2099,8 @@ fn draw_splash_scene(atlas: &SpriteAtlas, s: f32, t: f32,
             false, false, 1.0, -1.0, -1.0, 0.0,
             vec2(0.0, 0.0), 0.0);
     }
-    // siluet Ponggo tease pojok kiri atas: kepala gelap, mata
-    // amber, untaian merah bergelombang
-    let pa = splash_ease((ph - 2.0) / 0.4);
+    // siluet Ponggo pojok kiri atas
+    let pa = splash_ease((ph - 1.4) / 0.4);
     if pa > 0.0 {
         let (cx, cy) = (w * 0.09, h * 0.16);
         pixel_disc(cx, cy, 30.0 * s,
@@ -1915,8 +2118,16 @@ fn draw_splash_scene(atlas: &SpriteAtlas, s: f32, t: f32,
                            Color::new(1.0, 0.69, 0.25, pa));
         }
     }
-    // petunjuk lewati: label eksplisit, berkedip halus
-    if skip_hint && t > 1.9 {
+    // bara keemasan hidup sepanjang fajar + homescreen + vignette halus
+    draw_splash_embers(w, h, s, t, 28,
+        Color::new(0.95, 0.72, 0.28, 1.0),
+        Color::new(1.0, 0.94, 0.62, 1.0), 0.62);
+    draw_splash_vignette(w, h, s, 0.18);
+    if skip_hint && ph < 0.25 {
+        draw_rectangle(0.0, 0.0, w, h,
+            Color::new(0.06, 0.04, 0.08, 1.0 - ph / 0.25));
+    }
+    if skip_hint && ph > 1.35 {
         let hint = "Ketuk / tombol apa saja untuk lewati";
         let hw = measure_text(hint, None, (19.0 * s) as u16, 1.0).width;
         let blink = 0.65 + 0.35 * (t * 4.0).sin();

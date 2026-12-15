@@ -4733,21 +4733,34 @@ fn indeks_14_ke_koleksi_5_tidak_panic() {
 
 #[test]
 fn splash_timing_skip_dan_huruf_logo() {
-    // durasi 2-3 dtk, selesai tepat di batas
-    assert!((2.0..=3.0).contains(&SPLASH_DUR));
+    // durasi 5,0-6,5 dtk (TDS -> Rust -> Fajar AAA), selesai tepat di batas
+    assert!((5.0..=6.5).contains(&SPLASH_DUR));
     assert!(!splash_done(0.0) && !splash_done(SPLASH_DUR - 0.01));
     assert!(splash_done(SPLASH_DUR));
+    // kartu TDS (0..2.0) & Rust (2.0..3.8): muncul dan meredup perlahan, aman NaN
+    assert_eq!(splash_card_alpha(0.0, 0.0, 2.0), 0.0);
+    assert!(splash_card_alpha(0.25, 0.0, 2.0) > 0.0 && splash_card_alpha(0.25, 0.0, 2.0) < 1.0);
+    assert!(splash_card_alpha(1.0, 0.0, 2.0) > 0.95);
+    assert!(splash_card_alpha(1.85, 0.0, 2.0) < 0.6);
+    assert_eq!(splash_card_alpha(2.0, 0.0, 2.0), 0.0);
+    assert_eq!(splash_card_alpha(1.9, 2.0, 1.8), 0.0);
+    assert!(splash_card_alpha(2.9, 2.0, 1.8) > 0.95);
+    assert_eq!(splash_card_alpha(3.8, 2.0, 1.8), 0.0);
+    assert_eq!(splash_card_alpha(f32::NAN, 0.0, 2.0), 0.0);
+    assert_eq!(splash_card_alpha(f32::INFINITY, 0.0, 2.0), 0.0);
     // skip: ketuk awal (<0,25 dtk) tidak menelan splash,
     // sesudahnya ketuk/tombol apa pun melewati; tanpa input
     // tidak pernah skip sendiri
     assert!(!splash_skip(0.1, true));
     assert!(splash_skip(0.25, true) && splash_skip(2.0, true));
     assert!(!splash_skip(2.0, false));
-    // huruf logo bertahap kiri->kanan, semua utuh sebelum akhir
+    // huruf logo "Muse N One" bertahap kiri->kanan di fase dunia, semua utuh sebelum akhir
     assert_eq!(splash_letter(0.5, 0), 0.0);
-    assert!(splash_letter(1.3, 0) > splash_letter(1.3, 9));
+    assert_eq!(splash_letter(SPLASH_WORLD_START + 0.2, 0), 0.0);
+    assert!(splash_letter(SPLASH_WORLD_START + 0.85, 0)
+        > splash_letter(SPLASH_WORLD_START + 0.85, 9));
     assert_eq!(splash_letter(SPLASH_DUR, 9), 1.0);
-    assert!((0.0..=1.0).contains(&splash_letter(1.2, 4)));
+    assert!((0.0..=1.0).contains(&splash_letter(SPLASH_WORLD_START + 0.75, 4)));
     // homescreen meneruskan splash: skip kapan pun mendarat di
     // frame final yang sama, jam sesudahnya jalan terus tanpa
     // mundur (busa/idle tidak melompat), jam rusak = frame final
