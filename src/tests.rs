@@ -379,8 +379,8 @@ fn block_semua_kombinasi_stamina_arah_dan_combo() {
     assert!(combo_cooldown(1) < combo_cooldown(0)); // chaining makin cepat
     let cycle: f32 = (0..3).map(combo_cooldown).sum();
     let total: i32 = (0..3).map(combo_damage).sum();
-    assert_eq!(total, 7);
-    assert!(cycle > 0.85 && cycle < 1.05, "siklus combo {cycle}");
+    assert_eq!(total, 11);
+    assert!(cycle > 1.55 && cycle < 1.75, "siklus combo Souls {cycle}");
 }
 #[test]
 fn combo_pedang_tier_per_lima_level_dan_buff() {
@@ -400,7 +400,7 @@ fn combo_pedang_tier_per_lima_level_dan_buff() {
     }
     assert_eq!(combo_steps(1), 3);
     assert_eq!([combo_damage(0), combo_damage(1), combo_damage(2)],
-               [2, 2, 3], "basis 2/2/3 dipertahankan");
+               [3, 3, 5], "basis Souls 3/3/5");
     // rantai penuh tiap tier: cooldown semua di dalam jendela,
     // nama/bentuk/warna langkah baru beda-beda
     for lvl in [1, 5, 10, 15, 20, 25, 30] {
@@ -569,8 +569,8 @@ fn combo_tombak_tier_terjang_dan_rage() {
     // basis 3/3/4 lebih sakit dari pedang 2/2/3, finisher 6 > 5;
     // semua cooldown di dalam jendela combo tombak
     assert_eq!([spear_step_data(0).dmg, spear_step_data(1).dmg,
-                spear_step_data(2).dmg], [3, 3, 4]);
-    assert_eq!(spear_step_data(8).dmg, 6);
+                spear_step_data(2).dmg], [4, 4, 6]);
+    assert_eq!(spear_step_data(8).dmg, 8);
     for step in 0..9 {
         assert!(spear_step_data(step).cd < SPEAR_COMBO_WINDOW,
                 "langkah {step} cd di luar jendela");
@@ -1595,8 +1595,8 @@ fn hierarki_senjata_tombak_panah_sihir_petir() {
     assert!(spear_step_data(2).dmg > combo_damage(2));
     assert!(spear_step_data(0).dmg > bow_damage(BOW_DRAW_FULL));
     assert!(bow_damage(BOW_DRAW_FULL) > MAGE_DAMAGE);
-    // pacing rpg: slime HP 3-8 mati 2-4 hit combo pedang
-    for hp in 3..=8 {
+    // pacing rpg Souls: HP 6-14 mati 2-4 hit combo pedang
+    for hp in 6..=14 {
         let mut left = hp; let mut hits = 0;
         while left > 0 { left -= combo_damage((hits % 3) as u8); hits += 1; }
         assert!((2..=4).contains(&hits), "HP {hp} mati {hits} hit combo");
@@ -3338,8 +3338,8 @@ fn karakter_voxel_terbaca() {
         .fold(0.0f32, f32::max);
     let min_y = m.vertices.iter().map(|v| v.position.y)
         .fold(0.0f32, f32::min);
-    assert!((1.75..=1.95).contains(&max_y) && min_y > -0.05,
-            "tinggi orang voxel {max_y:.2} m dari tanah");
+    assert!((1.75..=1.95).contains(&max_y) && min_y > -0.50, // kaki IK lereng
+            "tinggi orang voxel {max_y:.2} min {min_y:.2} m");
     let width = m.vertices.iter().map(|v| v.position.x)
         .fold(0.0f32, f32::max)
         - m.vertices.iter().map(|v| v.position.x)
@@ -11270,8 +11270,10 @@ fn tps_review_crosshair_pullin_settings_perahu_pendamping_strafe() {
         false, 0.0, 0.0, 0.0, walk, true, false, 0, 1.0);
     let (_, free_back) = hand_anchors_dot(0, -1.0, -1.0,
         false, 0.0, 0.0, 0.0, walk, true, false, 0, -1.0);
-    assert!(free_fwd.1 < 0.0 && free_back.1 > 0.0,
-        "tangan bebas berbalik {free_fwd:?} {free_back:?}");
+    // tangan kiri pedang kini memegang tameng: tetap depan,
+    // ayun kecil ikut dot (tidak berayun bebas lagi)
+    assert!(free_fwd.1 > 0.25 && free_back.1 < free_fwd.1,
+        "tameng stabil depan {free_fwd:?} {free_back:?}");
 
     // 10) pre-cull entitas: depan digambar, belakang/
     // samping jauh tidak, sangat dekat selalu
@@ -11381,4 +11383,75 @@ fn soulslike_lock_on_framing_crosshair_ranged() {
     assert_eq!(btns.len(), 12);
     assert_eq!(btns[11], (853.0 - 212.0, VIEW_H - 188.0));
     assert_eq!(btn_r[11], 36.0);
+}
+#[test]
+fn animasi_souls_fase_stance_hitstop_ik_dan_dps() {
+    // fase: ancang lambat, aksi cepat, pulih settle
+    let p0 = souls_sword_pose(0.0, 1.0);
+    let p_anc = souls_sword_pose(0.35, 1.0);
+    let p_act = souls_sword_pose(0.65, 1.0);
+    let p_end = souls_sword_pose(1.0, 1.0);
+    assert!(p_anc.sweep < 0.2, "ancang telegraph {}", p_anc.sweep);
+    assert!(p_act.sweep > 0.85, "aksi cepat {}", p_act.sweep);
+    assert_eq!(p_end.sweep, 1.0);
+    assert!(p_anc.crouch > p0.crouch, "lutut menekuk ancang");
+    assert!(p_anc.twist < 0.0 && souls_sword_pose(0.65, 1.0).twist > 0.0,
+            "twist pinggul berbalik");
+    assert!(souls_sword_pose(0.5, 1.0).shield_back >= 0.15,
+            "tameng counter-balance");
+    assert!(souls_sword_pose(0.65, 1.0).step > 0.25,
+            "langkah root-motion");
+    assert!(souls_guard_pose().crouch > p0.crouch, "block lebih rendah");
+    assert_eq!(souls_sword_pose(f32::NAN, 1.0).sweep, 0.0);
+    // kontinuitas ujung ayun = stance idle (tanpa pop)
+    for a in [0.0, 1.0] {
+        let q = souls_sword_pose(a, 1.0);
+        assert!((q.crouch - p0.crouch).abs() < 0.01, "crouch {a}");
+        assert!((q.twist - p0.twist).abs() < 0.01, "twist {a}");
+        assert!(q.step.abs() < 0.01 && q.shield_back.abs() < 0.01);
+    }
+    // hitstop 2-5 frame
+    for (k, b, f) in [(0, false, 2.0), (0, true, 3.0),
+                      (1, false, 3.0), (2, false, 5.0)] {
+        assert!((souls_hitstop(k, b) * 60.0 - f).abs() < 0.01);
+    }
+    assert!(souls_recoil(0.22, true) > souls_recoil(0.22, false));
+    assert_eq!(souls_recoil(0.0, true), 0.0);
+    // IK: lutut depan, panjang segmen terjaga, lereng naik
+    let hip = (0.0, 0.82);
+    for foot in [(0.3, 0.0), (-0.2, 0.0), (0.25, 0.45),
+                 (0.0, -0.45), (0.6, 0.2)] {
+        let k = knee_ik(hip, foot, 0.44, 0.44);
+        let d1 = ((k.0-hip.0).powi(2)+(k.1-hip.1).powi(2)).sqrt();
+        assert!((d1 - 0.44).abs() < 0.01, "paha {d1}");
+        // target ter-clamp jangkauan seperti render
+        let (dx, dy) = (foot.0 - hip.0, foot.1 - hip.1);
+        let dist = (dx*dx + dy*dy).sqrt();
+        let cf = if dist > 0.87 {
+            (hip.0 + dx / dist * 0.87, hip.1 + dy / dist * 0.87)
+        } else { foot };
+        let d2 = ((k.0-cf.0).powi(2)+(k.1-cf.1).powi(2)).sqrt();
+        assert!((d2 - 0.44).abs() < 0.02, "betis {d2} foot {foot:?}");
+        assert!(k.0 > (hip.0 + foot.0) / 2.0 - 0.05, "lutut depan {k:?}");
+    }
+    // retune Souls: komitmen panjang, DPS dekat lama,
+    // slash_dur < cd (recovery terbaca sebelum serangan lagi)
+    for st in COMBO.iter().chain(SPEAR_COMBO.iter()) {
+        assert!(st.slash_dur < st.cd, "{} slash>=cd", st.name);
+        assert!(st.cd >= 0.44, "{} terlalu cepat Souls", st.name);
+    }
+    let dps = |t: &[ComboStep], n: usize| {
+        t[..n].iter().map(|c| c.dmg).sum::<i32>() as f32
+            / t[..n].iter().map(|c| c.cd).sum::<f32>()
+    };
+    assert!((5.8..7.6).contains(&dps(&COMBO, 3)),
+            "DPS pedang basis {}", dps(&COMBO, 3));
+    assert!(dps(&SPEAR_COMBO, 3) < dps(&COMBO, 3));
+    // tangan tameng: block depan, ayun tertarik belakang
+    let (_, l_guard) = hand_anchors(0, -1.0, -1.0, true,
+                                    0.0, 0.0, 0.0, 0.0, false, false, 0);
+    let (_, l_swing) = hand_anchors(0, 0.5, -1.0, false,
+                                    0.0, 0.0, 0.0, 0.0, false, false, 0);
+    assert!(l_guard.1 > l_swing.1 + 0.2,
+            "tameng {l_guard:?} vs {l_swing:?}");
 }
