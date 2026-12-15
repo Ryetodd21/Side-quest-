@@ -11781,3 +11781,105 @@ fn review_role_pedang_16_temuan() {
         prev = cur;
     }
 }
+
+#[test]
+fn partikel_pedang_cinematic_fase_cap_warna_fov() {
+    let c = vec2(320.0, 240.0);
+    let dir = vec2(1.0, 0.0);
+    // anticipation: gather + daun/debu, alpha terbatas, semua
+    // bergerak menyempit (dot vel ke titik bilah positif).
+    let anc = sword_fx_plan(SWORD_FX_ANTICIPATION, c, dir,
+        0, false, false, false, 1, 0.20);
+    assert!(anc.iter().any(|p| p.fx == FX_GATHER));
+    assert!(anc.iter().any(|p| p.fx == FX_LEAF_DUST));
+    assert!(anc.iter().all(|p| p.color.3 <= 0.62
+        && p.life > 0.0 && p.pos.is_finite()));
+    let blade = c + dir * combo_step_data(0).reach * 0.42;
+    assert!(anc.iter().filter(|p| p.fx == FX_GATHER)
+        .all(|p| p.vel.dot(blade - p.pos) > 0.0));
+    // action: trail busur di luar pusat (tidak menutup lock),
+    // spark + daun/debu; finisher/dua tangan lebih banyak.
+    let act = sword_fx_plan(SWORD_FX_ACTION, c, dir,
+        0, false, false, false, 1, 0.20);
+    let fin = sword_fx_plan(SWORD_FX_ACTION, c, dir,
+        8, true, true, false, 1, 0.20);
+    assert!(fin.len() > act.len());
+    assert!(act.iter().filter(|p| p.fx == FX_TRAIL)
+        .all(|p| (p.pos - c).length()
+            >= combo_step_data(0).reach * 0.60
+            && p.color.3 <= 0.72));
+    assert!(act.iter().any(|p| p.fx == FX_SPARK));
+    assert!(act.iter().any(|p| p.fx == FX_LEAF_DUST));
+    // warna per combo berbeda; finisher lebih emas (r naik).
+    let step8 = sword_fx_plan(SWORD_FX_ACTION, c, dir,
+        8, false, false, false, 1, 0.20);
+    assert_ne!(act[0].color, step8[0].color);
+    assert!(fin[0].color.0 > step8[0].color.0);
+    // tusuk sempit: semua trail dalam koridor |side| kecil
+    // relatif panjang garis, bukan busur lebar.
+    let thr = sword_fx_plan(SWORD_FX_ACTION, c, dir,
+        0, false, false, true, 1, 0.20);
+    assert!(thr.iter().filter(|p| p.fx == FX_TRAIL)
+        .all(|p| (p.pos.y - c.y).abs() <= 8.0
+            && p.pos.x > c.x));
+    // impact burst + debu; preset Rendah < Sedang < Tinggi
+    // dan cap budget tidak pernah lewat.
+    let counts: Vec<usize> = (0..=2).map(|q|
+        sword_fx_plan(SWORD_FX_IMPACT, c, dir,
+            8, true, true, false, q, 0.0).len()).collect();
+    assert!(counts[0] < counts[1] && counts[1] < counts[2],
+            "cap preset {counts:?}");
+    assert_eq!(sword_fx_budget(10_000, 0, 50), 0);
+    assert_eq!(sword_fx_budget(70, 0, 50), 2);
+    assert!(sword_fx_cap(0) < sword_fx_cap(1)
+        && sword_fx_cap(1) < sword_fx_cap(2));
+    // trauma/FOV: urutan tier, batas, amplop kembali 0.
+    assert!(sword_impact_trauma(false, false, false, false)
+        < sword_impact_trauma(true, true, false, true));
+    assert!(sword_impact_trauma(true, true, true, true) <= 0.30);
+    assert_eq!(sword_fov_offset(0.0, 3.0), 0.0);
+    assert_eq!(sword_fov_offset(SWORD_FOV_KICK_T, 3.0), 0.0);
+    assert!(sword_fov_offset(SWORD_FOV_KICK_T / 2.0, 3.0) > 2.9);
+    assert_eq!(sword_fov_offset(f32::NAN, 3.0), 0.0);
+    // stride cap: awal+akhir busur tetap, jenis campuran;
+    // step/phase/quality di luar batas aman.
+    let stride = sword_fx_stride(fin.len(), 12);
+    assert_eq!(stride.len(), 12);
+    assert_eq!(stride[0], 0);
+    assert!(*stride.last().unwrap() > fin.len() * 3 / 4);
+    assert!(sword_fx_plan(99, c, dir, 255, true, true,
+        false, 99, 0.2).is_empty());
+    assert!(sword_fx_plan(SWORD_FX_ACTION, c, dir, 255,
+        true, true, false, 99, 0.2).len()
+        <= sword_fx_plan(SWORD_FX_ACTION, c, dir, 8,
+            true, true, false, 2, 0.2).len());
+    // trauma total finisher+counter+2T satu sumber <=0,30;
+    // tinggi FX tetap segala arah kompas.
+    assert!(sword_impact_trauma(true, true, false, true) <= 0.30);
+    for fx in [FX_GATHER, FX_TRAIL, FX_LEAF_DUST, FX_IMPACT] {
+        let y1 = fx_particle_xyz(fx, c, Vec2::ZERO,
+            vec2(0.0, 320.0), T).2;
+        let y2 = fx_particle_xyz(fx, c, Vec2::ZERO,
+            vec2(0.0, -320.0), T).2;
+        assert_eq!(y1, y2, "tinggi fx {fx} ikut kompas");
+    }
+    // gather tusuk hidup sampai action + koridor sempit;
+    // trail tusuk spawn+travel tidak lewat reach 112.
+    let anc_t = sword_fx_plan(SWORD_FX_ANTICIPATION, c, dir,
+        0, false, false, true, 1, 0.276);
+    assert!(anc_t.iter().filter(|p| p.fx == FX_GATHER)
+        .all(|p| (p.life - 0.276).abs() < 0.001));
+    assert!(thr.iter().filter(|p| p.fx == FX_TRAIL)
+        .all(|p| p.pos.x - c.x + p.vel.x * p.life <= 113.0));
+    // gravitasi per fx lewat particle_system: gather tidak
+    // jatuh, daun jatuh pelan, impact jatuh penuh.
+    let mut w = World::new();
+    for fx in [FX_GATHER, FX_LEAF_DUST, FX_IMPACT] {
+        w.spawn_particle_fx(c, Vec2::ZERO, 1.0,
+            Color::new(1.0, 1.0, 1.0, 0.5), fx, Vec2::ZERO);
+    }
+    particle_system(&mut w, 0.1);
+    let vys: Vec<f32> = w.vel.iter().map(|(_, v)| v.0.y).collect();
+    assert_eq!(vys[0], 0.0);
+    assert!(vys[1] > 0.0 && vys[1] < vys[2]);
+}

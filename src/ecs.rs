@@ -375,7 +375,15 @@ pub(crate) fn particle_system(world: &mut World, dt: f32) {
     join3_mut(pos, vel, life, |e, p, v, l| {
         if tint.contains(e) {
             p.0 += v.0 * dt;
-            v.0.y += PARTICLE_GRAVITY * dt;
+            // gravitasi per jenis: gather/trail melayang mengikuti
+            // bilah, daun/debu jatuh pelan, spark/impact fisik.
+            let g = match tint.get_or_default(e).fx {
+                FX_GATHER => 0.0,
+                FX_TRAIL => 0.12,
+                FX_LEAF_DUST => 0.16,
+                _ => 1.0,
+            };
+            v.0.y += PARTICLE_GRAVITY * g * dt;
             l.0 -= dt;
         }
     });

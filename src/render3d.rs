@@ -118,6 +118,12 @@ pub(crate) fn cam_pitch_default(mode: u8) -> f32 {
 pub(crate) fn cam_fovy(mode: u8) -> f32 {
     if cam_is_tps(mode) { TPS_FOVY } else { CAM_FOVY }
 }
+// FOV frame ini + kick pedang cinematic (maks 3 derajat,
+// kembali 0): label/cull/kamera memakai nilai yang sama.
+pub(crate) fn cam_fovy_kick(g: &Game) -> f32 {
+    cam_fovy(g.settings.cam_mode) + sword_fov_offset(
+        g.combat.fov_kick_t, g.combat.fov_kick_deg)
+}
 pub(crate) fn cam_focus_h(mode: u8, interior: bool) -> f32 {
     if cam_is_tps(mode) { TPS_FOCUS_H }
     else if interior { 0.5 } else { 0.7 }
@@ -460,8 +466,13 @@ pub(crate) fn sky_screen_x(bearing: f32, yaw: f32, sw: f32,
 pub(crate) fn sky_screen_x_mode(bearing: f32, yaw: f32,
                                 sw: f32, aspect: f32, mode: u8)
     -> Option<f32> {
+    sky_screen_x_fov(bearing, yaw, sw, aspect, cam_fovy(mode))
+}
+pub(crate) fn sky_screen_x_fov(bearing: f32, yaw: f32,
+                               sw: f32, aspect: f32, fovy: f32)
+    -> Option<f32> {
     let rel = cam_wrap_yaw(bearing + yaw);
-    let half_h = ((cam_fovy(mode) / 2.0).to_radians().tan()
+    let half_h = ((fovy / 2.0).to_radians().tan()
         * aspect.max(0.1)).atan();
     if rel.abs() > half_h + 0.05 { return None; }
     Some(sw / 2.0 + rel.tan() / half_h.tan() * sw / 2.0)
@@ -495,6 +506,14 @@ pub(crate) fn cam_on_screen_mode(pos: Vec2, focus: Vec2,
                                  yaw: f32, pitch: f32,
                                  dist: f32, view_w: f32,
                                  mode: u8) -> bool {
+    cam_on_screen_fov(pos, focus, yaw, pitch, dist, view_w,
+                      mode, cam_fovy(mode))
+}
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn cam_on_screen_fov(pos: Vec2, focus: Vec2,
+                                yaw: f32, pitch: f32,
+                                dist: f32, view_w: f32,
+                                mode: u8, fovy: f32) -> bool {
     let rel = pos - focus;
     let right = rel.dot(cam_right2(yaw));
     let fwd = rel.dot(cam_forward2(yaw));
@@ -510,7 +529,7 @@ pub(crate) fn cam_on_screen_mode(pos: Vec2, focus: Vec2,
     // Tepi atas di atas horizon (pitch rendah): batas lama.
     let (h, back) = (pitch.sin() * dist, pitch.cos() * dist);
     let dep = ((h - focus_h) / back).atan();
-    let half = (cam_fovy(mode) / 2.0).to_radians();
+    let half = (fovy / 2.0).to_radians();
     let top = dep - half;
     let fwd_max = if top > 0.01 {
         ((h / top.tan() - back) * T).min(520.0)
@@ -542,14 +561,23 @@ pub(crate) fn cam_on_screen_mode(pos: Vec2, focus: Vec2,
 // mahal), kecuali sangat dekat fokus (<128 unit: badan
 // besar/tepi layar tidak pop). Margin samping 60 +
 // belakang -160 cam_on_screen_mode menutup ukuran entitas.
+#[cfg_attr(not(test), allow(dead_code))]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn entity_on_screen(pos: Vec2, focus: Vec2,
                                yaw: f32, pitch: f32,
                                dist: f32, view_w: f32,
                                mode: u8) -> bool {
+    entity_on_screen_fov(pos, focus, yaw, pitch, dist, view_w,
+                         mode, cam_fovy(mode))
+}
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn entity_on_screen_fov(pos: Vec2, focus: Vec2,
+                                   yaw: f32, pitch: f32,
+                                   dist: f32, view_w: f32,
+                                   mode: u8, fovy: f32) -> bool {
     (pos - focus).length() < 128.0
-        || cam_on_screen_mode(pos, focus, yaw, pitch, dist,
-                              view_w, mode)
+        || cam_on_screen_fov(pos, focus, yaw, pitch, dist,
+                             view_w, mode, fovy)
 }
 // tinggi pohon per spesies (meter di atas tanah tile-nya):
 // SATU sumber dengan geometri tree() di bawah -- dulu
@@ -6149,12 +6177,12 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
     let (fx, fz) = (focus.x as i32, focus.z as i32);
     // pre-cull tile efek/hewan di belakang kamera (perf +
     // cap tidak habis untuk yang tidak terlihat)
-    let tile_vis = |tx: i32, ty: i32| entity_on_screen(
+    let tile_vis = |tx: i32, ty: i32| entity_on_screen_fov(
         vec2((tx as f32 + 0.5) * T, (ty as f32 + 0.5) * T),
         vec2(focus.x * T, focus.z * T),
         g.player.cam_yaw_s, g.player.cam_pitch_eff,
         g.player.cam_dist_s, cam_view_w(fr.aspect),
-        g.settings.cam_mode);
+        g.settings.cam_mode, cam_fovy_kick(g));
     let lp0 = g.player.hero_pos[g.player.leader];
     let (plx, plz) = (lp0.x / T, lp0.y / T);
     let flee_r = if g.guard.dash_t > 0.0 { 4.0 } else { 2.2 };
@@ -7242,12 +7270,37 @@ fn draw_fx_rings_particles(bt: &mut B, w: &World) {
         meteor_fade(y) } else { 1.0 };
     let size = if is_bolt { 0.20 }
         else if tint.fx == FX_METEOR { 0.24 * fade }
+        else if tint.fx == FX_GATHER { 0.075 }
+        else if tint.fx == FX_TRAIL { 0.13 }
+        else if tint.fx == FX_LEAF_DUST { 0.11 }
+        else if tint.fx == FX_IMPACT { 0.15 }
         else { 0.10 + life.clamp(0.0, 0.5) * 0.14 };
+    let alpha = tint.color.a.clamp(0.0, 1.0) * fade;
     cube_at(bt, vec3(x, y, z), size,
-            if is_bolt { TX_BLADE } else { TX_WALL_WHITE },
+            if is_bolt || tint.fx == FX_TRAIL { TX_BLADE }
+            else { TX_WALL_WHITE },
             Color::new(tint.color.r * 1.8 * fade,
                        tint.color.g * 1.8 * fade,
-                       tint.color.b * 1.8 * fade, 1.0));
+                       tint.color.b * 1.8 * fade, alpha));
+    if tint.fx == FX_TRAIL {
+        // ekor trail 2 kubus menyusut di belakang vel: busur
+        // terbaca menyapu, alpha rendah tidak menutup target.
+        let back = vec2(vel.x, vel.y).normalize_or_zero() / T;
+        for (d, a) in [(0.34, 0.55), (0.62, 0.30)] {
+            cube_at(bt, vec3(x - back.x * d, y, z - back.y * d),
+                    size * (1.0 - d * 0.55), TX_BLADE,
+                    Color::new(tint.color.r * 1.55,
+                               tint.color.g * 1.55,
+                               tint.color.b * 1.55, alpha * a));
+        }
+    }
+    if tint.fx == FX_LEAF_DUST {
+        cube_at(bt, vec3(x + size * 0.9, y - size * 0.35, z),
+                size * 0.72, TX_WALL_WHITE,
+                Color::new(tint.color.r * 1.25,
+                           tint.color.g * 1.25,
+                           tint.color.b * 1.25, alpha * 0.7));
+    }
     if is_bolt && (y * 2.0) as i32 % 3 == 0 {
         // cabang petir menyamping (preview Codixel)
         let sgn = if (y * 2.0) as i32 % 2 == 0 { 1.0 }
@@ -7259,10 +7312,11 @@ fn draw_fx_rings_particles(bt: &mut B, w: &World) {
                 0.10, TX_BLADE,
                 Color::new(1.3, 1.6, 2.1, 1.0));
     }
-    if !is_fx && size > 0.16 { // partikel salib spark
+    if !is_fx && (size > 0.16 || tint.fx == FX_SPARK
+        || tint.fx == FX_IMPACT) { // partikel salib spark
         cube_at(bt, vec3(x, y + size * 0.8, z),
                 size * 0.55, TX_GOLDTRIM,
-                Color::new(2.0, 1.85, 1.2, 1.0));
+                Color::new(2.0, 1.85, 1.2, alpha * 0.8));
     }
     }
     bt.y_off = 0.0;
@@ -7460,8 +7514,8 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
             // 180 = bintang lama hilang di belakang, bukan
             // menempel layar); y elevasi tetap
             let bearing = (h % 6283) as f32 / 1000.0;
-            let Some(x) = sky_screen_x_mode(bearing, cam_yaw, sw,
-                                       aspect, cam_mode) else { continue };
+            let Some(x) = sky_screen_x_fov(bearing, cam_yaw, sw,
+                                       aspect, cam_fovy_kick(g)) else { continue };
             let y = ((h >> 10) % 499) as f32 / 499.0 * sh * 0.42;
             let tw = 0.55 + 0.45 * (fr.time * 1.7 + i as f32).sin();
             let sz = if h % 11 == 0 { 3.0 } else { 2.0 };
@@ -7475,8 +7529,8 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                  else { (hour + 4.5) / 9.0 };
         let bearing = std::f32::consts::FRAC_PI_2
             - mp.clamp(0.0, 1.0) * std::f32::consts::PI;
-        if let Some(mx) = sky_screen_x_mode(bearing, cam_yaw, sw,
-                                       aspect, cam_mode) {
+        if let Some(mx) = sky_screen_x_fov(bearing, cam_yaw, sw,
+                                       aspect, cam_fovy_kick(g)) {
             let my = sh * (0.20
                 - (mp * std::f32::consts::PI).sin() * 0.09);
             let mr = (sh * 0.045).max(14.0);
@@ -7491,7 +7545,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
         position: cam_pos,
         target: cam_target,
         up: vec3(0.0, 1.0, 0.0),
-        fovy: cam_fovy(cam_mode).to_radians(),
+        fovy: cam_fovy_kick(g).to_radians(),
         z_near: CAM_Z_NEAR,
         z_far: 160.0,
         ..Default::default()
@@ -7788,7 +7842,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                                   .atan2((cam_pos.x - focus.x)
                                       .hypot(cam_pos.z - focus.z)),
                               fr.aspect,
-                              fog_far, cam_fovy(cam_mode)) {
+                              fog_far, cam_fovy_kick(g)) {
                 continue;
             }
             if let Some((_, mesh)) = g.settings.render3d.chunks.get(&(cx, cy)) {
@@ -7809,9 +7863,9 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
 
     // pre-cull entitas (perf): di luar layar kamera mode
     // ini tidak dibangun voxel-nya sama sekali
-    let ent_vis = |pos: Vec2| entity_on_screen(pos, focus_u,
+    let ent_vis = |pos: Vec2| entity_on_screen_fov(pos, focus_u,
         cam_yaw, cam_pitch_eff, g.player.cam_dist_s,
-        cam_view_w(fr.aspect), cam_mode);
+        cam_view_w(fr.aspect), cam_mode, cam_fovy_kick(g));
     // ---- entitas voxel: orang 3D + monster + proyektil ----
     // NPC hub bernama (Kakek Gen/Ibu Sari/Pak Bimo): voxel dengan
     // pose kerja khas + gestur bicara saat dialog
@@ -9267,11 +9321,11 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
         for (i, &(nx, ny)) in NPCS.iter().enumerate() {
             let pos = vec2(nx as f32 * T + 16.0, (ny + 1) as f32 * T);
             if (pos - g.player.hero_pos[leader]).length() < 15.0 * T {
-                label_at(cam_pos, cam_target, cam_fovy(g.settings.cam_mode),
+                label_at(cam_pos, cam_target, cam_fovy_kick(g),
                          vec3(pos.x / T, ground_y(pos) + 2.05, pos.y / T),
                          NPC_NAMES[i], ls, WHITE, dark_bg);
                 if fr.near_npc == Some(i) {
-                    label_at(cam_pos, cam_target, cam_fovy(g.settings.cam_mode),
+                    label_at(cam_pos, cam_target, cam_fovy_kick(g),
                              vec3(pos.x / T, ground_y(pos) + 2.55, pos.y / T),
                              "!", ls * 1.5,
                              Color::new(0.91, 0.71, 0.30, 1.0), dark_bg);
@@ -9282,7 +9336,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
             let c = vec2((shop.x as f32 + shop.w as f32 / 2.0) * T,
                          (shop.y + shop.h) as f32 * T);
             if (c - g.player.hero_pos[leader]).length() < 42.0 * T {
-                label_at(cam_pos, cam_target, cam_fovy(g.settings.cam_mode),
+                label_at(cam_pos, cam_target, cam_fovy_kick(g),
                          vec3(c.x / T, ground_y_tile(shop.x, shop.y)
                               + shop.wall_h + shop.roof_h + 0.9,
                               c.y / T),
@@ -9296,7 +9350,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
             let c = vec2(poi.tile.0 as f32 * T + 16.0,
                          poi.tile.1 as f32 * T + 16.0);
             if (c - g.player.hero_pos[leader]).length() < 30.0 * T {
-                label_at(cam_pos, cam_target, cam_fovy(g.settings.cam_mode),
+                label_at(cam_pos, cam_target, cam_fovy_kick(g),
                          vec3(c.x / T, ground_y(c) + 3.1, c.y / T),
                          &poi.name, ls,
                          Color::new(1.0, 0.95, 0.75, 1.0),
@@ -9306,11 +9360,11 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
         // nama warga aktif saat dekat + penanda bisa disapa
         for (vi, v) in g.world.villagers.iter().enumerate() {
             if (v.pos - g.player.hero_pos[leader]).length() < 14.0 * T {
-                label_at(cam_pos, cam_target, cam_fovy(g.settings.cam_mode),
+                label_at(cam_pos, cam_target, cam_fovy_kick(g),
                          vec3(v.pos.x / T, ground_y(v.pos) + 2.12, v.pos.y / T),
                          RESIDENT_NAMES[v.name % RESIDENT_NAMES.len()], ls, WHITE, dark_bg);
                 if fr.near_villager == Some(vi) {
-                    label_at(cam_pos, cam_target, cam_fovy(g.settings.cam_mode),
+                    label_at(cam_pos, cam_target, cam_fovy_kick(g),
                              vec3(v.pos.x / T, ground_y(v.pos) + 2.62, v.pos.y / T),
                              "!", ls * 1.5,
                              Color::new(0.91, 0.71, 0.30, 1.0), dark_bg);
@@ -9324,14 +9378,14 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
             let ready = quest_ready_at_giver(&q, g.progress.bahan,
                                              g.progress.ikan);
             let bob = (fr.time * 4.0).sin() * 0.18;
-            label_at(cam_pos, cam_target, cam_fovy(g.settings.cam_mode),
+            label_at(cam_pos, cam_target, cam_fovy_kick(g),
                      vec3(qt.0 as f32 + 0.5, ground_y_tile(qt.0, qt.1) + 3.4 + bob, qt.1 as f32 + 0.5),
                      "Q", ls * 1.35, WHITE,
                      if ready { Color::new(0.85, 0.62, 0.12, 0.92) }
                      else { Color::new(0.38, 0.22, 0.62, 0.92) });
         }
         if let Some(e) = g.world.escort {
-            label_at(cam_pos, cam_target, cam_fovy(g.settings.cam_mode),
+            label_at(cam_pos, cam_target, cam_fovy_kick(g),
                      vec3(e.pos.x / T, ground_y(e.pos) + 2.15, e.pos.y / T),
                      &format!("Q {}", RESIDENT_NAMES[e.name]), ls,
                      WHITE, Color::new(0.30, 0.18, 0.55, 0.88));
@@ -9339,7 +9393,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
         if g.companion.callout_t > 0.0
             && g.progress.state == State::Play {
             let f = 1 - leader;
-            label_at(cam_pos, cam_target, cam_fovy(g.settings.cam_mode),
+            label_at(cam_pos, cam_target, cam_fovy_kick(g),
                      vec3(g.player.hero_pos[f].x / T, ground_y(g.player.hero_pos[f]) + 2.35,
                           g.player.hero_pos[f].y / T),
                      &g.companion.callout, ls,
@@ -9348,7 +9402,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
         }
         if g.progress.state == State::Play && g.guard.counter_t > 0.0 {
             let pulse = 1.0 + (fr.time * 10.0).sin() * 0.12;
-            label_at(cam_pos, cam_target, cam_fovy(g.settings.cam_mode),
+            label_at(cam_pos, cam_target, cam_fovy_kick(g),
                      vec3(g.player.hero_pos[leader].x / T, ground_y(g.player.hero_pos[leader]) + 2.45,
                           g.player.hero_pos[leader].y / T),
                      "COUNTER!", ls * 1.3 * pulse,
@@ -9356,7 +9410,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
         }
         if g.progress.fish_state == FishState::Bite
             && g.progress.state == State::Play {
-            label_at(cam_pos, cam_target, cam_fovy(g.settings.cam_mode),
+            label_at(cam_pos, cam_target, cam_fovy_kick(g),
                      vec3(g.progress.bobber.x / T,
                           ground_y(g.progress.bobber) + 0.85,
                           g.progress.bobber.y / T),
@@ -9373,7 +9427,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
             if let Some(sp) = project_point_fov(
                     cam_pos, cam_target,
                     p, screen_width(), screen_height(),
-                    cam_fovy(g.settings.cam_mode)) {
+                    cam_fovy_kick(g)) {
                 let r = ls * if g.combat.lock_boss {
                     0.85 } else { 0.6 };
                 let col = Color::new(1.0, 0.85, 0.35, 1.0);
@@ -9483,7 +9537,7 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
         position: cam_pos,
         target: cam_target,
         up: vec3(0.0, 1.0, 0.0),
-        fovy: cam_fovy(cam_mode).to_radians(),
+        fovy: cam_fovy_kick(g).to_radians(),
         z_near: CAM_Z_NEAR,
         z_far: 80.0,
         ..Default::default()
@@ -9865,25 +9919,25 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
         } else { interior.resident_tile(r.shop) };
         let pos = vec2(rt.0 as f32 * T + 16.0,
                        (rt.1 + 1) as f32 * T - 4.0);
-        label_at(cam_pos, cam_target, cam_fovy(g.settings.cam_mode),
+        label_at(cam_pos, cam_target, cam_fovy_kick(g),
                  vec3(pos.x / T, ground_y(pos) + 2.05, pos.y / T),
                  RESIDENT_NAMES[r.name], ls, WHITE, dark_bg);
         if g.progress.state == State::Play && fr.near_resident.is_some() {
-            label_at(cam_pos, cam_target, cam_fovy(g.settings.cam_mode),
+            label_at(cam_pos, cam_target, cam_fovy_kick(g),
                      vec3(pos.x / T, ground_y(pos) + 2.55, pos.y / T), "!",
                      ls * 1.5, Color::new(0.91, 0.71, 0.30, 1.0), dark_bg);
         }
     }
     if interior.floor == 0 {
         let mat_tile = interior.mat_tile();
-        label_at(cam_pos, cam_target, cam_fovy(g.settings.cam_mode),
+        label_at(cam_pos, cam_target, cam_fovy_kick(g),
                  vec3(mat_tile.0 as f32 + 0.5, 2.5,
                       mat_tile.1 as f32 + 0.5),
                  "Keluar", ls, Color::new(1.0, 0.90, 0.70, 1.0),
                  dark_bg);
     }
     if let Some(st) = interior.stair_tile() {
-        label_at(cam_pos, cam_target, cam_fovy(g.settings.cam_mode),
+        label_at(cam_pos, cam_target, cam_fovy_kick(g),
                  vec3(st.0 as f32 + 1.0, 2.6, st.1 as f32 + 0.5),
                  if interior.floor == 1 { "Tangga Turun" }
                  else { "Tangga Naik" },

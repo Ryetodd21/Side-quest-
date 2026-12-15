@@ -2181,3 +2181,14 @@ Proyek: `~/workspace/your_files/pixel/` — APK hasil build: `~/workspace/your_f
   art-preview/homescreen-splash.png
   (gen_homescreen_splash.js): splash final | homescreen |
   homescreen+crash berdampingan.
+- Partikel pedang cinematic (2026-12-15): anticipation gather
+  menyempit ke bilah + daun/debu kaki, action trail busur dua
+  lapis finisher/dua tangan + spark/angin/daun/debu, tusuk
+  garis koridor + sayap angin, impact burst per titik kena
+  (maks 3 target) + micro-trauma + FOV kick maks 3 derajat
+  0,22 dtk kembali 0. Warna per langkah combo, finisher emas,
+  alpha trail <=0,72 dan radius busur luar pusat supaya lock-on
+  TPS tidak tertutup. Cap partikel pedang FX preset Rendah/Sedang/
+  Tinggi 72/120/180, gravitasi per jenis FX. Preview Codixel
+  art-preview/partikel-pedang-cinematic.png
+  (gen_partikel_pedang_cinematic.js, ilustratif).
