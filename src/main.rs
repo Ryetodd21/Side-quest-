@@ -582,6 +582,27 @@ fn spawn_sword_fx_limit(world: &mut World,
             p.fx, Vec2::ZERO);
     }
 }
+/// Bagi rata sisa budget partikel FX melintas seluruh target kena melee dalam satu scan `world.tint`.
+fn spawn_melee_impact_fx(world: &mut World, hits: &[Vec2], quality: u8,
+        mut make: impl FnMut(Vec2) -> Vec<SwordFxParticle>) {
+    if hits.is_empty() { return; }
+    let existing = world.tint.iter()
+        .filter(|(_, t)| (FX_GATHER..=FX_IMPACT).contains(&t.fx))
+        .count();
+    let mut rem = sword_fx_cap(quality).saturating_sub(existing);
+    for (hi, &hp) in hits.iter().enumerate() {
+        let left = hits.len() - hi;
+        let plan = make(hp);
+        let n = plan.len().min(rem / left.max(1));
+        for i in sword_fx_stride(plan.len(), n) {
+            let p = plan[i];
+            world.spawn_particle_fx(p.pos, p.vel, p.life,
+                Color::new(p.color.0, p.color.1, p.color.2, p.color.3),
+                p.fx, Vec2::ZERO);
+        }
+        rem = rem.saturating_sub(n);
+    }
+}
 
 // satu hit ke musuh: damage + flash + aggro + knockback, dipakai
 // skill pedang/tombak/petir, melee, dan proyektil. Perbedaan per
@@ -9347,26 +9368,14 @@ impl Game {
                     if hit_any {
                         self.play_sfx(SND_HIT, 0.8);
                         if weapon == 0 {
-                            for (hi, hp) in hit_pos.iter()
-                                .take(hit_n).enumerate() {
-                                let left = hit_n - hi;
-                                let existing = self.entities.world
-                                    .tint.iter().filter(|(_, t)|
-                                        (FX_GATHER..=FX_IMPACT)
-                                            .contains(&t.fx)).count();
-                                let limit = sword_fx_cap(
-                                    self.settings.quality)
-                                    .saturating_sub(existing)
-                                    / left.max(1);
-                                spawn_sword_fx_limit(
-                                    &mut self.entities.world,
-                                    sword_fx_plan(SWORD_FX_IMPACT,
-                                        *hp, dir, step, fin,
-                                        self.combat.melee_twohand,
-                                        self.combat.melee_thrust,
-                                        self.settings.quality, 0.0),
-                                    self.settings.quality, limit);
-                            }
+                            let quality = self.settings.quality;
+                            let twoh = self.combat.melee_twohand;
+                            let thru = self.combat.melee_thrust;
+                            spawn_melee_impact_fx(&mut self.entities.world,
+                                &hit_pos[..hit_n], quality, |hp| {
+                                    sword_fx_plan(SWORD_FX_IMPACT, hp, dir, step,
+                                        fin, twoh, thru, quality, 0.0)
+                                });
                             self.combat.trauma = (self.combat.trauma
                                 + variant_mods(
                                     self.combat.melee_variant).trauma
@@ -9398,25 +9407,13 @@ impl Game {
                                            st.col.2, 1.0));
                         }
                         if weapon == 1 {
-                            for (hi, hp) in hit_pos.iter()
-                                .take(hit_n).enumerate() {
-                                let left = hit_n - hi;
-                                let existing = self.entities.world
-                                    .tint.iter().filter(|(_, t)|
-                                        (FX_GATHER..=FX_IMPACT)
-                                            .contains(&t.fx)).count();
-                                let limit = sword_fx_cap(
-                                    self.settings.quality)
-                                    .saturating_sub(existing)
-                                    / left.max(1);
-                                spawn_sword_fx_limit(
-                                    &mut self.entities.world,
-                                    spear_fx_plan(SPEAR_FX_IMPACT,
-                                        *hp, dir, step,
-                                        self.combat.melee_spear_mode,
-                                        self.settings.quality, 0.0),
-                                    self.settings.quality, limit);
-                            }
+                            let quality = self.settings.quality;
+                            let sp_mode = self.combat.melee_spear_mode;
+                            spawn_melee_impact_fx(&mut self.entities.world,
+                                &hit_pos[..hit_n], quality, |hp| {
+                                    spear_fx_plan(SPEAR_FX_IMPACT, hp, dir, step,
+                                        sp_mode, quality, 0.0)
+                                });
                             let two_sp = self.combat.melee_spear_mode
                                 == SPEAR_MODE_TWOHAND;
                             self.combat.trauma = (self.combat.trauma

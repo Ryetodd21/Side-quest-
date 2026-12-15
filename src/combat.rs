@@ -1811,11 +1811,6 @@ pub(crate) fn within_radius(caster: Vec2, target: Vec2, radius: f32) -> bool {
         && (target - caster).length_squared() <= radius * radius
 }
 
-/// Cek apakah target berada di dalam gelombang kejut Tameng (Perseverance).
-pub(crate) fn sword_perseverance_hits(caster: Vec2, target: Vec2) -> bool {
-    within_radius(caster, target, PERSEVERANCE_RADIUS)
-}
-
 /// Cek apakah proyektil musuh (`power == 3`) menjadi target dispel Anti-Sihir
 /// agar panah pemain (`1/2/4/5/6`), orb mage (`7`), dan tembakan pendamping (`0`) aman.
 pub(crate) fn sword_vow_targets_shot(power: u8) -> bool {
@@ -1824,9 +1819,7 @@ pub(crate) fn sword_vow_targets_shot(power: u8) -> bool {
 
 /// Cek apakah proyektil berada di dalam radius dispel Anti-Sihir (Darkmoon Vow).
 pub(crate) fn sword_vow_clears_proj(caster: Vec2, proj_pos: Vec2) -> bool {
-    caster.is_finite() && proj_pos.is_finite()
-        && (proj_pos - caster).length_squared()
-            <= VOW_CLEAR_RADIUS * VOW_CLEAR_RADIUS
+    within_radius(caster, proj_pos, VOW_CLEAR_RADIUS)
 }
 
 /// Palet material bilah pedang & nyala api/rune menurut tier 0..=3 dan buff aktif.
@@ -2115,11 +2108,6 @@ pub(crate) const RAGE_DAMAGE_BONUS: i32 = 1;
 pub(crate) const RAGE_CD_FACTOR: f32 = 0.85;
 pub(crate) const RAGE_MOVE_FACTOR: f32 = 1.12;
 pub(crate) const SPEAR_RAGE_ROAR_RADIUS: f32 = 104.0;
-
-/// Cek apakah target berada dalam jangkauan raungan Warcry Rage tombak.
-pub(crate) fn spear_rage_roar_hits(caster: Vec2, target: Vec2) -> bool {
-    within_radius(caster, target, SPEAR_RAGE_ROAR_RADIUS)
-}
 
 /// Palet material mata tombak & nyala Naga Petir/Dragonslayer per tier 0..=3 dan Rage.
 pub(crate) fn spear_tip_palette(tier: i32, rage_t: f32)

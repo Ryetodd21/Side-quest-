@@ -12586,9 +12586,10 @@ fn pedang_darksouls_tier_skill_dan_vfx() {
     assert_eq!(sword_enchant_bonus(1, 4.0), 0);
 
     let c = vec2(100.0, 100.0);
-    assert!(sword_perseverance_hits(c, c + vec2(PERSEVERANCE_RADIUS - 1.0, 0.0)));
-    assert!(!sword_perseverance_hits(c, c + vec2(PERSEVERANCE_RADIUS + 4.0, 0.0)));
-    assert!(!sword_perseverance_hits(c, vec2(f32::NAN, 0.0)));
+    assert!(within_radius(c, c + vec2(PERSEVERANCE_RADIUS - 1.0, 0.0), PERSEVERANCE_RADIUS));
+    assert!(!within_radius(c, c + vec2(PERSEVERANCE_RADIUS + 4.0, 0.0), PERSEVERANCE_RADIUS));
+    assert!(!within_radius(c, vec2(f32::NAN, 0.0), PERSEVERANCE_RADIUS));
+    assert!(!within_radius(c, c, -1.0));
     assert!(sword_vow_clears_proj(c, c + vec2(VOW_CLEAR_RADIUS - 1.0, 0.0)));
     assert!(!sword_vow_clears_proj(c, c + vec2(VOW_CLEAR_RADIUS + 4.0, 0.0)));
     assert!(sword_vow_targets_shot(3));
@@ -12627,9 +12628,9 @@ fn tombak_darksouls_tier_skill_dan_vfx() {
 
     let c = vec2(200.0, 200.0);
     let dir = vec2(1.0, 0.0);
-    assert!(spear_rage_roar_hits(c, c + vec2(SPEAR_RAGE_ROAR_RADIUS - 1.0, 0.0)));
-    assert!(!spear_rage_roar_hits(c, c + vec2(SPEAR_RAGE_ROAR_RADIUS + 4.0, 0.0)));
-    assert!(!spear_rage_roar_hits(c, vec2(f32::NAN, 0.0)));
+    assert!(within_radius(c, c + vec2(SPEAR_RAGE_ROAR_RADIUS - 1.0, 0.0), SPEAR_RAGE_ROAR_RADIUS));
+    assert!(!within_radius(c, c + vec2(SPEAR_RAGE_ROAR_RADIUS + 4.0, 0.0), SPEAR_RAGE_ROAR_RADIUS));
+    assert!(!within_radius(c, vec2(f32::NAN, 0.0), SPEAR_RAGE_ROAR_RADIUS));
 
     assert!(spear_impact_trauma(false, false, false, false)
         < spear_impact_trauma(true, true, true, true));
