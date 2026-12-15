@@ -965,37 +965,40 @@ pub(crate) fn button_layout(view_w: f32, s: f32, oy: f32, btn_scale: f32,
     // (permintaan user): radius tetap 21 (diameter = tinggi
     // tombol pojok 42), tidak ikut btn_scale supaya tidak
     // menabrak Peta di ukuran Besar.
-    let mut btn_r = [21.0f32, 38.0, 50.0, 38.0, 36.0, 40.0, 40.0, 36.0, 36.0, 36.0, 36.0, 36.0]
+    // HUD kompak referensi Mobile Legends (revisi user):
+    // cluster skill kanan bawah kecil, Serang terbesar,
+    // joystick ramping; btn_scale tetap mengatur.
+    let mut btn_r = [16.0f32, 30.0, 40.0, 29.0, 28.0, 31.0, 31.0, 28.0, 28.0, 28.0, 28.0, 28.0]
         .map(|r| r * btn_scale);
-    btn_r[0] = 21.0; // Tas kecil tetap di semua ukuran tombol
-    btn_r[3] = 38.0; // switch karakter tetap: tidak menabrak panel HP
-    let (a, b, c) = (view_w * s - 88.0 * s, view_w * s - 212.0 * s,
-                     view_w * s - 336.0 * s);
+    btn_r[0] = 16.0; // Tas kecil tetap
+    btn_r[3] = 29.0; // switch karakter tetap
+    let (a, b, c) = (view_w * s - 76.0 * s, view_w * s - 164.0 * s,
+                     view_w * s - 260.0 * s);
     let mut btns = [
-        (view_w * s - (SAFE_MARGIN + 228.0 + 8.0 + 21.0) * s,
-         oy + 33.0 * s), // Tas kecil kiri Peta, dekat Pengaturan
-        (c, oy + VIEW_H * s - 80.0 * s),  // Konteks/Gali
-        (a, oy + VIEW_H * s - 80.0 * s),  // Serang
-        (66.0 * s, oy + 148.0 * s),       // Karakter di bawah HP
-        (a, oy + VIEW_H * s - 296.0 * s), // Bantu
-        (a, oy + VIEW_H * s - 188.0 * s), // Parry
-        (b, oy + VIEW_H * s - 80.0 * s),  // Skill
-        (c, oy + VIEW_H * s - 188.0 * s), // Dash
-        (b, oy + VIEW_H * s - 296.0 * s), // Lompat
-        (c, oy + VIEW_H * s - 296.0 * s), // skill kedua
-        (74.0 * s, oy + 248.0 * s),       // Heal (mage saja)
-        (b, oy + VIEW_H * s - 188.0 * s), // Lock-on tengah
+        (view_w * s - (SAFE_MARGIN + 164.0 + 6.0 + 16.0) * s,
+         oy + 24.0 * s), // Tas kecil kiri Peta, dekat Pengaturan
+        (c, oy + VIEW_H * s - 62.0 * s),  // Konteks/Gali
+        (a, oy + VIEW_H * s - 62.0 * s),  // Serang
+        (58.0 * s, oy + 116.0 * s),       // Karakter di bawah HP
+        (a, oy + VIEW_H * s - 230.0 * s), // Bantu
+        (a, oy + VIEW_H * s - 146.0 * s), // Parry
+        (b, oy + VIEW_H * s - 62.0 * s),  // Skill
+        (c, oy + VIEW_H * s - 146.0 * s), // Dash
+        (b, oy + VIEW_H * s - 230.0 * s), // Lompat
+        (c, oy + VIEW_H * s - 230.0 * s), // skill kedua
+        (62.0 * s, oy + 192.0 * s),       // Heal (mage saja)
+        (b, oy + VIEW_H * s - 146.0 * s), // Lock-on tengah
     ];
-    let mut joy_home = vec2(116.0 * s, oy + VIEW_H * s - 112.0 * s);
+    let mut joy_home = vec2(92.0 * s, oy + VIEW_H * s - 88.0 * s);
     if mirror { // layout kidal: joystick kanan, tombol kiri,
         // panel HP + switch karakter cermin ke kanan
         for (i, b) in btns.iter_mut().enumerate() {
             if i != 3 { b.0 = view_w * s - b.0; }
         }
-        btns[3].0 = view_w * s - 66.0 * s;
+        btns[3].0 = view_w * s - 58.0 * s;
         joy_home.x = view_w * s - joy_home.x;
     }
-    let joy_r = 66.0 * s * btn_scale;
+    let joy_r = 52.0 * s * btn_scale;
     (btns, btn_r, joy_home, joy_r)
 }
 
@@ -1009,11 +1012,11 @@ pub(crate) fn sword_chip_layout(view_w: f32, s: f32, oy: f32,
     -> ((f32, f32, f32, f32), f32) {
     let max_w = ((view_w / 2.0 - 120.0) * s).max(150.0 * s);
     let w = need_w.min(max_w);
-    let x = if mirror { view_w * s - 112.0 * s - w }
-            else { 112.0 * s };
+    let x = if mirror { view_w * s - 88.0 * s - w }
+            else { 88.0 * s };
     // y 146: di bawah chip quest (110..144), di atas panel
     // perf (196); banner digeser ke 210
-    ((x, oy + 146.0 * s, w, 48.0 * s), 62.0 * s)
+    ((x, oy + 114.0 * s, w, 38.0 * s), 48.0 * s)
 }
 // faktor font supaya teks muat lebar tersedia (tidak pernah
 // membesar, lantai 0,55 supaya tetap terbaca)
@@ -1030,16 +1033,16 @@ pub(crate) fn text_fit_scale(need_w: f32, avail_w: f32) -> f32 {
 pub(crate) fn hud_panel_layout(view_w: f32, s: f32, name_w: f32,
                                hp_w: f32, inv_w: f32, xp_w: f32)
     -> (f32, f32, f32, bool, f32) {
-    let want = (330.0 * s).max(name_w + hp_w + 44.0 * s)
-        .max(inv_w + 60.0 * s);
+    let want = (258.0 * s).max(name_w + hp_w + 34.0 * s)
+        .max(inv_w + 44.0 * s);
     // cap menjauhi Tas kecil + Peta + Pengaturan seberang:
     // 306 dari tepi + gap 8 + margin 28 = 342
-    let panel_w = want.min((view_w * s - 342.0 * s).max(260.0 * s))
-        .min(460.0 * s);
+    let panel_w = want.min((view_w * s - 250.0 * s).max(210.0 * s))
+        .min(360.0 * s);
     // nama menyusut hanya bila panel mentok lebar layar
-    let avail = (panel_w - hp_w - 44.0 * s).max(60.0 * s);
+    let avail = (panel_w - hp_w - 34.0 * s).max(48.0 * s);
     let name_scale = if name_w > avail { avail / name_w } else { 1.0 };
-    let xp_on_bar = 44.0 * s + inv_w + 12.0 * s + xp_w
+    let xp_on_bar = 34.0 * s + inv_w + 10.0 * s + xp_w
         > panel_w - 16.0 * s;
     (panel_w, panel_w - 16.0 * s - hp_w,
      panel_w - 16.0 * s - xp_w, xp_on_bar, name_scale)
@@ -1052,17 +1055,17 @@ pub(crate) fn hud_panel_layout(view_w: f32, s: f32, name_w: f32,
 pub(crate) fn top_corner_layout(view_w: f32, s: f32, oy: f32,
                                 mirror: bool)
     -> [(f32, f32, f32, f32); 2] {
-    let y = oy + 12.0 * s;
-    let h = 42.0 * s;
+    let y = oy + 8.0 * s;
+    let h = 32.0 * s;
     // Pengaturan 132 lebar: label + ikon muat penuh (dulu
     // 108 = teks terpotong di tepi layar, screenshot user);
     // margin SAFE_MARGIN sejajar panel HP, gap antar tombol 8.
     if mirror {
-        [(SAFE_MARGIN * s, y, 88.0 * s, h),          // Peta
-         ((SAFE_MARGIN + 96.0) * s, y, 132.0 * s, h)] // Pengaturan
+        [(SAFE_MARGIN * s, y, 64.0 * s, h),          // Peta
+         ((SAFE_MARGIN + 70.0) * s, y, 94.0 * s, h)] // Pengaturan
     } else {
-        [(view_w * s - (SAFE_MARGIN + 228.0) * s, y, 88.0 * s, h),
-         (view_w * s - (SAFE_MARGIN + 132.0) * s, y, 132.0 * s, h)]
+        [(view_w * s - (SAFE_MARGIN + 164.0) * s, y, 64.0 * s, h),
+         (view_w * s - (SAFE_MARGIN + 94.0) * s, y, 94.0 * s, h)]
     }
 }
 
@@ -1074,11 +1077,11 @@ pub(crate) fn compass_layout(view_w: f32, s: f32, oy: f32,
                              mirror: bool)
     -> (f32, f32, f32, f32) {
     let tas_cx = if mirror {
-        (SAFE_MARGIN + 228.0 + 8.0 + 21.0) * s
+        (SAFE_MARGIN + 164.0 + 6.0 + 16.0) * s
     } else {
-        view_w * s - (SAFE_MARGIN + 228.0 + 8.0 + 21.0) * s
+        view_w * s - (SAFE_MARGIN + 164.0 + 6.0 + 16.0) * s
     };
-    (tas_cx - 24.0 * s, oy + 60.0 * s, 48.0 * s, 48.0 * s)
+    (tas_cx - 18.0 * s, oy + 46.0 * s, 36.0 * s, 36.0 * s)
 }
 // pusat label U kompas: 0,80 radius dari pusat (dulu
 // 1,02 = glyph utara menimpa Tas kecil tepat di atasnya)
@@ -1113,7 +1116,7 @@ pub(crate) fn hud_chip_layout(view_w: f32, s: f32, mirror: bool,
     let w = (text_w + pad).min(avail);
     let inner = (w - pad).max(10.0 * s);
     let scale = if text_w > inner && text_w > 0.0 {
-        (inner / text_w).clamp(0.35, 1.0)
+        (inner / text_w).clamp(0.25, 1.0)
     } else { 1.0 };
     let x = if mirror { edge } else { edge - w };
     (x, w, scale)
@@ -1214,11 +1217,11 @@ pub(crate) fn perf_rect(view_w: f32, s: f32, oy: f32, mirror: bool)
     -> (f32, f32, f32, f32) {
     // tinggi 92: baris subsystem Fase 2 tetap di atas
     // lingkaran joystick terbesar (dites semua aspek)
-    let (w, h) = (205.0 * s, 92.0 * s);
+    let (w, h) = (168.0 * s, 76.0 * s);
     let x = if mirror { view_w * s - SAFE_MARGIN * s - w } else { SAFE_MARGIN * s };
     // di bawah switch karakter (pusat oy+148, r38): tidak
     // menabrak switch/panel HP/joystick di tombol terbesar
-    (x, oy + 196.0 * s, w, h)
+    (x, oy + 156.0 * s, w, h)
 }
 // frame terburuk dalam jendela waktu tetap terakhir (detik):
 // sampel lebih tua dari jendela tidak dihitung, hasil tidak
