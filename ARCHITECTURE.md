@@ -100,7 +100,7 @@ tidak ada alasan terukur untuk melakukannya sekarang (§11).
 | miniaudio | audio macroquad + sintesis/rekaman CC0/CC-BY ter-embed | 190 suara, bus Master/Musik/Efek/Warga; 39 rekaman OGG sebagai base64 teks di `sfx_data.rs` |
 | Basis/KTX2 | atlas voxel prosedural + tekstur sprite/title + minimap, nearest-neighbor | gaya Codixel chunky texel; kompresi tekstur merusak pixel art |
 | FlatBuffers/binary | save teks `key=value` berversi | kecil, bisa dibaca manusia, defensif; binary belum perlu (§9) |
-| Tracy/RenderDoc/AGI | overlay perf in-game (FPS, worst ms, chunk, vertex, estimasi draw), tes profil host `#[ignore]`, verdict HP user | `build_ms` dihitung tapi **belum ditampilkan**; belum ada profiler eksternal |
+| Tracy/RenderDoc/AGI | overlay perf in-game (FPS, worst ms, chunk, vertex, estimasi draw), tes profil host `#[ignore]`, verdict HP user | `build_ms` tampil di overlay perf baris chunk (Fase 2); belum ada profiler eksternal |
 
 Profil rilis: LTO fat, satu codegen unit, strip simbol, panic tetap
 unwind (panic hook strip crash bergantung padanya). Build offline
@@ -281,7 +281,8 @@ Prasyarat sebelum job system, urut:
    Android thermal adalah batas nyata, bukan jumlah core di kertas.
 
 Gerbang masuk: hitch chunk terukur di HP. Prasyarat menampilkan
-`build_ms` yang sekarang hanya disimpan, bukan di overlay. Tanpa bukti itu, thread hanya menambah kompleksitas dan risiko
+`build_ms` terpenuhi Fase 2 (overlay perf baris chunk lawan budget
+4 ms). Tanpa bukti hitch itu, thread hanya menambah kompleksitas dan risiko
 race di save/transisi.
 
 ## 7. Simulation LOD
@@ -432,11 +433,15 @@ atlas). Gerbangnya pengukuran: overlay perf + verdict FPS/panas user di
 scene terburuk (desa ramai badai, hutan, kampus) sebelum optimasi GPU
 apa pun.
 
-Kualitas per platform **Sebagian**: ukuran tombol, sensitivitas kamera,
-volume, FPS overlay bisa diatur dan tersimpan; preset kualitas
-(rendah/sedang/tinggi yang mengubah radius chunk/fog/partikel) **Belum**
-dan masuk fase 2 bila HP lemah terbukti butuh, termasuk deteksi
-perangkat untuk default yang belum dirancang.
+Kualitas per platform **Sudah (kode), gate HP belum**: preset
+kualitas Rendah/Sedang/Tinggi di Pengaturan (Fase 2) mengubah radius
+chunk (5x5/7x7/9x9), fog (52/68/84 m), cap partikel lingkungan
+(180/420/640) dan hewan (32/64/96), tersimpan di save `quality=`;
+Sedang = perilaku sebelum preset persis dan default Android, Tinggi
+default Linux/desktop, save lama tanpa field memakai default
+platform. Angka preset pilihan agent; deteksi perangkat otomatis
+tidak ada — verdict HP lemah user yang menentukan Rendah cukup
+ringan atau belum.
 
 ## 11. Yang ditunda dan kenapa
 
@@ -452,7 +457,7 @@ perangkat untuk default yang belum dirancang.
 | Physics engine umum | fisika tile/kapsul cukup dan adil | objek rigid body bebas masuk scope |
 | Save binary | teks kecil dan migrasi terbukti | ukuran/waktu muat save terukur bermasalah |
 | Networking | satu pemain | keputusan produk baru |
-| Job system, preset, profiler, instancing/tessellation game utama | fondasi ada, bukti belum (sim LOD + prioritas streaming sudah §5/§7, gate HP belum) | gerbang fase 1–3 |
+| Job system, profiler eksternal, instancing/tessellation game utama | fondasi ada, bukti belum (sim LOD + prioritas streaming §5/§7, preset + budget subsystem Fase 2, gate HP belum) | gerbang fase 1–3 |
 
 ## 12. Roadmap fase dan gerbang ukur
 
@@ -479,18 +484,24 @@ review akurasi dokumen terhadap kode.
 
 ### Fase 2 — preset kualitas + budget subsystem
 
-- Preset rendah/sedang/tinggi: radius chunk, fog, cap partikel/hewan,
-  tersimpan di save, default dari platform.
-- Budget frame tertulis per subsystem (update, AI, chunk build, render
-  submit, UI) dan overlay perf menampilkannya.
+- **Kode selesai, gate HP belum**: preset Rendah/Sedang/Tinggi
+  (radius chunk 2/3/4, fog far 52/68/84, cap partikel 180/420/640,
+  hewan 32/64/96; angka pilihan agent) di Pengaturan, tersimpan
+  save `quality=`, default Android Sedang (= perilaku lama persis),
+  Linux Tinggi. Gameplay/spawn/damage tidak berubah per preset.
+- Budget frame per subsystem tertulis di `optim.rs`
+  (`PERF_BUDGET_MS`: update 5, AI warga 2, chunk build 4, submit CPU 6,
+  UI 2 ms; AI subset update, chunk subset render, tidak
+  dijumlahkan) dan overlay perf menampilkannya ms/budget, merah
+  bila lewat. `build_ms` kini tampil lewat baris chunk itu.
 - Gerbang: HP lemah verdict user; tanpa itu preset adalah tebakan.
 
 ### Fase 3 — job system chunk
 
 - Prasyarat §6: `PcgWorld` jadi `Arc` `Send + Sync`, worker bangun
   `MeshData`, main thread upload, kanal std, worker dibatasi + diukur.
-- Gerbang masuk: hitch/pop-in terukur sesudah fase 1, `build_ms`
-  ditampilkan dulu. Keluar: build ms main turun, antrean/hasil
+- Gerbang masuk: hitch/pop-in terukur sesudah fase 1 (`build_ms`
+  sudah ditampilkan Fase 2). Keluar: build ms main turun, antrean/hasil
   basi/panic aman, tanpa race save/transisi, checklist HP.
 
 ### Fase 4 — dunia lebih besar (hanya bila diputuskan)

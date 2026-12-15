@@ -368,6 +368,8 @@ struct Settings {
     minimap_tex: Option<(u64, Texture2D)>, // cache lapisan statis per seed
     render3d: Render3d, // cache chunk mesh + material fog
     perf_on: bool, // overlay performa (Pengaturan FPS / F3), mati bawaan
+    quality: u8, // preset kualitas Fase 2 (save `quality=`)
+    perf_sub: [f32; 5], // EMA ms update/AI/chunk/render/UI
     perf_ms: f32, // EMA frame ms untuk overlay
     perf_t: f32, // jam monoton sampel performa (detik)
     perf_samples: VecDeque<(f32, f32)>, // (waktu, ms) jendela 1 dtk
@@ -883,17 +885,19 @@ impl Game {
         let villagers = make_villagers(seed, &shops, &pois, clock, &rep);
         let bindings = saved.as_ref()
             .map_or(Bindings::default(), |d| d.keys);
-        let (mirror, btn_scale, perf_on, cam_sens, cam_invert) =
-            match &saved {
+        let (mirror, btn_scale, perf_on, cam_sens, cam_invert,
+             quality) = match &saved {
             Some(d) => (d.mirror, d.btn_scale, d.perf_on,
-                        d.cam_sens, d.cam_invert),
-            None => (mirror, btn_scale, false, cam_sens, cam_invert),
+                        d.cam_sens, d.cam_invert, d.quality),
+            None => (mirror, btn_scale, false, cam_sens,
+                     cam_invert, quality_default(DESKTOP)),
         };
         Game { world: TileWorld { edits, seed, visited, interior: None, shops, stocks, restock_t, escort: None, resident: None, resident_up: None, door_grace: 0.0, villagers, pois, clock, rep, boat, sim_frame: 0 }, player: Player { hero_pos, hero_dir, hero_walk, leader, vel, trail, follower_speed, follower_vel, cam, cam_yaw: 0.0, cam_pitch: CAM_PITCH_DEFAULT, cam_yaw_s: 0.0, cam_pitch_s: CAM_PITCH_DEFAULT, cam_dist_s: CAM_DIST, cam_pitch_eff: CAM_PITCH_DEFAULT, last_view_w, orbit_id: None, orbit_last: vec2(0.0, 0.0), orbit2_id: None, orbit2_last: vec2(0.0, 0.0), mouse_orbit: None, mouse_last: vec2(0.0, 0.0), mouse_dragging: false, joy_id, joy_origin, joy_pos, anim_speed, hurt_t, hurt, jump_z: [0.0; 2], jump_v: [0.0; 2], jump_buf: 0.0 }, progress: Progress { state, weapon, hp, invuln, kills, level: 1, xp: 0, inti: 0, weapon_up: [0; 4], boss_cd: 0.0, ponggo_cd: 0.0, golem_kills: 0, ponggo_kills: 0, save_t: 0.0, fear_t: 0.0, saved, title_confirm: false, popups: Vec::new(), bahan, ikan, koin, fish_state, fish_t, bobber, talk_npc, talk_line, talk_text: Vec::new(), talk_name: String::new(), quest, quest_cds, loot_claimed: Vec::new(), talk_action: TalkAction::None, outfit_sel, outfit_owned, tool_owned: tool_owned_m, tool_equipped, title_seed: seed, keypad: None, splash_t: 0.0, splash_sting: 0 }, entities: Entities { world: World::new(), spawn_timer }, combat: Combat { cooldown, slash, slash_dur, atk_buf, banner, banner_timer, banner_prio, banner_queue, trauma, hit_stop, atk_gate, cue_cd, contact_cue_cd }, companion: Companion { comp_cd, cmd_cd, comp_atk, volley, volley_t, callout, callout_t, callout_cd, low_hp_warned, dash_t: comp_dash_t, dash_cd: comp_dash_cd, dash_dir: comp_dash_dir, dash_ghost_t: comp_dash_ghost_t, target_id: u64::MAX }, guard: Guard { parry_t, parry_cd, counter_t, parry_fx_t, counter_swing, block_armed, blocking, block_hit, prev_parry_held, block_held_t, block_recover, stamina, stamina_idle, guard_break_t, combo_step, swing_step, combo_t, skill_cd, sword_buff_t, sword_skill_cd, rage_t, rage_cd, spear_dash: false, spear_dash_dmg: 0, spear_dash_hit: Vec::new(), spear_dash_npc: Vec::new(), skill_buf, skill2_buf, skill_t, bow_draw_t, bow_fire_t: 0.0, bow_gap_t: 0.0, bow_gap_max: 1.0, bow_volley_seq: 0, mage_element: 0, mage_switch_cd: 0.0,
             mage_heal_cd: 0.0, mage_skill_cd: [0.0; 5],
             rel_popup_cd: 0.0,
             cahaya_heal_cd: 0.0, tanah_volley: 0, heal_buf: 0.0, dash_t, dash_cd, dash_buf, dash_dir, dash_ghost_t, dash_ghosts }, settings: Settings { mirror, btn_scale, cam_sens, cam_invert, sounds, sprites, tex, wrap_cache, hud_cache: None, chip_cache: None, panic_note, map_open: false, panel_guard: false, map_confirm: None, map_confirm_tile: None, map_msg: String::new(), shop_open: false, shop_confirm: None, shop_msg: String::new(), social_open: None, social_msg: String::new(), social_lines: Vec::new(), minimap_tex: None, render3d: Render3d::new(),
-            perf_on, perf_ms: 16.7, perf_t: 0.0,
+            perf_on, quality, perf_sub: [0.0; 5],
+            perf_ms: 16.7, perf_t: 0.0,
             perf_samples: VecDeque::new(),
             vol, muted, sound_open: false, sound_dirty: false,
             settings_open: false,
@@ -1331,6 +1335,7 @@ impl Game {
             cam_invert: self.settings.cam_invert,
             vol: self.settings.vol, muted: self.settings.muted,
             perf_on: self.settings.perf_on,
+            quality: self.settings.quality,
             keys: self.settings.bindings,
         }
     }
@@ -1414,6 +1419,7 @@ impl Game {
         self.settings.vol = d.vol;
         self.settings.muted = d.muted;
         self.settings.perf_on = d.perf_on;
+        self.settings.quality = quality_clamp(d.quality);
         self.settings.bindings = d.keys;
         self.player.leader = d.leader;
         let pos = vec2(d.pos.0, d.pos.1);
@@ -3609,16 +3615,16 @@ impl Game {
             let lay = settings_layout(fr.view_w, fr.s, fr.oy);
             let mut close = self.menu_back();
             if self.nav_up() {
-                self.settings.menu_sel = (self.settings.menu_sel + 8) % 9;
+                self.settings.menu_sel = (self.settings.menu_sel + 9) % 10;
             }
             else if self.nav_down() {
-                self.settings.menu_sel = (self.settings.menu_sel + 1) % 9;
+                self.settings.menu_sel = (self.settings.menu_sel + 1) % 10;
             }
             // Enter/Space = ketuk baris terpilih (satu jalur aksi)
             let mut taps: Vec<Vec2> = fr.taps.iter().take(1).copied().collect();
             if close { taps.clear(); }
             if !close && self.menu_confirm() {
-                let r = lay.rows[self.settings.menu_sel % 9];
+                let r = lay.rows[self.settings.menu_sel % 10];
                 taps = vec![vec2(r.0 + r.2 / 2.0, r.1 + r.3 / 2.0)];
             }
             for &tap in taps.iter() {
@@ -3645,6 +3651,17 @@ impl Game {
                     self.play_sfx(SND_BLIP, 0.6);
                 }
                 else if rect_hit(lay.rows[3], tap) {
+                    // preset kualitas Fase 2 siklus Rendah/
+                    // Sedang/Tinggi, langsung autosave; chunk
+                    // cache menyesuaikan radius frame berikut
+                    // (retain membuang cincin luar, budget
+                    // bangun mengisi cincin baru bertahap)
+                    self.settings.quality =
+                        quality_next(self.settings.quality);
+                    self.autosave();
+                    self.play_sfx(SND_BLIP, 0.6);
+                }
+                else if rect_hit(lay.rows[4], tap) {
                     // sensitivitas orbit siklus Rendah/Sedang/
                     // Tinggi, langsung autosave (janji panel)
                     self.settings.cam_sens =
@@ -3654,13 +3671,13 @@ impl Game {
                     self.autosave();
                     self.play_sfx(SND_BLIP, 0.6);
                 }
-                else if rect_hit(lay.rows[4], tap) {
+                else if rect_hit(lay.rows[5], tap) {
                     self.settings.cam_invert =
                         !self.settings.cam_invert;
                     self.autosave();
                     self.play_sfx(SND_BLIP, 0.6);
                 }
-                else if rect_hit(lay.rows[5], tap) {
+                else if rect_hit(lay.rows[6], tap) {
                     // subpanel Kontrol/Rebinding + gamepad
                     self.settings.bind_open = true;
                     self.settings.panel_guard = true;
@@ -3670,21 +3687,21 @@ impl Game {
                     self.settings.bind_msg.clear();
                     self.play_sfx(SND_BLIP, 0.6);
                 }
-                else if rect_hit(lay.rows[6], tap) {
+                else if rect_hit(lay.rows[7], tap) {
                     self.settings.settings_open = false;
                     self.settings.sound_open = true;
                     self.settings.panel_guard = true;
                     self.settings.sound_sel = 0;
                     self.player.joy_id = None;
                 }
-                else if rect_hit(lay.rows[7], tap) {
+                else if rect_hit(lay.rows[8], tap) {
                     // simpan sekarang (di luar autosave 15 dtk)
                     self.settings.delete_confirm = false;
                     if self.autosave() {
                         self.show_banner("Progres tersimpan.".into(), 2.0, BANNER_NORMAL);
                         self.play_sfx(SND_COIN, 0.7);
                     } // gagal: banner gagal dari autosave tetap
-                } else if rect_hit(lay.rows[8], tap) {
+                } else if rect_hit(lay.rows[9], tap) {
                     if self.settings.delete_confirm {
                         // hapus save + cadangan; progres sesi jalan
                         // terus, autosave berikutnya menulis baru
@@ -3928,7 +3945,13 @@ impl Game {
             next_frame().await;
             return;
         }
+        // budget subsystem Fase 2: ukur update vs draw;
+        // AI/chunk/render/UI diukur di dalam masing-masing
+        let t_upd = get_time();
         self.update(&fr);
+        self.settings.perf_sub[0] = perf_ema(
+            self.settings.perf_sub[0],
+            ((get_time() - t_upd) * 1000.0) as f32);
         self.draw(&fr);
         next_frame().await;
     }
@@ -5205,6 +5228,8 @@ impl Game {
             if self.world.interior.is_none() {
                 let phase = phase_of(self.world.clock);
                 let leader_pos = self.player.hero_pos[self.player.leader];
+                // budget AI Fase 2 diukur dari snapshot-nya
+                let t_ai = get_time();
                 let pois = std::mem::take(&mut self.world.pois);
                 let rep_all = &self.world.rep;
                 // snapshot AI NPC (cap perf): posisi tetangga
@@ -5879,6 +5904,11 @@ impl Game {
                     }
                 }
                 self.world.pois = pois;
+                // budget AI Fase 2: loop warga/bandit saja
+                // (subset update; monster di loop tempur)
+                self.settings.perf_sub[1] = perf_ema(
+                    self.settings.perf_sub[1],
+                    ((get_time() - t_ai) * 1000.0) as f32);
                 for (i, vol) in npc_sfx { self.play_sfx(i, vol); }
             }
 
@@ -9833,6 +9863,12 @@ impl Game {
                     else { "Sedang" }),
             format!("FPS / performa: {}",
                     if self.settings.perf_on { "Nyala" } else { "Mati" }),
+            format!("Kualitas: {} (chunk {}x{})",
+                    quality_name(self.settings.quality),
+                    quality_preset(self.settings.quality)
+                        .chunk_radius * 2 + 1,
+                    quality_preset(self.settings.quality)
+                        .chunk_radius * 2 + 1),
             format!("Sensitivitas kamera orbit: {}",
                     if self.settings.cam_sens < 0.8 { "Rendah" }
                     else if self.settings.cam_sens > 1.2 { "Tinggi" }
@@ -9857,7 +9893,7 @@ impl Game {
             let r = lay.rows[i];
             let active = (i == 0 && self.settings.mirror)
                 || (i == 2 && self.settings.perf_on)
-                || (i == 4 && self.settings.cam_invert);
+                || (i == 5 && self.settings.cam_invert);
             draw_rectangle(r.0, r.1, r.2, r.3,
                 if active { Color::new(0.14, 0.42, 0.26, 0.98) }
                 else { Color::new(0.10, 0.30, 0.55, 0.95) });
@@ -9865,7 +9901,7 @@ impl Game {
                 Color::new(1.0, 0.92, 0.55, 1.0));
             // bingkai pilihan keyboard (sama Tas/Toko): tanpa
             // ini Up/Down+Enter di Pengaturan buta
-            if self.settings.menu_sel % 9 == i {
+            if self.settings.menu_sel % 10 == i {
                 draw_rectangle_lines(r.0 - 3.0 * fr.s,
                     r.1 - 3.0 * fr.s, r.2 + 6.0 * fr.s,
                     r.3 + 6.0 * fr.s, 3.0 * fr.s, WHITE);
@@ -10073,9 +10109,33 @@ impl Game {
     fn draw(&mut self, fr: &Frame) {
         // Fase 6: voxel 3D satu-satunya renderer dunia/interior;
         // HUD/dialog/minimap/toko tetap overlay 2D di draw_hud.
+        // Budget Fase 2: render dunia vs UI diukur terpisah,
+        // chunk = build_ms renderer (subset render).
+        let t_render = get_time();
+        // panel pause lembut: update/AI tidak jalan frame
+        // ini, beri sampel 0 supaya overlay tidak menampilkan
+        // angka basi seolah biaya sekarang
+        if self.settings.settings_open || self.settings.sound_open
+            || self.settings.help_open || self.settings.bag_open
+            || self.settings.map_open || self.settings.shop_open
+            || self.settings.bind_open
+            || self.settings.social_open.is_some() {
+            self.settings.perf_sub[0] =
+                perf_ema(self.settings.perf_sub[0], 0.0);
+            self.settings.perf_sub[1] =
+                perf_ema(self.settings.perf_sub[1], 0.0);
+        }
         if self.world.interior.is_some() {
+            // interior: tidak ada chunk/AI warga dibangun
+            self.settings.perf_sub[1] =
+                perf_ema(self.settings.perf_sub[1], 0.0);
+            self.settings.perf_sub[2] =
+                perf_ema(self.settings.perf_sub[2], 0.0);
             let name = draw_interior_3d(self, fr);
+            self.perf_render_done(t_render, false);
+            let t_ui = get_time();
             self.draw_hud(fr, name);
+            self.perf_ui_done(t_ui);
             return;
         }
         let (htx, hty) = ((self.player.hero_pos[self.player.leader].x / T).floor() as i32,
@@ -10084,7 +10144,26 @@ impl Game {
             "Kampus Hikari"
         } else { BIOME_NAMES[biome(htx, hty).min(BIOME_COUNT - 1)] };
         draw_world_3d(self, fr);
+        self.perf_render_done(t_render, true);
+        let t_ui = get_time();
         self.draw_hud(fr, biome_name);
+        self.perf_ui_done(t_ui);
+    }
+    fn perf_render_done(&mut self, t0: f64, outdoor: bool) {
+        // submit = CPU saja (bukan GPU); chunk hanya outdoor
+        self.settings.perf_sub[3] = perf_ema(
+            self.settings.perf_sub[3],
+            ((get_time() - t0) * 1000.0) as f32);
+        if outdoor {
+            self.settings.perf_sub[2] = perf_ema(
+                self.settings.perf_sub[2],
+                self.settings.render3d.build_ms);
+        }
+    }
+    fn perf_ui_done(&mut self, t0: f64) {
+        self.settings.perf_sub[4] = perf_ema(
+            self.settings.perf_sub[4],
+            ((get_time() - t0) * 1000.0) as f32);
     }
 
     fn draw_hud(&mut self, fr: &Frame, biome_name: &'static str) {
@@ -10586,19 +10665,49 @@ impl Game {
                 // dari total vertex, bukan chunk+2 yang meremehkan
                 let draw_est = (self.settings.render3d.last_verts
                     .div_ceil(BATCH_VERT_CAP)).max(1) + 2;
-                draw_text(&format!("FPS {:.0}  {:.1} ms",
-                                   fps, self.settings.perf_ms),
-                          px + 10.0 * fr.s, py + 20.0 * fr.s,
-                          17.0 * fr.s, Color::new(0.75, 1.0, 0.82, 1.0));
+                draw_text(&format!("FPS {:.0}  {:.1} ms {}",
+                                   fps, self.settings.perf_ms,
+                                   quality_name(
+                                       self.settings.quality)),
+                          px + 10.0 * fr.s, py + 18.0 * fr.s,
+                          16.0 * fr.s, Color::new(0.75, 1.0, 0.82, 1.0));
                 draw_text(&format!("worst {:.1} ms/1dtk", worst),
-                          px + 10.0 * fr.s, py + 40.0 * fr.s,
-                          17.0 * fr.s, Color::new(1.0, 0.92, 0.65, 1.0));
+                          px + 10.0 * fr.s, py + 36.0 * fr.s,
+                          15.0 * fr.s, Color::new(1.0, 0.92, 0.65, 1.0));
                 draw_text(&format!("chunk {} vtx {} draw ~{}",
                                    self.settings.render3d.last_chunks,
                                    self.settings.render3d.last_verts,
                                    draw_est),
-                          px + 10.0 * fr.s, py + 58.0 * fr.s,
-                          15.0 * fr.s, Color::new(0.85, 0.93, 1.0, 1.0));
+                          px + 10.0 * fr.s, py + 54.0 * fr.s,
+                          14.0 * fr.s, Color::new(0.85, 0.93, 1.0, 1.0));
+                // budget subsystem Fase 2: ms/budget, merah
+                // bila lewat (AI subset upd, chunk subset
+                // render: tidak dijumlahkan)
+                for (row, idxs) in [(0usize, [0usize, 1, 2]),
+                                    (1, [3, 4, usize::MAX])] {
+                    let mut x = px + 10.0 * fr.s;
+                    for i in idxs {
+                        if i == usize::MAX { break; }
+                        let shown = self.settings.perf_sub[i]
+                            .min(99.9);
+                        let over = (shown * 10.0).round() / 10.0
+                            > PERF_BUDGET_MS[i];
+                        let txt = format!("{} {:.1}/{:.0} ",
+                            PERF_LABELS[i], shown,
+                            PERF_BUDGET_MS[i]);
+                        draw_text(&txt, x,
+                            py + (72.0 + row as f32 * 16.0)
+                                * fr.s,
+                            13.0 * fr.s,
+                            if over {
+                                Color::new(1.0, 0.45, 0.40, 1.0)
+                            } else {
+                                Color::new(0.80, 0.95, 0.85, 1.0)
+                            });
+                        x += measure_text(&txt, None,
+                            (13.0 * fr.s) as u16, 1.0).width;
+                    }
+                }
             }
             if DESKTOP {
                 // HUD desktop: tanpa joystick/tombol sentuh;

@@ -1109,11 +1109,11 @@ pub(crate) fn hud_chip_layout(view_w: f32, s: f32, mirror: bool,
 }
 
 // Panel Pengaturan (modal pause lembut): info grinding di kepala
-// panel + 8 baris Kidal/Tombol/FPS/kamera/Suara/simpan/hapus.
-// Murni, dites layout.
+// panel + 10 baris Kidal/Tombol/FPS/Kualitas/kamera/Kontrol/
+// Suara/simpan/hapus. Murni, dites layout.
 pub(crate) struct SettingsLayout {
     pub(crate) panel: (f32, f32, f32, f32),
-    pub(crate) rows: [(f32, f32, f32, f32); 9],
+    pub(crate) rows: [(f32, f32, f32, f32); 10],
     pub(crate) close: (f32, f32, f32, f32),
     // baris petunjuk orbit Android di bawah baris terakhir
     pub(crate) hint: (f32, f32, f32, f32),
@@ -1123,18 +1123,19 @@ pub(crate) fn settings_layout(view_w: f32, s: f32, oy: f32)
     let w = (560.0 * s).min(view_w * s - 24.0 * s);
     let x = (view_w * s - w) / 2.0;
     let y = oy + 8.0 * s;
-    // 9 baris (Kontrol/Rebinding baru) 37 tinggi langkah 39
-    // + kepala 86 + petunjuk 18: panel 464 tetap muat
-    // VIEW_H 480 di semua aspek
+    // 10 baris (Kualitas Fase 2 baru) 33 tinggi langkah 35
+    // + kepala 82 + petunjuk 18: panel 464 tetap muat
+    // VIEW_H 480 di semua aspek, baris terakhir berakhir
+    // y+432, petunjuk y+436..454 di dalam panel
     let h = 464.0 * s;
-    let mut rows = [(0.0, 0.0, 0.0, 0.0); 9];
-    for i in 0..9 {
-        rows[i] = (x + 16.0 * s, y + (86.0 + i as f32 * 39.0) * s,
-                   w - 32.0 * s, 37.0 * s);
+    let mut rows = [(0.0, 0.0, 0.0, 0.0); 10];
+    for i in 0..10 {
+        rows[i] = (x + 16.0 * s, y + (82.0 + i as f32 * 35.0) * s,
+                   w - 32.0 * s, 33.0 * s);
     }
     SettingsLayout { panel: (x, y, w, h), rows,
         close: (x + w - 52.0 * s, y, 52.0 * s, 52.0 * s),
-        hint: (x + 16.0 * s, y + 440.0 * s, w - 32.0 * s,
+        hint: (x + 16.0 * s, y + 436.0 * s, w - 32.0 * s,
                18.0 * s) }
 }
 
@@ -1194,7 +1195,9 @@ pub(crate) fn bag_layout(view_w: f32, s: f32, oy: f32) -> BagLayout {
 // Kidal mencerminkan ke sisi kanan mengikuti joystick-nya.
 pub(crate) fn perf_rect(view_w: f32, s: f32, oy: f32, mirror: bool)
     -> (f32, f32, f32, f32) {
-    let (w, h) = (205.0 * s, 64.0 * s);
+    // tinggi 92: baris subsystem Fase 2 tetap di atas
+    // lingkaran joystick terbesar (dites semua aspek)
+    let (w, h) = (205.0 * s, 92.0 * s);
     let x = if mirror { view_w * s - SAFE_MARGIN * s - w } else { SAFE_MARGIN * s };
     // di bawah switch karakter (pusat oy+148, r38): tidak
     // menabrak switch/panel HP/joystick di tombol terbesar

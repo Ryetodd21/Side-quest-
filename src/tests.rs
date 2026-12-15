@@ -4435,7 +4435,8 @@ fn save_progres_roundtrip_korup_dan_versi_baru() {
         ponggo_kills: 1, clock: 615.0, mirror: true,
         btn_scale: 1.18, cam_sens: 1.4, cam_invert: true,
         vol: [0.8, 0.6, 1.0, 0.4],
-        muted: true, perf_on: true, keys: Bindings::default(),
+        muted: true, perf_on: true, quality: QUALITY_RENDAH,
+        keys: Bindings::default(),
         quest: Some(SideQuest { kind: QUEST_SLAY, stage: QUEST_ACTIVE,
             giver: (10, 20), target: (10, 20), need: 3, progress: 1,
             reward_koin: 20, reward_bahan: 2 }),
@@ -4598,11 +4599,11 @@ fn koin_awal_100_dan_urutan_chunk_terdekat_dulu() {
     // urutan bangun chunk prioritas §5: fokus pertama, 3x3
     // dekat sebelum cincin luar, 49 unik (detail skor/batas
     // di tes optim_batas_lod_prioritas_budget_mesh)
-    let order = chunk_build_order(3, -2, vec2(0.0, -1.0),
-                                  Vec2::ZERO);
+    let order = chunk_build_order_radius(3, -2,
+        vec2(0.0, -1.0), Vec2::ZERO, 3);
     assert_eq!(order.len(), 49);
     assert_eq!(order[0], (3, -2));
-    let mut uniq = order;
+    let mut uniq = order.clone();
     uniq.sort();
     assert!(uniq.windows(2).all(|w| w[0] != w[1]),
         "49 offset unik");
@@ -8599,7 +8600,7 @@ fn kamera_orbit_review_r1_pull_in_pohon_chip_cull_langit() {
     let edits: HashSet<(i32, i32)> = [(0, 0), (33, 5), (-40, 70),
         (200, 200), (31, 31)].into_iter().collect();
     let loot = [(1, 2), (64, -1), (500, 500)];
-    let fps = chunk_fps(&edits, &loot, 0, 1);
+    let fps = chunk_fps_radius(&edits, &loot, 0, 1, 3);
     for cy in -2..=4 {
         for cx in -3..=3 {
             assert_eq!(fps[((cy - 1 + 3) * 7 + cx + 3) as usize],
@@ -10519,4 +10520,162 @@ fn optim_batas_lod_prioritas_budget_mesh() {
     let bad = SharedMesh { vertices: sh.vertices.clone(),
                            indices: vec![0, 1, 99] };
     assert!(!bad.is_valid());
+}
+
+#[test]
+fn fase2_preset_kualitas_dan_budget() {
+    // Sedang = perilaku sebelum preset persis (default
+    // Android): HP yang sudah jalan tidak berubah
+    let sedang = quality_preset(QUALITY_SEDANG);
+    assert_eq!(sedang.chunk_radius, 3);
+    assert_eq!((sedang.fog_near, sedang.fog_far),
+               (FOG_NEAR, FOG_FAR));
+    assert_eq!(sedang.env_cap, ENV_PARTICLE_CAP);
+    assert_eq!(sedang.animal_cap, 64);
+    // monoton: Rendah lebih ringan, Tinggi lebih berat di
+    // semua sumbu; fog near selalu di bawah far bahkan
+    // sesudah pemendekan malam/badai terburuk
+    let (r, t) = (quality_preset(QUALITY_RENDAH),
+                  quality_preset(QUALITY_TINGGI));
+    assert!(r.chunk_radius < sedang.chunk_radius
+        && sedang.chunk_radius < t.chunk_radius);
+    assert!(r.fog_far < sedang.fog_far
+        && sedang.fog_far < t.fog_far);
+    assert!(r.env_cap < sedang.env_cap
+        && sedang.env_cap < t.env_cap);
+    assert!(r.animal_cap < sedang.animal_cap
+        && sedang.animal_cap < t.animal_cap);
+    for q in 0..=2u8 {
+        let p = quality_preset(q);
+        let far = (p.fog_far - 14.0 - 20.0).max(28.0);
+        assert!((p.fog_near - 6.0 - 4.0).min(far - 4.0) < far,
+            "fog near<far preset {q}");
+        assert!(p.fog_far <= SKIRT_R,
+            "fog preset {q} tidak melewati skirt horizon");
+    }
+    // default platform + siklus + clamp nilai rusak
+    assert_eq!(quality_default(false), QUALITY_SEDANG);
+    assert_eq!(quality_default(true), QUALITY_TINGGI);
+    assert_eq!(quality_next(QUALITY_RENDAH), QUALITY_SEDANG);
+    assert_eq!(quality_next(QUALITY_TINGGI), QUALITY_RENDAH);
+    assert_eq!(quality_clamp(99), QUALITY_TINGGI);
+    assert_eq!(quality_preset(99), t);
+    assert_eq!(quality_name(99), "Tinggi");
+    // urutan chunk radius preset: jumlah (2r+1)^2, 3x3 dekat
+    // selalu 9 pertama, tanpa duplikat, semua dalam radius
+    for (q, n) in [(QUALITY_RENDAH, 25usize),
+                   (QUALITY_SEDANG, 49), (QUALITY_TINGGI, 81)] {
+        let rad = quality_preset(q).chunk_radius;
+        let order = chunk_build_order_radius(5, -3,
+            vec2(0.0, -1.0), vec2(3.0, 0.0), rad);
+        assert_eq!(order.len(), n, "preset {q}");
+        let mut uniq = order.clone();
+        uniq.sort(); uniq.dedup();
+        assert_eq!(uniq.len(), n, "duplikat preset {q}");
+        assert!(order.iter().all(|&(cx, cy)|
+            (cx - 5).abs() <= rad && (cy + 3).abs() <= rad));
+        assert!(order[..9].iter().all(|&(cx, cy)|
+            (cx - 5).abs() <= 1 && (cy + 3).abs() <= 1),
+            "3x3 dekat dulu preset {q}");
+    }
+    // radius rusak di-clamp, bukan panic/kosong
+    assert_eq!(chunk_build_order_radius(0, 0, vec2(0.0, 1.0),
+        vec2(0.0, 0.0), 99).len(), 81);
+    assert_eq!(chunk_build_order_radius(0, 0, vec2(0.0, 1.0),
+        vec2(0.0, 0.0), -5).len(), 9);
+    // fingerprint radius = chunk_fp per chunk (edit di cincin
+    // luar Rendah tidak masuk, di Tinggi masuk)
+    let mut edits = HashSet::new();
+    edits.insert((3 * CHUNK + 1, 2)); // chunk dx=3 dari fokus
+    edits.insert((1, 1));
+    let loot = vec![(-2 * CHUNK, 0)];
+    for rad in [2, 3, 4] {
+        let fps = chunk_fps_radius(&edits, &loot, 0, 0, rad);
+        let w = (2 * rad + 1) as usize;
+        assert_eq!(fps.len(), w * w);
+        for dy in -rad..=rad { for dx in -rad..=rad {
+            assert_eq!(fps[(dy + rad) as usize * w
+                           + (dx + rad) as usize],
+                       chunk_fp(&edits, &loot, dx, dy),
+                       "fp radius {rad} chunk {dx},{dy}");
+        } }
+    }
+    // save: roundtrip kualitas, save lama tanpa field =
+    // default platform, nilai rusak di-clamp
+    let mut d = SaveData::default();
+    d.quality = QUALITY_RENDAH;
+    let back = save_parse(&save_serialize(&d)).unwrap();
+    assert_eq!(back.quality, QUALITY_RENDAH);
+    let old: String = save_serialize(&d).lines()
+        .filter(|l| !l.starts_with("quality="))
+        .collect::<Vec<_>>().join("\n");
+    assert_eq!(save_parse(&old).unwrap().quality,
+               quality_default(!cfg!(target_os = "android")));
+    let rusak = save_serialize(&d)
+        .replace("quality=0", "quality=99");
+    assert_eq!(save_parse(&rusak).unwrap().quality,
+               QUALITY_TINGGI);
+    let rusak2 = save_serialize(&d)
+        .replace("quality=0", "quality=-7");
+    assert_eq!(save_parse(&rusak2).unwrap().quality,
+               QUALITY_RENDAH);
+    // quality rusak non-angka = default platform, sama
+    // seperti field hilang (bukan Sedang diam-diam)
+    let rusak3 = save_serialize(&d)
+        .replace("quality=0", "quality=abc");
+    assert_eq!(save_parse(&rusak3).unwrap().quality,
+               quality_default(!cfg!(target_os = "android")));
+    // budget subsystem: 5 baris, chunk = budget bangun 4 ms
+    // yang sudah ada, semua positif di bawah frame 16,7
+    assert_eq!(PERF_BUDGET_MS.len(), PERF_LABELS.len());
+    assert_eq!(PERF_BUDGET_MS[2], 4.0);
+    assert!(PERF_BUDGET_MS.iter()
+        .all(|&b| b > 0.0 && b < 16.7));
+    // EMA perf: sampel rusak tidak meracuni, hitch dibatasi
+    assert_eq!(perf_ema(0.0, f32::NAN), 0.0);
+    assert!((perf_ema(f32::NAN, 10.0) - 0.8).abs() < 1e-6);
+    assert!(perf_ema(0.0, 10_000.0) <= 8.0);
+    assert!((perf_ema(5.0, -3.0) - 4.6).abs() < 1e-6);
+    // ukur host (bukan HP): bangun semua chunk preset di
+    // hub, vertex + ms total; budget bangun 4 ms/frame
+    // menyebar isinya, angka ini biaya isi penuhnya
+    pcg_init(DEFAULT_SEED);
+    let shops = with_world(|w| shop_buildings(w));
+    for q in 0..=2u8 {
+        let rad = quality_preset(q).chunk_radius;
+        let t0 = std::time::Instant::now();
+        let mut verts = 0usize;
+        with_world(|w| {
+            for cy in -rad..=rad { for cx in -rad..=rad {
+                verts += build_chunk(w, &HashSet::new(),
+                    &shops, &[], cx, cy).vertices.len();
+            } }
+        });
+        eprintln!("preset {} host: {} chunk {verts} vertex                    bangun penuh {:.1} ms",
+            quality_name(q), (2 * rad + 1).pow(2),
+            t0.elapsed().as_secs_f64() * 1000.0);
+        assert!(verts > 0);
+    }
+    // layout Pengaturan 10 baris: di dalam panel, tidak
+    // tumpang tindih, petunjuk di bawah baris terakhir
+    for view_w in [640.0f32, 853.0, 960.0, 1067.0] {
+        let lay = settings_layout(view_w, 1.0, 0.0);
+        assert_eq!(lay.rows.len(), 10);
+        for (i, r) in lay.rows.iter().enumerate() {
+            assert!(r.0 >= lay.panel.0
+                && r.0 + r.2 <= lay.panel.0 + lay.panel.2
+                && r.1 >= lay.panel.1
+                && r.1 + r.3 <= lay.panel.1 + lay.panel.3,
+                "baris {i} keluar panel {view_w}");
+            if i > 0 {
+                assert!(r.1 >= lay.rows[i - 1].1
+                        + lay.rows[i - 1].3,
+                    "baris {i} tumpang tindih {view_w}");
+            }
+        }
+        assert!(lay.hint.1 >= lay.rows[9].1 + lay.rows[9].3
+            && lay.hint.1 + lay.hint.3
+                <= lay.panel.1 + lay.panel.3);
+        assert!(lay.panel.1 + lay.panel.3 <= 480.0);
+    }
 }

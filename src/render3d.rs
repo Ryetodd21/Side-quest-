@@ -16,7 +16,9 @@ use macroquad::miniquad::{BlendFactor, BlendState, BlendValue, CullFace, Equatio
 use std::collections::HashMap;
 
 pub(crate) const CHUNK: i32 = 32; // meter per sisi chunk
-const FOG_NEAR: f32 = 30.0;
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) const FOG_NEAR: f32 = 30.0;
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) const FOG_FAR: f32 = 68.0;
 // Kapasitas batch macroquad (Conf di main.rs memakai konstanta
 // ini): default macroquad 10000 vertex / 5000 indeks MEMOTONG
@@ -3366,13 +3368,13 @@ fn terrain_sides(b: &mut B, w: &PcgWorld, tx: i32, ty: i32) {
 // jadi satu hitch; chunk tepi menyusul, mesh lama tetap
 // digambar. Sort 49 elemen per frame: terukur kecil vs bangun
 // mesh; bila overlay perf bilang sebaliknya, cache urutannya.
-pub(crate) fn chunk_build_order(fcx: i32, fcy: i32,
-    view: Vec2, vel_mps: Vec2) -> [(i32, i32); 49] {
-    // prioritas §5 (optim.rs): 3x3 dekat dulu, lalu jarak
-    // dikurangi bonus arah pandang + lead kecepatan; budget
-    // 4 ms + pengecualian near_missing di pemanggil tetap.
-    chunk_priority_order(fcx, fcy, (view.x, view.y),
-                         (vel_mps.x, vel_mps.y), CHUNK as f32)
+/// Urutan bangun radius preset kualitas (Fase 2): prioritas
+/// §5 yang sama, cincin mengikuti preset (2/3/4).
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) fn chunk_build_order_radius(fcx: i32, fcy: i32,
+    view: Vec2, vel_mps: Vec2, radius: i32) -> Vec<(i32, i32)> {
+    chunk_priority_order_radius(fcx, fcy, (view.x, view.y),
+        (vel_mps.x, vel_mps.y), CHUNK as f32, radius)
 }
 // chunk terlihat frustum kamera orbit? Uji 8 sudut AABB
 // chunk diperluas +-14 x / +-8 z: bangunan terbesar 28x16
@@ -4071,6 +4073,10 @@ pub(crate) struct Render3d {
     // alokasi Vec builder per frame = GC-spike versi Rust;
     // kapasitas tumbuh sekali lalu stabil)
     scratch_bt: B,
+    // buffer urutan/fingerprint chunk dipakai ulang (Fase 2:
+    // radius preset tanpa alokasi Vec per frame)
+    chunk_order: Vec<(i32, i32)>,
+    chunk_fps_buf: Vec<u64>,
     // mesh ruangan interior di-cache per bangunan: ruangan
     // statis selama di dalam, bangun ulang tiap frame mubazir
     room: Option<((u64, i32, i32, i32, i32, u8, bool, u8), Mesh)>,
@@ -4085,7 +4091,9 @@ pub(crate) struct Render3d {
 
 impl Render3d {
     pub(crate) fn new() -> Render3d {
-        Render3d { chunks: HashMap::new(), scratch_bt: B::new(), room: None, seed: u64::MAX,
+        Render3d { chunks: HashMap::new(), scratch_bt: B::new(),
+            chunk_order: Vec::new(), chunk_fps_buf: Vec::new(),
+            room: None, seed: u64::MAX,
                    material: None, last_chunks: 0, last_verts: 0,
                    build_ms: 0.0, cam_y: f32::NAN, cam_lift_y: f32::NAN }
     }
@@ -4208,15 +4216,32 @@ pub(crate) fn chunk_fp(edits: &HashSet<(i32, i32)>,
 // (dulu chunk_fp per chunk memindai seluruh edits+loot
 // 49x per frame + Vec hasil): nilai per chunk sama persis
 // chunk_fp (dites), tanpa alokasi.
-pub(crate) fn chunk_fps(edits: &HashSet<(i32, i32)>,
+/// Fingerprint (2r+1)x(2r+1) chunk radius preset sekali
+/// jalan; nilai per chunk sama persis chunk_fp (dites).
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) fn chunk_fps_radius(edits: &HashSet<(i32, i32)>,
                         loot: &[(i32, i32)],
-                        fcx: i32, fcy: i32) -> [u64; 49] {
-    let mut fps = [0xcbf2_9ce4_8422_2325u64; 49];
+                        fcx: i32, fcy: i32, radius: i32)
+    -> Vec<u64> {
+    let mut fps = Vec::new();
+    chunk_fps_into(edits, loot, fcx, fcy, radius, &mut fps);
+    fps
+}
+/// Sama, ke buffer pemanggil yang dipakai ulang antar-frame.
+pub(crate) fn chunk_fps_into(edits: &HashSet<(i32, i32)>,
+                        loot: &[(i32, i32)],
+                        fcx: i32, fcy: i32, radius: i32,
+                        fps: &mut Vec<u64>) {
+    let r = radius.clamp(1, 4);
+    let w = (2 * r + 1) as usize;
+    fps.clear();
+    fps.resize(w * w, 0xcbf2_9ce4_8422_2325u64);
     let mut add = |tx: i32, ty: i32, hash: u64| {
-        let (dx, dy) = (tx.div_euclid(CHUNK) - fcx + 3,
-                        ty.div_euclid(CHUNK) - fcy + 3);
-        if (0..7).contains(&dx) && (0..7).contains(&dy) {
-            let i = (dy * 7 + dx) as usize;
+        let (dx, dy) = (tx.div_euclid(CHUNK) - fcx + r,
+                        ty.div_euclid(CHUNK) - fcy + r);
+        if dx >= 0 && dy >= 0 && (dx as usize) < w
+            && (dy as usize) < w {
+            let i = dy as usize * w + dx as usize;
             fps[i] = fps[i].wrapping_add(hash);
         }
     };
@@ -4224,7 +4249,6 @@ pub(crate) fn chunk_fps(edits: &HashSet<(i32, i32)>,
     for &(tx, ty) in loot {
         add(tx, ty, tile_hash(tx, ty).rotate_left(17));
     }
-    fps
 }
 
 // ---- Fase 4: efek tempur + senjata voxel (game-feel: feedback
@@ -4869,6 +4893,7 @@ pub(crate) fn interior_mesh(interior: &Interior, shop: bool) -> MeshData {
 // partikel tersimpan, tanpa alokasi per frame, cap keras
 // ENV_PARTICLE_CAP. Skala jarak: hanya radius pandang kamera.
 // Api/air/angin/tanah/listrik/daun jatuh/asap/kunang/burung.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) const ENV_PARTICLE_CAP: usize = 420;
 const ENV_RADIUS: i32 = 30; // meter dari fokus
 
@@ -4965,7 +4990,8 @@ fn glow_quad(b: &mut B, cx: f32, y: f32, cz: f32, r: f32,
 // api unggun/lentera: silang api berdenyut + bara naik +
 // pijar tanah; skala s, intensitas malam menguatkan pijar
 fn flame_fx(b: &mut B, x: f32, y: f32, z: f32, s: f32, t: f32,
-            seed: u32, night: f32, wind: f32, n: &mut usize) {
+            seed: u32, night: f32, wind: f32, n: &mut usize,
+            cap: usize) {
     let flick = 0.9 + 0.18 * (t * 11.0 + seed as f32).sin()
         + 0.08 * (t * 23.0).sin();
     b.cross(x, y, z, 0.62 * s * flick, 0.85 * s * flick, TX_FLAME,
@@ -4973,7 +4999,7 @@ fn flame_fx(b: &mut B, x: f32, y: f32, z: f32, s: f32, t: f32,
     glow_quad(b, x, y + 0.03, z, 1.15 * s,
               Color::new(2.1, 1.2, 0.4, 0.35 + night * 0.60));
     for k in 0..3 {
-        if *n >= ENV_PARTICLE_CAP { return; }
+        if *n >= cap { return; }
         let cyc = (t * (0.35 + k as f32 * 0.11)
                    + (seed % 50) as f32 / 50.0 + k as f32 * 0.37)
             .fract();
@@ -4986,9 +5012,9 @@ fn flame_fx(b: &mut B, x: f32, y: f32, z: f32, s: f32, t: f32,
 }
 // asap cerobong/dapur: gumpal naik membesar drift angin
 fn smoke_fx(b: &mut B, x: f32, y: f32, z: f32, t: f32,
-            seed: u32, wind: f32, n: &mut usize) {
+            seed: u32, wind: f32, n: &mut usize, cap: usize) {
     for k in 0..3 {
-        if *n >= ENV_PARTICLE_CAP { return; }
+        if *n >= cap { return; }
         let cyc = (t * 0.16 + (seed % 40) as f32 / 40.0
                    + k as f32 / 3.0).fract();
         let sx = x + wind * cyc * 2.2 // asap ikut angin cuaca
@@ -5239,11 +5265,14 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
     let wi = g.settings.weather_i;
     let wind = weather_wind(wi, gust);
     let rain_amt = rain_amount(wi);
-    let mut n = 0usize; // partikel bersama vs ENV_PARTICLE_CAP
+    // cap preset kualitas Fase 2 (Sedang = 420/64 lama)
+    let preset = quality_preset(g.settings.quality);
+    let env_cap = preset.env_cap;
+    let mut n = 0usize; // partikel bersama vs env_cap
     // sub-cap sendiri, TIDAK makan n: cipratan SPLASH_CAP +
     // overlay kanopi CANOPY_OVERLAY_CAP; total pindai ini
-    // terbatas 420 + 140 + 180 (+64 hewan di atas, +overshoot
-    // per tile yang sudah ada di n)
+    // terbatas env_cap + 140 + 180 (+animal_cap hewan di
+    // atas, +overshoot per tile yang sudah ada di n)
     let mut n_splash = 0usize;
     let mut n_canopy = 0usize;
     let (fx, fz) = (focus.x as i32, focus.z as i32);
@@ -5273,7 +5302,7 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
         let mut na = 0usize;
         for ty in fz - ENV_RADIUS..=fz + ENV_RADIUS {
             for tx in fx - ENV_RADIUS..=fx + ENV_RADIUS {
-                if na >= 64 { return; }
+                if na >= preset.animal_cap { return; }
                 let d2 = (tx - fx).pow(2) + (ty - fz).pow(2);
                 if d2 > ENV_RADIUS * ENV_RADIUS { continue; }
                 let tile = w.tile(tx, ty);
@@ -5311,7 +5340,7 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                 // sub-cap penuh (kering = cipratan selesai):
                 // cap bersama penuh di utara tidak lagi
                 // mematikan cipratan/kanopi di selatan
-                if n >= ENV_PARTICLE_CAP
+                if n >= env_cap
                     && (rain_amt <= 0.0
                         || n_splash >= SPLASH_CAP)
                     && n_canopy >= CANOPY_OVERLAY_CAP {
@@ -5371,7 +5400,7 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                 }
                 // kehidupan laut: perahu bergoyang, camar
                 // melingkar, kepiting pantai (cap partikel sama)
-                if n < ENV_PARTICLE_CAP
+                if n < env_cap
                     && crate::pcg::is_sea(w.seed, tx, ty)
                     && w.tile(tx, ty) == TK_WATER {
                     b.y_off = 0.0; // laut permukaan 0
@@ -5432,7 +5461,7 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                                TX_WALL_WHITE, WHITE);
                         n += 1;
                     }
-                } else if n < ENV_PARTICLE_CAP
+                } else if n < env_cap
                     && (0..=4).contains(
                         &(crate::pcg::sea_coast_y(w.seed, tx) - ty))
                     && w.tile(tx, ty) == TK_GRASS && h % 61 == 0 {
@@ -5453,7 +5482,7 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                 // selain pohon (kanopi sub-cap sendiri),
                 // cabang tile di bawah makan cap bersama:
                 // lewati bila n penuh, pindai tetap lanjut
-                if n >= ENV_PARTICLE_CAP
+                if n >= env_cap
                     && w.tile(tx, ty) != TK_TREE {
                     continue;
                 }
@@ -5465,7 +5494,7 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                         let canopy_on = h % 3 == 0
                             && n_canopy < CANOPY_OVERLAY_CAP;
                         let leaf_on = h % 5 == 0
-                            && n < ENV_PARTICLE_CAP;
+                            && n < env_cap;
                         if !canopy_on && !leaf_on { continue; }
                         let sp = tree_species(w, shops, tx, ty);
                         // goyang kanopi: daun overlay di puncak
@@ -5763,7 +5792,7 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                             && tx.rem_euclid(7) == 0 {
                             smoke_fx(b, tx as f32 + 0.5, 4.6,
                                      ty as f32 + 0.5, t, h, wind,
-                                     &mut n);
+                                     &mut n, env_cap);
                         }
                         if south_edge && h % 4 == 1 {
                             let sway = (t * 2.2 + tx as f32).sin()
@@ -5799,7 +5828,7 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                                 flame_fx(b, lx + 0.07,
                                          2.55, lz + 0.07,
                                          0.55, t, h, night, wind,
-                                         &mut n);
+                                         &mut n, env_cap);
                             }
                         }
                     }
@@ -5921,7 +5950,7 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
         b.y_off = ground_y_tile(poi.tile.0, poi.tile.1);
         let (px, py) = (poi.tile.0 as f32 + 0.5, poi.tile.1 as f32 + 0.5);
         let d2 = (px - focus.x).powi(2) + (py - focus.z).powi(2);
-        if d2 > 42.0 * 42.0 || n >= ENV_PARTICLE_CAP { continue; }
+        if d2 > 42.0 * 42.0 || n >= env_cap { continue; }
         match poi.kind {
             POI_MARKET | POI_PLAZA => {
                 // api unggun: kayu silang + api + bara
@@ -5931,7 +5960,7 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                        py + 0.45, TX_WOOD, Color::new(0.6, 0.48, 0.36, 1.0));
                 flame_fx(b, px, 0.15, py, 1.0, t,
                          hash2(poi.tile.0, poi.tile.1), night,
-                         wind, &mut n);
+                         wind, &mut n, env_cap);
                 // spanduk pasar di dua tiang, berkibar angin
                 for side in [-1.0f32, 1.0] {
                     let bx = px + side * MARKET_BANNER_OFF;
@@ -5955,10 +5984,10 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                 // asap dapur warung + api tungku kecil
                 smoke_fx(b, px, 3.4, py, t,
                          hash2(poi.tile.0, poi.tile.1), wind,
-                         &mut n);
+                         &mut n, env_cap);
                 flame_fx(b, px + 0.9, 0.35, py + 0.9, 0.6, t,
                          hash2(poi.tile.1, poi.tile.0), night,
-                         wind, &mut n);
+                         wind, &mut n, env_cap);
             }
             POI_MOSQUE => {
                 // lentera halaman masjid malam
@@ -5966,7 +5995,7 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                     for side in [-1.0f32, 1.0] {
                         flame_fx(b, px + side * 2.2, 1.7, py + 1.6,
                                  0.7, t, hash2(poi.tile.0, side as i32),
-                                 night, wind, &mut n);
+                                 night, wind, &mut n, env_cap);
                     }
                 }
             }
@@ -5981,7 +6010,7 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
         b.y_off = ground_y_tile(poi.tile.0, poi.tile.1);
         let (px, py) = (poi.tile.0 as f32 + 3.5, poi.tile.1 as f32 + 0.5);
         if (px - focus.x).abs() < 42.0 && (py - focus.z).abs() < 42.0
-            && n < ENV_PARTICLE_CAP {
+            && n < env_cap {
             b.cube(px - 0.8, 0.0, py - 0.8, px + 0.8, 0.45, py + 0.8,
                    TX_STONE, WHITE);
             b.quad([vec3(px - 0.65, 0.47, py + 0.65),
@@ -6014,7 +6043,7 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
     b.y_off = ground_y(lp);
     let speed = g.player.vel.length();
     if (speed > 70.0 || g.guard.dash_t > 0.0)
-        && n < ENV_PARTICLE_CAP {
+        && n < env_cap {
         let tile = with_world(|w| w.tile((lp.x / T) as i32,
                                          (lp.y / T) as i32));
         if matches!(tile, TK_PATH | TK_GRASS | TK_FIELD) {
@@ -6034,7 +6063,7 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
     // retak tanah: monster berat baru mendarat (Recover dekat pemain)
     let w = &g.entities.world;
     for (e, ai, p) in join2(&w.ai, &w.pos) {
-        if n >= ENV_PARTICLE_CAP { break; }
+        if n >= env_cap { break; }
         if monster_spec(w.monster.get_or_default(e).kind).heavy
             && ai.state == SlimeState::Recover {
             b.y_off = ground_y(p.0);
@@ -6060,7 +6089,7 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
     }
     // listrik: percik parry sukses (fx timer) + busur kecil
     b.y_off = ground_y(lp);
-    if g.guard.parry_fx_t > 0.0 && n < ENV_PARTICLE_CAP {
+    if g.guard.parry_fx_t > 0.0 && n < env_cap {
         for k in 0..5 {
             let a = t * 17.0 + k as f32 * 1.256;
             let r = 0.55 + (k % 2) as f32 * 0.3;
@@ -6075,7 +6104,7 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
     // tanah (bayangan gerak di atas dunia, siklus 47 dtk)
     b.y_off = focus.y;
     let bcyc = (t % 47.0) / 47.0;
-    if bcyc < 0.22 && n < ENV_PARTICLE_CAP {
+    if bcyc < 0.22 && n < env_cap {
         let bx = focus.x - 34.0 + bcyc / 0.22 * 68.0;
         let bz = focus.z - 16.0 + bcyc * 18.0;
         for k in 0..5 {
@@ -6089,7 +6118,7 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
         }
     }
     b.y_off = 0.0;
-    debug_assert!(n <= ENV_PARTICLE_CAP + 16
+    debug_assert!(n <= env_cap + 16
         && n_splash <= SPLASH_CAP
         && n_canopy <= CANOPY_OVERLAY_CAP);
 }
@@ -6499,8 +6528,11 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
     // gagal compile = tanpa fog, cull hanya sampai z_far 160
     // (chunk jauh tetap tergambar, bukan hilang kena cull fog
     // yang tidak ada)
+    // preset kualitas Fase 2: fog + radius chunk dari preset
+    // (Sedang = FOG_NEAR/FOG_FAR lama persis)
+    let preset = quality_preset(g.settings.quality);
     let fog_far = if mat.is_some() {
-        (FOG_FAR - nf * 14.0 - wi * 20.0).max(28.0)
+        (preset.fog_far - nf * 14.0 - wi * 20.0).max(28.0)
     } else { 160.0 };
     if let Some(m) = &mat {
         m.set_uniform("cam_pos", [cam_pos.x, cam_pos.y, cam_pos.z]);
@@ -6508,10 +6540,11 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
         // fog malam lebih pendek: jarak jauh tenggelam gelap,
         // pop chunk tepi ikut tertutup fog
         m.set_uniform("fog_range",
-            [FOG_NEAR - nf * 6.0 - wi * 4.0, fog_far]);
+            [(preset.fog_near - nf * 6.0 - wi * 4.0)
+                .min(fog_far - 4.0), fog_far]);
         gl_use_material(m);
     }
-    // cache/build chunk 7x7 di sekitar fokus (224 m span;
+    // cache/build chunk radius preset di sekitar fokus;
     // gambarnya di-cull frustum/fog di bawah)
     if g.settings.render3d.seed != g.world.seed {
         g.settings.render3d.chunks.clear();
@@ -6583,8 +6616,17 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
     let (mut n_chunks, mut n_verts) = (0usize, 0usize);
     let mut build_total_ms = 0.0f32;
     // fingerprint galian sekali per frame untuk semua chunk
-    let fps = chunk_fps(&g.world.edits,
-                        &g.progress.loot_claimed, fcx, fcy);
+    let cr = preset.chunk_radius;
+    let mut fps = std::mem::take(
+        &mut g.settings.render3d.chunk_fps_buf);
+    chunk_fps_into(&g.world.edits, &g.progress.loot_claimed,
+                   fcx, fcy, cr, &mut fps);
+    let mut order = std::mem::take(
+        &mut g.settings.render3d.chunk_order);
+    chunk_priority_order_into(fcx, fcy,
+        { let v = cam_forward2(cam_yaw); (v.x, v.y) },
+        (g.player.vel.x / T, g.player.vel.y / T),
+        CHUNK as f32, cr, &mut order);
     // budget bangun 4 ms/frame (gamedev-performance: time-slice;
     // chunk radius 1 yang belum bermesh selalu dibangun supaya
     // dekat fokus tidak berlubang, sisanya terdekat dulu
@@ -6594,9 +6636,9 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
     // frame bisa lewat 4 ms sebesar satu chunk padat (atau
     // beberapa near_missing sesudah teleport).
     let build_deadline = get_time() + 0.004;
-    for (cx, cy) in chunk_build_order(fcx, fcy,
-            cam_forward2(cam_yaw), g.player.vel / T) {
-        let fp = fps[((cy - fcy + 3) * 7 + cx - fcx + 3) as usize];
+    for &(cx, cy) in order.iter() {
+        let fp = fps[((cy - fcy + cr) * (2 * cr + 1)
+                      + cx - fcx + cr) as usize];
         let cached = g.settings.render3d.chunks.get(&(cx, cy));
         let stale = cached.map_or(true, |(f, _)| *f != fp);
         // deadline dihormati juga untuk chunk pertama: dulu satu
@@ -6614,12 +6656,14 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
             let data = with_world(|w| build_chunk(
                 w, &g.world.edits, &g.world.shops,
                 &g.progress.loot_claimed, cx, cy));
-            build_total_ms +=
-                ((get_time() - t0) * 1000.0) as f32;
             let mesh = Mesh { vertices: data.vertices,
                               indices: data.indices,
                               texture: Some(tex.clone()) };
             g.settings.render3d.chunks.insert((cx, cy), (fp, mesh));
+            // build_ms = bangun mesh + buat/insert Mesh
+            // (upload GPU terjadi di draw_mesh, baris submit)
+            build_total_ms +=
+                ((get_time() - t0) * 1000.0) as f32;
         }
     }
     // gambar 7x7 simetris (orbit segala arah) dengan cull
@@ -6630,8 +6674,8 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
     // fog -- bukan 49 draw call. Aspect layar NYATA
     // (fr.aspect), bukan view_w HUD yang di-clamp 640 di
     // jendela sempit. Cache/build 7x7 yang sama di atas.
-    for cy in fcy - 3..=fcy + 3 {
-        for cx in fcx - 3..=fcx + 3 {
+    for cy in fcy - cr..=fcy + cr {
+        for cx in fcx - cr..=fcx + cr {
             if !chunk_visible(cx, cy, cam_pos, focus.y,
                               cam_yaw,
                               (cam_pos.y - (focus.y + 0.7))
@@ -6650,7 +6694,9 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
     }
     // buang chunk jauh supaya cache tidak tumbuh tanpa batas
     g.settings.render3d.chunks.retain(|&(cx, cy), _|
-        (cx - fcx).abs() <= 3 && (cy - fcy).abs() <= 3);
+        (cx - fcx).abs() <= cr && (cy - fcy).abs() <= cr);
+    g.settings.render3d.chunk_order = order;
+    g.settings.render3d.chunk_fps_buf = fps;
     g.settings.render3d.build_ms = build_total_ms;
     g.settings.render3d.last_chunks = n_chunks;
     g.settings.render3d.last_verts = n_verts;
