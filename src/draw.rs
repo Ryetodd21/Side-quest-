@@ -1204,41 +1204,183 @@ pub(crate) fn hud_chip_layout(view_w: f32, s: f32, mirror: bool,
     (x, w, scale)
 }
 
+
+// --- UI friendly (revisi screenshot user): kartu, badge,
+// judul kategori, tombol Tutup berlabel. Satu bahasa pixel
+// Codixel: band datar, sudut emas, teks selalu di dalam.
+pub(crate) fn ui_text_fit(text: &str, x: f32, y: f32, size: f32,
+                          avail: f32, color: Color) {
+    let w0 = measure_text(text, None,
+        size.max(1.0).ceil() as u16, 1.0).width;
+    let fs = size * text_fit_scale(w0, avail.max(8.0));
+    let mut t = text.to_string();
+    while measure_text(&t, None, fs.max(1.0).ceil() as u16, 1.0)
+            .width > avail && t.chars().count() > 4 {
+        if t.ends_with("...") { t.truncate(t.len() - 3); }
+        t.pop(); t += "...";
+    }
+    draw_text(&t, x, y, fs, color);
+}
+// state: 0 biasa, 1 aktif/dipakai, 2 belum punya (redup),
+// 3 bahaya (hapus). Aktif juga berlabel teks, bukan warna saja.
+pub(crate) fn ui_card(r: (f32, f32, f32, f32), s: f32, state: u8) {
+    let (fill, band, line) = match state {
+        1 => (Color::new(0.11, 0.40, 0.24, 0.98),
+              Color::new(0.22, 0.62, 0.36, 0.98),
+              Color::new(0.55, 1.0, 0.65, 1.0)),
+        2 => (Color::new(0.10, 0.14, 0.30, 0.92),
+              Color::new(0.16, 0.22, 0.42, 0.92),
+              Color::new(0.65, 0.72, 0.88, 0.55)),
+        3 => (Color::new(0.42, 0.14, 0.16, 0.98),
+              Color::new(0.62, 0.22, 0.24, 0.98),
+              Color::new(1.0, 0.62, 0.55, 1.0)),
+        _ => (Color::new(0.09, 0.22, 0.50, 0.96),
+              Color::new(0.17, 0.36, 0.68, 0.96),
+              Color::new(1.0, 0.92, 0.55, 0.90)),
+    };
+    draw_rectangle(r.0 + 2.0 * s, r.1 + 3.0 * s, r.2, r.3,
+        Color::new(0.02, 0.03, 0.10, 0.40));
+    draw_rectangle(r.0, r.1, r.2, r.3, fill);
+    draw_rectangle(r.0, r.1, r.2, 4.0 * s, band);
+    draw_rectangle_lines(r.0, r.1, r.2, r.3, 2.0 * s, line);
+    draw_rectangle(r.0, r.1, 6.0 * s, 6.0 * s,
+        Color::new(0.91, 0.71, 0.30, 1.0));
+}
+// badge pill rata kanan di (x_right, cy); kind 0 emas,
+// 1 hijau aktif, 2 abu mati/belum, 3 merah. Lebar terukur.
+pub(crate) fn ui_badge(x_right: f32, cy: f32, text: &str,
+                       s: f32, kind: u8) -> f32 {
+    let fs = 13.0 * s;
+    let tw = measure_text(text, None, fs as u16, 1.0).width;
+    let w = tw + 16.0 * s;
+    let (fill, fg) = match kind {
+        1 => (Color::new(0.11, 0.44, 0.23, 1.0), WHITE),
+        2 => (Color::new(0.22, 0.28, 0.44, 1.0),
+              Color::new(0.82, 0.88, 1.0, 1.0)),
+        3 => (Color::new(0.62, 0.20, 0.20, 1.0), WHITE),
+        _ => (Color::new(0.91, 0.71, 0.30, 1.0),
+              Color::new(0.16, 0.10, 0.02, 1.0)),
+    };
+    draw_rectangle(x_right - w, cy - 11.0 * s, w, 22.0 * s, fill);
+    draw_rectangle_lines(x_right - w, cy - 11.0 * s, w, 22.0 * s,
+        1.5 * s, Color::new(1.0, 1.0, 1.0, 0.55));
+    draw_text(text, x_right - w + 8.0 * s, cy + 4.5 * s, fs, fg);
+    w
+}
+pub(crate) fn ui_section(x: f32, y: f32, text: &str, s: f32) {
+    draw_rectangle(x, y - 11.0 * s, 8.0 * s, 8.0 * s,
+        Color::new(0.91, 0.71, 0.30, 1.0));
+    draw_text(text, x + 14.0 * s, y, 15.0 * s,
+        Color::new(1.0, 0.92, 0.65, 1.0));
+}
+pub(crate) fn ui_close(r: (f32, f32, f32, f32), s: f32) {
+    draw_rectangle(r.0, r.1, r.2, r.3,
+        Color::new(0.42, 0.16, 0.18, 0.96));
+    draw_rectangle_lines(r.0, r.1, r.2, r.3, 2.0 * s,
+        Color::new(1.0, 0.75, 0.65, 0.95));
+    let label = "Tutup X";
+    let tw = measure_text(label, None, (15.0 * s) as u16, 1.0).width;
+    draw_text(label, r.0 + (r.2 - tw) / 2.0,
+        r.1 + r.3 / 2.0 + 5.0 * s, 15.0 * s, WHITE);
+}
+
+
+// urutan visual Pengaturan: kolom kiri, kolom kanan, hapus
+pub(crate) const SETTINGS_ORDER: [usize; 11] =
+    [0, 1, 4, 5, 6, 3, 2, 8, 7, 9, 10];
+// navigasi spasial kartu: dir 0 atas 1 bawah 2 kiri 3 kanan
+pub(crate) fn settings_nav(sel: usize, dir: usize) -> usize {
+    let left = [0usize, 1, 4, 5, 6];
+    let right = [3usize, 2, 8, 7, 9];
+    if sel == 10 {
+        return if dir == 0 { 9 } else { 10 };
+    }
+    let (col, row) = if let Some(r) = left.iter().position(|&i| i == sel) {
+        (0, r)
+    } else if let Some(r) = right.iter().position(|&i| i == sel) {
+        (1, r)
+    } else { return 0 };
+    match dir {
+        0 => if row > 0 { [left, right][col][row - 1] } else { sel },
+        1 => if row < 4 { [left, right][col][row + 1] } else { 10 },
+        2 => if col == 1 { left[row] } else { sel },
+        _ => if col == 0 { right[row] } else { sel },
+    }
+}
+pub(crate) fn bag_nav(sel: usize, dir: usize) -> usize {
+    // senjata 2x2 (0,1/2,3), alat sebaris 4-7, pakaian 8
+    match (sel, dir) {
+        (0, 1) => 2, (1, 1) => 3, (2, 0) => 0, (3, 0) => 1,
+        (2, 1) => 4, (3, 1) => 6,
+        (4..=7, 0) => if sel < 6 { 2 } else { 3 },
+        (4..=7, 1) => 8, (8, 0) => 5,
+        (0, 3) => 1, (1, 2) => 0, (2, 3) => 3, (3, 2) => 2,
+        (4..=6, 3) => sel + 1, (5..=7, 2) => sel - 1,
+        _ => sel.min(8),
+    }
+}
+// Layout Peta murni: panel + konfirmasi selalu di dalam
+// VIEW_H 480 (dulu size 355 membuat tombol Ya/Batal keluar
+// layar bawah). (mx,my,size,panel,close,yes,no)
+pub(crate) fn map_layout(view_w: f32, s: f32, oy: f32)
+    -> (f32, f32, f32, (f32, f32, f32, f32),
+        (f32, f32, f32, f32), (f32, f32, f32, f32),
+        (f32, f32, f32, f32)) {
+    let size = (VIEW_H * s * 0.66).min(view_w * s * 0.92);
+    let mx = (view_w * s - size) / 2.0;
+    let my = oy + 44.0 * s;
+    let panel = (mx - 8.0 * s, my - 40.0 * s,
+                 size + 16.0 * s, size + 148.0 * s);
+    let close = (mx + size - 76.0 * s, my - 38.0 * s,
+                 76.0 * s, 30.0 * s);
+    let bw = (size - 12.0 * s) / 2.0;
+    let by = my + size + 64.0 * s;
+    (mx, my, size, panel, close,
+     (mx, by, bw, 40.0 * s),
+     (mx + bw + 12.0 * s, by, bw, 40.0 * s))
+}
+
 // Panel Pengaturan (modal pause lembut): info grinding di kepala
 // panel + 11 baris Kidal/Tombol/FPS/Kualitas/kamera/mode TPS/
 // Kontrol/Suara/simpan/hapus. Murni, dites layout.
 pub(crate) struct SettingsLayout {
     pub(crate) panel: (f32, f32, f32, f32),
-    // kepala panel: judul/grinding/seed-koin, berakhir
-    // sebelum baris pertama (dulu baris seed y+80 menimpa
-    // baris 0 di y+78)
     pub(crate) header: (f32, f32, f32, f32),
     pub(crate) rows: [(f32, f32, f32, f32); 11],
+    pub(crate) cats: [(f32, f32); 2], // judul kategori kolom
     pub(crate) close: (f32, f32, f32, f32),
-    // baris petunjuk orbit Android di bawah baris terakhir
     pub(crate) hint: (f32, f32, f32, f32),
 }
+// Dua kolom kartu besar berketerangan (dulu 11 baris tipis
+// 28 unit tanpa penjelasan): kiri Kontrol & kamera
+// (0 kidal,1 tombol,4 sens,5 balik Y,6 mode), kanan
+// Tampilan, suara & data (3 kualitas,2 FPS,8 suara,
+// 7 kontrol,9 simpan), hapus save full-width bawah.
+// Indeks aksi tidak berubah; hanya posisi visual.
 pub(crate) fn settings_layout(view_w: f32, s: f32, oy: f32)
     -> SettingsLayout {
-    let w = (560.0 * s).min(view_w * s - 24.0 * s);
+    let w = (720.0 * s).min(view_w * s - 24.0 * s);
     let x = (view_w * s - w) / 2.0;
     let y = oy + 8.0 * s;
-    // kepala y..y+88 (seed/koin baseline y+80 di dalamnya),
-    // 11 baris mulai y+92: tinggi 28 langkah 29 (sentuh
-    // semaksimal mungkin dalam panel 464), baris terakhir
-    // berakhir y+410, petunjuk y+424..442 muat VIEW_H 480
     let h = 464.0 * s;
+    let cw = (w - 44.0 * s) / 2.0;
+    let left = [0usize, 1, 4, 5, 6];
+    let right = [3usize, 2, 8, 7, 9];
     let mut rows = [(0.0, 0.0, 0.0, 0.0); 11];
-    for i in 0..11 {
-        rows[i] = (x + 16.0 * s, y + (92.0 + i as f32 * 29.0) * s,
-                   w - 32.0 * s, 28.0 * s);
+    for (col, idxs) in [left, right].iter().enumerate() {
+        for (row, &i) in idxs.iter().enumerate() {
+            rows[i] = (x + 16.0 * s + col as f32 * (cw + 12.0 * s),
+                y + (104.0 + row as f32 * 56.0) * s, cw, 52.0 * s);
+        }
     }
+    rows[10] = (x + 16.0 * s, y + 388.0 * s, w - 32.0 * s, 40.0 * s);
     SettingsLayout { panel: (x, y, w, h),
-        header: (x + 16.0 * s, y, w - 32.0 * s, 88.0 * s),
+        header: (x + 16.0 * s, y, w - 32.0 * s, 80.0 * s),
         rows,
-        close: (x + w - 52.0 * s, y, 52.0 * s, 52.0 * s),
-        hint: (x + 16.0 * s, y + 424.0 * s, w - 32.0 * s,
-               18.0 * s) }
+        cats: [(x + 16.0 * s, y + 96.0 * s),
+               (x + 28.0 * s + cw, y + 96.0 * s)],
+        close: (x + w - 108.0 * s, y + 12.0 * s, 92.0 * s, 38.0 * s),
+        hint: (x + 16.0 * s, y + 436.0 * s, w - 32.0 * s, 20.0 * s) }
 }
 
 // Subpanel Kontrol/Rebinding: 25 aksi dua kolom (13+12) +
@@ -1275,20 +1417,37 @@ pub(crate) fn bind_layout(view_w: f32, s: f32, oy: f32)
 pub(crate) struct BagLayout {
     pub(crate) panel: (f32, f32, f32, f32),
     pub(crate) rows: [(f32, f32, f32, f32); 9],
+    pub(crate) cats: [(f32, f32); 3], // Senjata/Alat/Pakaian
     pub(crate) close: (f32, f32, f32, f32),
+    pub(crate) footer: (f32, f32, f32, f32),
 }
+// Kartu berkategori (dulu 9 baris teks panjang): senjata
+// grid 2x2, alat 4 kartu sebaris, pakaian full-width.
+// Indeks tetap 0-3 senjata, 4-7 alat, 8 pakaian.
 pub(crate) fn bag_layout(view_w: f32, s: f32, oy: f32) -> BagLayout {
-    let w = (620.0 * s).min(view_w * s - 24.0 * s);
+    let w = (700.0 * s).min(view_w * s - 24.0 * s);
     let x = (view_w * s - w) / 2.0;
-    let y = oy + 10.0 * s;
-    let h = (84.0 + 9.0 * 40.0 + 24.0) * s;
+    let h = 448.0 * s;
+    let y = oy + (VIEW_H * s - h) / 2.0;
+    let inner = w - 32.0 * s;
     let mut rows = [(0.0, 0.0, 0.0, 0.0); 9];
-    for i in 0..9 {
-        rows[i] = (x + 16.0 * s, y + (84.0 + i as f32 * 40.0) * s,
-                   w - 32.0 * s, 36.0 * s);
+    let ww = (inner - 12.0 * s) / 2.0;
+    for i in 0..4 {
+        rows[i] = (x + 16.0 * s + (i % 2) as f32 * (ww + 12.0 * s),
+            y + (108.0 + (i / 2) as f32 * 62.0) * s, ww, 58.0 * s);
     }
+    let tw = (inner - 36.0 * s) / 4.0;
+    for i in 0..4 {
+        rows[4 + i] = (x + 16.0 * s + i as f32 * (tw + 12.0 * s),
+            y + 258.0 * s, tw, 66.0 * s);
+    }
+    rows[8] = (x + 16.0 * s, y + 352.0 * s, inner, 48.0 * s);
     BagLayout { panel: (x, y, w, h), rows,
-        close: (x + w - 52.0 * s, y, 52.0 * s, 52.0 * s) }
+        cats: [(x + 16.0 * s, y + 100.0 * s),
+               (x + 16.0 * s, y + 250.0 * s),
+               (x + 16.0 * s, y + 344.0 * s)],
+        close: (x + w - 108.0 * s, y + 12.0 * s, 92.0 * s, 38.0 * s),
+        footer: (x + 16.0 * s, y + 408.0 * s, inner, 32.0 * s) }
 }
 
 // rect overlay performa: sisi joystick (berlawanan tombol), di

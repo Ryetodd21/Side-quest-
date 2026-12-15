@@ -1,5 +1,19 @@
 # Muse N One — Roadmap
 
+## UI friendly (2026-12-15, belum cek HP)
+- **Tas kartu berkategori**: senjata grid 2x2, alat 4 kartu,
+  pakaian full-width; badge Dipakai/Punya/harga warung, yang
+  belum punya redup + label teks, sumber daya jadi pill.
+- **Pengaturan dua kolom** Kontrol & kamera / Tampilan, suara
+  & data: kartu besar judul + keterangan bahasa sederhana +
+  badge nilai, hapus save merah full-width terbawah.
+- **Peta**: judul singkat tidak meluber, legenda penanda
+  (Kamu/Desa/Toko/Perahu/Ponggo/Tugas), label beroutline,
+  instruksi perjalanan cepat satu baris, tombol Tutup X.
+- HUD bahasa sederhana (Tugas, Tameng, Satu/Dua tangan),
+  tombol Tutup X berlabel di semua panel kartu.
+  Preview: art-preview/ui-friendly.png.
+
 ## AI monster + Ponggo 2 desa (2026-12-14, belum cek HP)
 - **Otak per karakter** (`monster_brain` combat.rs): slime polos
   tanpa prediksi, serigala/hyena kawanan memimpin arah lari +
