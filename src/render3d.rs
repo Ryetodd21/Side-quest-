@@ -3297,34 +3297,68 @@ pub(crate) fn hand_anchors_ex(weapon: usize, atk: f32,
             }
             (r, l)
         }
-        1 => { // tombak: dua tangan di poros yang sama
-            let st = spear_step_data(combo);
-            let ph = souls_sword_pose(atk, st.sign).sweep;
-            let (pd_ang, ext, lift) = if skill >= 0.0 {
-                (-0.35 + skill * 0.3, 0.55, 0.30)
+        1 => { // tombak Souls: 1T grip tengah + tameng,
+            // shield-poke kanan saja, 2T kiri pivot depan
+            let two = twohand.clamp(0.0, 1.0);
+            let poke = guard && atk >= 0.0 && two < 0.5;
+            let sp = souls_spear_pose(atk, combo, two, poke);
+            let ext = sp.sweep;
+            let yc = |h: f32| y(h - sp.crouch);
+            if broken > 0.0 {
+                let o = souls_guard_break_pose(1.0 - broken).broken;
+                return ((0.34 + 0.28 * o, -0.24 * o, yc(0.82)),
+                        (-0.34 - 0.42 * o, 0.34 - 0.52 * o,
+                         yc(0.86)));
+            }
+            // satu tangan: kanan di tengah poros dekat ketiak,
+            // kiri tameng terkunci depan dada (poke tidak
+            // bergerak); normal counter-balance kecil
+            let r1 = if skill >= 0.0 {
+                (0.24, 0.34, yc(1.18))
             } else if atk >= 0.0 {
-                let a = match st.shape {
-                    1 => st.sign * (0.55 - ph * 0.9),
-                    4 => st.sign * (ph - 0.5) * 0.8,
-                    5 => ph * std::f32::consts::TAU,
-                    6 => st.sign * (0.3 - ph * 0.5),
-                    _ => 0.0 };
-                let lift = match st.shape {
-                    6 => 0.55 - 0.70 * ph, 7 => -0.28,
-                    8 => 0.16, _ => 0.06 };
-                (a, (ph * std::f32::consts::PI).sin()
-                    * (0.45 + st.reach / 420.0), lift)
-            } else { (0.0, 0.0, 0.04) };
-            let lift = if guard && atk < 0.0 && skill < 0.0 {
-                0.42 } else { lift };
-            // kanan di pangkal poros, kiri 0,40 m di depannya
-            // sepanjang arah poros (rotasi sama weapon3d)
-            let (s, c) = (pd_ang.sin(), pd_ang.cos());
-            let r = (0.05 + s * ext * 0.18, 0.10 + c * ext * 0.18,
-                     y(0.98 + (lift * 0.5).max(-0.06)));
-            let l = (r.0 + s * 0.40, r.1 + c * 0.40,
-                     r.2 + lift * 0.35);
-            (r, l)
+                (0.26 - 0.10 * ext.max(0.0),
+                 0.02 + if poke { 0.95 } else { 0.66 } * ext,
+                 yc(1.06))
+            } else { (0.28, -0.02 + swing * 0.10, yc(1.04)) };
+            let l1 = if guard || poke {
+                (-0.17, 0.50, yc(1.10)) // terkunci depan dada
+            } else if atk >= 0.0 {
+                (-0.30, 0.38 - 0.16 * ext.max(0.0), yc(1.06))
+            } else { (-0.24, 0.40 + swing * 0.08, yc(1.06)) };
+            // dua tangan: kiri pivot jauh di depan, kanan
+            // pendorong belakang; Partizan memutar pasangan
+            // tangan mengelilingi pusat badan
+            let partizan = spear_partizan(combo,
+                                          SPEAR_MODE_TWOHAND);
+            let ang = if partizan && atk >= 0.0 {
+                // envelope: coil masuk, retract pulih ke 0
+                let env = smooth01(atk / SPEAR_COIL_END)
+                    * (1.0 - smooth01((atk - SPEAR_THRUST_END)
+                                      / (1.0 - SPEAR_THRUST_END)));
+                spear_step_data(combo).sign
+                    * (-0.72 + 1.44 * smooth01(
+                        (atk - SPEAR_COIL_END) / 0.30)) * env
+            } else { 0.0 };
+            let rot = |q: (f32, f32, f32)| {
+                let (sn, cs) = (ang.sin(), ang.cos());
+                (q.0 * cs + q.1 * sn, -q.0 * sn + q.1 * cs, q.2)
+            };
+            let r2 = rot(if skill >= 0.0 {
+                (0.18, 0.10, yc(1.14))
+            } else if atk >= 0.0 {
+                (0.16, -0.14 + 0.50 * ext, yc(1.04))
+            } else { (0.20, -0.10 + swing * 0.08, yc(1.02)) });
+            let l2 = rot(if skill >= 0.0 {
+                (-0.02, 0.58, yc(1.18))
+            } else if atk >= 0.0 {
+                (-0.04, 0.40 + 0.42 * ext, yc(1.08))
+            } else { (-0.02, 0.42 + swing * 0.05, yc(1.06)) });
+            let mix = |a: (f32, f32, f32), b: (f32, f32, f32)| {
+                (a.0 + (b.0 - a.0) * two,
+                 a.1 + (b.1 - a.1) * two,
+                 a.2 + (b.2 - a.2) * two)
+            };
+            (mix(r1, r2), mix(l1, l2))
         }
         2 => { // busur: kiri memegang grip, kanan di nock tali
             // bow_draw menang atas atk: selama menarik main
@@ -3423,7 +3457,23 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
     let bob = loco.bob;
     // Souls pedang+tameng: stance rendah/twist/langkah/
     // recoil hanya hero pedang; senjata lain pose lama
-    let souls = if pose.weapon == 0 && !pose.dash {
+    let souls = if pose.weapon == 1 && !pose.dash {
+        if pose.broken > 0.0 {
+            let bp = souls_guard_break_pose(1.0 - pose.broken);
+            souls_pose_blend(souls_spear_pose(-1.0, pose.combo,
+                                              pose.twohand, false),
+                             bp, bp.broken)
+        } else if pose.guard && pose.atk < 0.0 {
+            let g = souls_spear_guard_pose(pose.twohand);
+            let i = souls_spear_pose(-1.0, pose.combo,
+                                     pose.twohand, false);
+            souls_pose_blend(i, g, pose.guard_blend)
+        } else {
+            souls_spear_pose(pose.atk, pose.combo, pose.twohand,
+                             pose.guard && pose.atk >= 0.0
+                                 && pose.twohand < 0.5)
+        }
+    } else if pose.weapon == 0 && !pose.dash {
         if pose.broken > 0.0 {
             let bp = souls_guard_break_pose(1.0 - pose.broken);
             souls_pose_blend(souls_sword_pose(-1.0, 1.0), bp,
@@ -3490,6 +3540,7 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
                 * pose.move_side.clamp(-1.0, 1.0)
         } else { 0.0 };
         let stance = if pose.weapon == 0 { 0.19 }
+            else if pose.weapon == 1 { 0.22 }
             else if pose.weapon == 2 && pose.bow_draw > 0.0 {
                 0.13 + pose.bow_class as f32 * 0.04 * bow_curve
             } else { 0.13 };
@@ -5331,35 +5382,41 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
                     0.10, TX_ACCENT_MAROON,
                     Color::new(1.7, 0.45, 0.45, 1.0));
         }
-        1 => { // tombak: pose per langkah combo (preview tombak.png)
+        1 => { // tombak Souls: poros lurus coil/thrust/
+            // retract; 2T lewat kedua tangan, 1T lewat tangan
+            // kanan di samping tameng kiri
             let st = spear_step_data(combo);
-            // arah poros: balik diagonal / putaran penuh /
-            // jatuhan dari atas / arus rendah; skill = terangkat
-            let pd = if skill >= 0.0 {
-                rot2(d, -0.35 + skill * 0.3)
-            } else if atk >= 0.0 {
-                match st.shape {
-                    1 => rot2(d, st.sign * (0.55 - atk * 0.9)),
-                    4 => rot2(d, st.sign * (atk - 0.5) * 0.8),
-                    5 => rot2(d, atk * std::f32::consts::TAU),
-                    6 => rot2(d, st.sign * (0.3 - atk * 0.5)),
-                    _ => d,
-                }
-            } else { d };
-            let ext = if skill >= 0.0 { 1.1 }
-                else if atk >= 0.0 {
-                    (atk * std::f32::consts::PI).sin()
-                        * (0.9 + st.reach / 190.0)
-                } else { 0.0 };
-            // poros lewat KEDUA tangan persis: arah garis
-            // tangan kanan->kiri diekstrapolasi, bukan lift
-            // bebas yang melayang di atas/bawah genggaman
-            let shaft = (hand_l - hand).normalize_or_zero();
-            let shaft = if shaft == Vec3::ZERO {
-                vec3(pd.x, 0.0, pd.y) } else { shaft };
-            let back = hand - shaft * (0.78 - ext * 0.25);
-            let tip = hand_l + shaft * (0.72 + ext);
-            let d = pd; // mata/rumbai mengikuti arah poros
+            let two = twohand.clamp(0.0, 1.0);
+            let poke = guard && atk >= 0.0 && two < 0.5;
+            let sp = souls_spear_pose(atk, combo, two, poke);
+            let ext = if skill >= 0.0 { 0.85 }
+                else { sp.sweep };
+            // arah poros: dua tangan = garis tangan kanan->
+            // kiri (pivot); satu tangan = hadap karakter
+            // (lock-on), sedikit lift per bentuk langkah
+            let lift = match st.shape {
+                6 => 0.30 - 0.42 * ext.max(0.0),
+                7 => -0.20, 8 => 0.12, _ => 0.04 };
+            let shaft1 = vec3(d.x, lift, d.y).normalize();
+            let shaft2 = (hand_l - hand).normalize_or_zero();
+            let shaft2 = if shaft2 == Vec3::ZERO { shaft1 }
+                         else { shaft2 };
+            let shaft = (shaft1 + (shaft2 - shaft1) * two)
+                .normalize_or_zero();
+            let shaft = if shaft == Vec3::ZERO { shaft1 }
+                        else { shaft };
+            // grip tengah: belakang poros panjang seimbang;
+            // poke ujung lebih pendek (reach mekanik x0,68)
+            let back = hand - shaft * 0.82;
+            let tip_len = if poke { 0.78 + ext.max(0.0) * 0.55 }
+                else { 1.08 + ext.max(0.0) * 0.62 };
+            let tip1 = hand + shaft * tip_len;
+            let tip2 = hand_l + shaft
+                * (0.68 + ext.max(0.0) * 0.55);
+            let tip = tip1 + (tip2 - tip1) * two;
+            let d = vec2(shaft.x, shaft.z).normalize_or_zero();
+            let d = if d == Vec2::ZERO { vec2(0.0, 1.0) }
+                    else { d };
             beam_cubes(bt, back, tip, 0.085, TX_WOOD,
                        Color::new(0.95, 0.72, 0.48, 1.0));
             // mata daun lebar bersegmen + garis tengah putih
@@ -5396,6 +5453,32 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
                            0.05, TX_ACCENT_MAROON,
                            Color::new(1.8, 0.42, 0.42, 1.0));
             }
+            // tameng fisik: tangan kiri 1T (terkunci depan
+            // saat poke) -> punggung 2T, blend kontinu;
+            // orientasi ikut hadap badan, bukan arah shaft
+            let d = dir.normalize_or_zero();
+            let d = if d == Vec2::ZERO { vec2(0.0, 1.0) }
+                    else { d };
+            let back_c = vec3(pos.x / T - d.x * 0.30,
+                              1.05 + jump,
+                              pos.y / T - d.y * 0.30);
+            let front_c = hand_l + vec3(d.x * 0.10, 0.02,
+                                        d.y * 0.10);
+            let sc = front_c + (back_c - front_c) * two;
+            for (off, dep) in [(-0.24f32, -0.05f32), (0.0, 0.03),
+                               (0.24, -0.05)] {
+                let c = sc + vec3(side.x * off + d.x * dep, 0.0,
+                                  side.y * off + d.y * dep);
+                obox(bt, c, side, d, 0.13, 0.035,
+                     c.y - 0.34, c.y + 0.34, TX_WALL_WHITE,
+                     Color::new(0.42, 0.30, 0.62, 1.0));
+            }
+            obox(bt, sc, side, d, 0.40, 0.045,
+                 sc.y + 0.30, sc.y + 0.38, TX_GOLDTRIM, WHITE);
+            obox(bt, sc, side, d, 0.40, 0.045,
+                 sc.y - 0.38, sc.y - 0.30, TX_GOLDTRIM, WHITE);
+            cube_at(bt, sc + vec3(d.x * 0.08, 0.0, d.y * 0.08),
+                    0.18, TX_GOLDTRIM, WHITE);
         }
         2 => { // busur vertikal + tali + anak panah saat menarik
             // grip busur persis tangan kiri; pusat busur di
@@ -8146,7 +8229,12 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
         let dashing = if is_leader { g.guard.dash_t > 0.0 }
             else { g.companion.dash_t > 0.0 };
         let guard = is_leader && g.progress.state == State::Play
-            && (g.guard.parry_t > 0.0 || g.guard.blocking);
+            && (g.guard.parry_t > 0.0 || g.guard.blocking
+                // snapshot shield-poke: pose tetap poke walau
+                // Parry dilepas di tengah ayunan
+                || (weapon == 1 && g.combat.slash > 0.0
+                    && g.combat.melee_spear_mode
+                        == SPEAR_MODE_POKE));
         let hurt_e = (g.player.hurt[f]
             * hurt_curve(g.player.hurt_t[f])).y.clamp(0.0, 1.4);
         let reel = if is_leader && g.progress.state == State::Play {
@@ -8266,7 +8354,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                          ground_off: if g.world.boat.aboard {
                              0.34 } else { 0.0 },
                          move_dot, move_side,
-                         twohand: if is_leader && weapon == 0 {
+                         twohand: if is_leader && weapon <= 1 {
                              g.guard.twohand_blend } else { 0.0 },
                          thrust: is_leader && g.guard.thrust,
                          broken: if is_leader { reel } else { 0.0 },
@@ -8292,7 +8380,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                  } else { 255 }, preview,
                  g.player.hero_walk[f], moving, dashing,
                  move_dot,
-                 if is_leader && weapon == 0 {
+                 if is_leader && weapon <= 1 {
                      g.guard.twohand_blend } else { 0.0 },
                  is_leader && g.guard.thrust,
                  if is_leader { reel } else { 0.0 },
@@ -8829,7 +8917,8 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                 let (amt, env) = swing_curve(p);
                 let reach = if g.guard.spear_dash {
                     SPEAR_DASH_TIP + SPEAR_DASH_TIP_RADIUS
-                } else { st.reach };
+                } else { spear_reach(g.guard.swing_step,
+                                     g.combat.melee_spear_mode) };
                 // Terjang: ujung kapsul penuh sejak frame cast
                 let ext = if g.guard.spear_dash { reach / T }
                     else { reach / T
@@ -8847,13 +8936,15 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                     let to = vec3(lpos.x / T + ldir.x * ext, y,
                                   lpos.y / T + ldir.y * ext);
                     let thick = 0.16 + g.guard.swing_step as f32 * 0.02;
-                    if st.shape == 5 && !g.guard.spear_dash {
+                    if st.shape == 5 && !g.guard.spear_dash
+                        && g.combat.melee_spear_mode
+                            != SPEAR_MODE_POKE {
                         // Putaran Lontar: cincin = radius hitbox
                         ring_cubes(&mut bt, lpos, 1.0,
-                                   st.reach / T, 0.16,
+                                   reach / T, 0.16,
                                    TX_WALL_WHITE, glow);
                         ring_cubes(&mut bt, lpos, 0.45,
-                                   st.reach / T * 0.80, 0.10,
+                                   reach / T * 0.80, 0.10,
                                    TX_WALL_WHITE,
                                    Color::new(1.9, 1.9, 1.9, 1.0));
                     } else {
@@ -8894,7 +8985,9 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                         // garis tepi selebar hitbox langkah ini
                         let half = if g.guard.spear_dash {
                             SPEAR_DASH_TIP_RADIUS
-                        } else { st.sweep } / T;
+                        } else { spear_sweep_width(
+                            g.guard.swing_step,
+                            g.combat.melee_spear_mode) } / T;
                         for sgn in [-1.0f32, 1.0] {
                             let off = vec3(-ldir.y * sgn * half,
                                            0.10 * sgn,
@@ -9689,7 +9782,10 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
              -1.0)
         } else { (-1.0, -1.0) };
         let guard_i = f == leader
-            && (g.guard.parry_t > 0.0 || g.guard.blocking);
+            && (g.guard.parry_t > 0.0 || g.guard.blocking
+                || (weapon == 1 && g.combat.slash > 0.0
+                    && g.combat.melee_spear_mode
+                        == SPEAR_MODE_POKE));
         let dash_i = if f == leader { g.guard.dash_t > 0.0 }
                      else { g.companion.dash_t > 0.0 };
         let preview_i = f == leader && mage_preview_visible(
@@ -9731,7 +9827,7 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
                                           g.guard.block_brute)
                                   } else { 0.0 },
                                   twohand: if f == leader
-                                      && weapon == 0 {
+                                      && weapon <= 1 {
                                       g.guard.twohand_blend
                                   } else { 0.0 },
                                   thrust: f == leader
@@ -9764,7 +9860,7 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
                  } else { 255 }, preview,
                  g.player.hero_walk[f], moving, dash_i,
                  move_dot,
-                 if f == leader && weapon == 0 {
+                 if f == leader && weapon <= 1 {
                      g.guard.twohand_blend } else { 0.0 },
                  f == leader && g.guard.thrust,
                  if f == leader {
@@ -9851,17 +9947,20 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
                 Color::new(st.col.0 * 1.9, st.col.1 * 1.9,
                            st.col.2 * 1.9, 1.0)
             };
-            if st.shape == 5 {
+            let reach_i = spear_reach(g.guard.swing_step,
+                                      g.combat.melee_spear_mode);
+            if st.shape == 5
+                && g.combat.melee_spear_mode != SPEAR_MODE_POKE {
                 ring_cubes(&mut bt, lpos, 1.0 + g.player.jump_z[f],
-                           st.reach / T, 0.16,
+                           reach_i / T, 0.16,
                            TX_WALL_WHITE, glow);
             } else {
                 beam_cubes(&mut bt,
                            vec3(lpos.x / T + dir.x * 0.7, 1.05 + g.player.jump_z[f],
                                 lpos.y / T + dir.y * 0.7),
-                           vec3(lpos.x / T + dir.x * st.reach / T,
+                           vec3(lpos.x / T + dir.x * reach_i / T,
                                 1.05 + g.player.jump_z[f],
-                                lpos.y / T + dir.y * st.reach / T),
+                                lpos.y / T + dir.y * reach_i / T),
                            0.16, TX_WALL_WHITE, glow);
             }
         }

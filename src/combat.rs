@@ -818,6 +818,185 @@ pub(crate) fn souls_guard_pose() -> SoulsPose {
         step: 0.10, shield_back: -0.06, lean: 0.10,
         twohand: 0.0, thrust: -1.0, broken: 0.0 }
 }
+// pose tombak Souls: sweep = ekstensi poros bertanda
+// (-coil .. +thrust .. 0 retract), twist pinggul coil,
+// step lunge kaki depan, shield_back negatif = tameng
+// terkunci depan (shield-poke badan atas saja).
+pub(crate) fn souls_spear_pose(atk: f32, step: u8,
+                               twohand: f32, poke: bool)
+    -> SoulsPose {
+    let two = if twohand.is_finite() {
+        twohand.clamp(0.0, 1.0) } else { 0.0 };
+    if !atk.is_finite() || atk < 0.0 {
+        // stance rendah menyamping: profil target kecil,
+        // kaki depan siap spacing/backpedal
+        return SoulsPose { sweep: 0.0, crouch: 0.11,
+            twist: -0.34, step: 0.18, shield_back: -0.04,
+            lean: 0.06, twohand: two, thrust: -1.0,
+            broken: 0.0 };
+    }
+    let a = atk.clamp(0.0, 1.0);
+    let partizan = two > 0.5 && spear_partizan(
+        step, SPEAR_MODE_TWOHAND);
+    let max_ext = if poke { 0.58 }
+        else if partizan { 0.72 } else { 1.0 };
+    let coil = if poke { -0.22 } else { -0.42 };
+    let ext = if a < SPEAR_COIL_END {
+        coil * smooth01(a / SPEAR_COIL_END)
+    } else if a < SPEAR_THRUST_END {
+        coil + (max_ext - coil)
+            * smooth01((a - SPEAR_COIL_END)
+                       / (SPEAR_THRUST_END - SPEAR_COIL_END))
+    } else {
+        // retract: awal tertahan (kaku) lalu pulih ke guard
+        let r = (a - SPEAR_THRUST_END)
+            / (1.0 - SPEAR_THRUST_END);
+        max_ext * (1.0 - smooth01((r - 0.18) / 0.82))
+    };
+    let coil_k = smooth01(a / SPEAR_COIL_END)
+        * (1.0 - smooth01((a - SPEAR_COIL_END)
+                          / (SPEAR_THRUST_END - SPEAR_COIL_END)));
+    let thrust_k = (ext / max_ext).clamp(0.0, 1.0);
+    let sign = spear_step_data(step).sign;
+    SoulsPose {
+        sweep: ext,
+        crouch: if poke { 0.15 - 0.03 * smooth01(
+                (a - SPEAR_THRUST_END) / (1.0 - SPEAR_THRUST_END)) }
+            else { 0.11 + 0.08 * coil_k + 0.03 * thrust_k },
+        twist: if poke { -0.42 + 0.10 * thrust_k
+                + 0.08 * smooth01((a - SPEAR_THRUST_END)
+                                  / (1.0 - SPEAR_THRUST_END)) }
+            else if partizan {
+                // envelope coil masuk / retract pulih ke idle
+                let env = smooth01(a / SPEAR_COIL_END)
+                    * (1.0 - smooth01((a - SPEAR_THRUST_END)
+                                      / (1.0 - SPEAR_THRUST_END)));
+                let sweep_twist = sign * (-0.30 + 0.85
+                    * smooth01((a - SPEAR_COIL_END) / 0.30));
+                -0.34 + (sweep_twist + 0.34) * env
+            } else { -0.34 - 0.30 * coil_k + 0.52 * thrust_k },
+        step: if poke { 0.10 + 0.08 * smooth01(
+                (a - SPEAR_THRUST_END) / (1.0 - SPEAR_THRUST_END)) }
+            else { 0.18 - 0.08 * coil_k + 0.38 * thrust_k },
+        shield_back: if poke { -0.08 } else { 0.0 },
+        lean: if poke { 0.10 + 0.06 * thrust_k }
+            else { 0.06 - 0.10 * coil_k + 0.24 * thrust_k },
+        twohand: two, thrust: a, broken: 0.0,
+    }
+}
+pub(crate) fn souls_spear_guard_pose(twohand: f32) -> SoulsPose {
+    let two = if twohand.is_finite() {
+        twohand.clamp(0.0, 1.0) } else { 0.0 };
+    SoulsPose { sweep: 0.0, crouch: 0.15, twist: -0.42,
+        step: 0.14, shield_back: -0.08, lean: 0.10,
+        twohand: two, thrust: -1.0, broken: 0.0 }
+}
+// partikel tombak: coil gather ke poros, thrust streak
+// garis sempit, Partizan busur lebar, impact/wall spark.
+// Rencana murni deterministik, cap preset sama pedang.
+pub(crate) const SPEAR_FX_COIL: u8 = 0;
+pub(crate) const SPEAR_FX_THRUST: u8 = 1;
+pub(crate) const SPEAR_FX_IMPACT: u8 = 2;
+pub(crate) const SPEAR_FX_WALL: u8 = 3;
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn spear_fx_plan(phase: u8, center: Vec2, dir: Vec2,
+        step: u8, mode: u8, quality: u8, coil_dur: f32)
+    -> Vec<SwordFxParticle> {
+    if phase > SPEAR_FX_WALL { return Vec::new(); }
+    let step = step.min(COMBO_STEPS_MAX - 1);
+    let st = spear_step_data(step);
+    let dir = if dir.length_squared() > 0.001 {
+        dir.normalize() } else { vec2(0.0, 1.0) };
+    let side = vec2(-dir.y, dir.x);
+    let base = if mode == SPEAR_MODE_POKE {
+        (0.72, 0.88, 1.0)
+    } else if mode == SPEAR_MODE_TWOHAND {
+        (st.col.0 * 0.6 + 0.4, st.col.1 * 0.6 + 0.4,
+         st.col.2 * 0.6 + 0.4)
+    } else { st.col };
+    let mut out = Vec::with_capacity(48);
+    let push = |out: &mut Vec<SwordFxParticle>, pos, vel,
+                    life, alpha, fx| out.push(SwordFxParticle {
+        pos, vel, life, color: (base.0, base.1, base.2, alpha),
+        fx });
+    match phase {
+        SPEAR_FX_COIL => {
+            let n = sword_fx_count(13, quality);
+            let dur = if coil_dur.is_finite() {
+                coil_dur.clamp(0.08, 0.45) } else { 0.24 };
+            let grip = center + dir * 34.0;
+            for i in 0..n {
+                let f = i as f32 / n as f32;
+                let lane = (f - 0.5) * 64.0;
+                let pos = center + dir * (86.0 - f * 28.0)
+                    + side * lane + vec2(0.0, 10.0);
+                push(&mut out, pos, (grip - pos) * (0.92 / dur)
+                     + vec2(0.0, -22.0), dur, 0.55, FX_GATHER);
+            }
+        }
+        SPEAR_FX_THRUST if spear_partizan(step, mode) => {
+            let n = sword_fx_count(24, quality);
+            for i in 0..n {
+                let f = i as f32 / (n - 1).max(1) as f32;
+                let a = dir.y.atan2(dir.x)
+                    + st.sign * (f - 0.5) * 2.2;
+                let radial = vec2(a.cos(), a.sin());
+                let tangent = vec2(-radial.y, radial.x) * st.sign;
+                push(&mut out,
+                     center + radial * spear_reach(step, mode) * 0.78,
+                     tangent * 230.0 + radial * 40.0
+                         + vec2(0.0, -24.0),
+                     0.30, 0.66, FX_TRAIL);
+            }
+        }
+        SPEAR_FX_THRUST => {
+            let reach = spear_reach(step, mode);
+            let n = sword_fx_count(18, quality);
+            for i in 0..n {
+                let f = i as f32 / (n - 1).max(1) as f32;
+                let lane = if i % 3 == 0 { 0.0 }
+                    else if i % 3 == 1 { 8.0 } else { -8.0 };
+                push(&mut out,
+                     center + dir * (24.0 + f * (reach - 24.0))
+                         + side * lane * f,
+                     dir * (150.0 + f * 90.0)
+                         + side * lane * 2.0 + vec2(0.0, -16.0),
+                     0.20, if lane == 0.0 { 0.72 } else { 0.42 },
+                     FX_TRAIL);
+            }
+            for i in 0..sword_fx_count(7, quality) {
+                let sgn = if i % 2 == 0 { 1.0 } else { -1.0 };
+                push(&mut out, center + dir * 42.0 + side * sgn * 12.0,
+                     dir * 170.0 + side * sgn * 70.0
+                         + vec2(0.0, -44.0),
+                     0.30, 0.52, FX_SPARK);
+            }
+        }
+        SPEAR_FX_WALL => {
+            for i in 0..sword_fx_count(14, quality) {
+                let f = i as f32 / 13.0 - 0.5;
+                push(&mut out, center + side * f * 18.0,
+                     -dir * (90.0 + (i % 4) as f32 * 28.0)
+                         + side * f * 190.0 + vec2(0.0, -96.0),
+                     0.34, 0.85, FX_SPARK);
+            }
+        }
+        _ => {
+            let n = sword_fx_count(18, quality);
+            for i in 0..n {
+                let f = i as f32 / n as f32;
+                let a = f * std::f32::consts::TAU
+                    + (i % 5) as f32 * 0.13;
+                let radial = vec2(a.cos(), a.sin());
+                push(&mut out, center + radial * 7.0,
+                     radial * (95.0 + (i % 6) as f32 * 17.0)
+                         + dir * 55.0 + vec2(0.0, -102.0),
+                     0.36, 0.68, FX_IMPACT);
+            }
+        }
+    }
+    out
+}
 // hitstop 2-5 frame @60fps: block biasa 2, block brute 3,
 // pedang kena 3, finisher/counter 5. (Parry 0,14 lama =
 // slow-mo tier besar, di luar tabel ini.)
@@ -1289,6 +1468,7 @@ pub(crate) fn spear_step_data(step: u8) -> ComboStep {
 // kena tusukan langkah ini: garis sempit ke depan (sepanjang
 // 0..reach, tegak lurus < lebar tabel); Putaran Lontar =
 // lingkaran penuh; menempel di pusat selalu kena
+#[cfg(test)]
 pub(crate) fn spear_hits(step: u8, from: Vec2, dir: Vec2,
                          target: Vec2) -> bool {
     let st = spear_step_data(step);
@@ -1298,6 +1478,124 @@ pub(crate) fn spear_hits(step: u8, from: Vec2, dir: Vec2,
     let along = to.dot(dir);
     (0.0..=st.reach).contains(&along)
         && (to - dir * along).length() < st.sweep
+}
+// ---- tombak Souls (angka agent, mudah diubah): Coil
+// 0..0,38 tarik poros + pinggul berputar + lutut belakang
+// menekuk, Thrust 0,38..0,58 ekstensi cepat + lunge kaki
+// depan (damage mendarat 0,38), Retract 0,58..1 tarik ke
+// guard. Whiff = retract kaku lebih lama (cooldown +0,16
+// normal / +0,08 shield-poke / +0,12 dua tangan; ujung
+// menghantam dinding +0,08 lagi). Shield-poke: guard tetap
+// naik, hanya bahu/lengan kanan menusuk di samping tameng,
+// reach x0,68, damage -1, stamina x1,45, siklus x0,82.
+// Dua tangan: tangan kiri pivot depan, damage +1, reach
+// +10, siklus x0,88, stamina x1,20; langkah sapu 4/5/7
+// jadi Partizan sweep lebar. Satu tangan grip tengah poros
+// seimbang di ketiak + tameng fisik tangan kiri.
+pub(crate) const SPEAR_MODE_NORMAL: u8 = 0;
+pub(crate) const SPEAR_MODE_POKE: u8 = 1;
+pub(crate) const SPEAR_MODE_TWOHAND: u8 = 2;
+pub(crate) const SPEAR_COIL_END: f32 = 0.38;
+pub(crate) const SPEAR_THRUST_END: f32 = 0.58;
+pub(crate) const SPEAR_HIT_FRAC: f32 = 0.50; // tengah thrust, ujung menyentuh
+pub(crate) fn spear_mode(blocking: bool, twohand: bool) -> u8 {
+    if blocking && !twohand { SPEAR_MODE_POKE }
+    else if twohand { SPEAR_MODE_TWOHAND }
+    else { SPEAR_MODE_NORMAL }
+}
+pub(crate) fn spear_partizan(step: u8, mode: u8) -> bool {
+    mode == SPEAR_MODE_TWOHAND
+        && matches!(spear_step_data(step).shape, 4 | 5 | 7)
+}
+pub(crate) fn spear_stamina_cost(step: u8, finisher: bool,
+                                  mode: u8) -> f32 {
+    let base = 15.0 + step.min(8) as f32
+        + if finisher { 5.0 } else { 0.0 };
+    base * match mode { SPEAR_MODE_POKE => 1.45,
+        SPEAR_MODE_TWOHAND => 1.20, _ => 1.0 }
+}
+pub(crate) fn spear_cooldown(step: u8, rage_t: f32,
+                              mode: u8) -> f32 {
+    rage_cooldown(spear_step_data(step).cd, rage_t)
+        * match mode { SPEAR_MODE_POKE => 0.82,
+            SPEAR_MODE_TWOHAND => 0.88, _ => 1.0 }
+}
+pub(crate) fn spear_slash_dur(step: u8, mode: u8) -> f32 {
+    spear_step_data(step).slash_dur
+        * match mode { SPEAR_MODE_POKE => 0.78,
+            SPEAR_MODE_TWOHAND => 0.90, _ => 1.0 }
+}
+pub(crate) fn spear_damage(step: u8, mode: u8) -> i32 {
+    match mode {
+        SPEAR_MODE_POKE => (spear_step_data(step).dmg - 1).max(1),
+        SPEAR_MODE_TWOHAND => spear_step_data(step).dmg + 1,
+        _ => spear_step_data(step).dmg,
+    }
+}
+pub(crate) fn spear_reach(step: u8, mode: u8) -> f32 {
+    let st = spear_step_data(step);
+    match mode {
+        SPEAR_MODE_POKE => st.reach * 0.68,
+        SPEAR_MODE_TWOHAND => st.reach
+            + if st.shape == 5 { 16.0 } else { 10.0 },
+        _ => st.reach,
+    }
+}
+pub(crate) fn spear_sweep_width(step: u8, mode: u8) -> f32 {
+    let st = spear_step_data(step);
+    match mode {
+        SPEAR_MODE_POKE => st.sweep * 0.80,
+        SPEAR_MODE_TWOHAND if spear_partizan(step, mode) =>
+            if st.shape == 5 { st.sweep } else { st.sweep * 1.45 },
+        SPEAR_MODE_TWOHAND => st.sweep + 4.0,
+        _ => st.sweep,
+    }
+}
+pub(crate) fn spear_hits_mode(step: u8, mode: u8, from: Vec2,
+                               dir: Vec2, target: Vec2) -> bool {
+    let st = spear_step_data(step);
+    let to = target - from;
+    if to.length() < 30.0 { return true; }
+    // Putaran penuh hanya normal/dua tangan; shield-poke
+    // tameng terkunci jadi tetap koridor lurus sempit.
+    if st.shape == 5 && mode != SPEAR_MODE_POKE {
+        return to.length() < spear_reach(step, mode);
+    }
+    let along = to.dot(dir);
+    (0.0..=spear_reach(step, mode)).contains(&along)
+        && (to - dir * along).length()
+            < spear_sweep_width(step, mode)
+}
+pub(crate) fn spear_step_in(step: u8, mode: u8) -> f32 {
+    match mode {
+        SPEAR_MODE_POKE => 18.0, // badan tidak melangkah penuh
+        SPEAR_MODE_TWOHAND => spear_step_data(step).step_in * 1.15,
+        _ => spear_step_data(step).step_in,
+    }
+}
+pub(crate) fn spear_whiff_penalty(mode: u8, wall: bool) -> f32 {
+    (match mode { SPEAR_MODE_POKE => 0.08,
+        SPEAR_MODE_TWOHAND => 0.12, _ => 0.16 })
+        + if wall { 0.08 } else { 0.0 }
+}
+// ujung menghantam dinding hanya bila garis tengah poros
+// terhalang sebelum reach DAN tidak ada target kena lebih
+// dulu: koridor sempit (dinding di samping) tidak bounce.
+pub(crate) fn spear_wall_bounce(wall_t: Option<f32>,
+                                 hit_any: bool) -> bool {
+    !hit_any && wall_t.map_or(false, |t| t.is_finite()
+        && t > 0.0 && t < 1.0)
+}
+// spacing: guard tombak satu tangan mundur stabil lebih
+// cepat dari guard biasa (0,66 backpedal / 0,58 arah lain
+// lawan 0,45); dua tangan tanpa tameng tetap 0,45.
+pub(crate) fn spear_guard_move_scale(weapon: usize,
+        blocking: bool, twohand: bool, move_dot: f32) -> f32 {
+    if !blocking { return 1.0; }
+    if weapon == 1 && !twohand {
+        if move_dot.is_finite() && move_dot < -0.35 { 0.66 }
+        else { 0.58 }
+    } else { GUARD_MOVE_SCALE }
 }
 // ---- skill tombak (spek user): Terjang = dash berdamage
 // cooldown 6 dtk; Rage buff 10 dtk cooldown 25 dtk sejak cast.

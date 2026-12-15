@@ -1283,13 +1283,13 @@ fn tangan_senjata_selaras_grip_dan_gerakan() {
     let (r, l) = hand_anchors(2, -1.0, -1.0, false, 0.55,
                                0.0, 0.0, 0.0, false, false, 0);
     assert!(l.1 > 0.55 && r.1 < l.1 - 0.35 && (r.2 - l.2).abs() < 0.01);
-    // tombak: tangan kiri selalu di depan kanan sepanjang
-    // poros (dua tangan memegang), termasuk putaran penuh
+    // tombak dua tangan: kiri pivot selalu di depan kanan
+    // sepanjang poros; satu tangan kiri = tameng
     for atk in [0.0f32, 0.25, 0.5, 0.75, 1.0] {
-        let (r, l) = hand_anchors(1, atk, -1.0, false, 0.0,
-                                   0.0, 0.0, 0.0, false, false, 5);
-        let d = ((l.0 - r.0).powi(2) + (l.1 - r.1).powi(2)).sqrt();
-        assert!((d - 0.40).abs() < 0.01, "jarak tangan tombak {d}");
+        let (r, l) = hand_anchors_ex(1, atk, -1.0, false, 0.0,
+            0.0, 0.0, 0.0, false, false, 0, 1.0, 1.0, false,
+            0.0, 0);
+        assert!(l.1 > r.1 + 0.25, "pivot 2T {r:?} {l:?}");
     }
     // pedang langkah pertama bergerak mengikuti busur:
     // tangan awal dan akhir di sisi berlawanan
@@ -12017,4 +12017,122 @@ fn archer_kelas_animasi_rig() {
             .replace("bow_class=2", &format!("bow_class={bad}"));
         assert!(save_parse(&t).unwrap().bow_class <= 2);
     }
+}
+
+#[test]
+fn tombak_souls_coil_poke_dua_tangan_whiff_dinding() {
+    // mode: guard 1T = poke, dua tangan menang atas guard
+    assert_eq!(spear_mode(true, false), SPEAR_MODE_POKE);
+    assert_eq!(spear_mode(true, true), SPEAR_MODE_TWOHAND);
+    assert_eq!(spear_mode(false, false), SPEAR_MODE_NORMAL);
+    // angka agent: poke reach pendek/stamina mahal/dmg -1,
+    // dua tangan dmg +1/reach panjang/siklus cepat
+    assert!((spear_reach(0, SPEAR_MODE_POKE) - 102.0).abs() < 0.01);
+    assert_eq!(spear_reach(0, SPEAR_MODE_TWOHAND), 160.0);
+    assert_eq!(spear_damage(0, SPEAR_MODE_POKE), 3);
+    assert_eq!(spear_damage(0, SPEAR_MODE_TWOHAND), 5);
+    assert!(spear_stamina_cost(0, false, SPEAR_MODE_POKE)
+            > spear_stamina_cost(0, false, SPEAR_MODE_NORMAL));
+    assert!(spear_stamina_cost(0, false, SPEAR_MODE_TWOHAND)
+            > spear_stamina_cost(0, false, SPEAR_MODE_NORMAL));
+    assert!(spear_cooldown(0, 0.0, SPEAR_MODE_POKE)
+            < spear_cooldown(0, 0.0, SPEAR_MODE_NORMAL));
+    assert!(spear_cooldown(0, 1.0, SPEAR_MODE_TWOHAND)
+            < spear_cooldown(0, 0.0, SPEAR_MODE_TWOHAND),
+            "Rage tetap berlaku dua tangan");
+    // batas reach persis: poke berhenti 102, normal 150
+    let (from, dir) = (vec2(0.0, 0.0), vec2(1.0, 0.0));
+    assert!(spear_hits_mode(0, SPEAR_MODE_POKE, from, dir,
+                            vec2(102.0, 0.0)));
+    assert!(!spear_hits_mode(0, SPEAR_MODE_POKE, from, dir,
+                             vec2(102.01, 0.0)));
+    assert!(spear_hits_mode(0, SPEAR_MODE_NORMAL, from, dir,
+                            vec2(150.0, 0.0)));
+    assert!(!spear_hits_mode(0, SPEAR_MODE_NORMAL, from, dir,
+                             vec2(150.01, 0.0)));
+    // Partizan hanya langkah sapu dua tangan; poke shape 5
+    // tetap koridor (belakang tidak kena), 2T lingkaran
+    assert!(spear_partizan(4, SPEAR_MODE_TWOHAND));
+    assert!(spear_partizan(5, SPEAR_MODE_TWOHAND));
+    assert!(spear_partizan(7, SPEAR_MODE_TWOHAND));
+    assert!(!spear_partizan(0, SPEAR_MODE_TWOHAND));
+    assert!(!spear_partizan(5, SPEAR_MODE_POKE));
+    assert!(!spear_hits_mode(5, SPEAR_MODE_POKE, from, dir,
+                             vec2(-80.0, 0.0)));
+    assert!(spear_hits_mode(5, SPEAR_MODE_TWOHAND, from, dir,
+                            vec2(-147.99, 0.0)));
+    assert!(!spear_hits_mode(5, SPEAR_MODE_TWOHAND, from, dir,
+                             vec2(-148.0, 0.0)));
+    assert!(spear_sweep_width(7, SPEAR_MODE_TWOHAND)
+            > spear_sweep_width(7, SPEAR_MODE_NORMAL));
+    // fase pose: coil negatif + twist, thrust penuh +
+    // lunge, retract tertahan lalu pulih; poke badan diam
+    let coil = souls_spear_pose(SPEAR_COIL_END, 0, 0.0, false);
+    let thrust = souls_spear_pose(SPEAR_THRUST_END, 0, 0.0, false);
+    let retract = souls_spear_pose(0.70, 0, 0.0, false);
+    let end = souls_spear_pose(1.0, 0, 0.0, false);
+    assert!(coil.sweep < -0.35 && coil.twist < -0.5,
+            "coil {coil:?}");
+    assert_eq!(thrust.sweep, 1.0);
+    assert!(thrust.step > coil.step + 0.3, "lunge kaki depan");
+    assert!(retract.sweep > 0.75, "retract awal kaku {retract:?}");
+    assert!(end.sweep.abs() < 0.01);
+    let poke = souls_spear_pose(SPEAR_THRUST_END, 0, 0.0, true);
+    assert!(poke.sweep < thrust.sweep && poke.step < 0.15
+            && poke.shield_back < 0.0, "poke atas saja {poke:?}");
+    assert!(souls_spear_pose(-1.0, 0, 0.0, false).twist < -0.3,
+            "stance menyamping");
+    assert!(souls_spear_guard_pose(0.0).crouch
+            > souls_spear_pose(-1.0, 0, 0.0, false).crouch);
+    // anchor poke: kiri tameng persis sama coil->thrust,
+    // kanan saja yang maju di sampingnya
+    let (r0, l0) = hand_anchors_ex(1, 0.0, -1.0, true, 0.0,
+        0.0, 0.0, 0.0, false, false, 0, 1.0, 0.0, false, 0.0, 0);
+    let (r1, l1) = hand_anchors_ex(1, SPEAR_THRUST_END, -1.0,
+        true, 0.0, 0.0, 0.0, 0.0, false, false, 0, 1.0, 0.0,
+        false, 0.0, 0);
+    assert_eq!(l0, l1, "tameng terkunci shield-poke");
+    assert!(r1.1 > r0.1 + 0.4 && r1.0 > 0.1,
+            "kanan menusuk samping tameng {r0:?} {r1:?}");
+    // whiff + dinding: batas t=0/1 tidak bounce, kena
+    // target lebih dulu tidak bounce
+    assert_eq!(spear_whiff_penalty(SPEAR_MODE_NORMAL, false), 0.16);
+    assert!((spear_whiff_penalty(SPEAR_MODE_POKE, true)
+             - 0.16).abs() < 0.001);
+    assert!(spear_wall_bounce(Some(0.5), false));
+    assert!(!spear_wall_bounce(Some(0.5), true));
+    assert!(!spear_wall_bounce(Some(0.0), false));
+    assert!(!spear_wall_bounce(Some(1.0), false));
+    assert!(!spear_wall_bounce(None, false));
+    assert!(!spear_wall_bounce(Some(f32::NAN), false));
+    // spacing backpedal guard 1T stabil, 2T rapuh lambat
+    assert_eq!(spear_guard_move_scale(1, true, false, -1.0), 0.66);
+    assert_eq!(spear_guard_move_scale(1, true, false, 0.0), 0.58);
+    assert_eq!(spear_guard_move_scale(1, true, true, -1.0),
+               GUARD_MOVE_SCALE);
+    assert_eq!(spear_guard_move_scale(0, true, false, -1.0),
+               GUARD_MOVE_SCALE);
+    assert_eq!(spear_guard_move_scale(1, false, false, -1.0), 1.0);
+    // partikel semua fase ada + cap preset
+    for phase in [SPEAR_FX_COIL, SPEAR_FX_THRUST,
+                  SPEAR_FX_IMPACT, SPEAR_FX_WALL] {
+        let plan = spear_fx_plan(phase, from, dir, 4,
+                                 SPEAR_MODE_TWOHAND, 2, 0.25);
+        assert!(!plan.is_empty(), "fase {phase}");
+        assert!(plan.len() <= sword_fx_cap(2));
+        assert!(plan.iter().all(|q| q.pos.x.is_finite()
+            && q.vel.y.is_finite() && q.life > 0.0));
+    }
+    assert!(spear_fx_plan(99, from, dir, 0, 0, 2, 0.2).is_empty());
+    // endpoint pose = idle (tanpa pop Partizan/normal/poke)
+    let idle = souls_spear_pose(-1.0, 4, 1.0, false);
+    for a in [0.0f32, 1.0] {
+        let q = souls_spear_pose(a, 4, 1.0, false);
+        assert!((q.twist - idle.twist).abs() < 0.01,
+                "twist Partizan {a}: {q:?}");
+        assert!((q.step - idle.step).abs() < 0.01,
+                "step Partizan {a}: {q:?}");
+        assert!((q.crouch - idle.crouch).abs() < 0.01);
+    }
+    assert_eq!(SPEAR_HIT_FRAC, 0.50);
 }

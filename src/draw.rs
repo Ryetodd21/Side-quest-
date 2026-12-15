@@ -23,7 +23,7 @@ pub(crate) fn key_help(b: &Bindings)
         (k(ACT_ATTACK), "Serang (tahan: tarik panah)"),
         (k(ACT_SKILL), "Skill (mage: skill elemen)"),
         (k(ACT_SKILL2), "Skill 2 (pedang: tusuk; mage: elemen)"),
-        (k(ACT_TWOHAND), "Dua tangan pedang (tameng ke punggung)"),
+        (k(ACT_TWOHAND), "Dua tangan pedang/tombak (tameng ke punggung)"),
         (k(ACT_JUMP), "Lompat (lewati pagar rendah)"),
         (format!("{} / {}", key_name(b.0[ACT_PARRY]),
                  key_name(b.0[ACT_DASH])), "Parry/block / Dash"),
@@ -58,7 +58,11 @@ pub(crate) fn key_help(b: &Bindings)
 pub(crate) fn desktop_hint_for(weapon: usize, b: &Bindings,
                                pad: bool) -> String {
     if pad {
-        return "Stik kiri gerak (mentok sprint) - X serang - RB skill - RT skill 2 - LB parry - B dash - A lompat - Y konteks - Back tas - Dpad kanan peta - Dpad atas Anti/2T (2x dua tangan) - Start pengaturan - stik kanan kamera".into();
+        return if weapon == 1 {
+            "Stik kiri gerak (mentok sprint) - X serang - RB skill - RT skill 2 - LB parry - B dash - A lompat - Y konteks - Back tas - Dpad kanan peta - Dpad atas 2T (1x dua tangan) - tahan LB+X shield-poke - Start pengaturan - stik kanan kamera".into()
+        } else {
+            "Stik kiri gerak (mentok sprint) - X serang - RB skill - RT skill 2 - LB parry - B dash - A lompat - Y konteks - Back tas - Dpad kanan peta - Dpad atas Anti/2T (2x dua tangan) - Start pengaturan - stik kanan kamera".into()
+        };
     }
     let k = |a: usize| key_name_short(b.0[a]);
     let (skill, skill2) = match weapon {
@@ -67,6 +71,9 @@ pub(crate) fn desktop_hint_for(weapon: usize, b: &Bindings,
     };
     let heal = if weapon == 3 {
         format!(" - {} heal", k(ACT_HEAL))
+    } else if weapon == 1 {
+        format!(" - {} dua tangan - tahan parry+serang shield-poke",
+                k(ACT_TWOHAND))
     } else if weapon == 0 {
         format!(" - {} Anti-Sihir - {} dua tangan",
                 k(ACT_HEAL), k(ACT_TWOHAND))
