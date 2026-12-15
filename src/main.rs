@@ -4590,9 +4590,7 @@ impl Game {
                     && self.settings.social_open.is_none()
                     && top_at(p).is_none()
                     && joy_zone && p.y > oy + VIEW_H * s * 0.28
-                    && !(0..12).any(|i| !(i == 10
-                        && self.progress.weapon != 3)
-                        && in_btn(i, p)) {
+                    && !in_visible_btn(p) {
                     self.player.joy_id = Some(t.id);
                     self.player.joy_origin = p;
                     self.player.joy_pos = p;

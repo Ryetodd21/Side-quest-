@@ -1151,10 +1151,10 @@ fn hud_panel_teks_tidak_tumpang_tindih_dan_ombak_bergerak() {
 
 #[test]
 fn layout_tombol_remake_tidak_tumpang_tindih_dan_kidal_cermin() {
-    // remake layout HP: busur jempol dua baris rapat safe-edge,
-    // Serang terbesar di sudut, Lompat diagonal dekat Serang,
-    // Bantu ikon kecil baris bawah ujung busur, Konteks di
-    // atasnya; switch Karakter + Heal ikon kecil bawah panel
+    // remake layout HP: busur jempol rapat safe-edge, Serang
+    // terbesar di sudut, Lompat diagonal dekat Serang, Lock
+    // di atas Parry, Dash baris atas busur, Bantu ikon kecil
+    // bawah tengah antar UI; Karakter + Heal bawah panel
     let (btns, btn_r, joy, joy_r) = button_layout(900.0, 2.0, 10.0, 1.0, false);
     // Serang mentok safe margin 28 kanan+bawah (s=2: 56 px)
     assert_eq!(btns[2], (900.0 * 2.0 - 56.0 - 68.0,
@@ -1163,16 +1163,20 @@ fn layout_tombol_remake_tidak_tumpang_tindih_dan_kidal_cermin() {
     assert_eq!(btns[2].1 + btn_r[2] * 2.0, 10.0 + VIEW_H * 2.0 - 56.0);
     assert_eq!(btns[5].0, btns[2].0); // Parry di atas Serang
     assert_eq!(btns[5].1, btns[2].1 - 152.0);
-    // Lompat diagonal kiri-atas Serang, Bantu kecil bawah
+    // Lompat diagonal kiri-atas Serang
     assert_eq!(btns[8], (btns[2].0 - 152.0, btns[2].1 - 152.0));
     assert_eq!(btn_r[8], 26.0);
-    assert_eq!(btns[4], (btns[2].0 - 424.0, btns[2].1));
+    // Lock persis di atas Parry (kolom Serang, baris 2)
+    assert_eq!(btns[11], (btns[5].0, btns[5].1 - 152.0));
+    // Bantu kecil bawah tengah antar UI: x tengah layar,
+    // bawah mentok safe margin
+    assert_eq!(btns[4].0, 900.0);
+    assert_eq!(btns[4].1 + btn_r[4] * 2.0, 10.0 + VIEW_H * 2.0 - 56.0);
     assert_eq!(btn_r[4], 17.0, "Bantu ikon kecil tambahan");
-    assert!(btns[1].1 < btns[9].1 && btns[9].1 < btns[4].1,
-            "Konteks di atas skill2 di atas Bantu");
+    assert_eq!(btns[1], (btns[9].0, btns[9].1 - 152.0)); // Konteks di atas skill2
     assert_eq!(joy, vec2(76.0 * 2.0, 10.0 + VIEW_H * 2.0 - 76.0 * 2.0));
     assert_eq!((btn_r[2], joy_r), (34.0, 88.0));
-    assert_eq!(btns[7], (btns[2].0 - 292.0, btns[2].1)); // Dash
+    assert_eq!(btns[7], (btns[2].0 - 292.0, btns[2].1 - 152.0)); // Dash baris atas
     assert_eq!(btn_r[7], 24.0);
     assert_eq!(btns[3], (52.0 * 2.0, 10.0 + 100.0 * 2.0));
     assert_eq!(btn_r[3], 23.0);
@@ -11373,12 +11377,13 @@ fn soulslike_lock_on_framing_crosshair_ranged() {
     assert_eq!(b.rebind(ACT_LOCK, KeyCode::F),
                Some(ACT_ATTACK));
     assert_eq!(Bindings::parse(&b.serialize()), b);
-    // tombol Lock sentuh di busur atas, di atas Dash
+    // tombol Lock sentuh di atas Parry (kolom Serang)
     let (btns, btn_r, _, _) =
         button_layout(853.0, 1.0, 0.0, 1.0, false);
     assert_eq!(btns.len(), 12);
-    assert_eq!(btns[11], (853.0 - 28.0 - 34.0 - 146.0,
-                          VIEW_H - 28.0 - 34.0 - 76.0));
+    assert_eq!(btns[11], (btns[5].0, btns[5].1 - 76.0));
+    assert_eq!(btns[11], (853.0 - 28.0 - 34.0,
+                          VIEW_H - 28.0 - 34.0 - 152.0));
     assert_eq!(btn_r[11], 23.0);
 }
 #[test]
