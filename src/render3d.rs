@@ -5543,9 +5543,9 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
             let tip1 = hand + shaft * tip_len;
             let tip2 = hand_l + shaft * (0.68 + ext.max(0.0) * 0.55);
             let tip = tip1 + (tip2 - tip1) * two;
-            let d = vec2(shaft.x, shaft.z).normalize_or_zero();
-            let d = if d == Vec2::ZERO { vec2(0.0, 1.0) } else { d };
-            let s_side = vec2(-d.y, d.x);
+            let sd = vec2(shaft.x, shaft.z).normalize_or_zero();
+            let sd = if sd == Vec2::ZERO { vec2(0.0, 1.0) } else { sd };
+            let s_side = vec2(-sd.y, sd.x);
             let shaft_col = if tier >= 2 { Color::new(0.34, 0.28, 0.40, 1.0) }
                 else { Color::new(0.84, 0.62, 0.40, 1.0) };
             beam_cubes(bt, back, tip, 0.088, TX_WOOD, shaft_col);
@@ -5565,8 +5565,8 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
             if atk >= 0.0 && st.shape == 8 {
                 for sgn in [-1.0f32, 1.0] {
                     beam_cubes(bt, tip,
-                        tip + vec3(-d.x * 0.3 - d.y * sgn * 0.22,
-                                   0.34, -d.y * 0.3 + d.x * sgn * 0.22),
+                        tip + vec3(-sd.x * 0.3 - sd.y * sgn * 0.22,
+                                   0.34, -sd.y * 0.3 + sd.x * sgn * 0.22),
                         0.075, TX_GOLDTRIM, WHITE);
                 }
             }
@@ -5588,8 +5588,8 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
             }
             for k in -1..=1 { // rumbai crimson perang
                 beam_cubes(bt, base_p,
-                           base_p + vec3(-d.x * 0.16 - d.y * 0.09 * k as f32,
-                                         -0.24, -d.y * 0.16 + d.x * 0.09 * k as f32),
+                           base_p + vec3(-sd.x * 0.16 - sd.y * 0.09 * k as f32,
+                                         -0.24, -sd.y * 0.16 + sd.x * 0.09 * k as f32),
                            0.05, TX_ACCENT_MAROON, Color::new(1.8, 0.42, 0.42, 1.0));
             }
             for k in 0..gems { // cincin ukiran + rune per tier
@@ -5612,8 +5612,6 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
                 cube_at(bt, tip + shaft * 0.44, 0.11, TX_GEM, aura_col);
             }
             // tameng fisik kiri 1T -> punggung 2T pakai Kite Shield terpadu
-            let d = dir.normalize_or_zero();
-            let d = if d == Vec2::ZERO { vec2(0.0, 1.0) } else { d };
             let back_c = vec3(pos.x / T - d.x * 0.30, 1.05 + jump,
                               pos.y / T - d.y * 0.30);
             let front_c = hand_l + vec3(d.x * 0.10, 0.02, d.y * 0.10);
@@ -9181,8 +9179,6 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                                     ldir.x * sa.cos() * 0.24);
                                 cube_at(&mut bt, sp, 0.09, TX_EMBER, glow);
                             }
-                        }
-                        if g.guard.spear_dash {
                             // garis tepi kapsul badan Terjang
                             // (radius hitbox, sepanjang jalur
                             // yang sudah dilalui + ke depan)

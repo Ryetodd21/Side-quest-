@@ -1494,6 +1494,31 @@ impl Game {
         self.guard.spear_dash_hit.clear();
         self.guard.spear_dash_npc.clear();
     }
+    /// Gelombang kejut stagger + knockback untuk skill radial (Perseverance / Rage Warcry).
+    fn apply_shockwave(&mut self, c: Vec2, fdir: Vec2, radius: f32, kb: (f32, f32)) {
+        let knock_dir = |pos: Vec2| {
+            let d = (pos - c).normalize_or_zero();
+            if d == Vec2::ZERO { fdir } else { d }
+        };
+        for idx in 0..self.entities.world.ai.len() {
+            let e = self.entities.world.ai.entity_at(idx);
+            if self.entities.world.health.get_or_default(e).hp <= 0 { continue; }
+            let epos = self.entities.world.pos_of(e);
+            if within_radius(c, epos, radius)
+                && !shot_blocked(c, epos - vec2(0.0, 10.0)) {
+                hit_enemy(&mut self.entities.world, e, 1, knock_dir(epos), kb, true);
+            }
+        }
+        for vi in 0..self.world.villagers.len() {
+            let v = &self.world.villagers[vi];
+            if v.state < 5 { continue; }
+            let vp = v.pos;
+            if within_radius(c, vp, radius)
+                && !shot_blocked(c, vp - vec2(0.0, 10.0)) {
+                self.hurt_npc(vi, 1, knock_dir(vp), true);
+            }
+        }
+    }
     // banner lewat antrean prioritas (combat::banner_push):
     // level-up/quest tidak saling menimpa hilang
     fn show_banner(&mut self, text: String, dur: f32, prio: u8) {
@@ -8417,32 +8442,7 @@ impl Game {
                         } else { Color::new(0.76, 0.56, 1.0, 1.0) };
                         self.entities.world.spawn_ring(c, col);
                         if i == 0 {
-                            // Perseverance Souls: gelombang kejut tolak + stagger musuh dekat
-                            for idx in 0..self.entities.world.ai.len() {
-                                let e = self.entities.world.ai.entity_at(idx);
-                                if self.entities.world.health.get_or_default(e).hp <= 0 {
-                                    continue;
-                                }
-                                let epos = self.entities.world.pos_of(e);
-                                if sword_perseverance_hits(c, epos)
-                                    && !shot_blocked(c, epos - vec2(0.0, 10.0)) {
-                                    let pdir = (epos - c).normalize_or_zero();
-                                    let pdir = if pdir == Vec2::ZERO { fdir } else { pdir };
-                                    hit_enemy(&mut self.entities.world, e, 1, pdir,
-                                              (240.0, 75.0), true);
-                                }
-                            }
-                            for vi in 0..self.world.villagers.len() {
-                                let v = &self.world.villagers[vi];
-                                if v.state < 5 { continue; }
-                                let vp = v.pos;
-                                if sword_perseverance_hits(c, vp)
-                                    && !shot_blocked(c, vp - vec2(0.0, 10.0)) {
-                                    let pdir = (vp - c).normalize_or_zero();
-                                    let pdir = if pdir == Vec2::ZERO { fdir } else { pdir };
-                                    self.hurt_npc(vi, 1, pdir, true);
-                                }
-                            }
+                            self.apply_shockwave(c, fdir, PERSEVERANCE_RADIUS, (240.0, 75.0));
                             self.combat.trauma = (self.combat.trauma + 0.12).min(1.0);
                             self.combat.fov_kick_t = SWORD_FOV_KICK_T;
                             self.combat.fov_kick_deg = self.combat.fov_kick_deg.max(1.6);
@@ -8513,32 +8513,7 @@ impl Game {
                     spawn_sword_fx(&mut self.entities.world,
                         spear_skill_fx_plan(1, c, fdir, self.settings.quality),
                         self.settings.quality);
-                    // Dragonslayer Warcry: stagger + knockback musuh dekat saat cast Rage
-                    for idx in 0..self.entities.world.ai.len() {
-                        let e = self.entities.world.ai.entity_at(idx);
-                        if self.entities.world.health.get_or_default(e).hp <= 0 {
-                            continue;
-                        }
-                        let epos = self.entities.world.pos_of(e);
-                        if spear_rage_roar_hits(c, epos)
-                            && !shot_blocked(c, epos - vec2(0.0, 10.0)) {
-                            let pdir = (epos - c).normalize_or_zero();
-                            let pdir = if pdir == Vec2::ZERO { fdir } else { pdir };
-                            hit_enemy(&mut self.entities.world, e, 1, pdir,
-                                      (260.0, 80.0), true);
-                        }
-                    }
-                    for vi in 0..self.world.villagers.len() {
-                        let v = &self.world.villagers[vi];
-                        if v.state < 5 { continue; }
-                        let vp = v.pos;
-                        if spear_rage_roar_hits(c, vp)
-                            && !shot_blocked(c, vp - vec2(0.0, 10.0)) {
-                            let pdir = (vp - c).normalize_or_zero();
-                            let pdir = if pdir == Vec2::ZERO { fdir } else { pdir };
-                            self.hurt_npc(vi, 1, pdir, true);
-                        }
-                    }
+                    self.apply_shockwave(c, fdir, SPEAR_RAGE_ROAR_RADIUS, (260.0, 80.0));
                     self.combat.trauma = (self.combat.trauma + 0.14).min(1.0);
                     self.combat.fov_kick_t = SWORD_FOV_KICK_T;
                     self.combat.fov_kick_deg = self.combat.fov_kick_deg.max(1.8);
@@ -9423,14 +9398,24 @@ impl Game {
                                            st.col.2, 1.0));
                         }
                         if weapon == 1 {
-                            for hp in hit_pos.iter().take(hit_n) {
-                                spawn_sword_fx(
+                            for (hi, hp) in hit_pos.iter()
+                                .take(hit_n).enumerate() {
+                                let left = hit_n - hi;
+                                let existing = self.entities.world
+                                    .tint.iter().filter(|(_, t)|
+                                        (FX_GATHER..=FX_IMPACT)
+                                            .contains(&t.fx)).count();
+                                let limit = sword_fx_cap(
+                                    self.settings.quality)
+                                    .saturating_sub(existing)
+                                    / left.max(1);
+                                spawn_sword_fx_limit(
                                     &mut self.entities.world,
                                     spear_fx_plan(SPEAR_FX_IMPACT,
                                         *hp, dir, step,
                                         self.combat.melee_spear_mode,
                                         self.settings.quality, 0.0),
-                                    self.settings.quality);
+                                    self.settings.quality, limit);
                             }
                             let two_sp = self.combat.melee_spear_mode
                                 == SPEAR_MODE_TWOHAND;

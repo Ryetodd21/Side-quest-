@@ -957,8 +957,9 @@ pub(crate) fn spear_fx_plan(phase: u8, center: Vec2, dir: Vec2,
                          + vec2(0.0, -24.0),
                      0.30, 0.66, FX_TRAIL);
             }
-            for i in 0..sword_fx_count(6, quality) {
-                let f = i as f32 / 5.0;
+            let sn = sword_fx_count(6, quality);
+            for i in 0..sn {
+                let f = i as f32 / (sn - 1).max(1) as f32;
                 let a = dir.y.atan2(dir.x) + st.sign * (f - 0.5) * 2.2;
                 let radial = vec2(a.cos(), a.sin());
                 out.push(SwordFxParticle {
@@ -1022,8 +1023,9 @@ pub(crate) fn spear_fx_plan(phase: u8, center: Vec2, dir: Vec2,
                          + dir * 55.0 + vec2(0.0, -102.0),
                      0.36, 0.68, FX_IMPACT);
             }
-            for i in 0..sword_fx_count(6, quality) {
-                let f = (i as f32 / 5.0 - 0.5) * 0.9;
+            let sn = sword_fx_count(6, quality);
+            for i in 0..sn {
+                let f = (i as f32 / (sn - 1).max(1) as f32 - 0.5) * 0.9;
                 let spray = dir * 180.0 + side * f * 120.0 + vec2(0.0, -65.0);
                 out.push(SwordFxParticle {
                     pos: center + dir * 8.0,
@@ -1069,8 +1071,9 @@ pub(crate) fn spear_skill_fx_plan(skill_idx: usize, center: Vec2, dir: Vec2,
                     life: 0.36, color: (1.0, 0.72, 0.28, 0.85), fx: FX_SPARK,
                 });
             }
-            for i in 0..sword_fx_count(6, quality) {
-                let f = (i as f32 / 5.0 - 0.5) * 34.0;
+            let dn = sword_fx_count(6, quality);
+            for i in 0..dn {
+                let f = (i as f32 / (dn - 1).max(1) as f32 - 0.5) * 34.0;
                 out.push(SwordFxParticle {
                     pos: center + side * f + vec2(0.0, 12.0),
                     vel: -dir * 85.0 + side * f * 2.2 + vec2(0.0, -32.0),
@@ -1091,8 +1094,9 @@ pub(crate) fn spear_skill_fx_plan(skill_idx: usize, center: Vec2, dir: Vec2,
                     life: 0.46, color: col, fx: FX_SPARK,
                 });
             }
-            for i in 0..sword_fx_count(8, quality) {
-                let a = i as f32 * std::f32::consts::TAU / 8.0 + 0.25;
+            let mn = sword_fx_count(8, quality);
+            for i in 0..mn {
+                let a = i as f32 * std::f32::consts::TAU / mn as f32 + 0.25;
                 let r = vec2(a.cos(), a.sin());
                 out.push(SwordFxParticle {
                     pos: center + r * 12.0,
@@ -1100,8 +1104,8 @@ pub(crate) fn spear_skill_fx_plan(skill_idx: usize, center: Vec2, dir: Vec2,
                     life: 0.48, color: (1.0, 0.68, 0.28, 0.78), fx: FX_IMPACT,
                 });
             }
-            for i in 0..sword_fx_count(8, quality) {
-                let a = i as f32 * std::f32::consts::TAU / 8.0;
+            for i in 0..mn {
+                let a = i as f32 * std::f32::consts::TAU / mn as f32;
                 let r = vec2(a.cos(), a.sin());
                 out.push(SwordFxParticle {
                     pos: center + r * 16.0 + vec2(0.0, 12.0),
@@ -1121,8 +1125,9 @@ pub(crate) fn spear_skill_fx_plan(skill_idx: usize, center: Vec2, dir: Vec2,
                     life: 0.42, color: (1.0, 0.86, 0.34, 0.90), fx: FX_IMPACT,
                 });
             }
-            for i in 0..sword_fx_count(8, quality) {
-                let a = i as f32 * std::f32::consts::TAU / 8.0 + 0.2;
+            let sn = sword_fx_count(8, quality);
+            for i in 0..sn {
+                let a = i as f32 * std::f32::consts::TAU / sn as f32 + 0.2;
                 let r = vec2(a.cos(), a.sin());
                 out.push(SwordFxParticle {
                     pos: center + r * 10.0,
@@ -1800,11 +1805,15 @@ pub(crate) fn sword_enchant_bonus(weapon: usize, resist_t: f32) -> i32 {
     if weapon == 0 && resist_t.is_finite() && resist_t > 0.0 { 1 } else { 0 }
 }
 
+/// Cek jarak dua titik masih dalam radius aman terhadap NaN/Inf.
+pub(crate) fn within_radius(caster: Vec2, target: Vec2, radius: f32) -> bool {
+    caster.is_finite() && target.is_finite() && radius.is_finite() && radius >= 0.0
+        && (target - caster).length_squared() <= radius * radius
+}
+
 /// Cek apakah target berada di dalam gelombang kejut Tameng (Perseverance).
 pub(crate) fn sword_perseverance_hits(caster: Vec2, target: Vec2) -> bool {
-    caster.is_finite() && target.is_finite()
-        && (target - caster).length_squared()
-            <= PERSEVERANCE_RADIUS * PERSEVERANCE_RADIUS
+    within_radius(caster, target, PERSEVERANCE_RADIUS)
 }
 
 /// Cek apakah proyektil musuh (`power == 3`) menjadi target dispel Anti-Sihir
@@ -2109,9 +2118,7 @@ pub(crate) const SPEAR_RAGE_ROAR_RADIUS: f32 = 104.0;
 
 /// Cek apakah target berada dalam jangkauan raungan Warcry Rage tombak.
 pub(crate) fn spear_rage_roar_hits(caster: Vec2, target: Vec2) -> bool {
-    caster.is_finite() && target.is_finite()
-        && (target - caster).length_squared()
-            <= SPEAR_RAGE_ROAR_RADIUS * SPEAR_RAGE_ROAR_RADIUS
+    within_radius(caster, target, SPEAR_RAGE_ROAR_RADIUS)
 }
 
 /// Palet material mata tombak & nyala Naga Petir/Dragonslayer per tier 0..=3 dan Rage.

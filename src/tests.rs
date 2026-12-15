@@ -12643,6 +12643,23 @@ fn tombak_darksouls_tier_skill_dan_vfx() {
         assert!(q2.len() <= sword_fx_cap(2));
         assert!(q2.iter().all(|p| p.pos.is_finite() && p.vel.is_finite() && p.life > 0.0));
     }
+    // simetri sudut/sisi pada preset Rendah (quality = 0)
+    let low_dust: Vec<f32> = spear_skill_fx_plan(0, c, dir, 0).iter()
+        .filter(|p| p.fx == FX_LEAF_DUST).map(|p| p.pos.y - c.y).collect();
+    assert!(low_dust.iter().any(|&dy| dy > 1.0) && low_dust.iter().any(|&dy| dy < 1.0),
+            "debu Terjang preset Rendah harus simetris");
+    for sidx in [1usize, 2] {
+        let low = spear_skill_fx_plan(sidx, c, dir, 0);
+        for fx in [FX_IMPACT, FX_SPARK] {
+            let xs: Vec<f32> = low.iter().filter(|p| p.fx == fx)
+                .map(|p| p.pos.x - c.x).collect();
+            let ys: Vec<f32> = low.iter().filter(|p| p.fx == fx)
+                .map(|p| p.pos.y - c.y).collect();
+            assert!(xs.iter().any(|&x| x > 0.0) && xs.iter().any(|&x| x < 0.0)
+                && ys.iter().any(|&y| y > 0.0) && ys.iter().any(|&y| y < 0.0),
+                "cincin fx {fx} skill {sidx} preset Rendah tidak boleh setengah lingkaran");
+        }
+    }
     assert!(spear_skill_fx_plan(9, c, dir, 2).is_empty());
     assert!(spear_skill_fx_plan(0, vec2(f32::NAN, 0.0), dir, 2).is_empty());
 
