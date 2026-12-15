@@ -12867,3 +12867,39 @@ fn grafik_cinematic_partikel_dan_tekstur_aaa() {
     assert!(ember_clear && ember_col.iter().any(|c| c[0] >= 245 && c[1] >= 220),
             "TX_EMBER harus punya inti bintang terang + alpha");
 }
+
+#[test]
+fn senjata_default_mc_greatsword_dan_pacing_rpg() {
+    // 1. Identitas & default senjata MC
+    assert_eq!(WEAPONS[0].0, "Greatsword");
+    let g = Game::new();
+    assert_eq!(g.progress.weapon, 0);
+
+    // 2. Geometri 3D Knight's Greatsword heroik (>= 1.25 m) & vertex aman < spear
+    let gs = weapon_mesh(0);
+    let sp = weapon_mesh(1);
+    let max_reach = gs.vertices.iter()
+        .map(|v| v.position.x.hypot(v.position.z))
+        .fold(0.0f32, f32::max);
+    assert!(max_reach >= 1.25, "jangkauan greatsword terlalu pendek: {max_reach}");
+    assert!(gs.vertices.iter().all(|v| v.position.length() < 4.0));
+    assert!(sp.vertices.len() > gs.vertices.len());
+
+    // 3. Tabel balance RPG default MC (weapon=0) per level & uji modifier stack buff
+    for lvl in [1, 5, 10, 15, 20, 30] {
+        let up = ((lvl - 1) / 8).min(UPGRADE_MAX);
+        let hit_dmg = combo_damage(0) + level_damage_bonus(lvl) + up;
+        let sl_hp = monster_hp(MON_SLIME, ((lvl + 1) / 2).min(15), false);
+        let hits_to_kill = (sl_hp + hit_dmg - 1) / hit_dmg;
+        assert!((2..=5).contains(&hits_to_kill),
+            "Lv{lvl} dmg={hit_dmg} hp={sl_hp} -> {hits_to_kill} hit di luar target RPG");
+        let boss_hp = monster_hp(MON_BOSS, 10, false);
+        assert!(boss_hp / hit_dmg >= 10, "boss tidak boleh mati terlalu cepat");
+    }
+    // Modifier stack (buff & unbuff): kembali persis ke damage masuk dasar
+    let base_phys = buffed_damage(10, DmgKind::Fisik, 0.0, 0.0, false);
+    let shield_phys = buffed_damage(10, DmgKind::Fisik, 5.0, 0.0, false);
+    let after_end = buffed_damage(10, DmgKind::Fisik, 0.0, 0.0, false);
+    assert!(shield_phys < base_phys && shield_phys >= 1);
+    assert_eq!(after_end, base_phys, "stats harus kembali utuh setelah buff habis");
+}

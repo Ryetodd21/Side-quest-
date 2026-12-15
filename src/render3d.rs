@@ -5434,7 +5434,21 @@ fn draw_kite_shield(bt: &mut B, sc: Vec3, side: Vec2, d: Vec2,
     }
 }
 
-// senjata terlihat di tangan orang voxel: katana 0,85 m, tombak
+// segmen bilah pipih bermata ganda berujung meruncing (20 vertex via box8)
+#[allow(clippy::too_many_arguments)]
+fn blade_seg(b: &mut B, p0: Vec3, p1: Vec3, flat: Vec3, up: Vec3,
+             w0: f32, t0: f32, w1: f32, t1: f32, cell: usize, col: Color) {
+    let f0 = flat * w0;
+    let f1 = flat * w1;
+    let u0 = up * t0;
+    let u1 = up * t1;
+    box8(b,
+         [p1 - f1 + u1, p1 + f1 + u1, p1 + f1 - u1, p1 - f1 - u1],
+         [p0 - f0 + u0, p0 + f0 + u0, p0 + f0 - u0, p0 - f0 - u0],
+         cell, col);
+}
+
+// senjata terlihat di tangan orang voxel: Knight's Greatsword 1,36 m, tombak
 // 1,9 m, busur + anak panah saat menarik, tongkat + orb sihir.
 // atk/skill = progres 0..1 atau -1 (pose sama seperti draw_hero
 // 2D); bow_draw = lama menarik tali (detik, penuh 0,55).
@@ -5480,13 +5494,8 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
                 sword_blade_palette(tier, sword_buff[0], sword_buff[1]);
             let blade_col = Color::new(blade_rgb.0 * glow, blade_rgb.1 * glow,
                                        blade_rgb.2 * glow, 1.0);
-            let edge_col = Color::new((blade_rgb.0 + 0.24) * glow,
-                                      (blade_rgb.1 + 0.24) * glow,
-                                      (blade_rgb.2 + 0.28) * glow, 1.0);
-            let rune_col = Color::new(rune_rgb.0 * glow, rune_rgb.1 * glow,
-                                      rune_rgb.2 * glow, 1.0);
-            let idle_ang = 0.55 + (time * 2.4).sin() * 0.05
-                + (0.25 - 0.55) * tw;
+            let idle_ang = 0.52 + (time * 2.4).sin() * 0.04
+                + (0.20 - 0.52) * tw;
             let base_ang = if skill >= 0.0 {
                 -0.45 + skill * 0.5
             } else if atk >= 0.0 && !thrust {
@@ -5506,59 +5515,65 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
             let bd = rot2(d, ang);
             let bside = vec2(-bd.y, bd.x);
             let lift = if thrust && atk >= 0.0 {
-                -0.28 + 0.34 * thrust_envelope(atk)
+                -0.08 + 0.24 * thrust_envelope(atk)
             } else if broken > 0.0 {
                 let o = souls_guard_break_pose(1.0 - broken).broken;
-                -0.28 - 0.25 * o
-            } else if skill >= 0.0 { 0.48 }
+                -0.10 - 0.25 * o
+            } else if skill >= 0.0 { 0.58 }
                 else if atk >= 0.0 {
                     match st.shape {
-                        0 => -0.30 + 0.70 * swp.sweep,
-                        1 | 3 => 0.48 - 0.74 * swp.sweep,
-                        2 | 4 | 6 => -0.04,
-                        _ => 0.78 - 1.08 * swp.sweep,
+                        0 => -0.26 + 0.72 * swp.sweep,
+                        1 | 3 => 0.52 - 0.78 * swp.sweep,
+                        2 | 4 | 6 => 0.04,
+                        _ => 0.84 - 1.12 * swp.sweep,
                     }
-                } else { -0.28 };
-            let len = 1.04;
+                } else { -0.04 + 0.52 * tw };
+            let len = 1.36;
             let tip = hand + vec3(bd.x * len, lift, bd.y * len);
+            let axis = (tip - hand).normalize_or_zero();
+            let flat = vec3(bside.x, 0.0, bside.y).normalize_or_zero();
+            let up = axis.cross(flat).normalize_or_zero();
+            let edge_col = Color::new((blade_rgb.0 + 0.26) * glow,
+                                      (blade_rgb.1 + 0.26) * glow,
+                                      (blade_rgb.2 + 0.30) * glow, 1.0);
+            let rune_col = Color::new(rune_rgb.0 * glow, rune_rgb.1 * glow,
+                                      rune_rgb.2 * glow, 1.0);
+            // Gagang dua-tangan kulit oxblood + Wheel Pommel kuningan tua
             let oxblood = Color::new(0.68, 0.24, 0.26, 1.0);
-            beam_cubes(bt, hand - vec3(bd.x * 0.24, 0.0, bd.y * 0.24),
-                       hand, 0.088, TX_ACCENT_MAROON, oxblood);
-            cube_at(bt, hand - vec3(bd.x * 0.26, 0.0, bd.y * 0.26),
-                    0.115, TX_SHIELD, dark);
-            // Crossguard Gothic dark-iron dengan finial brass tua
-            cube_at(bt, hand, 0.165, TX_SHIELD, dark);
+            let pom = hand - axis * 0.32;
+            blade_seg(bt, pom, hand, flat, up, 0.036, 0.036, 0.038, 0.038,
+                      TX_ACCENT_MAROON, oxblood);
+            cube_at(bt, pom, 0.12, TX_SHIELD, dark);
+            cube_at(bt, pom - axis * 0.04, 0.068, TX_GOLDTRIM,
+                    Color::new(0.92, 0.80, 0.58, 1.0));
+            // Ricasso & Swept Gothic Crossguard dengan finial brass antik
+            cube_at(bt, hand, 0.16, TX_SHIELD, dark);
             for sgn in [-1.0f32, 1.0] {
-                let q1 = hand + vec3(bside.x * sgn * 0.14 + bd.x * 0.04,
-                                     0.015,
-                                     bside.y * sgn * 0.14 + bd.y * 0.04);
-                cube_at(bt, q1, 0.095, TX_SHIELD, dark);
-                let q2 = hand + vec3(bside.x * sgn * 0.21 + bd.x * 0.07,
-                                     0.028,
-                                     bside.y * sgn * 0.21 + bd.y * 0.07);
-                cube_at(bt, q2, 0.07, TX_GOLDTRIM,
-                        Color::new(0.90, 0.80, 0.60, 1.0));
+                let q = hand + flat * (sgn * 0.19) + axis * 0.06;
+                blade_seg(bt, hand, q, axis, up, 0.034, 0.034, 0.024, 0.024,
+                          TX_SHIELD, dark);
+                cube_at(bt, q, 0.072, TX_GOLDTRIM,
+                        Color::new(0.92, 0.82, 0.60, 1.0));
             }
-            // Bilah greatsword tapered + bevel tepi baja & fuller gelap
-            let mid1 = hand + vec3(bd.x * len * 0.36, lift * 0.36 + 0.04,
-                                   bd.y * len * 0.36);
-            let mid2 = hand + vec3(bd.x * len * 0.72, lift * 0.74 + 0.05,
-                                   bd.y * len * 0.72);
-            beam_cubes(bt, hand, mid1, 0.094, TX_BLADE, blade_col);
-            beam_cubes(bt, mid1, mid2, 0.084, TX_BLADE, blade_col);
-            beam_cubes(bt, mid2, tip, 0.058, TX_BLADE, edge_col);
-            beam_cubes(bt, hand + vec3(0.0, 0.025, 0.0),
-                       mid2 + vec3(0.0, 0.025, 0.0), 0.040, TX_SHIELD, dark);
+            // Bilah pipih Knight's Greatsword meruncing + fuller gelap tengah
+            let p1 = hand + axis * (len * 0.38);
+            let p2 = hand + axis * (len * 0.78);
+            blade_seg(bt, hand, p1, flat, up, 0.094, 0.022, 0.086, 0.022,
+                      TX_BLADE, blade_col);
+            blade_seg(bt, p1, p2, flat, up, 0.086, 0.022, 0.068, 0.018,
+                      TX_BLADE, edge_col);
+            blade_seg(bt, p2, tip, flat, up, 0.068, 0.018, 0.008, 0.006,
+                      TX_BLADE, edge_col);
+            blade_seg(bt, hand + axis * 0.06, p2, flat, up,
+                      0.028, 0.027, 0.020, 0.022, TX_SHIELD, dark);
             if has_flame {
                 for k in 0..2 {
-                    let f = 0.40 + k as f32 * 0.24;
+                    let f = 0.36 + k as f32 * 0.28;
                     let wisp = (time * 7.5 + k as f32 * 1.9).sin() * 0.04;
-                    let fp = hand + vec3(bd.x * len * f + bside.x * wisp,
-                        lift * f + 0.08,
-                        bd.y * len * f + bside.y * wisp);
-                    cube_at(bt, fp, 0.068,
-                            if k % 2 == 0 { TX_FLAME } else { TX_EMBER },
-                            rune_col);
+                    let fp = hand + axis * (len * f) + flat * wisp;
+                    bt.cross(fp.x, fp.y - 0.06, fp.z, 0.22, 0.22,
+                             if k % 2 == 0 { TX_FLAME } else { TX_EMBER },
+                             rune_col);
                 }
             }
             let back_c = vec3(pos.x / T - d.x * 0.30,

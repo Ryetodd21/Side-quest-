@@ -167,9 +167,12 @@ pub(crate) fn pixel_icon(kind: usize, cx: f32, cy: f32, s: f32,
     };
     let gold = Color::new(0.95, 0.78, 0.38, 1.0);
     match kind {
-        0 => { for i in 0..7 { r(-9.0 + i as f32 * 2.6,
-                                 7.0 - i as f32 * 2.6, 3.4, 3.4, col); }
-               r(-12.0, 8.0, 5.0, 5.0, gold); }
+        0 => { // ikon Knight's Greatsword lebar + crossguard emas + fuller
+               for i in 0..7 { r(-8.5 + i as f32 * 2.5,
+                                 6.5 - i as f32 * 2.5, 4.6, 4.6, col); }
+               r(-10.0, 3.0, 8.5, 2.8, gold);
+               r(-11.5, 9.5, 4.0, 4.0, Color::new(0.68, 0.24, 0.26, 1.0));
+               r(-13.5, 11.5, 3.5, 3.5, gold); }
         1 => { for i in 0..7 { r(-10.0 + i as f32 * 2.6,
                                  9.0 - i as f32 * 2.6, 3.0, 3.0,
                                  Color::new(0.72, 0.52, 0.32, 1.0)); }
@@ -652,9 +655,6 @@ pub(crate) fn draw_hero(atlas: &SpriteAtlas, kind: usize, cx: f32, feet_y: f32, 
         ln(x1, y1, x2, y2, t + 2.1, ink);
         ln(x1, y1, x2, y2, t, c);
     };
-    let ell = |lcx: f32, ly: f32, rx: f32, ry: f32, c: Color| {
-        draw_ellipse(px(lcx, ly), y(ly), rx * s, ry * s, 0.0, c);
-    };
     // smear ayunan: kipas tembus pandang antara sudut bilah lama -> baru
     let smear = |pcx: f32, pcy: f32, rad: f32, a1: f32, a2: f32, col: Color| {
         for i in 0..6 {
@@ -722,85 +722,75 @@ pub(crate) fn draw_hero(atlas: &SpriteAtlas, kind: usize, cx: f32, feet_y: f32, 
         *hy2 = idle_hand.1 + (ty - idle_hand.1) * e;
     };
     match weapon {
-        0 => { // KATANA
-            if skilling {
-                // cast buff: bilah terangkat tegak + smear busur naik
+        0 => { // KNIGHT'S GREATSWORD (gaya Dark Souls 2D untuk splash/homescreen)
+            let dark_iron = Color::new(0.24, 0.22, 0.30, 1.0);
+            let oxblood = Color::new(0.58, 0.16, 0.20, 1.0);
+            let gs_ang = if skilling {
                 let ang = 0.8 + ease_in_out(q) * 1.9;
                 let (pcx, pcy) = (2.0 + hip_shift, 23.0 + bob);
                 hx = pcx + ang.cos() * 9.0;
                 hy2 = pcy - ang.sin() * 9.0;
-                smear(pcx, pcy, 33.0, ang + 2.3, ang + 0.25,
+                smear(pcx, pcy, 35.0, ang + 2.3, ang + 0.25,
                     Color::new(0.55, 0.90, 1.0, 0.30 * senv));
-                smear(pcx, pcy, 27.0, ang + 1.7, ang + 0.15,
+                smear(pcx, pcy, 29.0, ang + 1.7, ang + 0.15,
                     Color::new(1.0, 1.0, 1.0, 0.35 * senv));
-                let (dx, dy) = (ang.cos(), -ang.sin());
-                ln(hx - dx * 6.0, hy2 - dy * 6.0, hx, hy2, 3.0, Color::new(0.25, 0.15, 0.10, 1.0));
-                quad((hx - dy * 1.7, hy2 + dx * 1.7), (hx + dy * 1.7, hy2 - dx * 1.7),
-                     (hx + dx * 27.0, hy2 + dy * 27.0),
-                     (hx + dx * 22.0 - dy * 0.7, hy2 + dy * 22.0 + dx * 0.7), steel);
-                ln(hx, hy2, hx + dx * 25.5, hy2 + dy * 25.5, 1.15, white);
-                ell(hx + dx * 2.5, hy2 + dy * 2.5, 2.7, 2.7, gold);
+                ang
             } else {
-                // fallback 2D judul/splash saja (gameplay voxel):
-                // satu pasangan sudut ayun, combo tidak dipakai di sini
                 let (a0, a1) = (-2.1, 0.8);
                 let t = ((amt + 0.22) / 1.34).clamp(0.0, 1.0);
-                let idle_ang = 0.7 + swing * 0.10 + idle_sway * 0.05
-                    + he * 0.85 + reel * 0.7; // ujung katana terkulai
-                let ang = if guard { -0.9 }
+                let idle_ang = 0.92 + swing * 0.08 + idle_sway * 0.04
+                    + he * 0.65 + reel * 0.55;
+                let ang = if guard { -0.85 }
                     else if attacking { a0 + (a1 - a0) * t }
-                    else if dashing { idle_ang * (1.0 - denv) + 2.45 * denv }
+                    else if dashing { idle_ang * (1.0 - denv) + 2.35 * denv }
                     else { idle_ang };
                 if guard { hx = 10.0; hy2 = 21.0 + bob; }
                 if attacking {
                     let orbit = 8.0;
                     blend_hand(8.0 + ang.cos() * orbit, 24.0 + bob - ang.sin() * orbit,
                         env, &mut hx, &mut hy2);
-                    // smear + ghost bilah di sudut tertinggal
                     let (amt_old, _) = swing_curve((p - 0.14).max(0.0));
                     let t_old = ((amt_old + 0.22) / 1.34).clamp(0.0, 1.0);
                     let ang_old = a0 + (a1 - a0) * t_old;
                     if (ang - ang_old).abs() > 0.05 {
-                        let cc = (0.55, 0.90, 1.0);
-                        smear(8.0, 24.0 + bob, 30.0,
-                            ang_old, ang,
-                            Color::new(cc.0, cc.1, cc.2, 0.42 * env));
-                        smear(8.0, 24.0 + bob, 24.0,
-                            ang_old, ang,
+                        smear(8.0, 24.0 + bob, 32.0, ang_old, ang,
+                            Color::new(0.55, 0.90, 1.0, 0.42 * env));
+                        smear(8.0, 24.0 + bob, 26.0, ang_old, ang,
                             Color::new(1.0, 1.0, 1.0, 0.38 * env));
-                        let (gdx, gdy) = (ang_old.cos(), -ang_old.sin());
-                        ln(hx, hy2, hx + gdx * 24.0, hy2 + gdy * 24.0, 2.4,
-                            Color::new(0.85, 0.95, 1.0, 0.45 * env));
                     }
                 }
-                let (dx, dy) = (ang.cos(), -ang.sin());
-                oln(hx - dx * 6.5, hy2 - dy * 6.5, hx, hy2, 2.7,
-                    Color::new(0.16, 0.11, 0.18, 1.0));
-                for k in 0..3 { // lilitan berlian gagang katana
-                    let f = 1.4 + k as f32 * 2.1;
-                    circ(hx - dx * f, hy2 - dy * f, 0.72, red_l);
-                }
-                ell(hx + dx * 1.2, hy2 + dy * 1.2, 2.85, 2.85, ink);
-                ell(hx + dx * 1.2, hy2 + dy * 1.2, 2.35, 2.35, gold);
-                circ(hx + dx * 1.2, hy2 + dy * 1.2, 0.8, red_d);
-                // bilah meruncing, sisi tajam putih, garis hamon bergelombang
-                quad((hx + dx * 2.0 - dy * 1.75, hy2 + dy * 2.0 + dx * 1.75),
-                     (hx + dx * 2.0 + dy * 1.75, hy2 + dy * 2.0 - dx * 1.75),
-                     (hx + dx * 28.5, hy2 + dy * 28.5),
-                     (hx + dx * 23.0 - dy * 0.75, hy2 + dy * 23.0 + dx * 0.75), ink);
-                quad((hx + dx * 2.4 - dy * 1.25, hy2 + dy * 2.4 + dx * 1.25),
-                     (hx + dx * 2.4 + dy * 1.25, hy2 + dy * 2.4 - dx * 1.25),
-                     (hx + dx * 27.6, hy2 + dy * 27.6),
-                     (hx + dx * 22.6 - dy * 0.55, hy2 + dy * 22.6 + dx * 0.55), steel);
-                ln(hx + dx * 3.0 - dy * 0.85, hy2 + dy * 3.0 + dx * 0.85,
-                   hx + dx * 26.8, hy2 + dy * 26.8, 1.05, white);
-                for k in 1..5 {
-                    let f = 6.0 + k as f32 * 4.4;
-                    let wob = if k % 2 == 0 { 0.55 } else { -0.15 };
-                    circ(hx + dx * f - dy * wob, hy2 + dy * f + dx * wob, 0.62,
-                        Color::new(0.58, 0.74, 0.96, 0.95));
-                }
-            }
+                ang
+            };
+            let (dx, dy) = (gs_ang.cos(), -gs_ang.sin());
+            // Gagang dua-tangan oxblood + Wheel Pommel kuningan tua
+            oln(hx - dx * 8.5, hy2 - dy * 8.5, hx, hy2, 3.0, oxblood);
+            circ(hx - dx * 9.0, hy2 - dy * 9.0, 2.3, ink);
+            circ(hx - dx * 9.0, hy2 - dy * 9.0, 1.7, gold);
+            // Crossguard Gothic lebar menyilang + finial emas
+            let (gx0, gy0) = (hx + dx * 2.0 - dy * 7.2, hy2 + dy * 2.0 + dx * 7.2);
+            let (gx1, gy1) = (hx + dx * 2.0 + dy * 7.2, hy2 + dy * 2.0 - dx * 7.2);
+            oln(gx0, gy0, gx1, gy1, 2.6, dark_iron);
+            circ(gx0, gy0, 1.4, gold);
+            circ(gx1, gy1, 1.4, gold);
+            // Bilah Greatsword lurus lebar bermata ganda + fuller gelap + ujung berlian
+            quad((hx + dx * 3.0 - dy * 2.75, hy2 + dy * 3.0 + dx * 2.75),
+                 (hx + dx * 3.0 + dy * 2.75, hy2 + dy * 3.0 - dx * 2.75),
+                 (hx + dx * 30.0 + dy * 2.1, hy2 + dy * 30.0 - dx * 2.1),
+                 (hx + dx * 30.0 - dy * 2.1, hy2 + dy * 30.0 + dx * 2.1), ink);
+            tri((hx + dx * 30.0 - dy * 2.1, hy2 + dy * 30.0 + dx * 2.1),
+                (hx + dx * 30.0 + dy * 2.1, hy2 + dy * 30.0 - dx * 2.1),
+                (hx + dx * 35.5, hy2 + dy * 35.5), ink);
+            quad((hx + dx * 3.2 - dy * 2.1, hy2 + dy * 3.2 + dx * 2.1),
+                 (hx + dx * 3.2 + dy * 2.1, hy2 + dy * 3.2 - dx * 2.1),
+                 (hx + dx * 29.6 + dy * 1.5, hy2 + dy * 29.6 - dx * 1.5),
+                 (hx + dx * 29.6 - dy * 1.5, hy2 + dy * 29.6 + dx * 1.5), steel);
+            tri((hx + dx * 29.6 - dy * 1.5, hy2 + dy * 29.6 + dx * 1.5),
+                (hx + dx * 29.6 + dy * 1.5, hy2 + dy * 29.6 - dx * 1.5),
+                (hx + dx * 34.4, hy2 + dy * 34.4), white);
+            ln(hx + dx * 4.5, hy2 + dy * 4.5, hx + dx * 26.5, hy2 + dy * 26.5,
+               1.25, dark_iron);
+            ln(hx + dx * 3.8 - dy * 1.4, hy2 + dy * 3.8 + dx * 1.4,
+               hx + dx * 32.5, hy2 + dy * 32.5, 0.95, white);
         }
         1 => { // TOMBAK
             if shield && atk < 0.0 && !skilling {
@@ -981,17 +971,20 @@ pub(crate) fn draw_hero(atlas: &SpriteAtlas, kind: usize, cx: f32, feet_y: f32, 
             23.0 * pulse * s, 0.0, 1.6 * s, Color::new(1.0, 1.0, 1.0, 0.55));
     }
     if shield && kind == 0 && weapon == 0 && !skilling {
-        let (shx, shy) = (13.0, 22.0 + bob);
-        draw_ellipse(px(shx, shy), y(shy), 8.5 * s, 12.5 * s, 0.0,
-            Color::new(0.16, 0.24, 0.48, 1.0));
-        draw_ellipse_lines(px(shx, shy), y(shy), 8.5 * s, 12.5 * s, 0.0,
-            2.6 * s, Color::new(0.91, 0.71, 0.30, 1.0));
-        draw_ellipse_lines(px(shx, shy), y(shy), 6.2 * s, 10.0 * s, 0.0,
-            1.6 * s, Color::new(0.55, 0.68, 0.92, 1.0));
-        ln(shx, shy + 9.0, shx, shy - 9.0, 2.4, red);
-        circ(shx, shy, 3.0, Color::new(0.91, 0.71, 0.30, 1.0));
-        circ(shx, shy, 1.5, steel);
-        circ(lhx, lhy, 2.6, skin);
+        // Weathered Kite Shield Dark Souls 2D
+        let (shx, shy) = (12.5, 21.0 + bob);
+        quad((shx - 8.5, shy + 10.0), (shx + 8.5, shy + 10.0),
+             (shx + 7.5, shy - 4.0), (shx - 7.5, shy - 4.0), ink);
+        tri((shx - 7.5, shy - 4.0), (shx + 7.5, shy - 4.0), (shx, shy - 16.0), ink);
+        let sc = Color::new(0.24, 0.28, 0.42, 1.0);
+        quad((shx - 7.2, shy + 8.8), (shx + 7.2, shy + 8.8),
+             (shx + 6.2, shy - 3.6), (shx - 6.2, shy - 3.6), sc);
+        tri((shx - 6.2, shy - 3.6), (shx + 6.2, shy - 3.6), (shx, shy - 14.2), sc);
+        ln(shx - 7.0, shy + 8.6, shx + 7.0, shy + 8.6, 1.8, gold);
+        ln(shx, shy + 8.0, shx, shy - 12.5, 2.0, gold);
+        ln(shx - 5.8, shy + 1.5, shx + 5.8, shy + 1.5, 1.8, gold);
+        circ(shx, shy + 1.5, 2.2, steel);
+        circ(lhx, lhy, 2.4, skin);
     }
     // lengan kanan dua segmen di atas gagang (siku menekuk alami)
     let elbow_r = ((sh_r.0 + hx) / 2.0 + 2.6, (sh_r.1 + hy2) / 2.0 - 2.2);
@@ -2092,7 +2085,7 @@ fn draw_splash_scene(atlas: &SpriteAtlas, s: f32, t: f32,
     if pop > 0.05 {
         draw_hero(atlas, 0, w * 0.46, h * 0.92, s * 2.0 * pop,
             vec2(0.0, 1.0), 0.0, 0.0, -1.0, 0, t, 0.0, 0.0,
-            false, false, 1.0, -1.0, -1.0, 0.0,
+            false, true, 1.0, -1.0, -1.0, 0.0,
             vec2(0.0, 0.0), 0.0);
         draw_hero(atlas, 1, w * 0.56, h * 0.92, s * 2.0 * pop,
             vec2(0.0, 1.0), 0.0, 0.0, -1.0, 3, t, 0.0, 0.0,
