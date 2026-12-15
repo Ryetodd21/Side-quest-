@@ -4,12 +4,12 @@
 // create-game-assets: palet terbatas, cluster disengaja, bentuk
 // bersih terbaca di zoom HP, nearest-neighbor, tanpa gradien
 // halus/speckle acak yang terbaca AI slop):
-// - Satu tekstur 256x192, 48 sel 32x32 px. Pola digambar di
-//   grid logis 16x16 lalu tiap piksel logis = cluster 2x2 px
+// - Satu tekstur 512x704, 82 sel 64x64 px. Pola digambar di
+//   grid logis 16x16, lapisan dense 32x32, cluster 2x2 px
 //   fisik: texel chunky konsisten di semua permukaan.
 // - Palet ramp terbatas per bahan (hijau 6, tanah 5, air 4,
-//   batu 4, kayu 4, genting 4, krem 3 + aksen): tiap sel <= 7
-//   warna, total atlas <= 90 warna (dites). Warna dipilih dari
+//   batu 4, kayu 4, genting 4, krem 3 + aksen): tiap sel <= 16
+//   warna (dites), total <= 96. Warna dipilih dari
 //   ramp, bukan shade() kontinu -- tidak ada gradien.
 // - Variasi permukaan = cluster bentuk (helai rumput, baris
 //   genting, ruas bambu, gelombang air) + dither checker 2
@@ -24,8 +24,8 @@ use crate::*;
 pub(crate) const CELL: usize = 64; // pixel padat: grid logis 32x32, cluster 2x2 fisik
 pub(crate) const ATLAS_COLS: usize = 8;
 pub(crate) const ATLAS_ROWS: usize = 11;
-pub(crate) const ATLAS_W: usize = CELL * ATLAS_COLS; // 256
-pub(crate) const ATLAS_H: usize = CELL * ATLAS_ROWS; // 320
+pub(crate) const ATLAS_W: usize = CELL * ATLAS_COLS; // 512
+pub(crate) const ATLAS_H: usize = CELL * ATLAS_ROWS; // 704
 
 // indeks sel atlas
 pub(crate) const TX_GRASS: usize = 0;
@@ -125,7 +125,8 @@ pub(crate) const TX_CELLS: usize = 82;
 // sel ber-alpha (sprite bidang silang); sisanya opak penuh
 pub(crate) fn cell_has_alpha(cell: usize) -> bool {
     matches!(cell, TX_BAMBOO_LEAF | TX_BUSH | TX_TUFT
-             | TX_FLOWER | TX_CROP | TX_FLAME | TX_LEAF | TX_SMOKE | TX_EMBER)
+             | TX_FLOWER | TX_CROP | TX_FLAME | TX_LEAF | TX_SMOKE | TX_EMBER
+             | TX_AWNING)
 }
 
 // ---- ramp palet terbatas (satu-satunya sumber warna atlas) ----
@@ -282,26 +283,118 @@ fn char_map(cell: usize, x: usize, y: usize) -> Option<[u8;3]> {
 // Karakter peta lokal per pola; warna dari ramp yang sama.
 fn env_map(cell: usize, x: usize, y: usize) -> Option<Option<[u8; 3]>> {
     // pola bersama, palet per sel di bawah
+    // rumput padang: rumpun helai 3-tinggi (ujung y terang,
+    // badan L, pangkal G gelap) + bercak tanah aus e jarang;
+    // cluster besar terbaca TPS, bukan speckle
     const GRASS_P: [&str; 16] = [
-        "................","..LL......GG....","..LL......GG....",
-        "...L............","........LL......",".GG.....LL......",
-        ".GG..........GG.",".............GG.","....LL..........",
-        "...LLL.....LL...","....L.....LLL...","...........L....",
-        "..GG............","..GG.....LL.....","........LLL.....",
-        ".........L......"];
+        "....GG..........",
+        "..y.GGGG....y...",
+        ".yLy.GG....yLy..",
+        ".LLL.......LLL..",
+        "GLLG...........G",
+        "..........e...GG",
+        "...y...........G",
+        "..yLy....GG.....",
+        "..LLL...GGGG....",
+        ".GLLG....GG.....",
+        ".............y..",
+        ".e..........yLy.",
+        "....GG......LLL.",
+        "...GGGG....GLLG.",
+        "....GG..........",
+        "..y............."];
+    // rumput gelap/kampus: helai lebih rapat + lumut dither
+    const GRASS_DARK_P: [&str; 16] = [
+        "..y......dd.....",
+        ".yLy....dddd..y.",
+        ".LLL.....dd..yLy",
+        ".GGG..........LL",
+        "......y......GGG",
+        ".....yLy........",
+        ".....LLL...dd...",
+        "....GLLG..dddd..",
+        "..dd.......dd...",
+        ".dddd....y......",
+        "..dd....yLy.....",
+        "........LLL..dd.",
+        ".y.....GLLG.dddd",
+        "yLy.............",
+        "LLL....dd.......",
+        "GGG...dddd....y."];
+    // lantai hutan: serasah cokelat e/E + pakis L + bayangan G
+    const FOREST_P: [&str; 16] = [
+        "GG..ee....GG....",
+        "G..eEEe..y......",
+        "...eEEe.yLy..ee.",
+        "..ee....LLL.eEEe",
+        ".....GG.GGG..ee.",
+        ".y...GG.....GG..",
+        "yLy......ee.....",
+        "LLL...eEEe..y...",
+        "GGG....ee..yLy..",
+        "....ee......LLL.",
+        "..eEEe...GG.GGG.",
+        "...ee...GG......",
+        ".GG......y...ee.",
+        "GG......yLy.eEEe",
+        "....ee..LLL..ee.",
+        "..eEEe..GGG....."];
+    // tanah: gumpalan berfaset (highlight s kiri-atas,
+    // badan E, bayangan k kanan-bawah) + kerikil + retak
     const DIRT_P: [&str; 16] = [
-        "....E...........","..E.......ss....","................",
-        ".E............E.","......ss...E....","...E............",
-        "..........E..E..","..E.............","........E....s..",
-        "ss..E...........",".............E..","..E...E.........",
-        ".........ss.....",".E...........E..","....E...........",
-        ".......E..E....."];
+        "................",
+        "..ss.......ss...",
+        ".sEEk.....sEEk..",
+        ".EEkk......kk...",
+        "....k...........",
+        "..........ss....",
+        ".ss......sEEk...",
+        "sEEk.....EEkk...",
+        ".kk.......k.....",
+        "......ss........",
+        ".....sEEk...ss..",
+        ".....EEkk..sEEk.",
+        ".......k...EEkk.",
+        ".ss.............",
+        "sEEk....ss......",
+        ".kk....sEEk....."];
+    // tanah aus desa: padat terang, bekas injak gelap,
+    // rumput menyelinap di tepi cluster
+    const WORN_P: [&str; 16] = [
+        "....kk......kk..",
+        "..kkkk....kkkk..",
+        "....kk......kk..",
+        ".y..............",
+        "yLy....kk.......",
+        "LLL..kkkk...y...",
+        ".....kk....yLy..",
+        "..........LLL...",
+        "...kk...........",
+        ".kkkk....kk.....",
+        "...kk..kkkk.....",
+        "........kk..y...",
+        ".y...........yLy",
+        "yLy...kk....LLL.",
+        "LLL.kkkk........",
+        ".....kk........."];
+    // sawah: baris rumpun (ujung y, badan L, pangkal G)
+    // + sela air/tanah gw dither strip pertemuan saja
     const FIELD_P: [&str; 16] = [
-        "LLLLLLLLLLLLLLLL","L.L.L.L.L.L.L.L.","................",
-        "gwgwgwgwgwgwgwgw","LLLLLLLLLLLLLLLL","L.L.L.L.L.L.L.L.",
-        "................","wgwgwgwgwgwgwgwg","LLLLLLLLLLLLLLLL",
-        "L.L.L.L.L.L.L.L.","................","gwgwgwgwgwgwgwgw",
-        "LLLLLLLLLLLLLLLL","L.L.L.L.L.L.L.L.","................",
+        "y.y.y.y.y.y.y.y.",
+        "LLLLLLLLLLLLLLLL",
+        "GGGGGGGGGGGGGGGG",
+        "gwgwgwgwgwgwgwgw",
+        ".y.y.y.y.y.y.y.y",
+        "LLLLLLLLLLLLLLLL",
+        "GGGGGGGGGGGGGGGG",
+        "wgwgwgwgwgwgwgwg",
+        "y.y.y.y.y.y.y.y.",
+        "LLLLLLLLLLLLLLLL",
+        "GGGGGGGGGGGGGGGG",
+        "gwgwgwgwgwgwgwgw",
+        ".y.y.y.y.y.y.y.y",
+        "LLLLLLLLLLLLLLLL",
+        "GGGGGGGGGGGGGGGG",
         "wgwgwgwgwgwgwgwg"];
     const ROOF_P: [&str; 16] = [
         "aaaaaaaaaaaaaaaa","atttatttatttattt","atttatttatttattt",
@@ -319,79 +412,174 @@ fn env_map(cell: usize, x: usize, y: usize) -> Option<Option<[u8; 3]>> {
         "................"];
     let (rows, pal): (&[&str; 16], fn(u8, usize) -> Option<[u8; 3]>) =
         match cell {
-        TX_GRASS | TX_GRASS_DARK | TX_FOREST => (&GRASS_P, |ch, cell| {
-            let (base, dark, light) = match cell {
-                TX_GRASS => (GRN[3], GRN[2], GRN[4]),
-                TX_GRASS_DARK => (GRN[2], GRN[1], GRN[3]),
-                _ => (GRN[1], GRN[0], GRN[2]),
-            };
-            Some(match ch { b'L' => light, b'G' => dark, _ => base })
-        }),
-        TX_DIRT | TX_WORN => (&DIRT_P, |ch, cell| Some(match ch {
-            b'E' => EARTH[2], b's' => EARTH[4],
-            _ => if cell == TX_WORN { EARTH[2] } else { EARTH[3] },
+        TX_GRASS => (&GRASS_P, |ch, _| Some(match ch {
+            b'y' => GRN[5], b'L' => GRN[4], b'G' => GRN[2],
+            b'e' => EARTH[2], _ => GRN[3],
+        })),
+        TX_GRASS_DARK => (&GRASS_DARK_P, |ch, _| Some(match ch {
+            b'y' => GRN[4], b'L' => GRN[3], b'G' => GRN[1],
+            b'd' => GRN[0], _ => GRN[2],
+        })),
+        TX_FOREST => (&FOREST_P, |ch, _| Some(match ch {
+            b'y' => GRN[3], b'L' => GRN[2], b'G' => GRN[0],
+            b'E' => EARTH[1], b'e' => EARTH[2], _ => GRN[1],
+        })),
+        TX_DIRT => (&DIRT_P, |ch, _| Some(match ch {
+            b's' => EARTH[4], b'E' => EARTH[2], b'k' => EARTH[0],
+            _ => EARTH[3],
+        })),
+        TX_WORN => (&WORN_P, |ch, _| Some(match ch {
+            b'k' => EARTH[1], b'y' => GRN[4], b'L' => GRN[3],
+            _ => EARTH[3],
         })),
         TX_FIELD_GREEN | TX_FIELD_GOLD => (&FIELD_P, |ch, cell| {
             let gold = cell == TX_FIELD_GOLD;
             Some(match ch {
+                b'y' => if gold { [250, 232, 150] } else { GRN[5] },
                 b'L' => if gold { [240, 214, 110] } else { GRN[4] },
-                b'w' => if gold { EARTH[2] } else { WATER[2] },
+                b'G' => if gold { [190, 150, 58] } else { GRN[2] },
+                b'w' => if gold { EARTH[3] } else { GRN[2] },
                 _ => if gold { [217, 178, 72] } else { GRN[3] },
             })
         }),
         TX_ASPHALT => (&[
-            "................","..h.......r.....","......r.........",
-            ".r...........h..","................","...kkkk.........",
-            ".........r......","..r.............","......h......r..",
-            "................","..........kkk...","..h.............",
-            ".....r..........",".........h......",".r..............",
-            "........r......."], |ch, _| Some(match ch {
+            "..h....r....h...",
+            ".hhh..rrr..hhh..",
+            "..h....r....h...",
+            "......kkkk......",
+            ".r........k..r..",
+            "rrr..h....kk....",
+            ".r..hhh.........",
+            ".....h....r.....",
+            "..kk......rrr...",
+            ".kkk..h....r....",
+            "......hhh.......",
+            ".h.....h...kk...",
+            "hhh.........kkk.",
+            ".h...r..........",
+            "....rrr....h....",
+            ".....r....hhh..."], |ch, _| Some(match ch {
                 b'h' => ROCK[3], b'r' => ROCK[2], b'k' => ROCK[0],
                 _ => ROCK[1],
             })),
-        TX_PLAZA | TX_STONEPATH => (&[
-            "qqqqqqqqqqqqqqqq","qcccpqcccpqcccpq","qcccpqcccpqcccpq",
-            "qcccpqcccpqcccpq","qqqqqqqqqqqqqqqq","qpppcqpppcqpppcq",
-            "qpppcqpppcqpppcq","qpppcqpppcqpppcq","qqqqqqqqqqqqqqqq",
-            "qcccpqcccpqcccpq","qcccpqcccpqcccpq","qcccpqcccpqcccpq",
-            "qqqqqqqqqqqqqqqq","qpppcqpppcqpppcq","qpppcqpppcqpppcq",
-            "qpppcqpppcqpppcq"], |ch, cell| Some(match (ch, cell) {
-                (b'q', TX_STONEPATH) => ROCK[1],
-                (b'c', TX_STONEPATH) => ROCK[2],
-                (b'p', TX_STONEPATH) => ROCK[3],
-                (b'q', _) => CREAM[0], (b'c', _) => CREAM[1],
-                _ => CREAM[2],
+        TX_PLAZA => (&[
+            "qqqqqqqqqqqqqqqq",
+            "qcccppqcccppqccc",
+            "qcCCppqcCCppqcCC",
+            "qpppppqpppppqppp",
+            "qqqqqqqqqqqqqqqq",
+            "qppcccpqppcccpqp",
+            "qpCCccqpCCccqpCC",
+            "qpppppqpppppqppp",
+            "qqqqqqqqqqqqqqqq",
+            "qcccppqcccppqccc",
+            "qcCCppqcCCppqcCC",
+            "qpppppqpppppqppp",
+            "qqqqqqqqqqqqqqqq",
+            "qppcccpqppcccpqp",
+            "qpCCccqpCCccqpCC",
+            "qpppppqpppppqppp"], |ch, _| Some(match ch {
+                b'q' => CREAM[0], b'c' => CREAM[2],
+                b'C' => CREAM[1], _ => EARTH[4],
+            })),
+        TX_STONEPATH => (&[
+            "qqqqqqqqqqqqqqqq",
+            "qccccccqccccccqq",
+            "qcCCCCcqCCCCccqq",
+            "qcCCCCcqCCCCccqq",
+            "qppppppqppppppqq",
+            "qqqqqqqqqqqqqqqq",
+            "qqccccccqccccccq",
+            "qqcCCCCcqCCCCccq",
+            "qqcCCCCcqCCCCccq",
+            "qqppppppqppppppq",
+            "qqqqqqqqqqqqqqqq",
+            "qccccccqccccccqq",
+            "qcCCCCcqCCCCccqq",
+            "qcCCCCcqCCCCccqq",
+            "qppppppqppppppqq",
+            "qqqqqqqqqqqqqqqq"], |ch, _| Some(match ch {
+                b'q' => ROCK[1], b'c' => ROCK[3],
+                b'C' => ROCK[2], _ => ROCK[0],
             })),
         TX_WATER => (&[
-            "................","..ffff..........","..........ffff..",
-            "................","....WW..........","............WW..",
-            "..ffff..........","................","..........ffff..",
-            "....WW..........","................","..ffff....WW....",
-            "................","........ffff....","....WW..........",
+            "................",
+            "..ffff....WW....",
+            ".ff..ff..WWWW...",
+            "..........WW....",
+            "....WW..........",
+            "...WWWW...ffff..",
+            "....WW...ff..ff.",
+            "................",
+            "..ffff..........",
+            ".ff..ff....WW...",
+            "..........WWWW..",
+            "....WW....WW....",
+            "...WWWW.........",
+            "..........ffff..",
+            "..WW.....ff..ff.",
             "................"], |ch, _| Some(match ch {
                 b'f' => WATER[3], b'W' => WATER[2], _ => WATER[1],
             })),
-        TX_SAND => (&DIRT_P, |ch, _| Some(match ch {
-            b'E' => EARTH[3], b's' => CREAM[2], _ => EARTH[4],
-        })),
+        TX_SAND => (&[
+            "....ssss....ssss",
+            "..ss....ss......",
+            ".s........s..E..",
+            "......ssss......",
+            "....ss....ss....",
+            "..s........s....",
+            "......y.........",
+            ".ssss....ssss...",
+            "....ss......ss..",
+            "..s....E.....s..",
+            "......ssss......",
+            "....ss....ss....",
+            ".s........s.....",
+            "......ssss..y...",
+            "....ss......ss..",
+            "..s..........s.."], |ch, _| Some(match ch {
+                b's' => [238, 214, 170], b'E' => EARTH[3],
+                b'y' => GRN[3], _ => EARTH[4],
+            })),
         TX_ROCK => (&[
-            "....h...........","...hhh....R.....","...h......RRR...",
-            ".........RR.....",".R..............","RRR....h........",
-            "R.....hhh....R..","......h.....RRR.",".............R..",
-            "..h....R........",".hhh..RRR.......","..h...R....h....",
-            "............hhh.",".R..........h...","RRR....R........",
-            "R.....RRR......."], |ch, _| Some(match ch {
-                b'h' => ROCK[3], b'R' => ROCK[1], _ => ROCK[2],
+            "...hhh....hhh...",
+            "..hHHHR..hHHHR..",
+            "..HHRRR..HHRRR..",
+            "...RRR....RRR...",
+            ".hhh....hhh.....",
+            "hHHHR..hHHHR..hh",
+            "HHRRR..HHRRR..hH",
+            ".RRR....RRR...HH",
+            "....hhh....hhh..",
+            "...hHHHR..hHHHR.",
+            "...HHRRR..HHRRR.",
+            "....RRR....RRR..",
+            ".hhh.....hhh....",
+            "hHHHR...hHHHR...",
+            "HHRRR...HHRRR...",
+            ".RRR.....RRR...."], |ch, _| Some(match ch {
+                b'h' => ROCK[3], b'H' => ROCK[2], b'R' => ROCK[1],
+                _ => ROCK[2],
             })),
         TX_CLIFF => (&[
-            "hhhhhhhhhhhhhhhh","................","..R......R......",
-            "....R........R..","kkkkkkkkkkkkkkkk","hhhhhhhhhhhhhhhh",
-            "......R.........",".R.........R....","....R...........",
-            "kkkkkkkkkkkkkkkk","hhhhhhhhhhhhhhhh","....R......R....",
-            "........R.......","..R..........R..","kkkkkkkkkkkkkkkk",
-            "................"], |ch, _| Some(match ch {
+            "hhhhhhhhhhhhhhhh",
+            "..R...yy...R....",
+            "....R.yLLy......",
+            "kkkkkkkkkkkkkkkk",
+            "hhhhhhhhhhhhhhhh",
+            "......R....yy...",
+            ".R........yLLy..",
+            "kkkkkkkkkkkkkkkk",
+            "hhhhhhhhhhhhhhhh",
+            "..yy...R........",
+            ".yLLy......R....",
+            "kkkkkkkkkkkkkkkk",
+            "hhhhhhhhhhhhhhhh",
+            "....R.....yy....",
+            ".R.......yLLy...",
+            "kkkkkkkkkkkkkkkk"], |ch, _| Some(match ch {
                 b'h' => ROCK[3], b'R' => ROCK[1], b'k' => ROCK[0],
-                _ => ROCK[2],
+                b'y' => GRN[3], b'L' => GRN[1], _ => ROCK[2],
             })),
         TX_FALLS => (&[
             "f.W.f.W.f.W.f.W.","f.f.W.f.W.f.W.f.","W.f.W.f.W.f.W.f.",
@@ -405,11 +593,21 @@ fn env_map(cell: usize, x: usize, y: usize) -> Option<Option<[u8; 3]>> {
             })),
         TX_WALL_CREAM | TX_WALL_WHITE | TX_WALL_MOSQUE
         | TX_WALL_BLUE | TX_WALL_GREEN | TX_WALL_CAMPUS => (&[
-            "................","................","..q.............",
-            "................","............q...","................",
-            "................",".....q..........","................",
-            "................","..........q.....","................",
-            ".q..............","................","................",
+            "q......q......q.",
+            "q......q......q.",
+            "q..q...q.......q",
+            "q......q....q..q",
+            "qqqqqqqqqqqqqqqq",
+            "q......q......q.",
+            "q......q..q....q",
+            "q...q..q.......q",
+            "q......q......q.",
+            "qqqqqqqqqqqqqqqq",
+            "q......q......q.",
+            "q..q...q.......q",
+            "q......q....q..q",
+            "q......q.......q",
+            "qqqqqqqqqqqqqqqq",
             "qqqqqqqqqqqqqqqq"], |ch, cell| {
                 let (base, worn) = match cell {
                     TX_WALL_CREAM => (CREAM[1], CREAM[0]),
@@ -474,13 +672,24 @@ fn env_map(cell: usize, x: usize, y: usize) -> Option<Option<[u8; 3]>> {
                 _ => if cell == TX_TEAK_BARK { WOOD[1] } else { WOOD[2] },
             })),
         TX_STONE => (&[
-            "....h......h....","................","................",
-            "kkkkkkkkkkkkkkkk","......h.........","................",
-            "................","kkkkkkkkkkkkkkkk","..h.............",
-            "................","................","kkkkkkkkkkkkkkkk",
-            "..........h.....","................","................",
+            "hhhhhhhkhhhhhhhk",
+            "h......k......k.",
+            "h..R...k...R..k.",
+            "kkkkkkkkkkkkkkkk",
+            "kkhhhhhhhkhhhhhh",
+            "k.h.....k.h.....",
+            "k....R..k....R..",
+            "kkkkkkkkkkkkkkkk",
+            "hhhhhhhkhhhhhhhk",
+            "h......k......k.",
+            "h...R..k..R...k.",
+            "kkkkkkkkkkkkkkkk",
+            "kkhhhhhhhkhhhhhh",
+            "k.h.....k.h.....",
+            "k.....Rk.....R..",
             "kkkkkkkkkkkkkkkk"], |ch, _| Some(match ch {
-                b'k' => ROCK[0], b'h' => ROCK[3], _ => ROCK[2],
+                b'k' => ROCK[0], b'h' => ROCK[3], b'R' => ROCK[1],
+                _ => ROCK[2],
             })),
         TX_DOOR => (&[
             "nnnnnnnnnnnnnnnn","noooOooooOoooonn","noooOooooOoooonn",
@@ -503,22 +712,44 @@ fn env_map(cell: usize, x: usize, y: usize) -> Option<Option<[u8; 3]>> {
                 _ => [96, 140, 190],
             })),
         TX_DOME => (&[
-            "..h...h...h...h.","..h...h...h...h.","..h...h...h...h.",
-            "..h...h...h...h.","..h...h...h...h.","..h...h...h...h.",
-            "..h...h...h...h.","..h...h...h...h.","..h...h...h...h.",
-            "..h...h...h...h.","..h...h...h...h.","..h...h...h...h.",
-            "..h...h...h...h.","..h...h...h...h.","..h...h...h...h.",
+            "..h...h...h...h.",
+            ".hhh..hhh..hhh..",
+            "..h...h...h...h.",
+            "..h...h...h...h.",
+            "dddddddddddddddd",
+            "..h...h...h...h.",
+            ".hhh..hhh..hhh..",
+            "..h...h...h...h.",
+            "..h...h...h...h.",
+            "dddddddddddddddd",
+            "..h...h...h...h.",
+            ".hhh..hhh..hhh..",
+            "..h...h...h...h.",
+            "..h...h...h...h.",
+            "dddddddddddddddd",
             "dddddddddddddddd"], |ch, _| Some(match ch {
                 b'h' => [84, 196, 160], b'd' => [26, 104, 84],
                 _ => [41, 160, 124],
             })),
         TX_AWNING | TX_BANNER => (&[
-            "jjjpppjjjpppjjjp","jjjpppjjjpppjjjp","jjjpppjjjpppjjjp",
-            "jjjpppjjjpppjjjp","jjjpppjjjpppjjjp","jjjpppjjjpppjjjp",
-            "jjjpppjjjpppjjjp","jjjpppjjjpppjjjp","jjjpppjjjpppjjjp",
-            "jjjpppjjjpppjjjp","jjjpppjjjpppjjjp","jjjpppjjjpppjjjp",
-            "jjjpppjjjpppjjjp","jjjpppjjjpppjjjp","jjjpppjjjpppjjjp",
-            "jjjpppjjjpppjjjp"], |ch, cell| Some(match (ch, cell) {
+            "jjjpppjjjpppjjjp",
+            "jJjpppjjjpppjjjp",
+            "jjjpppjjjpppjjjp",
+            "jjjpPpjjjpppjjjp",
+            "jjjpppjjjpppjjjp",
+            "jJjpppjjjpppjjjp",
+            "jjjpppjjjpppjjjp",
+            "jjjpPpjjjpppjjjp",
+            "jjjpppjjjpppjjjp",
+            "jJjpppjjjpppjjjp",
+            "jjjpppjjjpppjjjp",
+            "jjjpPpjjjpppjjjp",
+            "jjjpppjjjpppjjjp",
+            ".jj.ppp.jj.ppp.j",
+            "..j..p...j..p...",
+            "................"], |ch, cell| Some(match (ch, cell) {
+                (b'.', TX_BANNER) => GOLD,
+                (b'.', _) => return None,
                 (b'j', TX_BANNER) => [38, 140, 133],
                 (b'p', TX_BANNER) => GOLD,
                 (b'j', _) => RED, _ => CREAM[2],
@@ -566,13 +797,24 @@ fn env_map(cell: usize, x: usize, y: usize) -> Option<Option<[u8; 3]>> {
                 _ => Some(GRN[2]),
             }),
         TX_TUFT => (&[
-            "................","................","................",
-            "................","................","..L....L....L...",
-            "..L....L....L...",".LL...LL...LL...",".L....L....L....",
-            ".L....L....L....","LL...LL...LL....","L....L....L.....",
-            "L....L....L.....","L....L....L.....","................",
-            "................"], |ch, _| {
-                if ch == b'.' { None } else { Some(GRN[3]) }
+            "................",
+            "..y.....y.......",
+            ".yLy...yLy...y..",
+            ".LLL...LLL..yLy.",
+            "GLLG..GLLG..LLL.",
+            ".LL....LL...GLLG",
+            ".LL....LL....LL.",
+            ".L.....L.....L..",
+            "GL....GL....GL..",
+            "L.....L.....L...",
+            "L.....L.....L...",
+            "GL....GL....GL..",
+            "L.....L.....L...",
+            "GG....GG....GG..",
+            "................",
+            "................"], |ch, _| match ch {
+                b'.' => None, b'y' => Some(GRN[5]),
+                b'L' => Some(GRN[4]), _ => Some(GRN[2]),
             }),
         TX_FLOWER => (&[
             "................","................",".....PPPP.......",
@@ -585,14 +827,24 @@ fn env_map(cell: usize, x: usize, y: usize) -> Option<Option<[u8; 3]>> {
                 b'z' => Some(GOLD), _ => Some(GRN[1]),
             }),
         TX_CROP => (&[
-            "................","...y....y....y..","..yyy..yyy..yyy.",
-            "...y....y....y..","...G....G....G..","...G....G....G..",
-            "..GG...GG...GG..","...G....G....G..","...G....G....G..",
-            "...G....G....G..","...G....G....G..","...G....G....G..",
-            "...G....G....G..","...G....G....G..","................",
+            "................",
+            "...y....y....y..",
+            "..yyy..yyy..yyy.",
+            ".yLyLy.yLyLy.yLy",
+            "..LLL..LLL..LLL.",
+            "...G....G....G..",
+            "..GG...GG...GG..",
+            "...G....G....G..",
+            "..GG...GG...GG..",
+            "...G....G....G..",
+            "..GG...GG...GG..",
+            "...G....G....G..",
+            "...G....G....G..",
+            "..GGG..GGG..GGG.",
+            "................",
             "................"], |ch, _| match ch {
-                b'.' => None, b'y' => Some([240, 214, 110]),
-                _ => Some(GRN[3]),
+                b'.' => None, b'y' => Some([250, 232, 150]),
+                b'L' => Some(GRN[4]), _ => Some(GRN[2]),
             }),
         TX_FLAME => (&[
             ".......FF.......","......FyyF......","......FyyFF.....",
@@ -687,33 +939,64 @@ fn env_map(cell: usize, x: usize, y: usize) -> Option<Option<[u8; 3]>> {
                 b'S' => [96, 140, 190], _ => CREAM[1],
             })),
         TX_CLIFF_VEG => (&[
-            "LLLL..LLLL..LLLL","LLLLLLLLLLLLLLLL",".LLddLLLLddLL...",
-            "....hhhhhhhh....","..R......R......","kkkkkkkkkkkkkkkk",
-            "LL..LLLL....LL..","LLLLLLLLLLLLLL..",".ddLLLLddLLLL...",
-            "....hhhhhhhh....","......R.........","kkkkkkkkkkkkkkkk",
-            "LLLL....LLLL....","LLLLLLLLLLLLLLLL","..ddLLLLddLL....",
-            "................"], |ch, _| Some(match ch {
-                b'L' => GRN[2], b'd' => GRN[0], b'h' => ROCK[3],
-                b'R' => ROCK[1], b'k' => ROCK[0], _ => ROCK[2],
-            })),
-        TX_SCREE => (&[
-            "..h....R....h...",".hhh..RRR..hhh..","..h....R....h...",
-            "....E......E....",".R....hhh....R..","RRR....h....RRR.",
-            ".R......E....R..","....E........E..","..h....R....h...",
-            ".hhh..RRR..hhh..","..h....R....h...","....E......E....",
-            ".R....hhh....R..","RRR....h....RRR.",".R......E....R..",
-            "................"], |ch, _| Some(match ch {
-                b'h' => ROCK[3], b'R' => ROCK[1], b'E' => EARTH[2],
+            "yLLy..yLLy..yLLy",
+            "LLLLLLLLLLLLLLLL",
+            ".ddLLddLLddLLdd.",
+            "hhhhhhhhhhhhhhhh",
+            "..R...yy...R....",
+            "kkkkkkkkkkkkkkkk",
+            ".yLLy....yLLy...",
+            "LLLLLL..LLLLLL..",
+            ".ddLL....ddLL...",
+            "hhhhhhhhhhhhhhhh",
+            "......R....yy...",
+            "kkkkkkkkkkkkkkkk",
+            "yLLy..yLLy..yLLy",
+            "LLLLLLLLLLLLLLLL",
+            ".ddLLddLLddLLdd.",
+            "hhhhhhhhhhhhhhhh"], |ch, _| Some(match ch {
+                b'y' => GRN[4], b'L' => GRN[2], b'd' => GRN[0],
+                b'h' => ROCK[3], b'R' => ROCK[1], b'k' => ROCK[0],
                 _ => ROCK[2],
             })),
+        TX_SCREE => (&[
+            "...hhh....hhh...",
+            "..hHHHR..hHHHR..",
+            "...RRR....RRR...",
+            ".E......E.......",
+            "....hhh....hhh..",
+            "...hHHHR..hHHHR.",
+            "....RRR....RRR..",
+            "..E......E......",
+            "...hhh....hhh...",
+            "..hHHHR..hHHHR..",
+            "...RRR....RRR...",
+            ".E......E.......",
+            "....hhh....hhh..",
+            "...hHHHR..hHHHR.",
+            "....RRR....RRR..",
+            "..E......E......"], |ch, _| Some(match ch {
+                b'h' => ROCK[3], b'H' => ROCK[2], b'R' => ROCK[0],
+                b'E' => EARTH[2], _ => ROCK[1],
+            })),
         TX_PEAK => (&[
-            "hhhhhhhhhhhhhhhh","h..h....h....h..","....R......R....",
-            "kkkkkkkkkkkkkkkk","hhhhhhhhhhhhhhhh","......R.........",
-            ".R.........R....","kkkkkkkkkkkkkkkk","hhhhhhhhhhhhhhhh",
-            "....R......R....","........R.......","kkkkkkkkkkkkkkkk",
-            "hhhhhhhhhhhhhhhh","..R..........R..","....R...........",
-            "................"], |ch, _| Some(match ch {
-                b'h' => ROCK[3], b'R' => ROCK[1], b'k' => ROCK[0],
+            "hhhhhhhhhhhhhhhh",
+            "h..hh....hh...h.",
+            "....R......R....",
+            "kkkkkkkkkkkkkkkk",
+            "hhhhhhhhhhhhhhhh",
+            "......R....hh...",
+            ".R...........R..",
+            "kkkkkkkkkkkkkkkk",
+            "hhhhhhhhhhhhhhhh",
+            "..hh...R........",
+            "....R......hh...",
+            "kkkkkkkkkkkkkkkk",
+            "hhhhhhhhhhhhhhhh",
+            "....R......R....",
+            ".R....hh........",
+            "kkkkkkkkkkkkkkkk"], |ch, _| Some(match ch {
+                b'h' => CREAM[2], b'R' => ROCK[1], b'k' => ROCK[0],
                 _ => ROCK[2],
             })),
         TX_SIGN => (&[
@@ -923,9 +1206,16 @@ fn cell_pixel(cell: usize, x: usize, y: usize) -> [u8; 4] {
             else if x % 4 == 2 { [84, 196, 160] }
             else { [41, 160, 124] }
         }
-        TX_ACCENT_BLUE => if h % 13 == 0 { [52, 84, 148] } else { [64, 102, 173] },
-        TX_ACCENT_TEAL => if h % 13 == 0 { [28, 112, 104] } else { [38, 140, 133] },
-        TX_ACCENT_MAROON => if h % 13 == 0 { [112, 38, 52] } else { [140, 51, 64] },
+        TX_ACCENT_BLUE | TX_ACCENT_TEAL | TX_ACCENT_MAROON => {
+            let (base, dark, light) = match cell {
+                TX_ACCENT_BLUE => ([64,102,173],[52,84,148],[110,150,215]),
+                TX_ACCENT_TEAL => ([38,140,133],[28,112,104],[84,190,180]),
+                _ => ([140,51,64],[112,38,52],[190,90,105]),
+            };
+            if y % 8 == 7 { dark }
+            else if (x + y) % 8 == 0 { light }
+            else if h % 17 == 0 { dark } else { base }
+        }
         // tenda warung: garis merah-putih tegas
         TX_AWNING => if (x / 3) % 2 == 0 { RED } else { CREAM[2] },
         // batang bambu: ruas horizontal + highlight kolom +
@@ -1104,13 +1394,16 @@ fn cell_pixel(cell: usize, x: usize, y: usize) -> [u8; 4] {
 }
 
 
-// ---- SATU GAYA Codixel + PIXEL PADAT (2026-12-12) ----
-// Grid logis naik 16x16 -> 32x32 per sel (CELL 32 -> 64 px):
-// peta authored 16 tetap jadi struktur, lapisan detail 32
-// menambah rim kiri-atas (hangat) + shade kanan-bawah (dingin)
-// di pertemuan warna dan cluster mikro bahan. Grade global
-// menyatukan saturasi/kontras semua kategori: terang ditarik
-// ke krem hangat, gelap ke tinta dingin (hue-shift Codixel).
+// ---- SATU GAYA Codixel + DETAIL PADAT 64 (remake semua
+// tekstur, permintaan user lebih detail lebih bagus) ----
+// Struktur authored 16x16 tetap, lapisan detail kini grid
+// penuh 64x64 per sel (dulu 32 + ekspansi 2x2): rim/shade
+// pertemuan warna + guratan bahan per kategori (helai
+// vertikal, gelombang horizontal, serat kayu, anyaman kain,
+// faset diagonal, butiran cluster). Kontras detail rendah
+// satu langkah hue-shift (terang hangat, gelap dingin),
+// cluster 2-5 px, bukan speckle/gradien AI. Palet per sel
+// <=16, total <=220 (dites). Grade global menyatukan semua.
 fn grade(c: [u8;3]) -> [u8;3] {
     let lum = (c[0] as u32 * 3 + c[1] as u32 * 6 + c[2] as u32) / 10;
     let mix = |v: u8, t: u8, p: u32| ((v as u32 * (100 - p) + t as u32 * p) / 100) as u8;
@@ -1118,9 +1411,76 @@ fn grade(c: [u8;3]) -> [u8;3] {
     else if lum < 80 { [mix(c[0],38,12), mix(c[1],44,12), mix(c[2],74,12)] }
     else { c }
 }
-// piksel logis padat (lx,ly 0..32)
+// satu langkah detail: +1 terang hangat, -1 gelap dingin
+fn detail_step(c: [u8;3], dir: i32) -> [u8;3] {
+    let f = |v: u8, t: u8| ((v as i32 * 88 + t as i32 * 12) / 100) as u8;
+    if dir > 0 { [f(c[0],255), f(c[1],244), f(c[2],214)] }
+    else { [f(c[0],38), f(c[1],44), f(c[2],74)] }
+}
+// guratan bahan: Some(+1/-1) di piksel detail ini
+fn detail_dir(cell: usize, lx: usize, ly: usize) -> Option<i32> {
+    let h = cl_hash(cell ^ 0xde7a, lx / 4, ly / 4);
+    match cell {
+        // helai/serat vertikal: rumput, daun, kayu, bambu,
+        // rambut, janggut, rumbia, tanaman
+        TX_GRASS | TX_GRASS_DARK | TX_FOREST | TX_FIELD_GREEN
+        | TX_FIELD_GOLD | TX_TUFT | TX_CROP | TX_BUSH | TX_FLOWER
+        | TX_BAMBOO | TX_BAMBOO_LEAF | TX_TEAK_BARK | TX_WOOD
+        | TX_WALL_PLANK | TX_THATCH | TX_HAIR_DARK | TX_HAIR_BROWN
+        | TX_BEARD | TX_DOOR | TX_SIGN | TX_BOAT_HULL => {
+            let col = (lx + (h % 5) as usize) % 9;
+            if col == 0 && ly % 11 < 6 { Some(1) }
+            else if col == 4 && ly % 13 < 5 { Some(-1) }
+            else { None }
+        }
+        // gelombang/band horizontal: air, atap, kubah, layar,
+        // tenda, banner, jemuran, trim
+        TX_WATER | TX_FALLS | TX_ROOF_RED | TX_ROOF_BLUE
+        | TX_ROOF_TEAL | TX_ROOF_BROWN | TX_ROOF_CORRUGATED
+        | TX_DOME | TX_AWNING | TX_BANNER | TX_LAUNDRY | TX_SAIL
+        | TX_GOLDTRIM | TX_CLIFF | TX_CLIFF_VEG | TX_PEAK => {
+            if ly % 9 == 0 && lx % 13 < 7 { Some(1) }
+            else if ly % 9 == 5 && lx % 17 < 6 { Some(-1) }
+            else { None }
+        }
+        // anyaman kain/kulit: checker halus cluster 2px
+        TX_CLOTH | TX_CLOTH_BACK | TX_SKIRT | TX_SKIN | TX_APRON
+        | TX_STRAW | TX_ACCENT_BLUE | TX_ACCENT_TEAL
+        | TX_ACCENT_MAROON => {
+            if (lx / 2 + ly / 2) % 4 == 0 { Some(-1) }
+            else if (lx / 2 + ly / 2) % 4 == 2 && h % 3 == 0 { Some(1) }
+            else { None }
+        }
+        // faset diagonal: logam, permata, tameng, slime gel
+        TX_BLADE | TX_GEM | TX_SHIELD | TX_SLIME => {
+            if (lx as i32 - ly as i32).rem_euclid(11) == 0 { Some(1) }
+            else if (lx as i32 - ly as i32).rem_euclid(11) == 5 { Some(-1) }
+            else { None }
+        }
+        // daun kanopi: urat diagonal + sel daun cluster
+        TX_TEAK_LEAF | TX_PINE_LEAF | TX_MANGO_LEAF | TX_LEAF_LIGHT
+        | TX_LEAF => {
+            if (lx + ly) % 10 == 0 { Some(1) }
+            else if (lx / 4 + ly / 4) % 3 == 0 && lx % 4 == 3 { Some(-1) }
+            else { None }
+        }
+        // api/asap/bara: dither strip band saja
+        TX_FLAME | TX_SMOKE | TX_EMBER => {
+            if (lx + ly) % 6 == 0 { Some(1) } else { None }
+        }
+        // sisanya butiran cluster bahan: tanah, pasir, aspal,
+        // plaza, batu, dinding, jendela, scree
+        _ => {
+            let g = cl_hash(cell ^ 0x9a17, lx / 2, ly / 2);
+            if g % 13 == 0 { Some(1) }
+            else if g % 17 == 0 { Some(-1) }
+            else { None }
+        }
+    }
+}
+// piksel detail penuh (lx,ly 0..64)
 fn cell_pixel_dense(cell: usize, lx: usize, ly: usize) -> [u8;4] {
-    let (bx, by) = (lx / 2, ly / 2);
+    let (bx, by) = (lx / 4, ly / 4);
     let base = cell_pixel(cell, bx, by);
     if base[3] == 0 { return base; }
     let c = [base[0], base[1], base[2]];
@@ -1128,33 +1488,34 @@ fn cell_pixel_dense(cell: usize, lx: usize, ly: usize) -> [u8;4] {
     if matches!(cell, TX_FACE | TX_FACE_F | TX_FACE_OLD | TX_SLIME_FACE) {
         return rgba(grade(c));
     }
+    // wrap modulo 16: rim/shade menyeberang seam tile
     let nb = |dx: i32, dy: i32| -> [u8;4] {
-        let (nx, ny) = (bx as i32 + dx, by as i32 + dy);
-        if nx < 0 || ny < 0 || nx > 15 || ny > 15 { base }
-        else { cell_pixel(cell, nx as usize, ny as usize) }
+        cell_pixel(cell, (bx as i32 + dx).rem_euclid(16) as usize,
+                   (by as i32 + dy).rem_euclid(16) as usize)
     };
-    let (sx, sy) = (lx % 2, ly % 2);
-    // dither strip pertemuan (Codixel): subpiksel tepi memakai
-    // warna tetangga apa adanya -- padat tanpa warna baru,
-    // palet per sel tetap <=8.
+    let (sx, sy) = (lx % 4, ly % 4);
     let lum = |n: [u8;4]| n[0] as i32 * 3 + n[1] as i32 * 6 + n[2] as i32;
+    // rim kiri-atas / shade kanan-bawah di pertemuan warna:
+    // 1 px detail, selective outline dari ramp sendiri
     if sx == 0 && sy == 0 {
         let n = if lum(nb(-1,0)) > lum(nb(0,-1)) { nb(-1,0) } else { nb(0,-1) };
-        if n[3] == 255 && lum(n) > lum(base) + 300 { return rgba(grade([n[0],n[1],n[2]])); }
+        if n[3] == 255 && lum(n) > lum(base) + 300 {
+            return rgba(grade([n[0],n[1],n[2]]));
+        }
     }
-    if sx == 1 && sy == 1 {
+    if sx == 3 && sy == 3 {
         let n = if lum(nb(1,0)) < lum(nb(0,1)) { nb(1,0) } else { nb(0,1) };
-        if n[3] == 255 && lum(n) < lum(base) - 300 { return rgba(grade([n[0],n[1],n[2]])); }
+        if n[3] == 255 && lum(n) < lum(base) - 300 {
+            return rgba(grade([n[0],n[1],n[2]]));
+        }
     }
-    // cluster mikro bahan: subpiksel meminjam warna sel
-    // tetangga diagonal (tekstur padat, bukan speckle)
-    let h = cl_hash(cell ^ 0x5eed, bx, by);
-    if h % 9 == 0 && sy == (h >> 3) as usize % 2 && sx == 0 {
-        let n = nb(1, 1);
-        if n[3] == 255 && n != base { return rgba(grade([n[0],n[1],n[2]])); }
+    if let Some(dir) = detail_dir(cell, lx, ly) {
+        // satu arah per warna dasar (gelap di bidang terang,
+        // terang di bidang gelap): palet tetap terbatas
+        let dir = if lum(base) > 1100 { -dir.abs() } else { dir.abs() };
+        return rgba(grade(detail_step(c, dir)));
     }
-    let out = c;
-    rgba(grade(out))
+    rgba(grade(c))
 }
 
 // byte RGBA atlas utuh: fungsi murni, dites tanpa GPU.
@@ -1162,19 +1523,11 @@ pub(crate) fn build_atlas_bytes() -> Vec<u8> {
     let mut bytes = vec![0u8; ATLAS_W * ATLAS_H * 4];
     for cell in 0..TX_CELLS {
         let (cx, cy) = ((cell % ATLAS_COLS) * CELL, (cell / ATLAS_COLS) * CELL);
-        // cluster 2x2 fisik per piksel logis padat 32x32:
-        // hitung tiap piksel logis sekali, ekspansi 2x2 (dulu
-        // cell_pixel_dense dipanggil 4x per piksel logis)
-        for y in 0..CELL / 2 {
-            for x in 0..CELL / 2 {
+        for y in 0..CELL {
+            for x in 0..CELL {
                 let p = cell_pixel_dense(cell, x, y);
-                for dy in 0..2 {
-                    for dx in 0..2 {
-                        let i = ((cy + y * 2 + dy) * ATLAS_W
-                            + cx + x * 2 + dx) * 4;
-                        bytes[i..i + 4].copy_from_slice(&p);
-                    }
-                }
+                let i = ((cy + y) * ATLAS_W + cx + x) * 4;
+                bytes[i..i + 4].copy_from_slice(&p);
             }
         }
     }
