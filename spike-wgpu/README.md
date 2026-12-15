@@ -22,9 +22,16 @@ Yang jalan di shell:
   sprint), alias W/panah dan Shift kiri/kanan ditahan
   terpisah, dash selalu magnitudo penuh,
   joystick sentuh + tombol ATK/DSH/SKL/MUT/SAVE multi-touch
-  (jari joystick, tombol, dan orbit bersamaan), orbit seret
-  mouse/sentuh + roda zoom, gamepad Linux joydev
-  `/dev/input/js0..3` (stik kiri gerak, stik kanan orbit,
+  (jari joystick, tombol, dan orbit bersamaan), kamera TPS
+  soulslike Kanan (jarak 6,0 m, pitch -20..55 derajat
+  bawaan 12, FOV 58, bahu halus 0,45 m, tanpa crosshair
+  (belum ada bidik ranged/musuh lock-on; framing lock-on
+  baru matematika), pull-in tanah/pohon lantai 0,55 m +
+  mata >= tanah+0,35; tanpa Pengaturan/ganti bahu/Orbit
+  di shell — paritas sebagian) seret mouse/sentuh (tanda
+  sama game utama) + roda zoom 3,5..8,5 m khusus shell
+  (game utama 6,0 m, lock-on framing adaptif), gamepad Linux joydev
+  `/dev/input/js0..3` (stik kiri gerak, stik kanan kamera TPS,
   X serang, B dash, RB skill, Back bisu, Start simpan).
   Android: tombol gamepad masuk lewat winit sebagai native
   keycode `AKEYCODE_BUTTON_*` (X/B/R1/Select/Start), dpad
@@ -38,8 +45,9 @@ Yang jalan di shell:
   (budget lunak, item pertama selalu maju) urut prioritas
   `../src/optim.rs` yang sama dengan game utama (jarak,
   pandang, lead kecepatan pemain). Pohon instanced 1 draw per
-  chunk berpohon, tanpa frustum/fog culling — FPS shell tidak
-  sebanding renderer utama yang men-cull.
+  chunk berpohon, cull frustum chunk (tanpa fog shader/
+  fog cull) — FPS shell tetap tidak sebanding renderer
+  utama.
 - Sprite hero billboard (atlas tile alpha-cutout, placeholder
   blok warna, bukan aset final Codixel), HUD panel status
   (backend/FPS/level/XP/koin/pos/seed/suara), teks blok 3×5
@@ -101,7 +109,7 @@ cargo run --release --manifest-path /path/ke/pixel/spike-wgpu/Cargo.toml -- --he
 
 Kontrol: WASD/panah gerak, Shift sprint, F/J serang, R skill,
 Space/I dash, M bisu, -/= volume master, F5 simpan, Esc keluar, seret mouse
-orbit, roda zoom. Linux butuh libasound runtime untuk audio
+kamera TPS, roda zoom. Linux butuh libasound runtime untuk audio
 (ALSA); tanpa itu shell tetap jalan senyap.
 
 Headless di VM ini memakai mesa llvmpipe lokal (ekstrak di

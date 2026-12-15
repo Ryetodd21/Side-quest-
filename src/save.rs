@@ -45,6 +45,7 @@ pub(crate) struct SaveData {
     pub(crate) btn_scale: f32,
     pub(crate) cam_sens: f32, // sensitivitas orbit (save lama: 1,0)
     pub(crate) cam_invert: bool, // balik Y orbit (save lama: mati)
+    pub(crate) cam_mode: u8, // 0 TPS kanan 1 TPS kiri 2 Orbit (lama: 0)
     pub(crate) vol: [f32; 4],
     pub(crate) muted: bool,
     pub(crate) perf_on: bool,
@@ -70,6 +71,7 @@ impl Default for SaveData {
             boss_cd: 0.0, ponggo_cd: 0.0, golem_kills: 0,
             ponggo_kills: 0, clock: CLOCK_START, mirror: false,
             btn_scale: 1.0, cam_sens: 1.0, cam_invert: false,
+            cam_mode: CAM_MODE_TPS_R,
             vol: [1.0; 4], muted: false,
             perf_on: false,
             quality: quality_default(!cfg!(target_os = "android")),
@@ -110,7 +112,7 @@ pub(crate) fn save_serialize(d: &SaveData) -> String {
          tool_equipped={}\nrep={}\nvisited={}\n\
          boat={:.1},{:.1},{}\nboss_cd={:.1}\nponggo_cd={:.1}\n\
          golem_kills={}\nponggo_kills={}\nclock={:.1}\n\
-         mirror={}\nbtn_scale={:.3}\ncam_sens={:.3}\ncam_invert={}\nvol={}\nmuted={}\nperf={}\nquality={}\n\
+         mirror={}\nbtn_scale={:.3}\ncam_sens={:.3}\ncam_invert={}\ncam_mode={}\nvol={}\nmuted={}\nperf={}\nquality={}\n\
          quest={}\nquest_cds={}\nsocial={}\nloot={}\nkeys={}\n",
         SAVE_VERSION, d.seed, d.level, d.xp, d.hp, d.kills,
         d.koin, d.bahan, d.ikan, d.inti, d.weapon,
@@ -126,7 +128,8 @@ pub(crate) fn save_serialize(d: &SaveData) -> String {
         d.boat.0, d.boat.1, d.boat.2 as i32, d.boss_cd,
         d.ponggo_cd, d.golem_kills, d.ponggo_kills, d.clock,
         d.mirror as i32, d.btn_scale, cam_sens_clamp(d.cam_sens),
-        d.cam_invert as i32, csv_f32(&d.vol),
+        d.cam_invert as i32, cam_mode_clamp(d.cam_mode),
+        csv_f32(&d.vol),
         d.muted as i32, d.perf_on as i32, quality_clamp(d.quality),
         quest, quest_cds, social, loot,
         d.keys.serialize())
@@ -269,6 +272,12 @@ pub(crate) fn save_parse(text: &str) -> Option<SaveData> {
                 cam_sens_clamp(f(v).unwrap_or(1.0)),
             "cam_invert" => d.cam_invert =
                 i(v).unwrap_or(0) != 0,
+            // mode kamera: rusak/ekstrem = TPS Kanan bawaan,
+            // field hilang (save lama) = TPS Kanan
+            "cam_mode" => d.cam_mode = match i(v) {
+                Some(n) => cam_mode_clamp(n.clamp(0, 2) as u8),
+                None => CAM_MODE_TPS_R,
+            },
             "vol" => {
                 for (j, part) in v.split(',').take(4).enumerate() {
                     d.vol[j] = f(part).unwrap_or(1.0).clamp(0.0, 1.0);

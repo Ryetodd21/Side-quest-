@@ -9,7 +9,7 @@
 //! sprite hero billboard, HUD panel/teks alfanumerik/tombol,
 //! save subset format sama game utama, audio bus + sintesis
 //! SFX/musik via cpal (satu jalur render, tanpa bypass mute).
-//! Tanpa frustum/fog culling (semua chunk resident digambar).
+//! Cull frustum chunk; tanpa fog shader/fog cull.
 //! Batching jujur: 1 draw indexed per chunk (+1 draw instanced
 //! pohon per chunk berpohon + hero + HUD).
 //! Backend: Vulkan dulu, GLES fallback (lihat `init_gpu`).
@@ -125,6 +125,31 @@ fn quad(m: &mut SharedMesh, p: [[f32; 3]; 4], tile: usize,
 }
 fn height(x: i32, z: i32) -> i32 {
     2 + ((x as f32 * 0.35).sin() * 1.6 + (z as f32 * 0.28).cos() * 1.6 + 2.0) as i32
+}
+/// Puncak penghalang kamera shell di (x,z): tanah tile +
+/// kanopi pohon instance deterministik yang sama dengan
+/// generate_chunk (hash%61, kubus kanopi -0,4..1,4 diskala,
+/// puncak 2,1*scale di atas tanah pohon).
+fn obstacle_top(x: f32, z: f32) -> f32 {
+    let mut top = height(x.floor() as i32,
+                         z.floor() as i32) as f32;
+    for tz in z.floor() as i32 - 1..=z.floor() as i32 + 1 {
+        for tx in x.floor() as i32 - 1..=x.floor() as i32 + 1 {
+            let hh = hash2(tx, tz);
+            if hh % 61 != 0 { continue; }
+            let scale = 0.85 + (hh % 5) as f32 * 0.12;
+            let (x0, x1) = (tx as f32 - 0.4 * scale,
+                            tx as f32 + 1.4 * scale);
+            let (z0, z1) = (tz as f32 - 0.4 * scale,
+                            tz as f32 + 1.4 * scale);
+            if (x0..=x1).contains(&x)
+                && (z0..=z1).contains(&z) {
+                top = top.max(height(tx, tz) as f32
+                              + 2.1 * scale);
+            }
+        }
+    }
+    top
 }
 /// Kubus penuh 6 muka di (x,y,z) ukuran s (geometri pohon).
 fn cube(m: &mut SharedMesh, x: f32, y: f32, z: f32, s: f32,
@@ -287,7 +312,10 @@ fn hud_vertices(lines: &[String], touch: &TouchPad, aspect: f32)
         h.text(cx - tw / 2.0, cy - px * 3.0, px,
                [0.95, 0.95, 0.9], label);
     }
-    let hint = "WASD GERAK - SERET ORBIT - F SERANG - M BISU";
+    // tanpa crosshair: shell belum punya bidik ranged/
+    // musuh lock-on (utama: crosshair ranged saja,
+    // melee marker lock-on)
+    let hint = "WASD GERAK - SERET KAMERA TPS - F SERANG - M BISU";
     let mut hpx = px * 0.85;
     let hw = h.text_w(hpx, hint);
     if hw > 0.96 { hpx *= 0.96 / hw; }
@@ -331,23 +359,26 @@ fn parse_frames(s: &str) -> Result<u32, String> {
         _ => Err(format!("frame harus bilangan > 0, dapat '{s}'")) }
 }
 
-// Mat4 kolom-mayor: perspektif * look-at orbit yaw/pitch di
-// sekitar center (konvensi sama cam_offset game utama: yaw 0 =
-// kamera di selatan fokus menatap utara, pitch = elevasi).
+// Mat4 kolom-mayor: perspektif FOV TPS 58 * look-at yaw/pitch
+// di sekitar pivot bahu (konvensi sama cam_offset game utama:
+// yaw 0 = kamera di selatan fokus menatap utara).
+#[cfg(test)]
 fn mvp(yaw: f32, pitch: f32, aspect: f32, center: [f32; 3],
        dist: f32) -> [f32; 16] {
-    let (sy, cy) = yaw.sin_cos();
-    let (sp, cp) = pitch.sin_cos();
-    let eye = [center[0] + sy * cp * dist,
-               center[1] + sp * dist,
-               center[2] + cy * cp * dist];
+    // mata pull-in tanah/pohon + clamp tanah+0,35
+    let eye = shell::tps_eye(center, yaw, pitch, dist,
+                             obstacle_top);
+    mvp_eye(aspect, center, eye)
+}
+fn mvp_eye(aspect: f32, center: [f32; 3],
+           eye: [f32; 3]) -> [f32; 16] {
     let f = norm([center[0] - eye[0], center[1] - eye[1],
                   center[2] - eye[2]]);
     let r = norm(cross(f, [0.0, 1.0, 0.0]));
     let u = cross(r, f);
     let view = [r[0], u[0], -f[0], 0.0, r[1], u[1], -f[1], 0.0, r[2], u[2], -f[2], 0.0,
         -dot(r, eye), -dot(u, eye), dot(f, eye), 1.0];
-    let (t, near, far) = (1.0 / (30f32.to_radians()).tan(), 0.5f32, 400.0f32);
+    let (t, near, far) = (1.0 / (shell::TPS_FOVY / 2.0).to_radians().tan(), 0.5f32, 400.0f32);
     let proj = [t / aspect, 0.0, 0.0, 0.0, 0.0, t, 0.0, 0.0,
         0.0, 0.0, far / (near - far), -1.0, 0.0, 0.0, near * far / (near - far), 0.0];
     let mut o = [0f32; 16];
@@ -489,7 +520,8 @@ fn build_gpu(device: wgpu::Device, queue: wgpu::Queue, format: wgpu::TextureForm
 }
 /// Keadaan scene satu frame dari shell (pemain + kamera).
 struct Scene {
-    center: [f32; 3], yaw: f32, pitch: f32, dist: f32,
+    center: [f32; 3], eye: [f32; 3],
+    yaw: f32, pitch: f32,
     hero_pos: (f32, f32), hero_flash: bool,
     focus: ChunkId, vel: (f32, f32),
 }
@@ -498,8 +530,11 @@ impl Scene {
         -> Scene {
         let ground = height(player.pos.0.floor() as i32,
                             player.pos.1.floor() as i32) as f32;
-        Scene { center: [player.pos.0, ground + 1.2, player.pos.1],
-                yaw, pitch, dist, hero_pos: player.pos,
+        let center = shell::tps_pivot(player.pos, ground, yaw);
+        Scene { eye: shell::tps_eye(center, yaw, pitch, dist,
+                                    obstacle_top),
+                center,
+                yaw, pitch, hero_pos: player.pos,
                 hero_flash: player.flash_t > 0.0,
                 focus: player.chunk(CHUNK_TILES), vel: player.vel }
     }
@@ -672,8 +707,9 @@ impl Gpu {
             self.depth = Some((w, h, t.create_view(&Default::default())));
         }
         self.queue.write_buffer(&self.uniform, 0,
-            bytemuck::bytes_of(&mvp(scene.yaw, scene.pitch,
-                w as f32 / h as f32, scene.center, scene.dist)));
+            bytemuck::bytes_of(&mvp_eye(
+                w as f32 / h as f32, scene.center,
+                scene.eye)));
         // Hero billboard silindris: quad tegak menghadap kamera
         // (sumbu kanan kamera), sprite atlas tile 5 alpha-cutout.
         {
@@ -717,10 +753,13 @@ impl Gpu {
             // Urut id deterministik (HashMap tidak berurutan):
             // 1 draw indexed per chunk + 1 draw instanced pohon
             // per chunk berpohon. Itu batching-nya, dinyatakan.
+            let aspect = w as f32 / h.max(1) as f32;
             let mut ids: Vec<ChunkId> = self.chunks.keys()
                 .copied()
                 .filter(|id| (id.0 - scene.focus.0).abs() <= 3
-                    && (id.1 - scene.focus.1).abs() <= 3)
+                    && (id.1 - scene.focus.1).abs() <= 3
+                    && shell::chunk_visible(*id, scene.eye,
+                        scene.yaw, scene.pitch, aspect))
                 .collect();
             ids.sort();
             for id in ids {
@@ -792,7 +831,7 @@ pub fn headless(frames: u32, ppm: &str) -> Result<String, String> {
     // Pemain simulasi mulai (0,0); grid diisi lewat antrean
     // berbudget yang sama seperti windowed.
     let mut player = Player::new((0.0, 0.0));
-    let (yaw, pitch, dist) = (0.7f32, 0.60f32, 18.0f32);
+    let (yaw, pitch, dist) = (0.7f32, shell::TPS_PITCH_DEFAULT, shell::TPS_DIST);
     gpu.sync_streaming(player.chunk(CHUNK_TILES));
     let mut fill_frames = 0u32;
     while (!gpu.pending.is_empty()
@@ -956,7 +995,7 @@ impl ShellState {
                             else { String::new() },
             save_msg: msg,
             held: Held::default(), touch: TouchPad::default(),
-            yaw: 0.7, pitch: 0.60, dist: 18.0,
+            yaw: 0.7, pitch: shell::TPS_PITCH_DEFAULT, dist: shell::TPS_DIST,
             cursor: (0.0, 0.0), mouse_drag: None,
             mixer, audio: None, audio_msg: String::new(),
             pad: Pad::default(), pad_prev: 0,
@@ -1005,10 +1044,12 @@ impl ShellState {
     fn action(&mut self, btn: Btn) {
         match btn {
             Btn::Attack => { self.player.flash_t = 0.18;
+                             self.player.facing = self.yaw;
                              self.sfx(Sfx::Attack); }
             Btn::Dash => { self.player.dash_t = 0.22;
                            self.sfx(Sfx::Dash); }
             Btn::Skill => { self.player.flash_t = 0.45;
+                            self.player.facing = self.yaw;
                             self.sfx(Sfx::Skill); }
             Btn::Mute => {
                 if let Ok(mut m) = self.mixer.lock() {
@@ -1035,9 +1076,9 @@ impl ShellState {
         }
         let (ox, oy) = self.pad.orbit_axis();
         if ox != 0.0 || oy != 0.0 {
-            self.yaw -= ox * dt * 2.4;
-            self.pitch = (self.pitch + oy * dt * 1.8)
-                .clamp(0.15, 1.35);
+            (self.yaw, self.pitch) = shell::tps_drag(
+                self.yaw, self.pitch,
+                ox * dt * 2.4, oy * dt * 1.8);
         }
         let k = self.held.axis();
         let t = self.touch.move_axis(aspect);
@@ -1048,7 +1089,13 @@ impl ShellState {
         let before = self.player.pos;
         let sprint = shell::sprint_requested(
             self.held.sprint(), t, g);
-        if self.player.step(dt, mv, self.yaw, sprint) {
+        let moved = self.player.step(dt, mv, self.yaw, sprint);
+        // ATK/SKL: hadap = crosshair selama flash, gerak tetap
+        // strafe/backpedal relatif kamera
+        if self.player.flash_t > 0.0 {
+            self.player.facing = self.yaw;
+        }
+        if moved {
             self.dirty = true;
             let dx = self.player.pos.0 - before.0;
             let dy = self.player.pos.1 - before.1;
@@ -1486,9 +1533,10 @@ impl winit::application::ApplicationHandler for App {
                 if let Some(prev) = self.shell.mouse_drag {
                     let dx = (position.x - prev.0) as f32;
                     let dy = (position.y - prev.1) as f32;
-                    self.shell.yaw -= dx * 0.005;
-                    self.shell.pitch = (self.shell.pitch
-                        + dy * 0.005).clamp(0.15, 1.35);
+                    (self.shell.yaw, self.shell.pitch) =
+                        shell::tps_drag(self.shell.yaw,
+                            self.shell.pitch,
+                            dx * 0.005, dy * 0.005);
                     self.shell.mouse_drag =
                         Some((position.x, position.y));
                 }
@@ -1520,8 +1568,10 @@ impl winit::application::ApplicationHandler for App {
                     MouseScrollDelta::PixelDelta(p) =>
                         p.y as f32 / 50.0,
                 };
+                // roda: zoom 3,5..8,5 m KHUSUS shell
+                // (utama TPS 6,0 m, lock-on framing saja)
                 self.shell.dist = (self.shell.dist
-                    * (1.0 - dy * 0.08)).clamp(10.0, 45.0);
+                    * (1.0 - dy * 0.08)).clamp(3.5, 8.5);
             }
             WindowEvent::Touch(touch) => {
                 if size.width == 0 || size.height == 0 { return; }
@@ -1538,9 +1588,10 @@ impl winit::application::ApplicationHandler for App {
                     .on_touch(touch.id, phase, nx, ny, aspect);
                 if let Some(btn) = btn { self.shell.action(btn); }
                 if orbit != (0.0, 0.0) {
-                    self.shell.yaw -= orbit.0 * 3.0;
-                    self.shell.pitch = (self.shell.pitch
-                        + orbit.1 * 2.0).clamp(0.15, 1.35);
+                    (self.shell.yaw, self.shell.pitch) =
+                        shell::tps_drag(self.shell.yaw,
+                            self.shell.pitch,
+                            orbit.0 * 3.0, orbit.1 * 2.0);
                 }
             }
             WindowEvent::RedrawRequested => {

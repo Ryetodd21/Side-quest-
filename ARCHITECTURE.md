@@ -436,8 +436,27 @@ atau waktu muat terukur jadi masalah.
   terburuk belum diperiksa dropped-nya — celah tes.
 - Shader fog + alpha-test; fog malam/cuaca memendek, chunk ter-cull
   mengikuti fog nyata.
-- Kamera orbit yaw 360°, pitch terbatas, spring-arm pull-in terhadap
-  tanah/bangunan/pohon/prop; interior orbit terbatas + lift dinding.
+- Kamera TPS soulslike bawaan (Pengaturan: TPS Kanan/Kiri/
+  Orbit Lama, tersimpan `cam_mode=`, save lama = TPS Kanan;
+  X ganti bahu, Z lock-on, keduanya rebindable + tombol
+  Lock sentuh, gamepad tidak ada tombol bebas (R3 = ganti
+  karakter)): di belakang karakter jarak 6,0 m (interior
+  3,2 m yaw bebas), FOV 58, pitch −20..55° bawaan 12°,
+  fokus dada 1,5 m + bahu halus 0,45 m, orbit bebas,
+  lock-on musuh/boss/bandit (framing yaw/pitch/jarak
+  adaptif, boss lebih lebar, marker emas, seret ganti
+  target, lepas mati/>30 m/LOS >2,5 dtk, strafe/backpedal
+  menghadap musuh, dash tetap arah input), crosshair hanya
+  bidik ranged (panah ditarik/mage), spring-arm pull-in
+  min 0,55 m luar+interior tanpa lift top-down, gerak
+  relatif kamera, auto-aim assist kerucut 60° dari
+  crosshair saat tanpa lock. Orbit Lama =
+  fallback persis lama (21,74 m, pitch 22..62°, FOV 43,
+  lantai pull-in 9 m + lift; interior yaw ±70°). Angka TPS
+  pilihan agent. Shell wgpu: TPS Kanan saja tanpa Pengaturan/ganti
+  bahu/Orbit/lock-on penuh (paritas sebagian; framing
+  lock-on baru matematika, tanpa musuh/marker), pull-in
+  tanah/pohon placeholder + roda zoom khusus shell.
 - Overlay perf menampilkan chunk ter gambar, vertex, perkiraan draw,
   build ms — alat ukur yang ada sebelum profiler eksternal.
 - Android immersive + margin aman; Linux windowed F11/Alt+Enter,
@@ -560,8 +579,9 @@ game utama. Shell membuktikan rumah barunya saja:
   di-include apa adanya; alpha vertex dunia 0, alpha >0,5
   penanda HUD, cutout sprite dari alpha tekstur. Batching
   jujur: 1 draw indexed per chunk + 1 draw instanced pohon
-  per chunk berpohon + hero + HUD. Tanpa frustum/fog culling,
-  jadi angka frame shell tidak sebanding renderer utama.
+  per chunk berpohon + hero + HUD. Cull frustum chunk
+  ada, tanpa fog shader/fog cull, jadi angka frame shell
+  tidak sebanding renderer utama.
 - Pemain + streaming: fokus chunk mengikuti pemain
   (enqueue radius 3, resident hysteresis cincin radius 4
   maks 9×9 tanpa digambar, antrean luar radius dibuang),

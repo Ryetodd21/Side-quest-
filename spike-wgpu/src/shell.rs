@@ -286,6 +286,174 @@ pub fn android_pad_action(native_code: u32) -> Option<Btn> {
     })
 }
 
+// ---------- kamera TPS shell (sebagian paritas) ----------
+// Shell tanpa Pengaturan/ganti bahu/Orbit: TPS Kanan saja.
+// Angka rig soulslike sama game utama (agent): jarak 6,0 m,
+// pitch -20..55 bawaan 12 derajat, FOV 58, fokus 1,5 m,
+// bahu kanan halus 0,45 m, pull-in lantai 0,55 m. BEDA
+// jujur: roda zoom 3,5..8,5 m hanya shell (utama tetap
+// kecuali framing lock-on), lock-on shell hanya matematika
+// framing (tanpa musuh/marker/tombol),
+// pull-in shell hanya tanah/pohon placeholder, bukan
+// bangunan/prop/interior utama.
+pub const TPS_DIST: f32 = 6.0;
+pub const TPS_PITCH_DEFAULT: f32 = 0.2094;
+pub const TPS_PITCH_MIN: f32 = -0.3491;
+pub const TPS_PITCH_MAX: f32 = 0.9599;
+pub const TPS_FOVY: f32 = 58.0;
+pub const TPS_FOCUS_H: f32 = 1.5;
+pub const TPS_SHOULDER: f32 = 0.45;
+pub fn tps_clamp_pitch(pitch: f32) -> f32 {
+    if pitch.is_finite() {
+        pitch.clamp(TPS_PITCH_MIN, TPS_PITCH_MAX)
+    } else { TPS_PITCH_DEFAULT }
+}
+/// Pivot TPS dunia: hero + fokus dada + bahu kanan kamera.
+pub fn tps_pivot(pos: (f32, f32), ground: f32, yaw: f32)
+    -> [f32; 3] {
+    let (sy, cy) = yaw.sin_cos();
+    // kanan kamera di tanah: (cos yaw, -sin yaw) x/z
+    [pos.0 + cy * TPS_SHOULDER, ground + TPS_FOCUS_H,
+     pos.1 - sy * TPS_SHOULDER]
+}
+/// Framing lock-on soulslike sama game utama (yaw/pitch/
+/// jarak dari pisah meter, boss lebih lebar). Shell belum
+/// punya musuh/marker/tombol lock: ini paritas matematika
+/// saja, belum dipakai render (jujur, bukan lock-on penuh).
+#[allow(dead_code)]
+pub fn lock_framing(player: (f32, f32), enemy: (f32, f32),
+                    boss: bool) -> (f32, f32, f32) {
+    let rel = (enemy.0 - player.0, enemy.1 - player.1);
+    let sep_m = (rel.0 * rel.0 + rel.1 * rel.1).sqrt()
+        .clamp(0.0, 30.0);
+    let yaw = (-rel.0).atan2(-rel.1);
+    let pitch = (0.30 - sep_m * 0.012
+        + if boss { 0.05 } else { 0.0 }).clamp(0.10, 0.34);
+    let dist = (5.6 + sep_m * 0.16
+        + if boss { 1.3 } else { 0.0 })
+        .clamp(if boss { 7.0 } else { 5.8 },
+               if boss { 9.4 } else { 8.2 });
+    (yaw, pitch, dist)
+}
+/// Seret kamera tanda sama game utama (cam_drag_mode):
+/// seret kanan yaw naik, seret atas (dy negatif) pitch
+/// naik. dx/dy sudah diskala pemanggil (px/normalisasi/
+/// stik), pitch di-clamp TPS.
+pub fn tps_drag(yaw: f32, pitch: f32, dx: f32, dy: f32)
+    -> (f32, f32) {
+    let yaw = if yaw.is_finite() && dx.is_finite() {
+        yaw + dx
+    } else { 0.0 };
+    (yaw, tps_clamp_pitch(pitch - dy))
+}
+/// Mata kamera TPS shell: pivot + offset yaw/pitch/dist,
+/// dipotong pull-in ke sebelum tanah/pohon penghalang
+/// (sampel 0,2 m langkah 0,4, margin 0,45, lantai
+/// 0,55 m sama utama) dan di-clamp eye >= tanah di
+/// bawah mata + 0,35. top_at(x,z) = puncak penghalang
+/// (tanah/kanopi pohon) di titik itu.
+pub fn tps_eye(center: [f32; 3], yaw: f32, pitch: f32,
+               dist: f32,
+               top_at: impl Fn(f32, f32) -> f32)
+    -> [f32; 3] {
+    let pitch = tps_clamp_pitch(pitch);
+    let dist = if dist.is_finite() {
+        dist.clamp(0.55, 9.5)
+    } else { TPS_DIST };
+    let (sy, cy) = yaw.sin_cos();
+    let (sp, cp) = pitch.sin_cos();
+    let dir = [sy * cp, sp, cy * cp];
+    let at = |d: f32| [center[0] + dir[0] * d,
+                       center[1] + dir[1] * d,
+                       center[2] + dir[2] * d];
+    let mut use_dist = dist;
+    let mut d = 0.2f32;
+    loop {
+        let dd = d.min(dist);
+        let p = at(dd);
+        if p[1] < top_at(p[0], p[2]) + 0.45 {
+            use_dist = (dd - 0.45).clamp(0.55, dist);
+            break;
+        }
+        if d >= dist { break; }
+        d += 0.4;
+    }
+    let mut eye = at(use_dist);
+    let ground = top_at(eye[0], eye[2]);
+    if eye[1] < ground + 0.35 {
+        eye[1] = ground + 0.35;
+    }
+    eye
+}
+/// Cull frustum chunk shell (16 m): AABB chunk y 0..12
+/// diuji 4 bidang frustum + belakang kamera dari mata
+/// TPS; margin 6 m sama chunk_visible utama. Tanpa fog
+/// shader di shell, jadi tidak ada fog cull (jujur:
+/// chunk jauh dalam frustum tetap digambar).
+pub fn chunk_visible(id: (i32, i32), eye: [f32; 3],
+                     yaw: f32, pitch: f32,
+                     aspect: f32) -> bool {
+    let pitch = tps_clamp_pitch(pitch);
+    let (sy, cy) = yaw.sin_cos();
+    let (sp, cp) = pitch.sin_cos();
+    // arah pandang = -offset kamera
+    let fwd = [-sy * cp, -sp, -cy * cp];
+    let right = [cy, 0.0, -sy];
+    let up = [right[1] * fwd[2] - right[2] * fwd[1],
+              right[2] * fwd[0] - right[0] * fwd[2],
+              right[0] * fwd[1] - right[1] * fwd[0]];
+    let half_v = (TPS_FOVY / 2.0).to_radians();
+    let aspect = if aspect.is_finite() {
+        aspect.clamp(0.1, 4.0)
+    } else { 16.0 / 9.0 };
+    let half_h = (half_v.tan() * aspect).atan();
+    let (sv, cv) = half_v.sin_cos();
+    let (sh, ch) = half_h.sin_cos();
+    let plane = |a: [f32; 3], ka: f32, kb: f32| {
+        [a[0] * ka - fwd[0] * kb,
+         a[1] * ka - fwd[1] * kb,
+         a[2] * ka - fwd[2] * kb]
+    };
+    let planes = [plane(right, ch, sh),
+                  plane(right, -ch, sh),
+                  plane(up, cv, sv),
+                  plane(up, -cv, sv)];
+    let (x0, z0) = ((id.0 * 16) as f32, (id.1 * 16) as f32);
+    let mut corners = [[0.0f32; 3]; 8];
+    let mut i = 0;
+    for y in [0.0f32, 12.0] {
+        for z in [z0 - 2.0, z0 + 18.0] {
+            for x in [x0 - 2.0, x0 + 18.0] {
+                corners[i] = [x - eye[0], y - eye[1],
+                              z - eye[2]];
+                i += 1;
+            }
+        }
+    }
+    let dot = |a: [f32; 3], b: [f32; 3]|
+        a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    for n in planes {
+        if corners.iter().all(|c| dot(*c, n) > 6.0) {
+            return false;
+        }
+    }
+    if corners.iter().all(|c| dot(*c, fwd) < -6.0) {
+        return false;
+    }
+    true
+}
+/// Segmen crosshair ranged ternormalisasi (pusat 0,5/0,5);
+/// belum digambar shell (belum ada bidik ranged):
+/// (x0,y0,x1,y1) kiri/kanan/atas/bawah, celah + lengan.
+#[allow(dead_code)]
+pub fn crosshair_segments() -> [(f32, f32, f32, f32); 4] {
+    let (c, gap, arm) = (0.5f32, 0.014f32, 0.030f32);
+    [(c - gap - arm, c, c - gap, c),
+     (c + gap, c, c + gap + arm, c),
+     (c, c - gap - arm, c, c - gap),
+     (c, c + gap, c, c + gap + arm)]
+}
+
 // ---------- pemain shell ----------
 pub const WALK_MPS: f32 = 6.0;   // pilihan agent
 pub const SPRINT_MPS: f32 = 9.5; // pilihan agent
@@ -1225,5 +1393,74 @@ mod tests {
         assert_ne!(glyph('5'), glyph('6'));
         assert_eq!(glyph('a'), glyph('A')); // case-insensitive
         assert_eq!(text_cells("FPS 60"), 24);
+    }
+
+    #[test]
+    fn tps_paritas_game_utama() {
+        // angka sama game utama, pitch clamp TPS, pivot bahu
+        // kanan, crosshair simetris di pusat
+        assert_eq!(TPS_DIST, 6.0);
+        assert_eq!(TPS_FOVY, 58.0);
+        assert_eq!(TPS_SHOULDER, 0.45);
+        assert_eq!(tps_clamp_pitch(9.0), TPS_PITCH_MAX);
+        assert_eq!(tps_clamp_pitch(-9.0), TPS_PITCH_MIN);
+        assert_eq!(tps_clamp_pitch(f32::NAN), TPS_PITCH_DEFAULT);
+        assert_eq!(tps_pivot((10.0, 20.0), 3.0, 0.0),
+                   [10.45, 4.5, 20.0]);
+        let seg = crosshair_segments();
+        assert_eq!(seg.len(), 4);
+        for (x0, y0, x1, y1) in seg {
+            assert!((0.0..=1.0).contains(&x0)
+                    && (0.0..=1.0).contains(&x1)
+                    && (0.0..=1.0).contains(&y0)
+                    && (0.0..=1.0).contains(&y1));
+        }
+        assert!(seg[0].2 < 0.5 && seg[1].0 > 0.5
+                && seg[2].3 < 0.5 && seg[3].1 > 0.5);
+    }
+
+    #[test]
+    fn tps_review_drag_eye_cull_lock_framing() {
+        // tanda seret sama game utama: kanan yaw naik,
+        // atas (dy negatif) pitch naik, bawah pitch turun
+        let (y, p) = tps_drag(0.0, TPS_PITCH_DEFAULT,
+                              0.1, -0.1);
+        assert!(y > 0.0 && p > TPS_PITCH_DEFAULT);
+        let (y, p) = tps_drag(0.0, TPS_PITCH_DEFAULT,
+                              -0.1, 0.1);
+        assert!(y < 0.0 && p < TPS_PITCH_DEFAULT);
+        // mata: tanah datar 0, pitch bawaan jarak penuh;
+        // tebing di belakang memotong pull-in; mata tidak
+        // pernah di bawah tanah+0,35
+        let eye = tps_eye([0.0, 1.5, 0.0], 0.0,
+                          TPS_PITCH_DEFAULT, TPS_DIST,
+                          |_, _| 0.0);
+        assert!(eye[2] > 5.0 && eye[1] > 1.5, "{eye:?}");
+        let eye = tps_eye([0.0, 1.5, 0.0], 0.0, 0.0,
+                          TPS_DIST,
+                          |_, z| if z > 0.9 { 3.0 } else { 0.0 });
+        assert!(eye[2] < 0.9 && eye[2] >= 0.55,
+            "pull-in sebelum tebing 0,9m: {eye:?}");
+        let eye = tps_eye([0.0, 1.5, 0.0], 0.0,
+                          TPS_PITCH_MIN, TPS_DIST,
+                          |_, _| 2.0);
+        assert!(eye[1] >= 2.35, "clamp tanah+0,35 {eye:?}");
+        // cull frustum chunk: depan terlihat, belakang/
+        // samping jauh tidak, chunk mata terlihat
+        let eye = [8.0, 3.0, 8.0];
+        assert!(chunk_visible((0, -2), eye, 0.0,
+                              TPS_PITCH_DEFAULT, 16.0 / 9.0));
+        assert!(!chunk_visible((0, 3), eye, 0.0,
+                               TPS_PITCH_DEFAULT, 16.0 / 9.0));
+        assert!(!chunk_visible((5, -2), eye, 0.0,
+                               TPS_PITCH_DEFAULT, 16.0 / 9.0));
+        assert!(chunk_visible((0, 0), eye, 0.0,
+                              TPS_PITCH_DEFAULT, 16.0 / 9.0));
+        // framing lock soulslike: boss lebih jauh
+        let (_, _, d) = lock_framing((0.0, 0.0),
+                                     (0.0, -10.0), false);
+        let (_, _, bd) = lock_framing((0.0, 0.0),
+                                      (0.0, -10.0), true);
+        assert!(bd > d && bd <= 9.4);
     }
 }
