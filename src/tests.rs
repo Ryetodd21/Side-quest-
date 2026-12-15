@@ -12722,6 +12722,45 @@ fn darksouls_combo_4hit_dan_senjata_tanpa_tier() {
 }
 
 #[test]
+fn environment_remake_shadow_langit_pohon_palet() {
+    // 1. Langit 6 pita per waktu dunia + cuaca: warna terklamp 0..=1, siang > malam, horizon senja hangat
+    for &(hr, wi) in &[(5.75f32, 0.0f32), (12.0, 0.0), (18.0, 0.0), (22.5, 0.0), (12.0, 1.0)] {
+        let b = sky_palette_bands(hr, wi);
+        for c in b {
+            assert!((0.0..=1.0).contains(&c.r) && (0.0..=1.0).contains(&c.g) && (0.0..=1.0).contains(&c.b));
+        }
+    }
+    let day = sky_palette_bands(12.0, 0.0);
+    let night = sky_palette_bands(22.5, 0.0);
+    let dusk = sky_palette_bands(18.0, 0.0);
+    assert!(day[3].b > night[3].b && day[5].g > night[5].g);
+    assert!(dusk[5].r > dusk[0].r && dusk[5].r > dusk[5].b);
+    assert!(sky_palette_bands(f32::NAN, f32::NAN)[0].b.is_finite());
+
+    // 2. Shadow terarah: pagi ke barat (<0), tengah hari dekat 0, sore ke timur (>0), malam melemah
+    let (dx_morn, _, s_morn) = sun_shadow_offset(8.0);
+    let (dx_noon, _, _) = sun_shadow_offset(12.0);
+    let (dx_eve, _, _) = sun_shadow_offset(16.5);
+    let (_, _, s_night) = sun_shadow_offset(23.0);
+    assert!(dx_morn < -0.25 && dx_noon.abs() < 0.05 && dx_eve > 0.25);
+    assert!(s_morn > s_night && sun_shadow_offset(f32::NAN).2 > 0.0);
+
+    // 3. Variasi ukuran pohon (0.68x .. 1.34x) + batas kanopi aman CANOPY_R_MAX
+    let mut lo = f32::MAX;
+    let mut hi = 0.0f32;
+    for h in 0..256u32 {
+        let sc = tree_size_scale(h);
+        lo = lo.min(sc);
+        hi = hi.max(sc);
+        for sp in 0..=7u8 {
+            assert!(tree_canopy_r(sp, h) <= CANOPY_R_MAX);
+            assert!(tree_top(sp, h) > 2.5);
+        }
+    }
+    assert!(lo <= 0.70 && hi >= 1.30, "rentang variasi pohon: {lo}..{hi}");
+}
+
+#[test]
 fn ecs_particle_cap_dan_binary_search() {
     let mut s = Storage::new();
     s.insert(Entity(10), 100);

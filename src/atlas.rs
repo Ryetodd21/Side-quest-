@@ -141,38 +141,38 @@ pub(crate) fn cell_has_alpha(cell: usize) -> bool {
              | TX_AWNING)
 }
 
-// ---- ramp palet terbatas (satu-satunya sumber warna atlas) ----
-// hijau: bayangan hutan -> pucuk terang
+// ---- ramp palet terbatas hue-shifted Codixel (satu-satunya sumber warna atlas) ----
+// hijau: bayangan hutan sejuk -> zaitun -> pucuk sage hangat (tanpa acid-lime)
 const GRN: [[u8; 3]; 6] = [
-    [30, 92, 46], [46, 125, 59], [63, 158, 77],
-    [99, 194, 94], [147, 217, 119], [196, 232, 138],
+    [27, 45, 41], [41, 75, 58], [53, 108, 63],
+    [77, 138, 68], [120, 162, 88], [160, 175, 121],
 ];
-// tanah/pasir
+// tanah/pasir: umber gelap sejuk -> ochre hangat
 const EARTH: [[u8; 3]; 5] = [
-    [90, 61, 36], [122, 86, 54], [156, 116, 72],
-    [193, 154, 99], [224, 196, 143],
+    [58, 36, 34], [101, 68, 55], [147, 110, 72],
+    [175, 156, 108], [194, 191, 153],
 ];
-// air
+// air: nila dalam -> biru tenang -> toska cerah
 const WATER: [[u8; 3]; 4] = [
-    [29, 95, 158], [47, 134, 201], [87, 182, 230],
-    [168, 226, 245],
+    [36, 41, 76], [55, 94, 142], [91, 167, 191],
+    [158, 209, 206],
 ];
-// batu
+// batu: abu nila sejuk -> abu hangat terkena cahaya
 const ROCK: [[u8; 3]; 4] = [
-    [74, 77, 87], [107, 111, 122], [141, 146, 158],
-    [184, 188, 196],
+    [50, 50, 62], [80, 84, 104], [111, 125, 144],
+    [153, 167, 173],
 ];
-// kayu
+// kayu: umber gelap -> sawo hangat
 const WOOD: [[u8; 3]; 4] = [
-    [78, 52, 33], [111, 74, 44], [143, 98, 56], [176, 131, 80],
+    [49, 29, 27], [92, 59, 44], [132, 102, 64], [164, 149, 91],
 ];
-// genting merah
+// genting terakota teredam
 const ROOF: [[u8; 3]; 4] = [
-    [126, 47, 34], [168, 67, 47], [198, 90, 58], [224, 122, 78],
+    [91, 42, 52], [134, 59, 53], [173, 103, 69], [187, 156, 108],
 ];
-// krem dinding
+// krem dinding hangat
 const CREAM: [[u8; 3]; 3] = [
-    [232, 220, 192], [245, 237, 216], [255, 248, 234],
+    [210, 190, 177], [228, 218, 200], [240, 239, 229],
 ];
 const INK: [u8; 3] = [38, 32, 40];
 const GOLD: [u8; 3] = [232, 182, 76];
@@ -838,7 +838,7 @@ fn env_map(cell: usize, x: usize, y: usize) -> Option<Option<[u8; 3]>> {
             "......GG........",".......G........",".......G..P.....",
             ".......G.PPP....",".......G..P.....","................",
             "................"], |ch, _| match ch {
-                b'.' => None, b'P' => Some([240, 120, 170]),
+                b'.' => None, b'P' => Some([232, 224, 200]),
                 b'z' => Some(GOLD), _ => Some(GRN[1]),
             }),
         TX_CROP => (&[

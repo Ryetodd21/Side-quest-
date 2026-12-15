@@ -584,9 +584,33 @@ pub(crate) fn entity_on_screen_fov(pos: Vec2, focus: Vec2,
 // aproksimasi rata 7,0 m meremehkan jati 9,1-10,5 m, bambu
 // 8,4-9,3 m, pinus 7,5-8,4 m sehingga kamera menembus
 // kanopi pohon tinggi. h = hash2 tile, v variasi tree().
+/// Faktor skala variasi ukuran pohon (4 kelas: Anakan ~0.68 .. Raksasa ~1.34); `h <= 4` tetap 1.0x.
+pub(crate) fn tree_size_scale(h: u32) -> f32 {
+    match (h >> 4) % 8 {
+        0 => 1.00,
+        1 => 0.68,
+        2 => 0.82,
+        3 => 0.94,
+        4 => 1.06,
+        5 => 1.16,
+        6 => 1.26,
+        _ => 1.34,
+    }
+}
+
+/// Faktor skala variasi ukuran pohon per spesies (4 kelas: Anakan ~0.68 .. Raksasa ~1.34).
+pub(crate) fn tree_scale_sp(sp: u8, h: u32) -> f32 {
+    let sc = tree_size_scale(h);
+    match sp {
+        SP_BANYAN => sc.max(1.0),
+        SP_TEAK if h % 5 == 4 => sc.max(1.0),
+        _ => sc,
+    }
+}
+
 pub(crate) fn tree_top(sp: u8, h: u32) -> f32 {
     let v = (h % 5) as f32 * 0.22;
-    match sp {
+    let base = match sp {
         SP_BAMBOO => 8.4 + v,       // batang tertinggi + daun
         SP_TEAK => 9.1 + v * 1.6,   // th 5,6+1,6v + kanopi 3,5
         SP_PINE => 7.5 + v,         // th 2,6+v + tingkat 4,9
@@ -595,17 +619,9 @@ pub(crate) fn tree_top(sp: u8, h: u32) -> f32 {
         SP_RAIN => 5.2,
         SP_COCONUT => 6.65 + v,     // mahkota top+1,05
         _ => 6.1 + v * 1.2,         // umum th 2,7+1,2v + 3,4
-    }
+    };
+    base * tree_scale_sp(sp, h)
 }
-// setengah lebar kanopi per spesies (meter dari pusat tile):
-// kanopi geometri tree() berbentuk kotak, jadi uji
-// penghalang persegi |dx|<=r && |dz|<=r (sudut kotak jati
-// ikut menghalangi, bukan lingkaran). Beringin/trembesi
-// r>2 menjorok dua tile: periksa 5x5 tile di sekitar titik
-// sinar, bukan 3x3/tile titik saja.
-// radius kanopi terlebar per spesies: SATU sumber geometri
-// tree() + uji penghalang (dulu literal yang sama ditulis
-// dua kali, bisa melenceng diam-diam)
 pub(crate) const CANOPY_R_BAMBOO: f32 = 1.3;
 pub(crate) const CANOPY_R_TEAK: f32 = 1.55;
 pub(crate) const CANOPY_R_PINE: f32 = 1.45;
@@ -613,14 +629,20 @@ pub(crate) const CANOPY_R_MANGO: f32 = 1.7;
 pub(crate) const CANOPY_R_BANYAN: f32 = 2.3;
 pub(crate) const CANOPY_R_RAIN: f32 = 2.2;
 pub(crate) const CANOPY_R_COCONUT: f32 = 1.9;
-pub(crate) const CANOPY_R_MAX: f32 = CANOPY_R_BANYAN;
+pub(crate) const CANOPY_R_MAX: f32 = 2.48;
 pub(crate) fn tree_canopy_r(sp: u8, h: u32) -> f32 {
-    match sp {
+    let base = match sp {
         SP_BAMBOO => CANOPY_R_BAMBOO, SP_TEAK => CANOPY_R_TEAK,
         SP_PINE => CANOPY_R_PINE, SP_MANGO => CANOPY_R_MANGO,
         SP_BANYAN => CANOPY_R_BANYAN, SP_RAIN => CANOPY_R_RAIN,
         SP_COCONUT => CANOPY_R_COCONUT,
         _ => 1.3 + (h / 3 % 3) as f32 * 0.18,
+    };
+    let scaled = base * (0.72 + 0.28 * tree_scale_sp(sp, h));
+    match sp {
+        SP_TEAK => scaled.clamp(1.42, 1.58),
+        SP_BANYAN => scaled.clamp(2.05, 2.38),
+        _ => scaled.min(CANOPY_R_MAX),
     }
 }
 // geometri bangunan bersama mesh building() + penghalang
@@ -1709,7 +1731,7 @@ pub(crate) fn view_ground_extent(aspect: f32) -> (f32, f32, f32) {
     (half_x, north, south)
 }
 pub(crate) const SKIRT_R: f32 = 96.0; // radius skirt tanah anti-langit
-const SKY: Color = Color::new(0.55, 0.76, 0.94, 1.0);
+const SKY: Color = Color::new(0.41, 0.66, 0.84, 1.0);
 
 // ---- builder mesh murni (tanpa GPU: bisa dites) ----
 // Vertex platform: posisi meter (x timur, y atas, z selatan =
@@ -1838,14 +1860,33 @@ impl B {
                    vec3(cx, y0 + h, cz + hw), vec3(cx, y0 + h, cz - hw)],
                   cell, shade(tint, 0.86));
     }
-    // bayangan kontak tanah (AO pixel): quad gelap di kaki
-    // pohon/bangunan, mengikat objek ke tanah tanpa shadow map
+    // Bayangan 2 lapis cool-indigo terarah matahari (umbra kontak + penumbra geser, bukan kotak hijau)
+    fn shadow_dir(&mut self, cx: f32, cz: f32, rx: f32, rz: f32,
+                  dx: f32, dz: f32, strength: f32) {
+        let s = strength.clamp(0.15, 0.92);
+        let pen_col = Color::new(0.16, 0.19, 0.30, (s * 0.74).min(0.85));
+        let px = cx + dx;
+        let pz = cz + dz;
+        self.quad([vec3(px - rx, 0.011, pz + rz * 0.72),
+                   vec3(px + rx, 0.011, pz + rz * 0.72),
+                   vec3(px + rx, 0.011, pz - rz * 0.72),
+                   vec3(px - rx, 0.011, pz - rz * 0.72)],
+                  TX_WALL_WHITE, pen_col);
+        self.quad([vec3(px - rx * 0.72, 0.012, pz + rz),
+                   vec3(px + rx * 0.72, 0.012, pz + rz),
+                   vec3(px + rx * 0.72, 0.012, pz - rz),
+                   vec3(px - rx * 0.72, 0.012, pz - rz)],
+                  TX_WALL_WHITE, pen_col);
+        let um_col = Color::new(0.10, 0.12, 0.21, (s + 0.12).min(0.95));
+        let (ux, uz) = (rx * 0.62, rz * 0.62);
+        self.quad([vec3(cx - ux, 0.015, cz + uz),
+                   vec3(cx + ux, 0.015, cz + uz),
+                   vec3(cx + ux, 0.015, cz - uz),
+                   vec3(cx - ux, 0.015, cz - uz)],
+                  TX_WALL_WHITE, um_col);
+    }
     fn contact(&mut self, cx: f32, cz: f32, rx: f32, rz: f32) {
-        self.quad([vec3(cx - rx, 0.012, cz + rz),
-                   vec3(cx + rx, 0.012, cz + rz),
-                   vec3(cx + rx, 0.012, cz - rz),
-                   vec3(cx - rx, 0.012, cz - rz)],
-                  TX_GRASS_DARK, Color::new(0.34, 0.46, 0.34, 1.0));
+        self.shadow_dir(cx, cz, rx, rz, rx * 0.52, rz * 0.34, 0.68);
     }
     // kotak satu sel semua sisi
     fn cube(&mut self, x0: f32, y0: f32, z0: f32, x1: f32, y1: f32,
@@ -1966,26 +2007,26 @@ fn ground_cell(biome: usize, tx: i32, ty: i32, level: i32)
     // pesisir pasir, bunga terang, desa aus, kampus rapi.
     match biome as u8 {
         BI_JATI => (if patch < 72 { TX_FOREST } else { TX_GRASS_DARK },
-              tint(Color::new(0.92, 1.0, 0.90, 1.0))),
+              tint(Color::new(0.92, 0.96, 0.90, 1.0))),
         BI_BAMBU | BI_MANGROVE => (TX_FOREST,
-              tint(Color::new(0.88, 1.06, 0.86, 1.0))),
+              tint(Color::new(0.90, 0.98, 0.88, 1.0))),
         BI_PINUS => (if patch < 60 { TX_FOREST } else { TX_GRASS_DARK },
-              tint(Color::new(0.86, 1.0, 0.92, 1.0))),
+              tint(Color::new(0.88, 0.96, 0.94, 1.0))),
         BI_SAWAH => (if patch < 30 { TX_GRASS_DARK } else { TX_GRASS },
-              tint(Color::new(1.05, 1.02, 0.90, 1.0))),
+              tint(Color::new(1.02, 1.00, 0.90, 1.0))),
         BI_SAVANA => (if patch < 45 { TX_GRASS } else { TX_DIRT },
-              tint(Color::new(1.14, 1.04, 0.72, 1.0))),
-        BI_BUNGA => (TX_GRASS, tint(Color::new(1.06, 1.08, 0.94, 1.0))),
-        BI_PUNCAK => (TX_GRASS, tint(Color::new(1.18, 1.22, 1.26, 1.0))),
+              tint(Color::new(1.08, 0.98, 0.78, 1.0))),
+        BI_BUNGA => (TX_GRASS, tint(Color::new(1.02, 1.02, 0.94, 1.0))),
+        BI_PUNCAK => (TX_GRASS, tint(Color::new(1.10, 1.14, 1.18, 1.0))),
         BI_GUNUNG => (if patch < 65 { TX_GRASS_DARK } else { TX_FOREST },
-              tint(Color::new(0.92, 1.0, 0.94, 1.0))),
+              tint(Color::new(0.92, 0.98, 0.94, 1.0))),
         BI_SUNGAI | BI_DANAU => (TX_GRASS_DARK,
-              tint(Color::new(0.94, 1.05, 0.92, 1.0))),
-        BI_PESISIR => (TX_SAND, tint(Color::new(1.05, 1.0, 0.92, 1.0))),
+              tint(Color::new(0.92, 1.00, 0.92, 1.0))),
+        BI_PESISIR => (TX_SAND, tint(Color::new(1.02, 0.98, 0.90, 1.0))),
         BI_DESA => (if patch < 35 { TX_WORN } else { TX_GRASS },
-              tint(Color::new(1.02, 1.0, 0.94, 1.0))),
+              tint(Color::new(1.00, 0.98, 0.94, 1.0))),
         BI_KAMPUS => (if patch < 20 { TX_GRASS_DARK } else { TX_GRASS },
-              tint(Color::new(0.98, 1.04, 0.96, 1.0))),
+              tint(Color::new(0.96, 1.00, 0.96, 1.0))),
         _ => (if patch < 24 { TX_GRASS_DARK } else { TX_GRASS },
               tint(WHITE)),
     }
@@ -2153,148 +2194,142 @@ fn tree(b: &mut B, w: &PcgWorld, shops: &[Building],
     let h = hash2(tx, ty);
     let biome = w.biome_at(tx, ty);
     let (cx, cz) = (tx as f32 + 0.5, ty as f32 + 0.5);
-    let v = (h % 5) as f32 * 0.22; // variasi tinggi deterministik
-    b.contact(cx, cz, 1.15, 0.85);
+    let v = (h % 5) as f32 * 0.22;
     let sp = tree_species(w, shops, tx, ty);
+    let sc = tree_scale_sp(sp, h);
+    let r = tree_canopy_r(sp, h);
+    let top_h = tree_top(sp, h);
+    b.contact(cx, cz, (r * 0.82).max(0.85), (r * 0.62).max(0.65));
     match sp {
         SP_BAMBOO => {
-            // rumpun 5 batang beruas menjulang 7-9 m + daun
-            // bidang silang alpha di pucuk tiap batang
             for k in 0..5 {
                 let a = k as f32 * 1.256 + (h % 7) as f32 * 0.2;
-                let (ox, oz) = (a.cos() * 0.34, a.sin() * 0.34);
-                let bh = 6.6 + v + (k % 3) as f32 * 0.8;
-                b.cube(cx + ox - 0.09, 0.0, cz + oz - 0.09,
-                       cx + ox + 0.09, bh, cz + oz + 0.09,
+                let (ox, oz) = (a.cos() * 0.34 * sc, a.sin() * 0.34 * sc);
+                let bh = (6.6 + v + (k % 3) as f32 * 0.8) * sc;
+                let hw = 0.09 * sc.max(0.8);
+                b.cube(cx + ox - hw, 0.0, cz + oz - hw,
+                       cx + ox + hw, bh, cz + oz + hw,
                        TX_BAMBOO, WHITE);
-                // lebar daun = diameter kanopi dikurangi
-                // geser batang 0,34: tepi = CANOPY_R_BAMBOO
-                b.cross(cx + ox, bh - 1.7, cz + oz,
-                        (CANOPY_R_BAMBOO - 0.34) * 2.0, 1.9,
+                b.cross(cx + ox, bh - 1.7 * sc, cz + oz,
+                        ((r - 0.34 * sc).max(0.5)) * 2.0, 1.9 * sc,
                         TX_BAMBOO_LEAF, WHITE);
             }
         }
         SP_TEAK => {
-            // jati: batang lurus tinggi beralur, kanopi lebar
-            // bertingkat di pucuk (8-10 m)
-            let th = tree_top(sp, h) - 3.5; // 5,6+1,6v
-            b.cube(cx - 0.24, 0.0, cz - 0.24, cx + 0.24, th,
-                   cz + 0.24, TX_TEAK_BARK, WHITE);
-            let r = tree_canopy_r(sp, h);
-            b.cube(cx - r, th, cz - r, cx + r, th + 1.5,
+            let th = top_h - 3.5 * sc;
+            let hw = 0.24 * sc;
+            b.cube(cx - hw, 0.0, cz - hw, cx + hw, th,
+                   cz + hw, TX_TEAK_BARK, WHITE);
+            b.cube(cx - r, th, cz - r, cx + r, th + 1.5 * sc,
                    cz + r, TX_TEAK_LEAF, WHITE);
-            b.cube(cx - 1.05, th + 1.5, cz - 1.05, cx + 1.05,
-                   th + 2.7, cz + 1.05, TX_TEAK_LEAF,
-                   shade(WHITE, 1.10));
-            b.cube(cx - 0.5, th + 2.7, cz - 0.5, cx + 0.5,
-                   th + 3.5, cz + 0.5, TX_TEAK_LEAF,
-                   shade(WHITE, 1.20));
+            b.cube(cx - r * 0.68, th + 1.5 * sc, cz - r * 0.68,
+                   cx + r * 0.68, th + 2.7 * sc, cz + r * 0.68,
+                   TX_TEAK_LEAF, shade(WHITE, 1.08));
+            b.cube(cx - 0.5 * sc, th + 2.7 * sc, cz - 0.5 * sc,
+                   cx + 0.5 * sc, top_h, cz + 0.5 * sc, TX_TEAK_LEAF,
+                   shade(WHITE, 1.16));
         }
         SP_PINE => {
-            // pinus dataran tinggi: batang + 4 tingkat kerucut
-            let th = tree_top(sp, h) - 4.9; // 2,6+v
-            b.cube(cx - 0.18, 0.0, cz - 0.18, cx + 0.18, th + 1.2,
-                   cz + 0.18, TX_TEAK_BARK, WHITE);
+            let th = top_h - 4.9 * sc;
+            let hw = 0.18 * sc;
+            b.cube(cx - hw, 0.0, cz - hw, cx + hw, th + 1.2 * sc,
+                   cz + hw, TX_TEAK_BARK, WHITE);
             for i in 0..4 {
                 let f = i as f32;
-                let wdt = tree_canopy_r(sp, h) - f * 0.32;
-                let y = th + f * 1.25;
-                b.cube(cx - wdt, y, cz - wdt, cx + wdt, y + 1.15,
+                let wdt = (r - f * 0.30 * sc).max(0.32);
+                let y = th + f * 1.25 * sc;
+                b.cube(cx - wdt, y, cz - wdt, cx + wdt, y + 1.15 * sc,
                        cz + wdt, TX_PINE_LEAF,
-                       shade(WHITE, 0.92 + f * 0.09));
+                       shade(WHITE, 0.92 + f * 0.08));
             }
         }
         SP_MANGO => {
-            // mangga pekarangan: batang pendek bercabang, kanopi
-            // bulat lebar rendah + buah cluster oranye
-            b.cube(cx - 0.26, 0.0, cz - 0.26, cx + 0.26, 2.2,
-                   cz + 0.26, TX_WOOD, WHITE);
-            let r = tree_canopy_r(sp, h);
-            b.cube(cx - r, 2.0, cz - r, cx + r, 3.6,
+            let hw = 0.26 * sc;
+            b.cube(cx - hw, 0.0, cz - hw, cx + hw, 2.2 * sc,
+                   cz + hw, TX_WOOD, WHITE);
+            b.cube(cx - r, 2.0 * sc, cz - r, cx + r, 3.6 * sc,
                    cz + r, TX_MANGO_LEAF, WHITE);
-            b.cube(cx - 1.15, 3.6, cz - 1.15, cx + 1.15, tree_top(sp, h),
-                   cz + 1.15, TX_MANGO_LEAF, shade(WHITE, 1.12));
+            b.cube(cx - r * 0.68, 3.6 * sc, cz - r * 0.68,
+                   cx + r * 0.68, top_h, cz + r * 0.68,
+                   TX_MANGO_LEAF, shade(WHITE, 1.10));
             for k in 0..4 {
                 let a = k as f32 * 1.7 + (h % 5) as f32;
-                cube_at(b, vec3(cx + a.cos() * 1.55, 2.35,
-                                cz + a.sin() * 1.55),
-                        0.24, TX_FIELD_GOLD,
-                        Color::new(1.5, 0.95, 0.4, 1.0));
+                cube_at(b, vec3(cx + a.cos() * r * 0.88, 2.35 * sc,
+                                cz + a.sin() * r * 0.88),
+                        0.22 * sc, TX_FIELD_GOLD,
+                        Color::new(1.35, 0.92, 0.48, 1.0));
             }
         }
         SP_BANYAN => {
-            // beringin: batang besar, kanopi sangat lebar, akar
-            // gantung tipis ke tanah (landmark desa/hutan)
-            b.cube(cx - 0.42, 0.0, cz - 0.42, cx + 0.42, 3.4,
-                   cz + 0.42, TX_TEAK_BARK, WHITE);
-            let r = tree_canopy_r(sp, h);
-            b.cube(cx - r, 3.2, cz - r, cx + r, 4.9,
+            let hw = 0.42 * sc;
+            b.cube(cx - hw, 0.0, cz - hw, cx + hw, 3.4 * sc,
+                   cz + hw, TX_TEAK_BARK, WHITE);
+            b.cube(cx - r, 3.2 * sc, cz - r, cx + r, 4.9 * sc,
                    cz + r, TX_TEAK_LEAF, shade(WHITE, 0.94));
-            b.cube(cx - 1.5, 4.9, cz - 1.5, cx + 1.5, tree_top(sp, h),
-                   cz + 1.5, TX_TEAK_LEAF, shade(WHITE, 1.08));
+            b.cube(cx - r * 0.65, 4.9 * sc, cz - r * 0.65,
+                   cx + r * 0.65, top_h, cz + r * 0.65,
+                   TX_TEAK_LEAF, shade(WHITE, 1.06));
             for k in 0..6 {
                 let a = k as f32 * 1.047 + 0.4;
-                let (ox, oz) = (a.cos() * 1.9, a.sin() * 1.9);
+                let (ox, oz) = (a.cos() * r * 0.80, a.sin() * r * 0.80);
                 b.cube(cx + ox - 0.07, 0.0, cz + oz - 0.07,
-                       cx + ox + 0.07, 3.3, cz + oz + 0.07,
-                       TX_WOOD, shade(WHITE, 0.8));
+                       cx + ox + 0.07, 3.3 * sc, cz + oz + 0.07,
+                       TX_WOOD, shade(WHITE, 0.82));
             }
         }
         SP_RAIN => {
-            // trembesi: batang bercabang payung datar lebar
-            b.cube(cx - 0.28, 0.0, cz - 0.28, cx + 0.28, 3.6,
-                   cz + 0.28, TX_WOOD, WHITE);
-            let r = tree_canopy_r(sp, h);
-            b.cube(cx - r, 3.6, cz - r, cx + r, 4.5,
+            let hw = 0.28 * sc;
+            b.cube(cx - hw, 0.0, cz - hw, cx + hw, 3.6 * sc,
+                   cz + hw, TX_WOOD, WHITE);
+            b.cube(cx - r, 3.6 * sc, cz - r, cx + r, 4.5 * sc,
                    cz + r, TX_LEAF_LIGHT, WHITE);
-            b.cube(cx - 1.4, 4.5, cz - 1.4, cx + 1.4, tree_top(sp, h),
-                   cz + 1.4, TX_LEAF_LIGHT, shade(WHITE, 1.12));
+            b.cube(cx - r * 0.64, 4.5 * sc, cz - r * 0.64,
+                   cx + r * 0.64, top_h, cz + r * 0.64,
+                   TX_LEAF_LIGHT, shade(WHITE, 1.10));
         }
         SP_COCONUT => {
-            // kelapa Gorontalo: batang tinggi miring semu +
-            // pelepah menyilang + buah
-            b.cube(cx - 0.17, 0.0, cz - 0.17, cx + 0.17, 5.6 + v,
-                   cz + 0.17, TX_WOOD,
-                   Color::new(0.9, 0.8, 0.68, 1.0));
-            let top = tree_top(sp, h) - 1.05; // 5,6+v
+            let hw = 0.17 * sc;
+            let top = top_h - 1.05 * sc;
+            b.cube(cx - hw, 0.0, cz - hw, cx + hw, top,
+                   cz + hw, TX_WOOD, Color::new(0.92, 0.84, 0.72, 1.0));
             for (dx, dz) in [(1.0f32, 0.0f32), (-1.0, 0.0),
                              (0.0, 1.0), (0.0, -1.0),
                              (0.7, 0.7), (-0.7, -0.7)] {
-                let co = tree_canopy_r(sp, h) - 0.85; // 1,05
-                b.cube(cx + dx * co - 0.85, top + 0.25,
-                       cz + dz * co - 0.24,
-                       cx + dx * co + 0.85, top + 0.55,
-                       cz + dz * co + 0.24,
-                       TX_FOREST, shade(WHITE, 1.15));
+                let co = (r - 0.85 * sc).max(0.5);
+                let fr = 0.85 * sc;
+                b.cube(cx + dx * co - fr, top + 0.25 * sc,
+                       cz + dz * co - 0.24 * sc,
+                       cx + dx * co + fr, top + 0.55 * sc,
+                       cz + dz * co + 0.24 * sc,
+                       TX_FOREST, shade(WHITE, 1.12));
             }
-            b.cube(cx - 0.42, top + 0.4, cz - 0.42, cx + 0.42,
-                   top + 1.05, cz + 0.42, TX_FOREST,
-                   shade(WHITE, 1.2));
+            b.cube(cx - 0.42 * sc, top + 0.4 * sc, cz - 0.42 * sc,
+                   cx + 0.42 * sc, top_h, cz + 0.42 * sc,
+                   TX_FOREST, shade(WHITE, 1.16));
             for k in 0..3 {
-                cube_at(b, vec3(cx + (k as f32 - 1.0) * 0.3,
-                                top + 0.05, cz + 0.25),
-                        0.22, TX_WOOD,
-                        Color::new(0.55, 0.75, 0.35, 1.0));
+                cube_at(b, vec3(cx + (k as f32 - 1.0) * 0.28 * sc,
+                                top + 0.05 * sc, cz + 0.25 * sc),
+                        0.21 * sc, TX_WOOD,
+                        Color::new(0.62, 0.74, 0.42, 1.0));
             }
         }
         _ => {
-            // pohon umum: batang + kanopi bertingkat lebih
-            // tinggi dari sebelumnya (5,5-7 m)
             let leaf = match biome {
                 1 => TX_TEAK_LEAF, 4 => TX_PINE_LEAF,
                 _ => TX_MANGO_LEAF,
             };
-            let th = tree_top(sp, h) - 3.4; // 2,7+1,2v
-            b.cube(cx - 0.21, 0.0, cz - 0.21, cx + 0.21, th + 0.7,
-                   cz + 0.21, TX_WOOD, WHITE);
-            let w1 = tree_canopy_r(sp, h);
-            b.cube(cx - w1, th, cz - w1, cx + w1, th + 1.5,
-                   cz + w1, leaf, WHITE);
-            b.cube(cx - w1 * 0.7, th + 1.5, cz - w1 * 0.7,
-                   cx + w1 * 0.7, th + 2.6, cz + w1 * 0.7,
-                   leaf, shade(WHITE, 1.12));
-            b.cube(cx - 0.45, th + 2.6, cz - 0.45, cx + 0.45,
-                   th + 3.4, cz + 0.45, leaf, shade(WHITE, 1.24));
+            let th = top_h - 3.4 * sc;
+            let hw = 0.21 * sc;
+            b.cube(cx - hw, 0.0, cz - hw, cx + hw, th + 0.7 * sc,
+                   cz + hw, TX_WOOD, WHITE);
+            b.cube(cx - r, th, cz - r, cx + r, th + 1.5 * sc,
+                   cz + r, leaf, WHITE);
+            b.cube(cx - r * 0.7, th + 1.5 * sc, cz - r * 0.7,
+                   cx + r * 0.7, th + 2.6 * sc, cz + r * 0.7,
+                   leaf, shade(WHITE, 1.10));
+            b.cube(cx - 0.45 * sc, th + 2.6 * sc, cz - 0.45 * sc,
+                   cx + 0.45 * sc, top_h, cz + 0.45 * sc,
+                   leaf, shade(WHITE, 1.18));
         }
     }
 }
@@ -2330,7 +2365,10 @@ fn building(b: &mut B, bd: &Building, is_shop: bool) {
               TX_ROOF_BROWN][v % 4],
     };
     let wh = bd.wall_h;
-    // fondasi batu menonjol 0,08 m
+    // Bayangan bangunan terarah + fondasi batu menonjol 0,08 m
+    b.shadow_dir((x0 + x1) * 0.5, (z0 + z1) * 0.5,
+                 (x1 - x0) * 0.54, (z1 - z0) * 0.54,
+                 wh * 0.36, wh * 0.20, 0.60);
     b.cube(x0 - 0.08, -1.2, z0 - 0.08, x1 + 0.08, 0.38, z1 + 0.08,
            TX_STONE, WHITE);
     // dinding: kotak utuh, tekstur direntangkan per sisi; segmen
@@ -3051,6 +3089,7 @@ pub(crate) struct PersonPose {
     pub(crate) mage_cast: f32, // progres cast catalyst 0..1 (-1 mati)
     pub(crate) mage_kind: u8, // MAGE_CAST_* (255 mati)
     pub(crate) mage_element: u8, // elemen cast (255 pendamping)
+    pub(crate) sun_sh: (f32, f32, f32), // shadow terarah (dx, dz, strength)
 }
 impl Default for PersonPose {
     fn default() -> Self {
@@ -3062,7 +3101,8 @@ impl Default for PersonPose {
                      guard_blend: 1.0, twohand: 0.0, thrust: false,
                      broken: 0.0, dash_p: -1.0, jump_v: 0.0,
                      land: 0.0, turn: 0.0, mage_cast: -1.0,
-                     mage_kind: 255, mage_element: 255 }
+                     mage_kind: 255, mage_element: 255,
+                     sun_sh: (0.35, 0.20, 0.65) }
     }
 }
 // kotak 8 sudut (atas 4, bawah 4) untuk anggota badan miring
@@ -3450,13 +3490,11 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
     let (x, z) = (pos.x / T, pos.y / T);
     let s = scale;
     let a = |c: Color| Color::new(c.r, c.g, c.b, alpha);
-    // bayangan blob di tanah, menyusut saat melompat
+    // Bayangan indigo-slate terarah matahari, menyusut saat melompat
     let shs = s * (1.0 - pose.jump.min(1.0) * 0.45);
-    bt.quad([vec3(x - 0.36 * shs, 0.03, z + 0.26 * shs),
-             vec3(x + 0.36 * shs, 0.03, z + 0.26 * shs),
-             vec3(x + 0.36 * shs, 0.03, z - 0.26 * shs),
-             vec3(x - 0.36 * shs, 0.03, z - 0.26 * shs)],
-            TX_GRASS_DARK, Color::new(0.16, 0.30, 0.16, alpha));
+    bt.shadow_dir(x, z, 0.38 * shs, 0.28 * shs,
+                  pose.sun_sh.0 * 0.45 * shs, pose.sun_sh.1 * 0.45 * shs,
+                  alpha * pose.sun_sh.2);
     // lokomosi prosedural: pinggul/dada/kepala/lean/kain
     let air = if pose.jump > 0.05 {
         (pose.jump_v.abs() / 6.0).clamp(0.0, 1.0)
@@ -4659,43 +4697,102 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                                 + ((h >> 8) % 5) as f32 * 0.09 - 0.18,
                                 ty as f32 + 0.5
                                 + ((h >> 12) % 5) as f32 * 0.09 - 0.18);
-                            // flora khas per biome, berkelompok
-                            // petak 10 m (bukan taburan seragam)
+                            // 7 variasi tanaman & objek tanah organik per biome (tanpa neon AI slop)
+                            let var_sc = 0.72 + ((h >> 16) % 5) as f32 * 0.14;
                             match biome as u8 {
-                                BI_JATI | BI_BAMBU | BI_MANGROVE
-                                    if patch < 55 && h % 4 == 0 =>
-                                    b.cross(cx, 0.0, cz, 1.3, 1.0,
-                                            TX_BAMBOO_LEAF,
-                                            shade(WHITE, 0.92)),
-                                BI_JATI | BI_PINUS if h % 9 == 0 =>
-                                    b.cross(cx, 0.0, cz, 1.05, 0.8,
-                                            TX_BUSH, WHITE),
-                                BI_PUNCAK | BI_GUNUNG | BI_PINUS
-                                    if h % 11 == 0 =>
-                                    b.cube(cx - 0.22, 0.0, cz - 0.2,
-                                           cx + 0.24, 0.34, cz + 0.22,
-                                           TX_ROCK, WHITE),
-                                BI_SAVANA | BI_SAWAH if h % 6 == 0 =>
-                                    b.cross(cx, 0.0, cz, 0.85, 0.55,
-                                            TX_TUFT,
-                                            Color::new(1.2, 1.05, 0.6, 1.0)),
-                                BI_BUNGA if h % 3 == 0 =>
-                                    b.cross(cx, 0.0, cz, 0.6, 0.65,
-                                            TX_FLOWER, WHITE),
-                                BI_SUNGAI | BI_DANAU if h % 5 == 0 =>
-                                    b.cross(cx, 0.0, cz, 0.9, 0.9,
-                                            TX_BAMBOO_LEAF,
-                                            Color::new(0.9, 1.1, 0.8, 1.0)),
-                                BI_PESISIR if h % 13 == 0 =>
+                                BI_JATI | BI_BAMBU | BI_MANGROVE => {
+                                    if h % 13 == 0 {
+                                        // Anakan pohon baru tumbuh
+                                        b.cube(cx - 0.05, 0.0, cz - 0.05,
+                                               cx + 0.05, 0.65 * var_sc, cz + 0.05,
+                                               TX_WOOD, WHITE);
+                                        b.cross(cx, 0.48 * var_sc, cz,
+                                                0.62 * var_sc, 0.55 * var_sc,
+                                                TX_LEAF_LIGHT, shade(WHITE, 0.96));
+                                    } else if h % 9 == 0 {
+                                        // Semak beri
+                                        b.cross(cx, 0.0, cz,
+                                                1.02 * var_sc, 0.76 * var_sc,
+                                                TX_BUSH, WHITE);
+                                    } else if patch < 58 && h % 4 == 0 {
+                                        // Pakis hutan melengkung
+                                        b.cross(cx, 0.0, cz,
+                                                1.22 * var_sc, 0.92 * var_sc,
+                                                TX_BAMBOO_LEAF, shade(WHITE, 0.92));
+                                    } else if h % 19 == 0 {
+                                        // Batu lumut
+                                        b.cube(cx - 0.24, 0.0, cz - 0.20,
+                                               cx + 0.24, 0.28, cz + 0.22,
+                                               TX_ROCK, WHITE);
+                                        b.cube(cx - 0.20, 0.28, cz - 0.16,
+                                               cx + 0.20, 0.34, cz + 0.18,
+                                               TX_FOREST, shade(WHITE, 0.94));
+                                    }
+                                }
+                                BI_PINUS | BI_GUNUNG | BI_PUNCAK => {
+                                    if h % 11 == 0 {
+                                        // Batu lumut pegunungan
+                                        b.cube(cx - 0.24, 0.0, cz - 0.22,
+                                               cx + 0.24, 0.34, cz + 0.22,
+                                               TX_ROCK, WHITE);
+                                        b.cube(cx - 0.18, 0.34, cz - 0.16,
+                                               cx + 0.18, 0.40, cz + 0.16,
+                                               TX_FOREST, WHITE);
+                                    } else if h % 8 == 0 {
+                                        // Semak pinus / anakan
+                                        b.cross(cx, 0.0, cz,
+                                                0.90 * var_sc, 0.70 * var_sc,
+                                                TX_BUSH, shade(WHITE, 0.90));
+                                    }
+                                }
+                                BI_SAVANA | BI_SAWAH if h % 6 == 0 => {
+                                    let tint = if biome as u8 == BI_SAVANA {
+                                        Color::new(1.06, 0.96, 0.68, 1.0)
+                                    } else {
+                                        Color::new(0.96, 1.02, 0.84, 1.0)
+                                    };
+                                    b.cross(cx, 0.0, cz,
+                                            0.84 * var_sc, 0.60 * var_sc,
+                                            TX_TUFT, tint);
+                                }
+                                BI_BUNGA if h % 3 == 0 => {
+                                    let fcol = match (h >> 4) % 4 {
+                                        0 => Color::new(1.08, 0.92, 0.54, 1.0), // buttercup
+                                        1 => Color::new(0.84, 0.76, 1.04, 1.0), // dusty lavender
+                                        2 => Color::new(1.06, 0.72, 0.68, 1.0), // coral lembut
+                                        _ => Color::new(1.02, 1.00, 0.92, 1.0), // putih gading
+                                    };
+                                    b.cross(cx, 0.0, cz,
+                                            0.58 * var_sc, 0.64 * var_sc,
+                                            TX_FLOWER, fcol);
+                                }
+                                BI_SUNGAI | BI_DANAU if h % 5 == 0 => {
+                                    // Alang-alang rawa/sungai tinggi
+                                    b.cross(cx, 0.0, cz,
+                                            0.88 * var_sc, 0.96 * var_sc,
+                                            TX_BAMBOO_LEAF, Color::new(0.92, 1.02, 0.82, 1.0));
+                                }
+                                BI_PESISIR if h % 13 == 0 => {
                                     b.cube(cx - 0.18, 0.0, cz - 0.15,
                                            cx + 0.2, 0.22, cz + 0.18,
-                                           TX_SAND, WHITE),
-                                _ if patch < 28 && h % 5 == 0 =>
-                                    b.cross(cx, 0.0, cz, 0.55, 0.6,
-                                            TX_FLOWER, WHITE),
-                                _ if patch >= 28 && h % 6 == 0 =>
-                                    b.cross(cx, 0.0, cz, 0.8, 0.55,
-                                            TX_TUFT, WHITE),
+                                           TX_SAND, WHITE);
+                                }
+                                _ if patch < 28 && h % 5 == 0 => {
+                                    let fcol = match (h >> 4) % 4 {
+                                        0 => Color::new(1.06, 0.90, 0.56, 1.0),
+                                        1 => Color::new(0.86, 0.78, 1.02, 1.0),
+                                        2 => Color::new(1.04, 0.74, 0.70, 1.0),
+                                        _ => WHITE,
+                                    };
+                                    b.cross(cx, 0.0, cz,
+                                            0.54 * var_sc, 0.58 * var_sc,
+                                            TX_FLOWER, fcol);
+                                }
+                                _ if patch >= 28 && h % 6 == 0 => {
+                                    b.cross(cx, 0.0, cz,
+                                            0.80 * var_sc, 0.56 * var_sc,
+                                            TX_TUFT, WHITE);
+                                }
                                 _ => {}
                             }
                         }
@@ -6087,12 +6184,12 @@ pub(crate) fn leaf_fall(k: f32, seed: u32, gust: f32, top: f32) -> (f32, f32, f3
     let y = 0.15 + (top - 0.15) * (1.0 - k);
     (x, y, z)
 }
-// langit per jam dunia: fajar jingga, siang biru, senja
-// oranye, malam biru tua (koheren clock content.rs)
+// langit per jam dunia hue-shifted (zenit ke horizon 6 pita + helper warna tunggal)
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn sky_of_hour(hour: f32) -> Color {
     let day = SKY;
-    let night = Color::new(0.03, 0.05, 0.14, 1.0);
-    let dusk = Color::new(0.96, 0.55, 0.34, 1.0);
+    let night = Color::new(0.04, 0.05, 0.12, 1.0);
+    let dusk = Color::new(0.86, 0.44, 0.34, 1.0);
     let mix = |a: Color, b: Color, k: f32| Color::new(
         a.r + (b.r - a.r) * k, a.g + (b.g - a.g) * k,
         a.b + (b.b - a.b) * k, 1.0);
@@ -6106,6 +6203,71 @@ pub(crate) fn sky_of_hour(hour: f32) -> Color {
     } else if (6.0..7.0).contains(&hour) {
         mix(dusk, day, hour - 6.0)
     } else { night }
+}
+
+/// 6 pita warna langit (zenit `[0]` -> horizon `[5]`) per jam dunia & intensitas cuaca.
+pub(crate) fn sky_palette_bands(hour: f32, weather_i: f32) -> [Color; 6] {
+    let h = if hour.is_finite() { hour.rem_euclid(24.0) } else { 12.0 };
+    let wi = if weather_i.is_finite() { weather_i.clamp(0.0, 1.0) } else { 0.0 };
+    let c = |r: f32, g: f32, b: f32| Color::new(r, g, b, 1.0);
+    let dawn: [Color; 6] = [
+        c(0.16, 0.19, 0.32), c(0.27, 0.26, 0.42), c(0.42, 0.34, 0.48),
+        c(0.65, 0.42, 0.50), c(0.86, 0.53, 0.46), c(0.89, 0.68, 0.52),
+    ];
+    let day: [Color; 6] = [
+        c(0.15, 0.32, 0.56), c(0.20, 0.42, 0.66), c(0.29, 0.54, 0.76),
+        SKY, c(0.57, 0.78, 0.89), c(0.77, 0.88, 0.91),
+    ];
+    let dusk: [Color; 6] = [
+        c(0.13, 0.11, 0.23), c(0.25, 0.16, 0.31), c(0.41, 0.22, 0.35),
+        c(0.60, 0.28, 0.36), c(0.81, 0.38, 0.33), c(0.92, 0.58, 0.38),
+    ];
+    let night: [Color; 6] = [
+        c(0.035, 0.047, 0.10), c(0.05, 0.07, 0.14), c(0.07, 0.10, 0.19),
+        c(0.095, 0.13, 0.24), c(0.125, 0.18, 0.30), c(0.17, 0.24, 0.38),
+    ];
+    let mix_b = |a: [Color; 6], b: [Color; 6], k: f32| -> [Color; 6] {
+        let k = smooth01(k);
+        std::array::from_fn(|i| Color::new(
+            a[i].r + (b[i].r - a[i].r) * k,
+            a[i].g + (b[i].g - a[i].g) * k,
+            a[i].b + (b[i].b - a[i].b) * k, 1.0,
+        ))
+    };
+    let mut out = if (7.0..17.0).contains(&h) {
+        day
+    } else if (17.0..19.0).contains(&h) {
+        mix_b(day, dusk, (h - 17.0) / 2.0)
+    } else if (19.0..20.5).contains(&h) {
+        mix_b(dusk, night, (h - 19.0) / 1.5)
+    } else if (4.5..6.0).contains(&h) {
+        mix_b(night, dawn, (h - 4.5) / 1.5)
+    } else if (6.0..7.0).contains(&h) {
+        mix_b(dawn, day, h - 6.0)
+    } else {
+        night
+    };
+    let storm = c(0.36, 0.42, 0.52);
+    let gk = wi * 0.62;
+    if gk > 0.001 {
+        for band in &mut out {
+            band.r += (storm.r - band.r) * gk;
+            band.g += (storm.g - band.g) * gk;
+            band.b += (storm.b - band.b) * gk;
+        }
+    }
+    out
+}
+
+/// Vektor bayangan matahari dunia `(dx, dz, strength)` per jam `0..24`.
+pub(crate) fn sun_shadow_offset(hour: f32) -> (f32, f32, f32) {
+    if !hour.is_finite() { return (0.45, 0.25, 0.62); }
+    let h = hour.rem_euclid(24.0);
+    if !(5.5..=19.0).contains(&h) {
+        return (0.25, 0.20, 0.28);
+    }
+    let u = (h - 12.0) / 7.0; // pagi < 0 (bayangan ke barat), sore > 0 (ke timur)
+    (u * 0.85, 0.22 + (1.0 - u.abs()) * 0.12, 0.72 - u.abs() * 0.16)
 }
 // faktor malam 0..1 murni dari jam: senja 17.30-19.30 naik,
 // malam penuh 19.30-04.30, fajar 04.30-07.00 turun (smoothstep
@@ -6278,11 +6440,7 @@ fn animal(b: &mut B, kind: u8, x: f32, z: f32, t: f32, h: u32,
     let sc = 1.28 * fade.max(0.05);
     let shw = match kind { AN_GOAT => 0.55, AN_DOG => 0.42,
                            _ => 0.34 } * sc;
-    b.quad([vec3(x - shw, 0.03, z + shw * 0.7),
-            vec3(x + shw, 0.03, z + shw * 0.7),
-            vec3(x + shw, 0.03, z - shw * 0.7),
-            vec3(x - shw, 0.03, z - shw * 0.7)],
-           TX_GRASS_DARK, Color::new(0.16, 0.30, 0.16, 1.0));
+    b.shadow_dir(x, z, shw, shw * 0.70, shw * 0.45, shw * 0.30, 0.62);
     let peck = ((t * 2.4 + h as f32).sin() > 0.55) as i32 as f32;
     let bob = (t * 6.0 + h as f32).sin().abs() * 0.03;
     let bx = |b: &mut B, dx: f32, y0: f32, dz: f32, w: f32,
@@ -7754,62 +7912,87 @@ fn draw_world_sky(g: &mut Game, fr: &Frame) -> WorldCam {
     }
     let hour = clock_hour(g.world.clock);
     let nf = night_factor(hour);
-    // langit cuaca: kelabu biru-abu ikut intensitas (berawan
-    // sudah menggelapkan, badai paling pekat); fog ikut pendek
     let wi = g.settings.weather_i;
-    let sky0 = sky_of_hour(hour);
-    let grey = Color::new(0.40, 0.46, 0.56, 1.0);
-    let gk = (wi * 0.62).clamp(0.0, 0.62);
-    let sky = Color::new(sky0.r + (grey.r - sky0.r) * gk,
-                         sky0.g + (grey.g - sky0.g) * gk,
-                         sky0.b + (grey.b - sky0.b) * gk, 1.0);
-    clear_background(sky);
-    // bintang + bulan sabit pixel di langit malam (2D sebelum
-    // kamera 3D: geometri dunia menutupinya di horizon).
-    // Deterministik hash sel layar, alpha ikut faktor malam.
-    // bintang/bulan tertutup awan hujan (alpha ikut cuaca)
+    let bands = sky_palette_bands(hour, wi);
+    let sky = bands[5];
+    clear_background(bands[0]);
+    let (sw, sh) = (screen_width(), screen_height());
+    let aspect = fr.aspect;
+    let fov_k = cam_fovy_kick(g);
+    let sky_h = sh * 0.70;
+    let band_h = sky_h / 6.0;
+    for k in 0..6 {
+        let y0 = k as f32 * band_h;
+        draw_rectangle(0.0, y0, sw, band_h + 1.0, bands[k]);
+        if k < 5 {
+            let mid = Color::new(
+                (bands[k].r + bands[k + 1].r) * 0.5,
+                (bands[k].g + bands[k + 1].g) * 0.5,
+                (bands[k].b + bands[k + 1].b) * 0.5, 1.0);
+            draw_rectangle(0.0, y0 + band_h - 1.5, sw, 3.0, mid);
+        }
+    }
+    // Matahari + korona lembut di langit siang/fajar/senja
+    if (5.0..=19.2).contains(&hour) && wi < 0.85 {
+        let sp = ((hour - 5.0) / 14.2).clamp(0.0, 1.0);
+        let bearing = std::f32::consts::FRAC_PI_2 - sp * std::f32::consts::PI;
+        if let Some(sx) = sky_screen_x_fov(bearing, cam_yaw, sw, aspect, fov_k) {
+            let sy = sh * (0.36 - (sp * std::f32::consts::PI).sin() * 0.24);
+            let sr = (sh * 0.032).max(10.0);
+            let vis = (1.0 - wi).clamp(0.15, 1.0);
+            draw_circle(sx, sy, sr * 1.9, Color::new(0.96, 0.86, 0.62, 0.22 * vis));
+            draw_circle(sx, sy, sr, Color::new(0.99, 0.96, 0.82, 0.92 * vis));
+        }
+    }
+    // Bintang & bulan sabit malam
     let nf_sky = nf * (1.0 - wi.clamp(0.0, 1.0) * 0.9);
     if nf_sky > 0.03 {
-        let (sw, sh) = (screen_width(), screen_height());
-        // aspect layar NYATA (fr.aspect = sw/sh begin_frame):
-        // jendela sempit FOV horizontal bintang/bulan ikut
-        // menyempit, bukan view_w HUD min 640
-        let aspect = fr.aspect;
-        // 480 calon: hanya ~seperlima bearing masuk FOV,
-        // kerapatan bintang terlihat sama seperti dulu
         for i in 0..480u32 {
             let h = hash2(i as i32 * 37, i as i32 * 91);
             if (h % 100) as f32 / 100.0 > nf_sky { continue; }
-            // bintang menempel langit dunia: bearing tetap
-            // per bintang, x layar ikut yaw kamera (berputar
-            // 180 = bintang lama hilang di belakang, bukan
-            // menempel layar); y elevasi tetap
             let bearing = (h % 6283) as f32 / 1000.0;
-            let Some(x) = sky_screen_x_fov(bearing, cam_yaw, sw,
-                                       aspect, cam_fovy_kick(g)) else { continue };
+            let Some(x) = sky_screen_x_fov(bearing, cam_yaw, sw, aspect, fov_k) else { continue };
             let y = ((h >> 10) % 499) as f32 / 499.0 * sh * 0.42;
             let tw = 0.55 + 0.45 * (fr.time * 1.7 + i as f32).sin();
             let sz = if h % 11 == 0 { 3.0 } else { 2.0 };
             draw_rectangle(x, y, sz, sz,
-                Color::new(0.92, 0.94, 1.0, nf_sky * tw * 0.9));
+                Color::new(0.90, 0.92, 0.98, nf_sky * tw * 0.9));
         }
-        // bulan berjalan pelan melintasi malam (19.30-04.30):
-        // terbit timur, tengah malam utara, terbenam barat;
-        // x ikut yaw, di belakang kamera tidak digambar
         let mp = if hour >= 19.5 { (hour - 19.5) / 9.0 }
                  else { (hour + 4.5) / 9.0 };
         let bearing = std::f32::consts::FRAC_PI_2
             - mp.clamp(0.0, 1.0) * std::f32::consts::PI;
-        if let Some(mx) = sky_screen_x_fov(bearing, cam_yaw, sw,
-                                       aspect, cam_fovy_kick(g)) {
-            let my = sh * (0.20
-                - (mp * std::f32::consts::PI).sin() * 0.09);
+        if let Some(mx) = sky_screen_x_fov(bearing, cam_yaw, sw, aspect, fov_k) {
+            let my = sh * (0.20 - (mp * std::f32::consts::PI).sin() * 0.09);
             let mr = (sh * 0.045).max(14.0);
-            draw_circle(mx, my, mr,
-                        Color::new(0.93, 0.94, 0.86, nf_sky));
-            draw_circle(mx + mr * 0.42, my - mr * 0.30,
-                        mr * 0.88,
-                        Color::new(sky.r, sky.g, sky.b, nf_sky));
+            draw_circle(mx, my, mr * 1.45, Color::new(0.24, 0.34, 0.56, nf_sky * 0.30));
+            draw_circle(mx, my, mr, Color::new(0.91, 0.92, 0.85, nf_sky));
+            draw_circle(mx + mr * 0.42, my - mr * 0.30, mr * 0.88,
+                        Color::new(bands[1].r, bands[1].g, bands[1].b, nf_sky));
+        }
+    }
+    // 2 lapis awan pixel Codixel berarak dunia (terang atas, datar dingin bawah)
+    let c_lit = Color::new(
+        (bands[4].r * 0.45 + 0.52) * (1.0 - nf * 0.58) * (1.0 - wi * 0.35),
+        (bands[4].g * 0.45 + 0.50) * (1.0 - nf * 0.54) * (1.0 - wi * 0.32),
+        (bands[4].b * 0.45 + 0.48) * (1.0 - nf * 0.44) * (1.0 - wi * 0.25),
+        0.82);
+    let c_shd = Color::new(c_lit.r * 0.66, c_lit.g * 0.70, c_lit.b * 0.82, 0.82);
+    for layer in 0..2 {
+        let n_clouds = if layer == 0 { 10 } else { 8 };
+        let base_y = if layer == 0 { sh * 0.16 } else { sh * 0.27 };
+        let speed = if layer == 0 { 0.006 } else { 0.011 };
+        for i in 0..n_clouds {
+            let hc = hash2(i * 53 + layer * 17, 101 + layer * 31);
+            let bearing = ((hc % 6283) as f32 / 1000.0 + fr.time * speed)
+                .rem_euclid(std::f32::consts::TAU);
+            let Some(cx) = sky_screen_x_fov(bearing, cam_yaw, sw, aspect, fov_k) else { continue };
+            let cw = ((34 + (hc % 28)) as f32 * (sh / 480.0).max(0.75)).round();
+            let ch = ((10 + ((hc >> 6) % 8)) as f32 * (sh / 480.0).max(0.75)).round();
+            let cy = base_y + ((hc >> 10) % 26) as f32;
+            draw_rectangle(cx - cw * 0.5, cy, cw, ch, c_shd);
+            draw_rectangle(cx - cw * 0.36, cy - ch * 0.55, cw * 0.72, ch * 0.65, c_lit);
+            draw_rectangle(cx - cw * 0.22, cy - ch * 0.85, cw * 0.42, ch * 0.42, c_lit);
         }
     }
     set_camera(&Camera3D {
@@ -8488,6 +8671,7 @@ fn draw_world_entities(g: &mut Game, fr: &Frame, wc: &WorldCam,
                          jump_v: g.player.jump_v[f],
                          land: g.player.land_t[f],
                          turn: g.player.turn_lean[f],
+                         sun_sh: sun_shadow_offset(clock_hour(g.world.clock)),
                      }, if g.world.boat.aboard { 0.82 } else { 1.0 },
                      alpha);
         if !g.world.boat.aboard {
