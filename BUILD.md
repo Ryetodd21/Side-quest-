@@ -102,9 +102,9 @@ kelak. Refresh vendor sesudah upgrade dependensi: hapus
 snippet config, verifikasi `cargo test --release --offline`
 + `sh tools/build-apk.sh`.
 
-## Versi engine (terverifikasi 2026-12-12)
+## Versi engine (toolchain terverifikasi 2026-12-12)
 
-- Game `0.5.0` (`Cargo.toml`; badge `v0.5.0` di layar judul dari
+- Game `0.5.1` (`Cargo.toml`; badge `v0.5.1` di layar judul dari
   `CARGO_PKG_VERSION`, `versionName` APK ikut).
 - rustc/cargo 1.100.1 stable terbaru; edition **2024**.
 - wgpu 31 + winit 0.30 + fontdue + lewton + cpal 0.15 Linux saja +
@@ -138,7 +138,7 @@ Runtime Arch: `glibc alsa-lib libx11 libxkbcommon wayland
 mesa vulkan-icd-loader` (ldd langsung: libasound/libc/libm;
 Vulkan/GLES/X11/Wayland di-dlopen wgpu/winit). Wayland native
 + X11. Paket: tarball
-`muse-n-one-0.5.0-linux-x86_64.tar.gz` (binary + README +
+`muse-n-one-0.5.1-linux-x86_64.tar.gz` (binary + README +
 SOUNDS.md + .desktop + PKGBUILD); install Arch taruh
 PKGBUILD + tarball sefolder lalu `makepkg -si`.
 
@@ -184,3 +184,13 @@ terverifikasi HP: backend/FPS/panas, sentuh multi-touch,
 immersive/notch, tombol Back, gamepad Android (stik analog
 tidak diekspos winit 0.30), audio AAudio/OpenSL ES, install-over + save
 lama di perangkat nyata.
+
+## Catatan build 0.5.1 (2026-12-16)
+Versi naik 0.5.0 -> 0.5.1 (versionCode 500 -> 501) tanpa
+perubahan gameplay: APK migrasi wgpu pertama dan APK fix
+AAudio sama-sama versionCode 500, dan HP user masih crash
+`__cxa_pure_virtual` sesudah memasang file fix, padahal audit
+APK fix tidak menemukan simbol itu. versionCode baru memastikan
+jalur upgrade Android memasang paket baru.
+Package `rust.pixel`, signer, minSdk 24, dan format save
+tidak berubah; badge judul harus terbaca `v0.5.1`.
