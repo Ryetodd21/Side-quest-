@@ -272,6 +272,8 @@ struct Combat {
     melee_step: u8,
     melee_thrust: bool,  // tusuk koridor pedang (bukan busur)
     melee_twohand: bool, // snapshot pegangan saat ayun mulai
+    fov_kick_t: f32, // sisa FOV kick pedang cinematic
+    fov_kick_deg: f32, // amplitudo kick (derajat, maks 3)
 }
 
 // pendamping ala Atreus: tembakan, volley perintah, seruan
@@ -523,6 +525,30 @@ fn dash_dust(world: &mut World, pos: Vec2, dir: Vec2, color: Color) {
             pos + vec2(back.x * 8.0, -2.0 + back.y * 5.0),
             back * (70.0 + i as f32 * 9.0) + vec2(0.0, -18.0),
             0.34, color);
+    }
+}
+
+// spawn rencana partikel pedang cinematic dengan cap preset:
+// partikel ECS lama tidak dibuang, rencana baru dipotong bila
+// cap penuh (finisher di HP lemah tetap terbaca, tidak meledak).
+fn spawn_sword_fx(world: &mut World, plan: Vec<SwordFxParticle>,
+                  quality: u8) {
+    spawn_sword_fx_limit(world, plan, quality, usize::MAX);
+}
+fn spawn_sword_fx_limit(world: &mut World,
+        plan: Vec<SwordFxParticle>, quality: u8, limit: usize) {
+    // cap khusus partikel pedang FX 3..7; ring/mage/tombak
+    // tidak menghabiskan budget pedang (dan sebaliknya).
+    let existing = world.tint.iter()
+        .filter(|(_, t)| (FX_GATHER..=FX_IMPACT).contains(&t.fx))
+        .count();
+    let n = sword_fx_budget(existing, quality, plan.len())
+        .min(limit);
+    for i in sword_fx_stride(plan.len(), n) {
+        let p = plan[i];
+        world.spawn_particle_fx(p.pos, p.vel, p.life,
+            Color::new(p.color.0, p.color.1, p.color.2, p.color.3),
+            p.fx, Vec2::ZERO);
     }
 }
 
@@ -925,7 +951,7 @@ impl Game {
                      cam_invert, quality_default(DESKTOP),
                      cam_mode),
         };
-        Game { world: TileWorld { edits, seed, visited, interior: None, shops, stocks, restock_t, escort: None, resident: None, resident_up: None, door_grace: 0.0, villagers, pois, clock, rep, boat, sim_frame: 0 }, player: Player { hero_pos, hero_dir, hero_walk, leader, vel, trail, follower_speed, follower_vel, cam, cam_yaw: 0.0, cam_pitch: cam_pitch_default(cam_mode), cam_yaw_s: 0.0, cam_pitch_s: cam_pitch_default(cam_mode), cam_dist_s: cam_effective_mode(0.0, cam_pitch_default(cam_mode), false, cam_mode).2, cam_pitch_eff: cam_pitch_default(cam_mode), last_view_w, orbit_id: None, orbit_last: vec2(0.0, 0.0), orbit2_id: None, orbit2_last: vec2(0.0, 0.0), mouse_orbit: None, mouse_last: vec2(0.0, 0.0), mouse_dragging: false, joy_id, joy_origin, joy_pos, anim_speed, hurt_t, hurt, jump_z: [0.0; 2], jump_v: [0.0; 2], jump_buf: 0.0, land_t: [0.0; 2], turn_lean: [0.0; 2], turn_prev: hero_dir }, progress: Progress { state, weapon, hp, invuln, kills, level: 1, xp: 0, inti: 0, weapon_up: [0; 4], boss_cd: 0.0, ponggo_cd: 0.0, golem_kills: 0, ponggo_kills: 0, save_t: 0.0, fear_t: 0.0, saved, title_confirm: false, popups: Vec::new(), bahan, ikan, koin, fish_state, fish_t, bobber, talk_npc, talk_line, talk_text: Vec::new(), talk_name: String::new(), quest, quest_cds, loot_claimed: Vec::new(), talk_action: TalkAction::None, outfit_sel, outfit_owned, tool_owned: tool_owned_m, tool_equipped, title_seed: seed, keypad: None, splash_t: 0.0, splash_sting: 0 }, entities: Entities { world: World::new(), spawn_timer }, combat: Combat { cooldown, slash, slash_dur, atk_buf, banner, banner_timer, banner_prio, banner_queue, trauma, hit_stop, atk_gate, cue_cd, contact_cue_cd, lock_monster: None, lock_villager: None, lock_pos: None, lock_boss: false, lock_los_t: 0.0, lock_flick: 0.0, melee_hit_t: 0.0, melee_dir: vec2(0.0, 1.0), melee_bonus: 0, melee_weapon: 0, melee_step: 0, melee_thrust: false, melee_twohand: false }, companion: Companion { comp_cd, cmd_cd, comp_atk, volley, volley_t, callout, callout_t, callout_cd, low_hp_warned, dash_t: comp_dash_t, dash_cd: comp_dash_cd, dash_dir: comp_dash_dir, dash_ghost_t: comp_dash_ghost_t, target_id: u64::MAX, behind_off: vec2(0.0, 0.0) }, guard: Guard { parry_t, parry_cd, counter_t, parry_fx_t, counter_swing, block_armed, blocking, block_hit, block_brute, prev_parry_held, block_held_t, block_recover, stamina, stamina_idle, guard_break_t, combo_step, swing_step, combo_t, skill_cd, sword_buff_t, sword_skill_cd, rage_t, rage_cd, spear_dash: false, spear_dash_dmg: 0, spear_dash_hit: Vec::new(), spear_dash_npc: Vec::new(), skill_buf, skill2_buf, skill_t, bow_draw_t, bow_fire_t: 0.0, bow_gap_t: 0.0, bow_gap_max: 1.0, bow_volley_seq: 0, mage_element: 0, mage_switch_cd: 0.0,
+        Game { world: TileWorld { edits, seed, visited, interior: None, shops, stocks, restock_t, escort: None, resident: None, resident_up: None, door_grace: 0.0, villagers, pois, clock, rep, boat, sim_frame: 0 }, player: Player { hero_pos, hero_dir, hero_walk, leader, vel, trail, follower_speed, follower_vel, cam, cam_yaw: 0.0, cam_pitch: cam_pitch_default(cam_mode), cam_yaw_s: 0.0, cam_pitch_s: cam_pitch_default(cam_mode), cam_dist_s: cam_effective_mode(0.0, cam_pitch_default(cam_mode), false, cam_mode).2, cam_pitch_eff: cam_pitch_default(cam_mode), last_view_w, orbit_id: None, orbit_last: vec2(0.0, 0.0), orbit2_id: None, orbit2_last: vec2(0.0, 0.0), mouse_orbit: None, mouse_last: vec2(0.0, 0.0), mouse_dragging: false, joy_id, joy_origin, joy_pos, anim_speed, hurt_t, hurt, jump_z: [0.0; 2], jump_v: [0.0; 2], jump_buf: 0.0, land_t: [0.0; 2], turn_lean: [0.0; 2], turn_prev: hero_dir }, progress: Progress { state, weapon, hp, invuln, kills, level: 1, xp: 0, inti: 0, weapon_up: [0; 4], boss_cd: 0.0, ponggo_cd: 0.0, golem_kills: 0, ponggo_kills: 0, save_t: 0.0, fear_t: 0.0, saved, title_confirm: false, popups: Vec::new(), bahan, ikan, koin, fish_state, fish_t, bobber, talk_npc, talk_line, talk_text: Vec::new(), talk_name: String::new(), quest, quest_cds, loot_claimed: Vec::new(), talk_action: TalkAction::None, outfit_sel, outfit_owned, tool_owned: tool_owned_m, tool_equipped, title_seed: seed, keypad: None, splash_t: 0.0, splash_sting: 0 }, entities: Entities { world: World::new(), spawn_timer }, combat: Combat { cooldown, slash, slash_dur, atk_buf, banner, banner_timer, banner_prio, banner_queue, trauma, hit_stop, atk_gate, cue_cd, contact_cue_cd, lock_monster: None, lock_villager: None, lock_pos: None, lock_boss: false, lock_los_t: 0.0, lock_flick: 0.0, melee_hit_t: 0.0, melee_dir: vec2(0.0, 1.0), melee_bonus: 0, melee_weapon: 0, melee_step: 0, melee_thrust: false, melee_twohand: false, fov_kick_t: 0.0, fov_kick_deg: 0.0 }, companion: Companion { comp_cd, cmd_cd, comp_atk, volley, volley_t, callout, callout_t, callout_cd, low_hp_warned, dash_t: comp_dash_t, dash_cd: comp_dash_cd, dash_dir: comp_dash_dir, dash_ghost_t: comp_dash_ghost_t, target_id: u64::MAX, behind_off: vec2(0.0, 0.0) }, guard: Guard { parry_t, parry_cd, counter_t, parry_fx_t, counter_swing, block_armed, blocking, block_hit, block_brute, prev_parry_held, block_held_t, block_recover, stamina, stamina_idle, guard_break_t, combo_step, swing_step, combo_t, skill_cd, sword_buff_t, sword_skill_cd, rage_t, rage_cd, spear_dash: false, spear_dash_dmg: 0, spear_dash_hit: Vec::new(), spear_dash_npc: Vec::new(), skill_buf, skill2_buf, skill_t, bow_draw_t, bow_fire_t: 0.0, bow_gap_t: 0.0, bow_gap_max: 1.0, bow_volley_seq: 0, mage_element: 0, mage_switch_cd: 0.0,
             mage_heal_cd: 0.0, mage_skill_cd: [0.0; 5],
             rel_popup_cd: 0.0,
             cahaya_heal_cd: 0.0, tanah_volley: 0, heal_buf: 0.0, dash_t, dash_cd, dash_buf, dash_dir, dash_ghost_t, dash_ghosts, twohand: false, twohand_t: 0.0, twohand_blend: 0.0, thrust: false, block_stun_t: 0.0, stamina_flash_t: 0.0, anti_tap_t: -9.0, anti_pending: false, twohand_buf: 0.0, guard_queue: false }, settings: Settings { mirror, btn_scale, cam_sens, cam_invert, cam_mode, sounds, sprites, tex, wrap_cache, hud_cache: None, chip_cache: None, panic_note, map_open: false, panel_guard: false, map_confirm: None, map_confirm_tile: None, map_msg: String::new(), shop_open: false, shop_confirm: None, shop_msg: String::new(), social_open: None, social_msg: String::new(), social_lines: Vec::new(), minimap_tex: None, render3d: Render3d::new(),
@@ -4684,6 +4710,8 @@ impl Game {
             || self.settings.pad_edge & 1 != 0; // A gamepad
         // self.combat.trauma meluruh pakai waktu nyata supaya shake tidak membeku di hit-stop
         self.combat.trauma = (self.combat.trauma - raw_dt * 1.6).max(0.0);
+        self.combat.fov_kick_t =
+            (self.combat.fov_kick_t - raw_dt).max(0.0);
         // overlay peta/toko/sosial = pause lembut: timer tempur membeku,
         // kalau tidak guard break/skill cooldown bisa ditunggu pulih
         // dengan aman di dalam overlay sementara slime membeku
@@ -7518,16 +7546,15 @@ impl Game {
                 self.combat.melee_thrust = true;
                 self.combat.melee_twohand = two;
                 self.play_sfx(combo_sound(0, 6), 0.85);
-                // partikel garis koridor sempit
+                // anticipation tusuk: gather menyempit ke bilah
+                // (action garis koridor menyusul di melee_hit_t)
                 let c = self.player.hero_pos[self.player.leader]
                     - vec2(0.0, 14.0);
-                for k in 0..8 {
-                    let f = k as f32 / 7.0;
-                    self.entities.world.spawn_particle(
-                        c + dir * (24.0 + f * (THRUST_REACH - 24.0)),
-                        dir * 160.0 + vec2(0.0, -18.0), 0.26,
-                        Color::new(0.75, 0.92, 1.0, 1.0));
-                }
+                spawn_sword_fx(&mut self.entities.world,
+                    sword_fx_plan(SWORD_FX_ANTICIPATION, c, dir,
+                        self.guard.swing_step, false, two, true,
+                        self.settings.quality, THRUST_DUR * THRUST_HIT_FRAC),
+                    self.settings.quality);
             }
             // TPS: cast skill/buff/elemen/heal menghadap
             // crosshair sejak buffer ditekan (arah cast =
@@ -8265,12 +8292,29 @@ impl Game {
                     let st = if weapon == 0 {
                         combo_step_data(step)
                     } else { spear_step_data(step) };
+                    let fin = !self.combat.melee_thrust
+                        && combo_is_finisher(step,
+                                                 self.progress.level);
                     let col = if weapon == 1 && self.guard.rage_t > 0.0 {
                         Color::new(1.0, 0.45, 0.25, 1.0)
                     } else {
                         Color::new(st.col.0, st.col.1, st.col.2, 1.0)
                     };
-                    let n = 6 + step as i32 * 2;
+                    if weapon == 0 {
+                        spawn_sword_fx(&mut self.entities.world,
+                            sword_fx_plan(SWORD_FX_ACTION, c, dir,
+                                step, fin, self.combat.melee_twohand,
+                                self.combat.melee_thrust,
+                                self.settings.quality, 0.0),
+                            self.settings.quality);
+                        self.combat.fov_kick_t = SWORD_FOV_KICK_T;
+                        self.combat.fov_kick_deg = if fin { 2.6 }
+                            else if self.combat.melee_twohand { 2.0 }
+                            else if self.combat.melee_thrust { 1.6 }
+                            else { 1.1 };
+                    }
+                    let n = if weapon == 0 { 0 }
+                        else { 6 + step as i32 * 2 };
                     for k in 0..n {
                         let f = k as f32 / n as f32;
                         let pos = if self.combat.melee_thrust {
@@ -8300,10 +8344,9 @@ impl Game {
                     let origin = if weapon == 1 {
                         self.player.hero_pos[self.player.leader]
                     } else { c };
-                    let fin = !self.combat.melee_thrust
-                        && combo_is_finisher(step,
-                                                 self.progress.level);
                     let mut hit_any = false;
+                    let mut hit_pos = [Vec2::ZERO; 3];
+                    let mut hit_n = 0usize;
                     for idx in 0..self.entities.world.ai.len() {
                         let e = self.entities.world.ai.entity_at(idx);
                         let to = self.entities.world.pos_of(e) - c;
@@ -8322,6 +8365,12 @@ impl Game {
                                       if fin { 95.0 } else { 55.0 }),
                                 false);
                             hit_any = true;
+                            if hit_n < 3 {
+                                hit_pos[hit_n] =
+                                    self.entities.world.pos_of(e)
+                                    - vec2(0.0, 14.0);
+                                hit_n += 1;
+                            }
                         }
                     }
                     for vi in 0..self.world.villagers.len() {
@@ -8335,21 +8384,52 @@ impl Game {
                             && !shot_blocked(origin, vp - vec2(0.0, 10.0))
                             && self.hurt_npc(vi, dmg, dir, true) {
                             hit_any = true;
+                            if hit_n < 3 {
+                                hit_pos[hit_n] =
+                                    vp - vec2(0.0, 14.0);
+                                hit_n += 1;
+                            }
                         }
                     }
                     if hit_any {
                         self.play_sfx(SND_HIT, 0.8);
+                        if weapon == 0 {
+                            for (hi, hp) in hit_pos.iter()
+                                .take(hit_n).enumerate() {
+                                let left = hit_n - hi;
+                                let existing = self.entities.world
+                                    .tint.iter().filter(|(_, t)|
+                                        (FX_GATHER..=FX_IMPACT)
+                                            .contains(&t.fx)).count();
+                                let limit = sword_fx_cap(
+                                    self.settings.quality)
+                                    .saturating_sub(existing)
+                                    / left.max(1);
+                                spawn_sword_fx_limit(
+                                    &mut self.entities.world,
+                                    sword_fx_plan(SWORD_FX_IMPACT,
+                                        *hp, dir, step, fin,
+                                        self.combat.melee_twohand,
+                                        self.combat.melee_thrust,
+                                        self.settings.quality, 0.0),
+                                    self.settings.quality, limit);
+                            }
+                            self.combat.trauma = (self.combat.trauma
+                                + sword_impact_trauma(fin,
+                                    self.combat.melee_twohand,
+                                    self.combat.melee_thrust,
+                                    self.guard.counter_swing))
+                                .min(1.0);
+                            self.combat.fov_kick_t = SWORD_FOV_KICK_T;
+                            self.combat.fov_kick_deg =
+                                self.combat.fov_kick_deg.max(
+                                    if fin { 3.0 } else { 1.8 });
+                        }
                         self.combat.hit_stop = self.combat.hit_stop.max(
                             if self.guard.counter_swing || fin {
                                 souls_hitstop(2, false)
                             } else { souls_hitstop(1, false) });
-                        if self.guard.counter_swing {
-                            self.combat.trauma =
-                                (self.combat.trauma + 0.3).min(1.0);
-                        }
                         if fin {
-                            self.combat.trauma =
-                                (self.combat.trauma + 0.25).min(1.0);
                             self.entities.world.spawn_ring(c,
                                 Color::new(st.col.0, st.col.1,
                                            st.col.2, 1.0));
@@ -8542,6 +8622,19 @@ impl Game {
                     self.combat.melee_bonus = bonus;
                     self.combat.melee_weapon = self.progress.weapon;
                     self.combat.melee_step = self.guard.swing_step;
+                }
+                if self.progress.weapon == 0 {
+                    // anticipation gather sinkron suara ayun;
+                    // trail action menyusul awal fase action.
+                    spawn_sword_fx(&mut self.entities.world,
+                        sword_fx_plan(SWORD_FX_ANTICIPATION, c, dir,
+                            self.guard.swing_step,
+                            combo_is_finisher(self.guard.swing_step,
+                                              self.progress.level),
+                            self.guard.twohand, false,
+                            self.settings.quality,
+                            self.combat.slash_dur * 0.35),
+                        self.settings.quality);
                 }
                 // partikel jejak warna tier (menonjol, game-feel):
                 // pedang sepanjang busur, tombak sepanjang garis
