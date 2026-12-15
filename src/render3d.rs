@@ -3045,6 +3045,7 @@ pub(crate) struct PersonPose {
     pub(crate) hurt: f32, pub(crate) work: u8,
     pub(crate) time: f32, pub(crate) talk: bool,
     pub(crate) bow_draw: f32, pub(crate) jump: f32, // tinggi m
+    pub(crate) bow_class: u8, // 0 Short 1 Long 2 Great
     pub(crate) speed: f32, // 0..1 amplitudo ayunan jalan/lari
     pub(crate) ground_off: f32, // dek perahu di atas permukaan air
     pub(crate) weapon: i8, // -1 tanpa senjata, 0..3 hero
@@ -3068,7 +3069,7 @@ impl Default for PersonPose {
     fn default() -> Self {
         PersonPose { walk: 0.0, moving: false, atk: -1.0, skill: -1.0,
                      guard: false, dash: false, hurt: 0.0, work: 0,
-                     time: 0.0, talk: false, bow_draw: 0.0,
+                     time: 0.0, talk: false, bow_draw: 0.0, bow_class: 0,
                      jump: 0.0, speed: 0.5, ground_off: 0.0, weapon: -1,
                      combo: 0, move_dot: 1.0, move_side: 0.0, recoil: 0.0,
                      guard_blend: 1.0, twohand: 0.0, thrust: false,
@@ -3185,14 +3186,14 @@ pub(crate) fn hand_anchors_dot(weapon: usize, atk: f32,
     -> ((f32, f32, f32), (f32, f32, f32)) {
     hand_anchors_ex(weapon, atk, skill, guard, bow_draw, time,
                     jump, walk, moving, dash, combo, move_dot,
-                    0.0, false, 0.0)
+                    0.0, false, 0.0, 0)
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn hand_anchors_ex(weapon: usize, atk: f32,
     skill: f32, guard: bool, bow_draw: f32, time: f32,
     jump: f32, walk: f32, moving: bool, dash: bool,
     combo: u8, move_dot: f32, twohand: f32, thrust: bool,
-    broken: f32)
+    broken: f32, bow_class: u8)
     -> ((f32, f32, f32), (f32, f32, f32)) {
     let bob = if moving { (walk * 2.0).sin().abs() * 0.055 }
               else { (time * 2.4).sin() * 0.018 + 0.018 };
@@ -3329,18 +3330,41 @@ pub(crate) fn hand_anchors_ex(weapon: usize, atk: f32,
             // bow_draw menang atas atk: selama menarik main
             // menyalakan slash (atk 0..0,7) bersamaan
             if bow_draw > 0.0 {
-                let pull = (bow_draw / BOW_DRAW_FULL)
-                    .clamp(0.0, 1.0) * 0.34;
-                ((-0.10, 0.62 - 0.10 - pull, y(1.30)),
-                 (-0.10, 0.62, y(1.30)))
+                // Nock Draw ease-out satu kurva tali/panah/
+                // tangan; kelas lebih besar tarikan lebih
+                // dalam + grip lebih jauh. Hold Aim penuh:
+                // breathing halus dua tangan segaris.
+                let bc = bow_class_data(bow_class);
+                let curve = bow_pull_curve_c(bow_draw, bow_class);
+                let pull = curve * (0.34 + bow_class as f32 * 0.04);
+                let grip_f = 0.62 + bow_class as f32 * 0.015;
+                let ramp = ((bow_draw - bc.draw_full) / 0.2)
+                    .clamp(0.0, 1.0);
+                let hold = (time * 1.7).sin() * 0.012 * ramp;
+                let sway = (time * 1.3).sin() * 0.006 * ramp;
+                ((-0.10 + 0.06 * curve + sway,
+                  grip_f - 0.10 - pull, y(1.30 + hold)),
+                 (-0.10 - 0.03 * curve + sway, grip_f,
+                  y(1.30 + hold)))
             } else if atk >= 0.0 {
                 // follow-through lepas tali: kiri tetap grip
                 // depan, kanan mundur melewati pipi + getar
                 // meluruh, blend ke idle di atk=1
                 let vib = (atk * 28.0).sin() * 0.02 * (1.0 - atk);
-                ((-0.10 + atk * 0.30, 0.18 - atk * 0.10 + vib,
+                // atk=0 persis ujung tarikan penuh kurva
+                // (-0,04/-0,13) supaya tidak pop menyamping
+                // recoil snap: grip terdorong maju sesaat,
+                // tangan tali menyentak mundur lalu follow
+                let grip_f = 0.62 + bow_class as f32 * 0.015;
+                let nock_f = grip_f - 0.44
+                    - bow_class as f32 * 0.04;
+                ((-0.04 + atk * 0.24,
+                  nock_f - atk * 0.10 + vib
+                      - (atk * std::f32::consts::PI).sin() * 0.05,
                   y(1.30 - atk * 0.34)),
-                 (-0.10 - atk * 0.18, 0.62 - atk * 0.30,
+                 (-0.13 - atk * 0.15,
+                  grip_f - atk * 0.30
+                      + (atk * std::f32::consts::PI).sin() * 0.04,
                   y(1.30 - atk * 0.24)))
             } else if guard {
                 ((0.20, 0.42, y(1.12)), (-0.22, 0.44, y(1.12)))
@@ -3435,7 +3459,11 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
     let lean = if pose.dash { 0.35 + roll * 0.45 }
                else if pose.hurt > 0.2 { -0.3 }
                else { loco.lean };
-    let lean = lean + souls.lean - pose.recoil.clamp(0.0, 1.0) * 0.38;
+    let bow_curve = if pose.weapon == 2 && pose.bow_draw > 0.0 {
+        bow_pull_curve_c(pose.bow_draw, pose.bow_class)
+    } else { 0.0 };
+    let lean = lean + souls.lean - pose.recoil.clamp(0.0, 1.0) * 0.38
+        - bow_class_data(pose.bow_class).lean * bow_curve;
     // base ikut sway pinggul menyamping + lean_side belokan
     let base = vec3(x + (d.x * (lean * 0.18 + souls.step * 0.30)
                          + side.x * (loco.sway
@@ -3461,7 +3489,10 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
             pose.walk.sin() * 0.08
                 * pose.move_side.clamp(-1.0, 1.0)
         } else { 0.0 };
-        let stance = if pose.weapon == 0 { 0.19 } else { 0.13 };
+        let stance = if pose.weapon == 0 { 0.19 }
+            else if pose.weapon == 2 && pose.bow_draw > 0.0 {
+                0.13 + pose.bow_class as f32 * 0.04 * bow_curve
+            } else { 0.13 };
         let hip = base + vec3(
             side.x * (sgn * stance + shuffle) * s
                 + d.x * (souls.twist + loco.hip_yaw) * sgn * 0.10 * s,
@@ -3473,8 +3504,17 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
         let step_f = if sgn > 0.0 { souls.step }
                      else { -souls.step * 0.55 };
         let recoil_back = -pose.recoil.clamp(0.0, 1.0) * 0.16;
+        // stance archer: kaki depan (kiri) lurus maju,
+        // kaki belakang menekuk menahan; Great paling lebar.
+        // Upper/lower blending: kaki tetap stance saat
+        // strafe, dada aim-offset di chest_off.
+        let bow_stance = if pose.weapon == 2
+            && pose.bow_draw > 0.0 {
+            if sgn < 0.0 { 0.18 + pose.bow_class as f32 * 0.08 }
+            else { -(0.14 + pose.bow_class as f32 * 0.08) }
+        } else { 0.0 };
         let fwd_off = ph.sin() * 0.62 + lean * 0.10
-            + step_f + recoil_back
+            + step_f + recoil_back + bow_stance * bow_curve * (1.0 - pose.speed.clamp(0.0, 1.0) * 0.7)
             + if pose.dash { sgn * roll * 0.22 } else { 0.0 };
         let foot_local = vec2(
             pos.x + (side.x * (sgn * stance + shuffle)
@@ -3566,7 +3606,11 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
          TX_SKIN, a(style.skin));
     // spine dua segmen: pinggul (hip_yaw) -> dada
     // counter-yaw + lean, bukan satu balok kaku
-    let chest_off = loco.chest_yaw + souls.twist * 0.6;
+    // spinal twist archer ke lengan busur + aim offset
+    // lawan strafe (badan atas tetap menghadap target)
+    let chest_off = loco.chest_yaw + souls.twist * 0.6
+        + bow_curve * (0.35
+            - pose.move_side.clamp(-1.0, 1.0) * 0.18);
     let chest = base + vec3(
         (side.x * loco.lean_side * 0.10
          + d.x * lean * 0.10) * s, 0.0,
@@ -3687,7 +3731,7 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
              pose.skill, pose.guard, pose.bow_draw, pose.time,
              pose.jump, pose.walk, pose.moving, pose.dash,
              pose.combo, pose.move_dot, pose.twohand,
-             pose.thrust, pose.broken))
+             pose.thrust, pose.broken, pose.bow_class))
     } else { None };
     for (sgn, ang) in [(-1.0f32, arm_l), (1.0, arm_r)] {
         let sh = chest + vec3(side.x * sgn * 0.34 * s
@@ -3709,8 +3753,26 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
                 z + (side.y * h.0 + d.y * h.1) * s);
             // siku menekuk keluar-bawah-belakang: lengan
             // dua segmen, bukan tongkat lurus ke grip
-            let out = vec3(side.x * sgn - d.x * 0.55, -0.85,
-                           side.y * sgn - d.y * 0.55);
+            // archer: siku tarik segaris bahu-tali ke
+            // belakang, siku grip turun mengunci; lain
+            // keluar-bawah-belakang
+            let out_archer = if pose.weapon == 2 && pose.bow_draw > 0.0 {
+                if sgn > 0.0 {
+                    vec3(side.x * 0.35 - d.x * 1.0, -0.08,
+                         side.y * 0.35 - d.y * 1.0)
+                } else {
+                    vec3(-side.x * 0.15 - d.x * 0.25, -1.0,
+                         -side.y * 0.15 - d.y * 0.25)
+                }
+            } else {
+                vec3(side.x * sgn - d.x * 0.55, -0.85,
+                     side.y * sgn - d.y * 0.55)
+            };
+            let out_base = vec3(side.x * sgn - d.x * 0.55,
+                                -0.85,
+                                side.y * sgn - d.y * 0.55);
+            let out = out_base + (out_archer - out_base)
+                * bow_curve;
             let elb = elbow_point(sh, end, out);
             limb_to(bt, sh, elb, side, d, 0.18 * s,
                     TX_WALL_WHITE, a(style.top));
@@ -5152,7 +5214,7 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
             time: f32, jump: f32, combo: u8, bow_fire: bool,
             element: u8, preview: bool, walk: f32, moving: bool,
             dash: bool, move_dot: f32, twohand: f32,
-            thrust: bool, broken: f32) {
+            thrust: bool, broken: f32, bow_class: u8) {
     bt.y_off = ground_y(pos);
     let d = dir.normalize_or_zero();
     let d = if d == Vec2::ZERO { vec2(0.0, 1.0) } else { d };
@@ -5160,7 +5222,7 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
     // grip = titik tangan yang sama dengan lengan badan
     let (hr, hl) = hand_anchors_ex(weapon, atk, skill, guard,
         bow_draw, time, jump, walk, moving, dash, combo,
-        move_dot, twohand, thrust, broken);
+        move_dot, twohand, thrust, broken, bow_class);
     let to_world = |h: (f32, f32, f32)| vec3(
         pos.x / T + side.x * h.0 + d.x * h.1, h.2,
         pos.y / T + side.y * h.0 + d.y * h.1);
@@ -5338,13 +5400,24 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
         2 => { // busur vertikal + tali + anak panah saat menarik
             // grip busur persis tangan kiri; pusat busur di
             // belakangnya sejauh lengkung grip 0,24
+            let bc = bow_class_data(bow_class);
+            let flex = if bow_draw > 0.0 {
+                bow_pull_curve_c(bow_draw, bow_class)
+            } else if atk >= 0.0 {
+                // limb snap balik + getar meluruh lepas tali
+                (atk * 30.0).sin() * 0.18 * (1.0 - atk)
+            } else { 0.0 };
             let c = hand_l - vec3(d.x * 0.24, 0.0, d.y * 0.24);
             let mut prev: Option<Vec3> = None;
             let mut ends = [Vec3::ZERO; 2];
             for i in 0..=8 {
                 let a = -1.22 + 2.44 * i as f32 / 8.0;
-                let p = c + vec3(d.x * a.cos() * 0.24,
-                                 a.sin() * 0.58, d.y * a.cos() * 0.24);
+                // deformasi limb: ujung menekuk ke belakang
+                // sebanding flex*|sin| (grip tetap di tangan)
+                let bend = flex * 0.16 * a.sin().abs().powi(2);
+                let p = c + vec3(d.x * (a.cos() * 0.24 - bend),
+                                 a.sin() * bc.limb_len,
+                                 d.y * (a.cos() * 0.24 - bend));
                 if i == 0 { ends[0] = p; }
                 if i == 8 { ends[1] = p; }
                 if let Some(q) = prev {
@@ -5360,9 +5433,18 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
             }
             cube_at(bt, c + vec3(d.x * 0.24, 0.0, d.y * 0.24), 0.13,
                     TX_ACCENT_MAROON, Color::new(1.6, 0.42, 0.42, 1.0));
-            // nock persis tangan kanan penarik tali
+            // string IK child-of tangan tarik: nock persis
+            // tangan kanan selama draw; frame lepas tali
+            // snap ke rest + getar (bukan teleport)
+            let rest = c - vec3(d.x * 0.10, 0.0, d.y * 0.10);
             let nock = if bow_draw > 0.0 { hand }
-                else { c - vec3(d.x * 0.10, 0.0, d.y * 0.10) };
+                else if atk >= 0.0 {
+                    let k = (atk * 6.0).min(1.0);
+                    let vib = (atk * 34.0).sin() * 0.03
+                        * (1.0 - atk);
+                    hand + (rest - hand) * k
+                        + vec3(d.x * vib, 0.0, d.y * vib)
+                } else { rest };
             beam_cubes(bt, ends[0], nock, 0.035, TX_WALL_WHITE, WHITE);
             beam_cubes(bt, nock, ends[1], 0.035, TX_WALL_WHITE, WHITE);
             if bow_draw > 0.0 {
@@ -5371,11 +5453,20 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
                 // Api = poros oranye berapi, tembus = ujung
                 // bercahaya warna tier
                 let bst = bow_step_data(combo);
-                let base_ang = d.y.atan2(d.x);
+                // arah poros utama = garis nock->grip persis
+                // (kolinear, bukan hadap badan); kipas
+                // memutar arah itu per sudut langkah
+                let shaft = vec2(hand_l.x - hand.x,
+                                 hand_l.z - hand.z)
+                    .normalize_or_zero();
+                let shaft = if shaft == Vec2::ZERO { d }
+                            else { shaft };
+                let base_ang = shaft.y.atan2(shaft.x);
                 for i in 0..bst.arrows {
                     let a = base_ang + bow_arrow_angle(combo, i);
                     let ad = vec2(a.cos(), a.sin());
-                    let tip = c + vec3(ad.x * 0.78, 0.0, ad.y * 0.78);
+                    let tip = hand_l + vec3(ad.x * 0.55, 0.0,
+                                            ad.y * 0.55);
                     beam_cubes(bt, nock, tip, 0.05, TX_WOOD,
                                if bow_fire {
                                    Color::new(2.0, 0.85, 0.30, 1.0)
@@ -5383,7 +5474,7 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
                                    Color::new(1.1, 0.85, 0.55, 1.0)
                                });
                     cube_at(bt, tip, 0.11, TX_BLADE,
-                            if bst.pierce != 0 || bow_fire {
+                            if bow_pierce_c(combo, bow_fire, bow_class) != 0 {
                                 Color::new(bst.col.0 * 1.9,
                                            bst.col.1 * 1.9,
                                            bst.col.2 * 1.9, 1.0)
@@ -5572,7 +5663,7 @@ pub(crate) fn weapon_mesh(weapon: usize) -> MeshData {
     let mut b = B::new();
     weapon3d(&mut b, vec2(0.0, 0.0), vec2(1.0, 0.0), weapon,
              0.5, -1.0, false, 0.55, 0.0, 0.0, 8, true, 2, false,
-             0.0, false, false, 1.0, 0.0, false, 0.0);
+             0.0, false, false, 1.0, 0.0, false, 0.0, 0);
     let gy = ground_y(vec2(0.0, 0.0));
     for v in &mut b.v { v.position.y -= gy; }
     MeshData { vertices: b.v, indices: b.i, dropped_quads: b.dropped }
@@ -8126,7 +8217,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                             aim_speed_factor(v.slow,
                                              v.root_t))))),
                 g.player.hero_pos[f] - vec2(0.0, 14.0), dir,
-                bow_speed(g.guard.bow_draw_t)
+                bow_speed_c(g.guard.bow_draw_t, g.guard.bow_class)
                     * bow_step_data(step0).speed_mult,
                     BOW_AIM_RANGE, BOW_AIM_DOT,
                 cam_shoulder_off2(cam_yaw,
@@ -8168,6 +8259,8 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                          time: fr.time, talk: false,
                          bow_draw: if is_leader { g.guard.bow_draw_t }
                                    else { 0.0 },
+                         bow_class: if is_leader {
+                             g.guard.bow_class } else { 0 },
                          jump: g.player.jump_z[f],
                          speed: g.player.anim_speed[f],
                          ground_off: if g.world.boat.aboard {
@@ -8202,7 +8295,8 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                  if is_leader && weapon == 0 {
                      g.guard.twohand_blend } else { 0.0 },
                  is_leader && g.guard.thrust,
-                 if is_leader { reel } else { 0.0 });
+                 if is_leader { reel } else { 0.0 },
+                 if is_leader { g.guard.bow_class } else { 0 });
         }
         bt.alpha_mul = 1.0;
     }
@@ -9036,14 +9130,14 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                             aim_speed_factor(v.slow,
                                              v.root_t))))),
                 lpos - vec2(0.0, 14.0), ldir,
-                bow_speed(g.guard.bow_draw_t)
+                bow_speed_c(g.guard.bow_draw_t, g.guard.bow_class)
                     * bow_step_data(step0).speed_mult,
                     BOW_AIM_RANGE, BOW_AIM_DOT,
                 cam_shoulder_off2(cam_yaw,
                                   g.settings.cam_mode));
             let ldir = attack_dir(aim, lpos - vec2(0.0, 14.0),
                                   g.combat.lock_pos);
-            let f = (g.guard.bow_draw_t / BOW_DRAW_FULL).clamp(0.0, 1.0);
+            let f = bow_pull_curve_c(g.guard.bow_draw_t, g.guard.bow_class);
             let ay = 1.10 + g.player.jump_z[leader];
             let from = vec3(lpos.x / T + ldir.x * 0.8, ay,
                             lpos.y / T + ldir.y * 0.8);
@@ -9061,9 +9155,9 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
             // warna ambang: redup <0,35, tier >=0,35, putih penuh
             let acol = if g.guard.bow_fire_t > 0.0 {
                 Color::new(2.1, 1.0, 0.40, 0.9)
-            } else if g.guard.bow_draw_t >= BOW_DRAW_FULL {
+            } else if g.guard.bow_draw_t >= bow_class_data(g.guard.bow_class).draw_full {
                 Color::new(2.0, 2.0, 2.0, 0.95)
-            } else if g.guard.bow_draw_t >= 0.35 {
+            } else if g.guard.bow_draw_t >= bow_class_data(g.guard.bow_class).seed {
                 Color::new(bst.col.0 * 1.8, bst.col.1 * 1.8,
                            bst.col.2 * 1.8, 0.9)
             } else {
@@ -9625,6 +9719,9 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
                                   bow_draw: if f == leader {
                                       g.guard.bow_draw_t
                                   } else { 0.0 },
+                                  bow_class: if f == leader {
+                                      g.guard.bow_class
+                                  } else { 0 },
                                   jump: g.player.jump_z[f],
                                   speed: g.player.anim_speed[f],
                                   move_dot, move_side,
@@ -9673,7 +9770,8 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
                  if f == leader {
                      (g.guard.guard_break_t / GUARD_BREAK_T)
                          .clamp(0.0, 1.0)
-                 } else { 0.0 });
+                 } else { 0.0 },
+                 if f == leader { g.guard.bow_class } else { 0 });
         bt.alpha_mul = 1.0;
         if f == leader && g.progress.tool_equipped == 3 {
             let hp = g.player.hero_pos[f];
@@ -9811,7 +9909,7 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
         let ldir = g.player.hero_dir[leader];
         bt.y_off = ground_y(lpos);
         if g.guard.bow_draw_t > 0.0 {
-            let f = (g.guard.bow_draw_t / BOW_DRAW_FULL).clamp(0.0, 1.0);
+            let f = bow_pull_curve_c(g.guard.bow_draw_t, g.guard.bow_class);
             let step = combo_step_for(g.guard.combo_step,
                                       g.guard.combo_t,
                                       g.progress.level);
@@ -9819,9 +9917,9 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
             let base_ang = ldir.y.atan2(ldir.x);
             let acol = if g.guard.bow_fire_t > 0.0 {
                 Color::new(2.1, 1.0, 0.40, 0.9)
-            } else if g.guard.bow_draw_t >= BOW_DRAW_FULL {
+            } else if g.guard.bow_draw_t >= bow_class_data(g.guard.bow_class).draw_full {
                 Color::new(2.0, 2.0, 2.0, 0.95)
-            } else if g.guard.bow_draw_t >= 0.35 {
+            } else if g.guard.bow_draw_t >= bow_class_data(g.guard.bow_class).seed {
                 Color::new(bst.col.0 * 1.8, bst.col.1 * 1.8,
                            bst.col.2 * 1.8, 0.9)
             } else {

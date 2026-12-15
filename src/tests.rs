@@ -4512,7 +4512,7 @@ fn save_progres_roundtrip_korup_dan_versi_baru() {
     let d = SaveData {
         seed: 777, level: 14, xp: 321, hp: 9, kills: 456,
         koin: 890, bahan: 12, ikan: 3, inti: 5, weapon: 2,
-        weapon_up: [3, 1, 0, 2], mage_element: 3,
+        weapon_up: [3, 1, 0, 2], mage_element: 3, bow_class: 2,
         mage_switch_cd: 4.0, mage_heal_cd: 20.0,
         mage_skill_cd: [1.0, 2.0, 3.0, 4.0, 5.0],
         cahaya_heal_cd: 2.5, leader: 1,
@@ -5309,6 +5309,85 @@ fn proj_all_enemies_first(from: Vec2, to: Vec2,
     centers: impl Iterator<Item = (usize, Vec2)>,
     wall_t: Option<f32>) -> Option<(usize, f32)> {
     proj_all_enemies(from, to, centers, wall_t).into_iter().next()
+}
+#[test]
+fn panah_rolling_shot_quick_draw_rig() {
+    // trigger: jendela hidup + tekan segar + jeda siap;
+    // batas tepat di bawah/atas tiap limit
+    let ok = |w: f32, buf: bool, gap: f32, st: f32| {
+        rolling_shot_ready(w, buf, gap, st, false, 0.0,
+                           false, false, false)
+    };
+    assert!(ok(ROLLING_SHOT_WINDOW, true, 0.0, 50.0));
+    assert!(ok(0.001, true, 0.0, 0.001));
+    assert!(!ok(0.0, true, 0.0, 50.0), "jendela habis");
+    assert!(!ok(0.4, false, 0.0, 50.0), "tanpa tekan segar");
+    assert!(!ok(0.4, true, 0.001, 50.0),
+            "jeda anti-spam tidak boleh dipotong rolling");
+    assert!(!ok(0.4, true, 0.0, 0.0), "stamina habis");
+    assert!(!rolling_shot_ready(0.4, true, 0.0, 50.0, true,
+                                0.0, false, false, false), "block");
+    assert!(!rolling_shot_ready(0.4, true, 0.0, 50.0, false,
+                                0.1, false, false, false),
+            "guard break");
+    assert!(!rolling_shot_ready(0.4, true, 0.0, 50.0, false,
+                                0.0, true, false, false), "perahu");
+    assert!(!rolling_shot_ready(0.4, true, 0.0, 50.0, false,
+                                0.0, false, true, false),
+            "gate tahan");
+    assert!(!rolling_shot_ready(0.4, true, 0.0, 50.0, false,
+                                0.0, false, false, true),
+            "parry whiff terkunci, armed pun tidak bypass");
+    // armed = buf paksa true lewat fungsi yang sama:
+    // jendela habis/gate tetap menolak
+    assert!(rolling_shot_ready(0.4, true, 0.0, 50.0, false,
+                               0.0, false, false, false));
+    assert!(!rolling_shot_ready(0.0, true, 0.0, 50.0, false,
+                                0.0, false, false, false));
+    // seed setengah tarikan = tier damage 2, di bawah penuh;
+    // jeda sesudah lepas tetap penuh (anti-spam utuh)
+    assert_eq!(bow_damage(ROLLING_SHOT_SEED), 2);
+    assert!(ROLLING_SHOT_SEED < BOW_DRAW_FULL);
+    assert_eq!(bow_gap(0.0), BOW_GAP);
+    assert!(DASH_STAMINA + ROLLING_SHOT_STAMINA < 100.0);
+    // kurva rig: ujung persis, monoton, setengah di tengah
+    assert_eq!(bow_pull_curve(0.0), 0.0);
+    assert_eq!(bow_pull_curve(BOW_DRAW_FULL), 1.0);
+    assert_eq!(bow_pull_curve(9.0), 1.0);
+    assert!((bow_pull_curve(BOW_DRAW_FULL / 2.0) - 0.875)
+            .abs() < 0.001);
+    let mut prev = 0.0;
+    for i in 1..=10 {
+        let c = bow_pull_curve(BOW_DRAW_FULL * i as f32 / 10.0);
+        assert!(c > prev, "kurva monoton {i}");
+        prev = c;
+    }
+    // rig tangan: nock seed di antara awal dan penuh,
+    // grip tetap depan, tinggi nock = grip (poros lurus)
+    let (r_seed, l_seed) = hand_anchors(2, -1.0, -1.0, false,
+        ROLLING_SHOT_SEED, 0.0, 0.0, 0.0, false, false, 0);
+    let (r_full, l_full) = hand_anchors(2, -1.0, -1.0, false,
+        BOW_DRAW_FULL, 0.0, 0.0, 0.0, false, false, 0);
+    assert!(r_seed.1 > r_full.1 && r_seed.1 < l_seed.1,
+            "nock half-draw {r_seed:?} grip {l_seed:?}");
+    assert!((l_seed.1 - l_full.1).abs() < 0.001);
+    assert!((r_seed.2 - l_seed.2).abs() < 0.001,
+            "poros panah horizontal segaris grip-nock");
+    // kolinear samping: arah nock->grip dipakai poros,
+    // grip di antara nock dan ujung (cross ~0)
+    let shaft = (l_seed.0 - r_seed.0, l_seed.1 - r_seed.1);
+    let len = (shaft.0 * shaft.0 + shaft.1 * shaft.1).sqrt();
+    let tip = (l_seed.0 + shaft.0 / len * 0.55,
+               l_seed.1 + shaft.1 / len * 0.55);
+    let cross = shaft.0 * (tip.1 - r_seed.1)
+        - shaft.1 * (tip.0 - r_seed.0);
+    assert!(cross.abs() < 0.001, "poros kolinear {cross}");
+    // follow-through atk=0 = ujung tarikan penuh, tanpa pop
+    let (ra, la) = hand_anchors(2, 0.0, -1.0, false, 0.0,
+                                0.0, 0.0, 0.0, false, false, 0);
+    assert!((ra.0 - r_full.0).abs() < 0.001
+            && (la.0 - l_full.0).abs() < 0.001,
+            "lepas tali tanpa pop samping {ra:?} {la:?}");
 }
 #[test]
 fn panah_combo_api_rage_spek_user() {
@@ -11591,13 +11670,13 @@ fn role_pedang_souls_stamina_tusuk_dua_tangan_guard() {
             && bp.lean < 0.0);
     assert_eq!(souls_guard_break_pose(0.0).broken, 0.0);
     let (r1, l1) = hand_anchors_ex(0, -1.0, -1.0, false, 0.0,
-        0.0, 0.0, 0.0, false, false, 0, 1.0, 0.0, false, 0.0);
+        0.0, 0.0, 0.0, false, false, 0, 1.0, 0.0, false, 0.0, 0);
     let (r2, l2) = hand_anchors_ex(0, -1.0, -1.0, false, 0.0,
-        0.0, 0.0, 0.0, false, false, 0, 1.0, 1.0, false, 0.0);
+        0.0, 0.0, 0.0, false, false, 0, 1.0, 1.0, false, 0.0, 0);
     assert!((l2.0 - r2.0).abs() < (l1.0 - r1.0).abs(),
             "kiri ke gagang {l2:?} {r2:?}");
     let (rt, _) = hand_anchors_ex(0, 0.62, -1.0, false, 0.0,
-        0.0, 0.0, 0.0, false, false, 0, 1.0, 0.0, true, 0.0);
+        0.0, 0.0, 0.0, false, false, 0, 1.0, 0.0, true, 0.0, 0);
     assert!(rt.1 > 0.55, "tusuk tangan jauh depan {rt:?}");
     // save lama 24 token ASLI (format serialize lama,
     // ShiftL bukan "ShiftKiri"): dua tangan dapat Y bawaan,
@@ -11752,10 +11831,10 @@ fn review_role_pedang_16_temuan() {
     assert_eq!(thrust_envelope(1.0), 0.0);
     assert!(thrust_envelope(0.5) > 0.99);
     let (ri, li) = hand_anchors_ex(0, -1.0, -1.0, false, 0.0,
-        0.0, 0.0, 0.0, false, false, 0, 1.0, 0.0, false, 0.0);
+        0.0, 0.0, 0.0, false, false, 0, 1.0, 0.0, false, 0.0, 0);
     for atk in [0.0, 1.0] {
         let (r, l) = hand_anchors_ex(0, atk, -1.0, false, 0.0,
-            0.0, 0.0, 0.0, false, false, 0, 1.0, 0.0, true, 0.0);
+            0.0, 0.0, 0.0, false, false, 0, 1.0, 0.0, true, 0.0, 0);
         assert!((r.1 - ri.1).abs() < 0.02
                 && (l.1 - li.1).abs() < 0.02,
                 "pop tusuk atk {atk}: {r:?} vs {ri:?}");
@@ -11763,18 +11842,18 @@ fn review_role_pedang_16_temuan() {
     for broken in [1.0, 0.001] {
         let (r, l) = hand_anchors_ex(0, -1.0, -1.0, false, 0.0,
             0.0, 0.0, 0.0, false, false, 0, 1.0, 0.0, false,
-            broken);
+            broken, 0);
         assert!((r.0 - ri.0).abs() < 0.05
                 && (l.0 - li.0).abs() < 0.05,
                 "pop guard-break {broken}: {r:?} {l:?}");
     }
     // kontinuitas tangan sepanjang tusuk + transisi 2T
     let mut prev = hand_anchors_ex(0, 0.0, -1.0, false, 0.0,
-        0.0, 0.0, 0.0, false, false, 0, 1.0, 0.0, true, 0.0);
+        0.0, 0.0, 0.0, false, false, 0, 1.0, 0.0, true, 0.0, 0);
     for i in 1..=60 {
         let cur = hand_anchors_ex(0, i as f32 / 60.0, -1.0,
             false, 0.0, 0.0, 0.0, 0.0, false, false, 0, 1.0,
-            i as f32 / 60.0, true, 0.0);
+            i as f32 / 60.0, true, 0.0, 0);
         assert!((cur.0.1 - prev.0.1).abs() < 0.08
                 && (cur.1.0 - prev.1.0).abs() < 0.08,
                 "lompat tangan tusuk {i}");
@@ -11882,4 +11961,60 @@ fn partikel_pedang_cinematic_fase_cap_warna_fov() {
     let vys: Vec<f32> = w.vel.iter().map(|(_, v)| v.0.y).collect();
     assert_eq!(vys[0], 0.0);
     assert!(vys[1] > 0.0 && vys[1] < vys[2]);
+}
+
+
+#[test]
+fn archer_kelas_animasi_rig() {
+    // Short = spek lama, Long/Great lebih lambat+kuat
+    assert_eq!(bow_class_data(0).draw_full, 0.55);
+    assert_eq!(bow_class_data(0).gap, 1.0);
+    assert!(bow_class_data(1).draw_full
+            > bow_class_data(0).draw_full);
+    assert!(bow_class_data(2).draw_full
+            > bow_class_data(1).draw_full);
+    assert!(bow_class_data(2).gap > bow_class_data(1).gap);
+    assert!(bow_class_data(2).lean > bow_class_data(1).lean);
+    assert!(bow_class_data(2).limb_len
+            > bow_class_data(0).limb_len);
+    assert_eq!(bow_class_clamp(9), 2);
+    // seed tiap kelas = ambang tier-2, damage bonus kelas
+    for c in 0..3u8 {
+        let bc = bow_class_data(c);
+        assert_eq!(bow_damage_c(bc.seed, c), 2);
+        assert_eq!(bow_damage_c(bc.seed - 0.001, c), 1);
+        assert!(bc.seed < bc.draw_full);
+        assert_eq!(bow_pull_curve_c(bc.draw_full, c), 1.0);
+        assert!(bow_speed_c(bc.draw_full, c)
+                > bow_speed_c(0.0, c));
+    }
+    assert!(bow_arrow_damage_c(0, 0, 1.0, 0, false, 2)
+            > bow_arrow_damage_c(0, 0, 0.55, 0, false, 0));
+    assert_eq!(bow_pierce_c(0, false, 2),
+               bow_pierce_c(0, false, 0) + 1);
+    for step in [6u8, 8] {
+        for c in 0..3u8 {
+            assert_eq!(bow_pierce_c(step, false, c), -1,
+                       "pierce tak terbatas tidak hilang");
+        }
+    }
+    assert!(bow_gap_c(1.0, 2) < bow_gap_c(0.0, 2));
+    // draw step cap per kelas
+    match bow_draw_step_c(0.9, true, true, false, false,
+                          0.2, 2) {
+        BowStep::Drawing(t) => assert_eq!(t, 1.0),
+        _ => panic!("greatbow harus Drawing"),
+    }
+    // save kelas busur roundtrip + clamp
+    let mut d = SaveData::default();
+    d.bow_class = 2;
+    assert_eq!(save_parse(&save_serialize(&d)).unwrap()
+               .bow_class, 2);
+    let old = save_serialize(&d).replace("bow_class=2\n", "");
+    assert_eq!(save_parse(&old).unwrap().bow_class, 0);
+    for bad in ["99", "-1", "rusak"] {
+        let t = save_serialize(&d)
+            .replace("bow_class=2", &format!("bow_class={bad}"));
+        assert!(save_parse(&t).unwrap().bow_class <= 2);
+    }
 }
