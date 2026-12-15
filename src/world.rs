@@ -66,6 +66,19 @@ pub(crate) fn ground_y(pos: Vec2) -> f32 {
     with_world(|w| w.surf_y((pos.x / T).floor() as i32,
                             (pos.y / T).floor() as i32))
 }
+// tinggi tanah bilinear antar pusat tile: target kamera
+// tidak melompat per undakan 0,45 m gunung/tangga lereng
+pub(crate) fn ground_y_smooth(pos: Vec2) -> f32 {
+    if crate::pcg::interior_active() { return ground_y(pos); }
+    let (x, y) = (pos.x / T - 0.5, pos.y / T - 0.5);
+    let (tx, ty) = (x.floor() as i32, y.floor() as i32);
+    let (fx, fy) = (x - tx as f32, y - ty as f32);
+    let g = ground_y(pos);
+    with_world(|w| {
+        let h = |dx: i32, dy: i32| w.surf_y(tx + dx, ty + dy);
+        crate::render3d::bilinear(h(0,0), h(1,0), h(0,1), h(1,1), fx, fy)
+    }).clamp(g - 0.45, g + 0.45)
+}
 pub(crate) fn ground_y_tile(tx: i32, ty: i32) -> f32 {
     if crate::pcg::interior_active() { return 0.0; }
     with_world(|w| w.height_at(tx, ty))

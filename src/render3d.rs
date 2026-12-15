@@ -213,6 +213,39 @@ pub(crate) fn cam_lift_step(cur: f32, want: f32, dt: f32)
     if !cur.is_finite() || want >= cur { want }
     else { cam_smooth(cur, want, dt, 3.5) }
 }
+pub(crate) fn bilinear(h00: f32, h10: f32, h01: f32,
+                       h11: f32, fx: f32, fy: f32) -> f32 {
+    let (fx, fy) = (fx.clamp(0.0, 1.0), fy.clamp(0.0, 1.0));
+    (h00 * (1.0 - fx) + h10 * fx) * (1.0 - fy)
+        + (h01 * (1.0 - fx) + h11 * fx) * fy
+}
+// elevasi fokus kamera: eksponensial rate 5 + cap kecepatan
+// vertikal 2,2 m/dtk (naik tangga/lereng tidak snap, turun
+// tidak terjun); NaN/jauh >6 m = snap (teleport)
+pub(crate) fn cam_y_step(cur: f32, target: f32, dt: f32) -> f32 {
+    if !target.is_finite() {
+        return if cur.is_finite() { cur } else { 0.0 };
+    }
+    if !cur.is_finite() || (target - cur).abs() > 1.8 {
+        return target;
+    }
+    let d = (target - cur)
+        * (1.0 - (-dt.max(0.0) * 5.0).exp());
+    cur + d.clamp(-2.2 * dt.max(0.0), 2.2 * dt.max(0.0))
+}
+// fog malam: tanpa obor jauh lebih pendek (pilihan agent:
+// -22 m far), obor terpasang hampir memulihkan (-4 m);
+// badai tetap memendekkan. Murni, dites batas preset.
+pub(crate) fn night_fog_range(fog_near: f32, fog_far: f32,
+                              nf: f32, wi: f32, torch: bool)
+    -> (f32, f32) {
+    let (nf, wi) = (nf.clamp(0.0, 1.0), wi.clamp(0.0, 1.0));
+    let far = ((fog_far - nf * 22.0 - wi * 20.0).max(28.0)
+        + if torch { nf * 18.0 } else { 0.0 }).min(fog_far);
+    let near = (fog_near - nf * if torch { 1.0 } else { 8.0 }
+        - wi * 4.0).min(far - 4.0).max(4.0);
+    (near, far)
+}
 // jari orbit cadangan: jari kedua yang mulai di zona orbit
 // saat jari pertama aktif dipromosikan begitu jari pertama
 // lepas, orbit_last = posisi terakhir jari kedua (tanpa
@@ -6104,7 +6137,9 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
         let pulse = 1.0 + (t * 2.3).sin() * 0.05;
         for f in 0..2 {
             let hp = g.player.hero_pos[f];
-            let r = if f == g.player.leader { 3.4 } else { 2.5 };
+            let r = if f == g.player.leader {
+                if g.progress.tool_equipped == 3 { 6.5 } else { 3.4 }
+            } else { 2.5 };
             glow_quad(b, hp.x / T, ground_y(hp) + 0.06, hp.y / T,
                       r * pulse * (0.55 + night * 0.45),
                       Color::new(2.0, 1.45, 0.7, night * 0.52));
@@ -6114,6 +6149,17 @@ fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
             glow_quad(b, bp.x / T, 0.10, bp.y / T, 4.2 * pulse,
                       Color::new(2.1, 1.5, 0.65, night * 0.58));
         }
+    }
+    // obor di tangan pemimpin: api kecil selalu terlihat
+    // saat terpasang (siang pun), pool besar di atas malam
+    if g.progress.tool_equipped == 3 {
+        let hp = g.player.hero_pos[g.player.leader];
+        let dir = g.player.hero_dir[g.player.leader];
+        b.y_off = 0.0;
+        flame_fx(b, hp.x / T + dir.x * 0.35,
+                 ground_y(hp) + 1.05, hp.y / T + dir.y * 0.35,
+                 0.55, t, 77, night.max(0.35), wind,
+                 &mut n, env_cap);
     }
     // ---- POI desa/kota: api unggun pasar/pelataran,
     // spanduk berkibar, asap warung, air mancur pelataran ----
@@ -6554,15 +6600,11 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
     let focus_u = g.player.cam + vec2(fr.view_w, VIEW_H) / 2.0;
     // fokus mengikuti elevasi tanah (terhalus eksponensial:
     // naik lereng kamera ikut naik, tidak melompat per tile)
-    let target_y = ground_y(focus_u);
-    if !g.settings.render3d.cam_y.is_finite()
-        || (target_y - g.settings.render3d.cam_y).abs() > 6.0 {
-        g.settings.render3d.cam_y = target_y;
-    } else {
-        let k = 1.0 - (-fr.raw_dt.max(0.001) * 5.0).exp();
-        g.settings.render3d.cam_y +=
-            (target_y - g.settings.render3d.cam_y) * k;
-    }
+    // target elevasi dari tanah pemimpin bilinear (bukan
+    // tile fokus terkuantisasi yang tertinggal lalu melompat)
+    let target_y = ground_y_smooth(g.player.hero_pos[leader]);
+    g.settings.render3d.cam_y = cam_y_step(
+        g.settings.render3d.cam_y, target_y, fr.raw_dt);
     let focus = vec3((focus_u.x / T).clamp(-WORLD_HALF as f32, WORLD_HALF as f32),
                      g.settings.render3d.cam_y,
                      (focus_u.y / T).clamp(-WORLD_HALF as f32, WORLD_HALF as f32));
@@ -6702,17 +6744,16 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
     // preset kualitas Fase 2: fog + radius chunk dari preset
     // (Sedang = FOG_NEAR/FOG_FAR lama persis)
     let preset = quality_preset(g.settings.quality);
-    let fog_far = if mat.is_some() {
-        (preset.fog_far - nf * 14.0 - wi * 20.0).max(28.0)
-    } else { 160.0 };
+    let torch = g.progress.tool_equipped == 3;
+    let (fog_near, fog_far) = if mat.is_some() {
+        night_fog_range(preset.fog_near, preset.fog_far, nf, wi, torch)
+    } else { (preset.fog_near, 160.0) };
     if let Some(m) = &mat {
         m.set_uniform("cam_pos", [cam_pos.x, cam_pos.y, cam_pos.z]);
         m.set_uniform("fog_color", [sky.r, sky.g, sky.b]);
         // fog malam lebih pendek: jarak jauh tenggelam gelap,
         // pop chunk tepi ikut tertutup fog
-        m.set_uniform("fog_range",
-            [(preset.fog_near - nf * 6.0 - wi * 4.0)
-                .min(fog_far - 4.0), fog_far]);
+        m.set_uniform("fog_range", [fog_near, fog_far]);
         gl_use_material(m);
     }
     // cache/build chunk radius preset di sekitar fokus;
@@ -8480,9 +8521,14 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
     } else { g.world.resident };
     let shop = resident.map_or(false, |r| r.shop);
     let leader = g.player.leader;
+    // fokus ikut elevasi tangga terhalus: naik/turun tingkat
+    // kamera ikut, hero tidak keluar frame/clip undakan
+    g.settings.render3d.cam_y = cam_y_step(
+        g.settings.render3d.cam_y,
+        ground_y(g.player.hero_pos[leader]), fr.raw_dt);
     let focus = vec3((g.player.hero_pos[leader].x / T)
                          .clamp(1.0, interior.w as f32 - 1.0),
-                     0.0,
+                     g.settings.render3d.cam_y,
                      (g.player.hero_pos[leader].y / T)
                          .clamp(1.0, interior.h as f32 - 1.0));
     // kamera interior orbit terbatas (yaw +-70, pitch
@@ -8603,6 +8649,16 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
                      g.guard.mage_element
                  } else { 255 }, preview,
                  g.player.hero_walk[f], moving, dash_i);
+        if f == leader && g.progress.tool_equipped == 3 {
+            let hp = g.player.hero_pos[f];
+            bt.y_off = 0.0;
+            let mut tn = 0usize;
+            flame_fx(&mut bt, hp.x / T + dir.x * 0.35,
+                     ground_y(hp) + 1.05, hp.y / T + dir.y * 0.35,
+                     0.55, fr.time, 77, 0.8, 0.0, &mut tn, 64);
+            glow_quad(&mut bt, hp.x / T, ground_y(hp) + 0.06,
+                      hp.y / T, 3.2, Color::new(2.0, 1.45, 0.7, 0.4));
+        }
         if f == leader && g.guard.bow_fire_t > 0.0 {
             let lpos = g.player.hero_pos[f];
             ring_cubes(&mut bt, lpos, 0.18, 1.05, 0.10,

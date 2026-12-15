@@ -2454,7 +2454,7 @@ fn toko_ekonomi_tanpa_arbitrase_dan_cap() {
     // upgrade senjata bukan transaksi dompet: ditolak di sini,
     // ditangani apply_shop dengan inti (tanpa arbitrase inti)
     assert!(shop_trade_rep(w0, st0, ShopAction::UpgradeSenjata, 0).is_err());
-    assert_eq!(ShopAction::ALL.len(), 11);
+    assert_eq!(ShopAction::ALL.len(), 12);
 }
 #[test]
 fn penghuni_dan_toko_deterministik_per_klaster() {
@@ -3854,7 +3854,9 @@ fn tas_alat_gali_dan_batasan_ganti_senjata() {
     assert!(tool_buy(HARGA_PACUL - 1, 0, 1, 0).is_err());
     assert_eq!(tool_buy(100, 0, 1, 8).map(|x| x.0),
                Ok(100 - rep_price(HARGA_PACUL, 8)));
-    assert!(tool_buy(100, 0, 3, 0).is_err());
+    assert_eq!(tool_buy(100, 0, 3, 0), Ok((100 - HARGA_OBOR, 4, 3)));
+    assert!(tool_buy(100, 0, 4, 0).is_err());
+    assert!(tool_owned(0b100, 3) && !tool_owned(0b011, 3));
     assert!(tool_owned(0b01, 1) && !tool_owned(0b01, 2));
     assert!(tool_owned(0b10, 2) && !tool_owned(0b10, 1));
     // Tas tidak bisa dibuka di tengah aksi tempur; panel pause
@@ -3866,7 +3868,7 @@ fn tas_alat_gali_dan_batasan_ganti_senjata() {
     assert!(!can_open_bag(0.0, 0.0, false, 0.5, 0.0), "guard break");
     assert!(!can_open_bag(0.0, 0.0, false, 0.0, 0.01), "pose skill");
     // warung menjual kedua alat + upgrade (11 baris), label terbaca
-    assert_eq!(ShopAction::ALL.len(), 11);
+    assert_eq!(ShopAction::ALL.len(), 12);
     assert!(ShopAction::BeliPacul.label().contains("Pacul"));
     assert!(ShopAction::BeliSekop.label().contains("Sekop"));
 }
@@ -10368,7 +10370,7 @@ fn review17_input_batas_semua_temuan() {
             bind_layout(view_w, 1.0, 0.0);
         assert!(msg.1 >= rows[10].1 + rows[10].3,
                 "pesan sesudah baris {view_w}");
-        assert!(msg.1 + msg.3 <= rows[21].1,
+        assert!(msg.1 + msg.3 <= rows[22].1,
                 "pesan sebelum reset {view_w}");
         assert!(msg.0 >= panel.0
                 && msg.0 + msg.2 <= panel.0 + panel.2
@@ -10815,4 +10817,70 @@ fn fase3_profil_job_vs_sinkron() {
                    main | job {} worker wall {job_ms:.2} ms",
                   jobs.workers);
     }
+}
+
+#[test]
+fn kamera_elevasi_halus_dan_fog_malam_obor() {
+    // bilinear: tengah empat tile = rata-rata, tepi kontinu
+    assert!((bilinear(0.0, 0.45, 0.45, 0.9, 0.5, 0.5) - 0.45).abs() < 1e-6);
+    assert_eq!(bilinear(1.0, 2.0, 3.0, 4.0, 0.0, 0.0), 1.0);
+    assert_eq!(bilinear(1.0, 2.0, 3.0, 4.0, 1.0, 1.0), 4.0);
+    // naik undakan 0,45 m: satu frame 60fps bergerak kecil,
+    // cap vertikal 2,2 m/dtk, akhirnya sampai; turun sama
+    let mut y = 0.0f32;
+    for _ in 0..240 { y = cam_y_step(y, 0.45, 1.0 / 60.0); }
+    assert!((y - 0.45).abs() < 0.01, "naik sampai {y}");
+    assert!(cam_y_step(0.0, 0.45, 1.0 / 60.0) <= 2.2 / 60.0 + 1e-6);
+    assert!(cam_y_step(0.45, 0.0, 1.0 / 60.0) >= 0.45 - 2.2 / 60.0 - 1e-6);
+    // frame-rate bebas kasar: 30 vs 144 fps sesudah 0,5 dtk dekat
+    let sim = |dt: f32| { let mut v = 0.0; for _ in 0..(0.5 / dt) as i32 {
+        v = cam_y_step(v, 0.9, dt); } v };
+    assert!((sim(1.0/30.0) - sim(1.0/144.0)).abs() < 0.08);
+    // teleport/NaN snap, dt 0 diam
+    assert_eq!(cam_y_step(f32::NAN, 3.0, 0.016), 3.0);
+    assert_eq!(cam_y_step(0.0, 9.0, 0.016), 9.0);
+    assert_eq!(cam_y_step(0.0, 1.81, 0.016), 1.81);
+    assert_eq!(cam_y_step(1.0, f32::NAN, 0.016), 1.0);
+    assert_eq!(cam_y_step(1.0, 2.0, 0.0), 1.0);
+    // fog malam semua preset: tanpa obor jauh lebih pendek,
+    // obor hampir pulih, siang tidak berubah, badai tetap
+    for q in 0..3 {
+        let pr = quality_preset(q);
+        let day = night_fog_range(pr.fog_near, pr.fog_far, 0.0, 0.0, false);
+        assert_eq!(day, (pr.fog_near, pr.fog_far));
+        let dark = night_fog_range(pr.fog_near, pr.fog_far, 1.0, 0.0, false);
+        let lit = night_fog_range(pr.fog_near, pr.fog_far, 1.0, 0.0, true);
+        assert!(dark.1 <= pr.fog_far - 20.0, "preset {q} gelap {dark:?}");
+        assert!(lit.1 >= pr.fog_far - 4.0 && lit.1 > dark.1 + 15.0);
+        assert!(dark.0 < lit.0 && dark.0 >= 4.0 && dark.0 < dark.1 - 3.0);
+        let storm = night_fog_range(pr.fog_near, pr.fog_far, 1.0, 1.0, true);
+        let storm_dark = night_fog_range(pr.fog_near, pr.fog_far, 1.0, 1.0, false);
+        assert!(storm.1 > storm_dark.1, "preset {q} obor badai {storm:?} vs {storm_dark:?}");
+        assert!(storm.1 >= 28.0);
+    }
+    // Tas 9 baris + warung 12 baris muat 480 unit
+    let bag = bag_layout(853.0, 1.0, 0.0);
+    assert!(bag.panel.1 + bag.panel.3 <= 480.0);
+    assert!(bag.rows[8].1 + bag.rows[8].3 <= bag.panel.1 + bag.panel.3);
+}
+
+#[test]
+fn obor_save_binding_dan_layout_baris() {
+    // bind layout: 22 aksi + reset, semua di panel
+    let (panel, rows, _, _) = bind_layout(853.0, 1.0, 0.0);
+    assert_eq!(rows.len(), ACT_N + 1);
+    assert!(rows[ACT_N].1 + rows[ACT_N].3 <= panel.1 + panel.3);
+    assert!(rows[ACT_TORCH].1 + rows[ACT_TORCH].3 <= panel.1 + panel.3);
+    // bantuan F1 muat: 11 baris pitch 30 dari y+76, kaki y+396
+    let (left, right) = key_help(&Bindings::default());
+    assert!(76.0 + (left.len().max(right.len()) - 1) as f32 * 30.0 < 396.0);
+    // save roundtrip obor + keys lama 21 token
+    let mut d = SaveData::default();
+    d.tool_owned = 0b111; d.tool_equipped = 3;
+    let back = save_parse(&save_serialize(&d)).unwrap();
+    assert_eq!((back.tool_owned, back.tool_equipped), (0b111, 3));
+    let old: Vec<String> = ACT_DEFAULT[..21].iter()
+        .map(|k| key_name(*k).replace(' ', "")).collect();
+    let b = Bindings::parse(&old.join(","));
+    assert_eq!(b.0[ACT_TORCH], KeyCode::N);
 }
