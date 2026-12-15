@@ -78,6 +78,18 @@ fn grinding_xp_level_dan_upgrade_senjata() {
     let (l, xp, up) = gain_xp(1, 0, 100_000);
     assert_eq!((l, xp, up), (LEVEL_MAX, 0, true));
     assert_eq!(gain_xp(LEVEL_MAX, 0, 500), (LEVEL_MAX, 0, false));
+    // kebutuhan naik STRICT tiap level + selisih membesar,
+    // total kumulatif monoton, sisa HUD benar (Lv6 screenshot)
+    assert_eq!((xp_to_next(6), xp_remaining(6, 153)), (209, 56));
+    assert_eq!(xp_remaining(LEVEL_MAX, 0), 0);
+    for l in 1..LEVEL_MAX - 1 {
+        assert!(xp_to_next(l + 1) - xp_to_next(l)
+                < xp_to_next(l + 2) - xp_to_next(l + 1));
+        assert!(xp_total_to(l + 1) > xp_total_to(l));
+    }
+    assert_eq!(xp_total_to(LEVEL_MAX), 32_770);
+    // save lama Lv6 xp153 tetap valid di kurva sama
+    assert_eq!(gain_xp(6, 153, 56), (7, 0, true));
     // stat tumbuh: HP 10->29, bonus damage 0->+4
     assert_eq!((max_hp(1), max_hp(30)), (10, 29));
     assert_eq!((level_damage_bonus(1), level_damage_bonus(30)), (0, 4));
@@ -1093,7 +1105,7 @@ fn hud_panel_teks_tidak_tumpang_tindih_dan_ombak_bergerak() {
             let name_w = w("Muse si Samurai  Lv30", 23.0) * s;
             let hp_w = w("HP 29/29", 22.0) * s;
             let inv_w = w("Tombak+3 Bahan 999 Ikan 99 Koin 9999 Inti 99 Sekop", 17.0) * s;
-            let xp_w = w("XP 1234/5678", 15.0) * s;
+            let xp_w = w("XP 2931/2932 -1", 15.0) * s;
             let (panel, hp_dx, xp_dx, xp_bar, name_scale) =
                 hud_panel_layout(view_w, s, name_w, hp_w, inv_w, xp_w);
             assert!(panel <= view_w * s - 24.0 * s + 0.01);
@@ -8414,27 +8426,30 @@ fn kamera_orbit_review_r1_pull_in_pohon_chip_cull_langit() {
     // 2) lantai pull-in luar 3,4 m (bug screenshot hutan/
     // gunung: 0,55 = kamera di dalam hero), interior 0,55;
     // snap masuk, lambat keluar, teleport langsung masuk
-    assert_eq!((CAM_MIN_DIST, CAM_INT_MIN_DIST), (3.4, 0.55));
+    assert_eq!((CAM_MIN_DIST, CAM_INT_MIN_DIST), (9.0, 0.55));
     assert!(CAM_MIN_DIST > CAM_Z_NEAR
             && CAM_INT_MIN_DIST > CAM_Z_NEAR);
-    assert!((cam_pull_in(CAM_DIST, CAM_MIN_DIST, Some(4.9))
-             - 4.45).abs() < 0.001, "di bawah lantai lama 5");
-    assert!((cam_pull_in(CAM_DIST, CAM_MIN_DIST, Some(5.1))
-             - 4.65).abs() < 0.001, "di atas lantai lama 5");
-    assert_eq!(cam_pull_in(CAM_DIST, CAM_MIN_DIST, Some(0.9)),
-               CAM_MIN_DIST, "hit 0,9 -> lantai 3,4");
-    assert_eq!(cam_pull_in(CAM_DIST, CAM_MIN_DIST, Some(3.84)),
+    assert_eq!(cam_pull_in(CAM_DIST, CAM_MIN_DIST, Some(4.9)),
+               CAM_MIN_DIST, "hit dekat -> lantai 9, hero tak raksasa");
+    assert!((cam_pull_in(CAM_DIST, CAM_MIN_DIST, Some(12.0))
+             - 11.55).abs() < 0.001);
+    assert_eq!(cam_pull_in(CAM_DIST, CAM_MIN_DIST, Some(9.45)),
                CAM_MIN_DIST, "hit-margin tepat di lantai");
-    assert!((cam_pull_in(CAM_DIST, CAM_MIN_DIST, Some(3.86))
-             - 3.41).abs() < 0.001, "tepat di atas lantai baru");
+    assert!((cam_pull_in(CAM_DIST, CAM_MIN_DIST, Some(9.46))
+             - 9.01).abs() < 0.001, "tepat di atas lantai");
+    // ukuran hero di layar terbatas semua jarak sah
+    for d in [CAM_MIN_DIST, 12.0, 16.0, CAM_DIST] {
+        let f = cam_hero_screen_frac(d);
+        assert!((0.10..=0.28).contains(&f), "dist {d} frac {f}");
+    }
     // tertekan ke lantai: pitch posisi terangkat, di atas
     // lantai pitch user apa adanya (batas +-0,01)
-    assert!((cam_blocked_pitch(0.4, CAM_MIN_DIST) - 0.96).abs() < 0.001);
+    assert!((cam_blocked_pitch(0.4, CAM_MIN_DIST) - 0.87).abs() < 0.001);
     assert_eq!(cam_blocked_pitch(1.0, CAM_MIN_DIST), 1.0);
     assert!((cam_blocked_pitch(0.4, CAM_MIN_DIST + 0.02)
-             - 0.96).abs() < 0.01, "kontinu di lantai");
-    assert_eq!(cam_blocked_pitch(0.4, 6.0), 0.4);
-    assert_eq!(cam_blocked_pitch(0.4, 6.01), 0.4);
+             - 0.87).abs() < 0.01, "kontinu di lantai");
+    assert_eq!(cam_blocked_pitch(0.4, 13.0), 0.4);
+    assert_eq!(cam_blocked_pitch(0.4, 13.01), 0.4);
     // lift di atas penghalang/band, bebas tidak berubah
     assert_eq!(outdoor_cam_lift(vec3(1.0, 2.0, 3.0), 6.0, None),
                vec3(1.0, 6.5, 3.0));
@@ -8460,15 +8475,26 @@ fn kamera_orbit_review_r1_pull_in_pohon_chip_cull_langit() {
         "di bawah lantai interior lama 3,5");
     assert!((cam_pull_in(CAM_INT_DIST, CAM_INT_MIN_DIST,
              Some(3.6)) - 3.15).abs() < 0.001);
-    assert_eq!(cam_dist_step(CAM_DIST, 2.0, 1.0 / 60.0), 2.0,
-        "snap masuk seketika");
+    // masuk terhalus cepat tapi TIDAK snap (ayunan zoom),
+    // pulih keluar lebih lambat ke bawaan, NaN snap teleport
     let want = cam_pull_in(CAM_DIST, CAM_MIN_DIST, Some(2.0));
-    assert_eq!(cam_dist_step(CAM_DIST, want, 1.0 / 60.0), want,
-        "teleport belakang penghalang: frame pertama aman");
+    let inn = cam_dist_step(CAM_DIST, want, 1.0 / 60.0);
+    assert!(inn < CAM_DIST && inn > want + 5.0, "masuk halus {inn}");
+    let mut d = CAM_DIST;
+    for _ in 0..120 { d = cam_dist_step(d, want, 1.0 / 60.0); }
+    assert!((d - want).abs() < 0.1, "konvergen lantai {d}");
     let out = cam_dist_step(want, CAM_DIST, 1.0 / 60.0);
-    assert!(out > want && out < want + 1.5,
-        "keluar lambat {out}");
-    assert_eq!(cam_dist_step(5.0, 5.0, 1.0 / 60.0), 5.0);
+    assert!(out > want && out < want + 0.6, "pulih lambat {out}");
+    assert_eq!(cam_dist_step(f32::NAN, want, 0.016), want);
+    assert_eq!(cam_dist_step(12.0, 12.0, 1.0 / 60.0), 12.0);
+    assert_eq!(cam_dist_step(12.0, f32::NAN, 0.016), 12.0);
+    assert_eq!(cam_blocked_pitch(0.4, f32::NAN), 0.4);
+    // pitch terhalang dari jarak terhalus: dua frame hit
+    // mendadak tidak snap pitch >5 derajat
+    let d1 = cam_dist_step(CAM_DIST, CAM_MIN_DIST, 1.0 / 60.0);
+    assert!(cam_blocked_pitch(0.384, d1) - 0.384 < 0.09);
+    // interior snap masuk tetap
+    assert_eq!(cam_dist_step_int(CAM_INT_DIST, 0.55, 0.016), 0.55);
 
     // 3) tinggi pohon per spesies = geometri tree(), kanopi
     // tetangga menjorok terdeteksi, di luar radius bebas

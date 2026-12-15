@@ -356,6 +356,9 @@ pub(crate) fn save_parse(text: &str) -> Option<SaveData> {
         }
     }
     if have_version && have_seed && have_level {
+        // normalisasi XP save lama/rusak ke kurva level
+        let (lv, xp, _) = gain_xp(d.level, d.xp, 0);
+        d.level = lv; d.xp = xp;
         d.hp = d.hp.min(max_hp(d.level));
         Some(d)
     } else { None }

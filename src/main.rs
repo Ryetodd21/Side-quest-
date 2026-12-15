@@ -10254,9 +10254,11 @@ impl Game {
         // tidak pernah tumpang tindih (screenshot user)
         let name = format!("{}  Lv{}", HEROES[self.player.leader],
                            self.progress.level);
-        let xp_text = format!("XP {}/{}", self.progress.xp,
-            if self.progress.level >= LEVEL_MAX { 0 }
-            else { xp_to_next(self.progress.level) });
+        let xp_text = if self.progress.level >= LEVEL_MAX {
+            "XP MAKS".to_string()
+        } else { format!("XP {}/{} -{}", self.progress.xp,
+            xp_to_next(self.progress.level),
+            xp_remaining(self.progress.level, self.progress.xp)) };
         let mw = |txt: &str, size: f32|
             measure_text(txt, None, (size * fr.s) as u16, 1.0).width;
         let (panel_w, hp_dx, xp_dx, xp_on_bar, name_scale) =

@@ -57,15 +57,13 @@ pub(crate) const CAM_INT_DIST: f32 = 10.9343;
 pub(crate) const CAM_INT_YAW_MAX: f32 = 1.2217; // 70 derajat
 pub(crate) const CAM_INT_PITCH_MIN: f32 = 0.5236; // 30 derajat
 pub(crate) const CAM_INT_PITCH_MAX: f32 = 1.0123; // 58 derajat
-// lantai pull-in luar 3,4 m (bug screenshot hutan/gunung
-// 2026-12-14: lantai 0,55 m = kamera DI DALAM hero, kaki/
-// badan navy menelan layar). 3,4 m hero utuh terbaca;
-// penghalang lebih dekat dari itu diatasi pitch terangkat
-// + lift di atas penghalang (cam_blocked_pitch/
-// outdoor_cam_lift), bukan mendekat lagi. Interior tetap
-// 0,55 (cutaway, hero di tengah ruangan).
+// lantai pull-in luar 9,0 m (screenshot 2026-12-15: 3,4 m
+// hero memenuhi layar; ayunan zoom 3,4<->21,7 m). Di 9 m
+// hero ~25% tinggi layar, di jarak penuh ~11%: pita ukuran
+// hero terbatas. Penghalang lebih dekat diatasi pitch
+// terangkat + lift terbatas, bukan mendekat lagi.
 pub(crate) const CAM_Z_NEAR: f32 = 0.5;
-pub(crate) const CAM_MIN_DIST: f32 = 3.4;
+pub(crate) const CAM_MIN_DIST: f32 = 9.0;
 pub(crate) const CAM_INT_MIN_DIST: f32 = 0.55;
 // shake kamera maks (trauma 1): offset lateral/vertikal
 // masing-masing <= nilai ini sesudah pull-in, jadi margin
@@ -173,24 +171,37 @@ pub(crate) fn cam_pull_in(desired: f32, min: f32,
         _ => desired,
     }
 }
-// langkah jarak spring-arm: masuk SNAP seketika (penghalang
-// tidak pernah menembus kamera walau teleport mendarat di
-// belakang pohon/dinding), keluar lambat rate 3,5 (tidak
-// memantul saat penghalang lewat)
+// langkah jarak spring-arm terhalus dua arah: masuk cepat
+// rate 10 (lift/pitch menjaga penghalang selama transisi),
+// keluar rate 2,2 pulih ke jarak bawaan tanpa ayunan zoom
+// snap. NaN = want (teleport/snap fokus).
 pub(crate) fn cam_dist_step(cur: f32, want: f32, dt: f32) -> f32 {
+    if !want.is_finite() { return if cur.is_finite() { cur } else { CAM_DIST }; }
+    if !cur.is_finite() { return want; }
+    let rate = if want < cur { 10.0 } else { 2.2 };
+    cam_smooth(cur, want, if dt.is_finite() { dt } else { 0.0 }, rate)
+}
+// interior: snap masuk (dinding), lambat keluar (perilaku lama)
+pub(crate) fn cam_dist_step_int(cur: f32, want: f32, dt: f32) -> f32 {
+    if !want.is_finite() || !cur.is_finite() { return want; }
     if want < cur { want } else { cam_smooth(cur, want, dt, 3.5) }
 }
-// penghalang menekan spring-arm: pitch posisi kamera
-// terangkat smoothstep want 6 m -> lantai 3,4 m ke
-// >=55 derajat supaya hero terlihat melewati pohon/
-// tebing, bukan kamera masuk hero/penghalang.
+// fraksi tinggi layar hero (tinggi ~1,8 m) pada jarak dist:
+// pita desain 0,10..0,28 di semua yaw/pitch/elevasi.
+#[cfg(test)]
+pub(crate) fn cam_hero_screen_frac(dist: f32) -> f32 {
+    1.8 / (2.0 * dist.max(0.1)
+        * (CAM_FOVY.to_radians() / 2.0).tan())
+}
+// penghalang menekan spring-arm: pitch terangkat smoothstep
+// want 13 m -> lantai 9 m ke >=50 derajat (bukan 55: hero
+// tidak jadi mungil top-down) melewati pohon/tebing.
 pub(crate) fn cam_blocked_pitch(pitch: f32, want: f32) -> f32 {
-    // kontinu: want 6 m = pitch user, lantai = >=0,96,
-    // smoothstep di antaranya (tidak teleport 1,9 m)
-    let t = ((6.0 - want) / (6.0 - CAM_MIN_DIST))
+    if !want.is_finite() { return pitch; }
+    let t = ((13.0 - want) / (13.0 - CAM_MIN_DIST))
         .clamp(0.0, 1.0);
     let t = t * t * (3.0 - 2.0 * t);
-    pitch + (pitch.max(0.96) - pitch) * t
+    pitch + (pitch.max(0.87) - pitch) * t
 }
 // kamera akhir di dalam/di bawah penghalang (lantai
 // jarak menahan pull-in): angkat ke atas puncak+0,5
@@ -211,7 +222,7 @@ pub(crate) fn outdoor_cam_lift(cam_pos: Vec3, top: f32,
 pub(crate) fn cam_lift_step(cur: f32, want: f32, dt: f32)
     -> f32 {
     if !cur.is_finite() || want >= cur { want }
-    else { cam_smooth(cur, want, dt, 3.5) }
+    else { cam_smooth(cur, want, dt, 2.2) }
 }
 pub(crate) fn bilinear(h00: f32, h10: f32, h01: f32,
                        h11: f32, fx: f32, fy: f32) -> f32 {
@@ -6630,7 +6641,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
     g.player.cam_dist_s = cam_dist_step(g.player.cam_dist_s,
         cam_want, fr.raw_dt)
         .clamp(CAM_MIN_DIST, CAM_DIST);
-    let cam_pitch_eff = cam_blocked_pitch(cam_pitch, cam_want);
+    let cam_pitch_eff = cam_blocked_pitch(cam_pitch, g.player.cam_dist_s);
     g.player.cam_pitch_eff = cam_pitch_eff;
     let cam_pos0 = cam_target0
         + cam_offset(cam_yaw, cam_pitch_eff,
@@ -6663,8 +6674,38 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
     });
     let ly = &mut g.settings.render3d.cam_lift_y;
     *ly = cam_lift_step(*ly, cam_pos.y, fr.raw_dt);
-    let cam_pos = vec3(cam_pos.x, (*ly).max(cam_pos.y),
-                       cam_pos.z);
+    // cap lift hanya di atas posisi dasar (pitch user tinggi
+    // tidak dipotong): lift maks fokus+14, dasar bebas
+    let mut cam_pos = vec3(cam_pos.x,
+        cam_pos0.y.max((*ly).max(cam_pos.y).min(focus.y + 14.0)),
+        cam_pos.z);
+    // segmen hero->kamera masih tertutup penghalang dekat
+    // (lantai 9 m di belakang pohon): angkat kamera sampai
+    // garis pandang melewati puncak penghalang itu
+    let seg = cam_pos - focus;
+    let seg_len = seg.length();
+    if seg_len > 1.0 {
+        let hit = with_world(|w| cam_first_hit_outdoor(w, focus,
+            cam_yaw, (seg.y / seg_len).asin(), seg_len,
+            &g.world.shops, &g.world.pois,
+            boat_cam_obstacle(g.world.boat.aboard,
+                g.world.boat.pos, g.world.boat.dir)));
+        if let Some(h) = hit {
+            if h < seg_len - CAM_RAY_MARGIN {
+                let hp = focus + seg * (h / seg_len);
+                let top = with_world(|w| {
+                    let mut cache = Vec::new();
+                    cam_obstacle_top(w, &g.world.shops, &g.world.pois,
+                        boat_cam_obstacle(g.world.boat.aboard,
+                            g.world.boat.pos, g.world.boat.dir),
+                        hp.x, hp.z, &mut cache).0
+                });
+                let t = (h / seg_len).max(0.05);
+                let need = focus.y + (top + 0.5 - focus.y) / t;
+                cam_pos.y = cam_pos.y.max(need.min(focus.y + 20.0));
+            }
+        }
+    }
     let hour = clock_hour(g.world.clock);
     let nf = night_factor(hour);
     // langit cuaca: kelabu biru-abu ikut intensitas (berawan
@@ -8541,7 +8582,7 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
     let cam_want = cam_pull_in(cam_desired, CAM_INT_MIN_DIST,
         cam_first_hit_interior(&interior, focus, cam_yaw,
                                cam_pitch, cam_desired, shop));
-    g.player.cam_dist_s = cam_dist_step(g.player.cam_dist_s,
+    g.player.cam_dist_s = cam_dist_step_int(g.player.cam_dist_s,
         cam_want, fr.raw_dt)
         .clamp(CAM_INT_MIN_DIST, CAM_INT_DIST);
     let cam_pos = interior_cam_lift(&interior, cam_target
