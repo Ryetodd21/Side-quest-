@@ -63,17 +63,19 @@ fn enter_pressed() -> bool {
 // masih terlalu panjang potong dengan "..." (game-ui-ux)
 fn draw_text_fit(text: &str, x: f32, y: f32, size: f32,
                  avail: f32, color: Color) {
-    let w0 = measure_text(text, None,
-        size.max(1.0).ceil() as u16, 1.0).width;
-    let fs = size * text_fit_scale(w0, avail);
-    let mut t = text.to_string();
-    while measure_text(&t, None, fs.max(1.0).ceil() as u16, 1.0).width
-        > avail && t.chars().count() > 4 {
-        if t.ends_with("...") { t.truncate(t.len() - 3); }
-        t.pop();
-        t += "...";
+    ui_text_fit(text, x, y, size, avail, color);
+}
+
+// teks label peta beroutline gelap: terbaca di atas
+// daratan terang maupun laut (kontras game-ui-ux)
+fn draw_text_outline(text: &str, x: f32, y: f32, size: f32,
+                     color: Color) {
+    let o = (size * 0.09).max(1.0);
+    for (dx, dy) in [(-o, 0.0), (o, 0.0), (0.0, -o), (0.0, o)] {
+        draw_text(text, x + dx, y + dy, size,
+            Color::new(0.03, 0.05, 0.14, 0.9));
     }
-    draw_text(&t, x, y, fs, color);
+    draw_text(text, x, y, size, color);
 }
 
 #[derive(PartialEq, Clone, Copy)]
@@ -406,7 +408,7 @@ struct Settings {
     hud_cache: Option<HudCache>,
     // cache teks chip pedang: kunci (level, senjata, detik
     // buff/cd ter-ceil, skala) -> (baris1, baris2, lebar perlu)
-    chip_cache: Option<([i32; 33],
+    chip_cache: Option<([i32; 34],
                         String, String, f32)>,
     panic_note: Option<String>, // log crash terakhir, tampil di judul sampai dihapus user
     map_open: bool, // overlay minimap (pause lembut saat Play)
@@ -2144,8 +2146,8 @@ impl Game {
 
     // geometri panel peta: (x, y, ukuran peta persegi) piksel layar
     fn map_rect(&self, fr: &Frame) -> (f32, f32, f32) {
-        let size = (VIEW_H * fr.s * 0.74).min(screen_width() * 0.92);
-        ((screen_width() - size) / 2.0, fr.oy + 44.0 * fr.s, size)
+        let (mx, my, size, ..) = map_layout(fr.view_w, fr.s, fr.oy);
+        (mx, my, size)
     }
 
     fn engaged_near(&self, pos: Vec2, radius: f32) -> bool {
@@ -2330,23 +2332,26 @@ impl Game {
             tex.set_filter(FilterMode::Nearest);
             self.settings.minimap_tex = Some((self.world.seed, tex));
         }
-        let (mx, my, size) = self.map_rect(fr);
+        let (mx, my, size, panel, close, ..) =
+            map_layout(fr.view_w, fr.s, fr.oy);
         draw_rectangle(0.0, 0.0, screen_width(), screen_height(),
             Color::new(0.02, 0.03, 0.12, 0.66));
-        draw_rectangle(mx - 8.0 * fr.s, my - 40.0 * fr.s, size + 16.0 * fr.s,
-            size + 132.0 * fr.s, Color::new(0.05, 0.08, 0.30, 0.97));
-        draw_rectangle_lines(mx - 8.0 * fr.s, my - 40.0 * fr.s, size + 16.0 * fr.s,
-            size + 132.0 * fr.s, 3.0 * fr.s, Color::new(1.0, 0.92, 0.55, 1.0));
+        draw_rectangle(panel.0, panel.1, panel.2, panel.3,
+            Color::new(0.05, 0.08, 0.30, 0.97));
+        draw_rectangle_lines(panel.0, panel.1, panel.2, panel.3,
+            3.0 * fr.s, Color::new(1.0, 0.92, 0.55, 1.0));
         let hero = self.player.hero_pos[self.player.leader];
         let bi = biome((hero.x / T) as i32, (hero.y / T) as i32);
-        draw_text(&format!("Peta — {} Zona Lv{} - Seed {} - Lv{} Koin {}",
+        // judul singkat + subjudul muat panel (dulu satu baris
+        // panjang meluber keluar panel, glyph pisah tofu)
+        draw_text("Peta", mx, my - 16.0 * fr.s, 26.0 * fr.s, WHITE);
+        ui_text_fit(&format!("Kamu di {} (zona Lv{}) | Koin {}",
                 BIOME_NAMES[bi.min(BIOME_COUNT - 1)],
                 zone_level(hero.length() / T, bi, ground_y(hero)),
-                self.world.seed, self.progress.level,
                 self.progress.koin),
-            mx, my - 14.0 * fr.s, 24.0 * fr.s, WHITE);
-        draw_text("X", mx + size - 26.0 * fr.s, my - 14.0 * fr.s, 26.0 * fr.s,
-            Color::new(1.0, 0.75, 0.65, 1.0));
+            mx + 74.0 * fr.s, my - 16.0 * fr.s, 16.0 * fr.s,
+            size - 150.0 * fr.s, Color::new(0.88, 0.93, 1.0, 1.0));
+        ui_close(close, fr.s);
         if let Some((_, tex)) = &self.settings.minimap_tex {
             draw_texture_ex(tex, mx, my, WHITE, DrawTextureParams {
                 dest_size: Some(vec2(size, size)), ..Default::default() });
@@ -2357,7 +2362,7 @@ impl Game {
         // hub kampus
         let hub = to_map(SPAWN_TILE.0 as f32, SPAWN_TILE.1 as f32);
         pixel_marker(hub.x, hub.y, 10.0 * fr.s, Color::new(0.91, 0.71, 0.30, 1.0));
-        draw_text("Kampus", hub.x + 11.0 * fr.s, hub.y + 5.0 * fr.s, 17.0 * fr.s,
+        draw_text_outline("Kampus", hub.x + 11.0 * fr.s, hub.y + 5.0 * fr.s, 17.0 * fr.s,
             Color::new(1.0, 0.95, 0.75, 1.0));
         let nodes = with_world(|w| w.nodes.clone());
         let ponggo_vs = with_world(|w| ponggo_villages(w));
@@ -2366,7 +2371,7 @@ impl Game {
             let seen = self.world.visited & (1u32 << (i + 1)) != 0;
             if seen {
                 pixel_marker(p.x, p.y, 9.0 * fr.s, Color::new(0.35, 0.95, 0.45, 1.0));
-                draw_text(village_name(i), p.x + 10.0 * fr.s, p.y + 5.0 * fr.s,
+                draw_text_outline(village_name(i), p.x + 10.0 * fr.s, p.y + 5.0 * fr.s,
                     16.0 * fr.s, WHITE);
             } else {
                 pixel_marker(p.x, p.y, 8.0 * fr.s, Color::new(0.55, 0.58, 0.65, 0.9));
@@ -2377,7 +2382,7 @@ impl Game {
             // sampai ditemukan)
             if ponggo_vs.contains(&i) {
                 pixel_ring(p.x, p.y, 13.0 * fr.s, Color::new(0.72, 0.35, 0.95, 1.0));
-                draw_text("PONGGO", p.x + 14.0 * fr.s,
+                draw_text_outline("PONGGO", p.x + 14.0 * fr.s,
                     p.y + 18.0 * fr.s, 14.0 * fr.s,
                     Color::new(0.85, 0.60, 1.0, 1.0));
             }
@@ -2403,7 +2408,7 @@ impl Game {
                 12.0 * fr.s, 12.0 * fr.s, Color::new(1.0, 0.72, 0.20, 1.0));
             draw_rectangle_lines(p.x - 6.0 * fr.s, p.y - 6.0 * fr.s,
                 12.0 * fr.s, 12.0 * fr.s, 2.0 * fr.s, BLACK);
-            draw_text("Toko", p.x + 9.0 * fr.s, p.y + 16.0 * fr.s,
+            draw_text_outline("Toko", p.x + 9.0 * fr.s, p.y + 16.0 * fr.s,
                 15.0 * fr.s, Color::new(0.91, 0.71, 0.30, 1.0));
         }
         // lokasi aktif bernama di hub + desa terunjungi: titik
@@ -2429,7 +2434,7 @@ impl Game {
                           bp + vec2(-7.0 * fr.s, 7.0 * fr.s),
                           bp + vec2(7.0 * fr.s, 7.0 * fr.s),
                           2.0 * fr.s, BLACK);
-            draw_text("Perahu", bp.x + 10.0 * fr.s,
+            draw_text_outline("Perahu", bp.x + 10.0 * fr.s,
                       bp.y + 5.0 * fr.s, 15.0 * fr.s,
                       Color::new(0.95, 0.85, 0.65, 1.0));
         }
@@ -2441,7 +2446,7 @@ impl Game {
             let p = to_map(mp.x / T, mp.y / T);
             pixel_marker(p.x, p.y, 12.0 * fr.s, Color::new(0.62, 0.25, 0.85, 1.0));
             pixel_ring(p.x, p.y, 14.0 * fr.s, Color::new(1.0, 0.45, 0.40, 1.0));
-            draw_text("PONGGO", p.x + 13.0 * fr.s, p.y + 5.0 * fr.s,
+            draw_text_outline("PONGGO", p.x + 13.0 * fr.s, p.y + 5.0 * fr.s,
                       16.0 * fr.s, Color::new(0.92, 0.70, 1.0, 1.0));
         }
         // penanda quest aktif: Q ungu di tujuan (visit/escort) atau
@@ -2507,10 +2512,11 @@ impl Game {
             let cost_text = if cost == 0 { "Gratis".to_string() }
                 else { format!("Biaya {} koin (punyamu {})",
                     cost, self.progress.koin) };
-            draw_text(&format!("Perjalanan cepat ke {}?", name), mx, foot_y,
-                22.0 * fr.s, Color::new(1.0, 0.96, 0.75, 1.0));
-            draw_text(&cost_text, mx, foot_y + 26.0 * fr.s,
-                20.0 * fr.s, Color::new(0.91, 0.71, 0.30, 1.0));
+            ui_text_fit(&format!("Perjalanan cepat ke {}?", name),
+                mx, foot_y, 21.0 * fr.s, size,
+                Color::new(1.0, 0.96, 0.75, 1.0));
+            ui_text_fit(&cost_text, mx, foot_y + 26.0 * fr.s,
+                19.0 * fr.s, size, Color::new(0.91, 0.71, 0.30, 1.0));
             let (yes, no) = self.map_confirm_rects(fr);
             for (r, label) in [(yes, "Ya, berangkat"), (no, "Batal")] {
                 draw_rectangle(r.0, r.1, r.2, r.3, Color::new(0.10, 0.30, 0.55, 0.95));
@@ -2526,20 +2532,43 @@ impl Game {
                 else if self.world.visited & (1u32 << sel) != 0 {
                     format!("Desa {}", village_name(sel - 1))
                 } else { "Desa belum ditemukan".into() };
-            let msg = if self.settings.map_msg.is_empty() {
-                format!("Tujuan: {} - Tab/Dpad pilih, Enter/A konfirmasi. Ketuk titik bebas juga bisa.",
+            // legenda penanda: bentuk + label, bukan warna saja
+            let legend: [(&str, Color); 6] = [
+                ("Kamu", WHITE),
+                ("Desa", Color::new(0.35, 0.95, 0.45, 1.0)),
+                ("Toko", Color::new(1.0, 0.72, 0.20, 1.0)),
+                ("Perahu", Color::new(0.95, 0.85, 0.65, 1.0)),
+                ("Ponggo", Color::new(0.85, 0.60, 1.0, 1.0)),
+                ("Tugas", Color::new(1.0, 0.80, 0.25, 1.0)),
+            ];
+            let mut lx = mx;
+            for (label, col) in legend {
+                pixel_marker(lx + 7.0 * fr.s, foot_y - 5.0 * fr.s,
+                             6.0 * fr.s, col);
+                draw_text(label, lx + 16.0 * fr.s, foot_y,
+                    14.5 * fr.s, Color::new(0.92, 0.95, 1.0, 1.0));
+                lx += 24.0 * fr.s + measure_text(label, None,
+                    (14.5 * fr.s) as u16, 1.0).width;
+            }
+            let msg = if !self.settings.map_msg.is_empty() {
+                self.settings.map_msg.clone()
+            } else if DESKTOP {
+                format!("Tujuan: {}. Ketuk desa/titik untuk perjalanan cepat, atau Tab pilih lalu Enter.",
                         sel_name)
-            } else { self.settings.map_msg.clone() };
-            draw_text_fit(&msg, mx, foot_y, 19.0 * fr.s,
-                size, Color::new(0.88, 0.93, 1.0, 1.0));
+            } else {
+                format!("Tujuan: {}. Ketuk desa atau titik mana pun untuk perjalanan cepat.",
+                        sel_name)
+            };
+            ui_text_fit(&msg, mx, foot_y + 26.0 * fr.s, 16.0 * fr.s,
+                size, Color::new(1.0, 0.96, 0.75, 1.0));
         }
     }
-    fn map_confirm_rects(&self, fr: &Frame) -> ((f32, f32, f32, f32), (f32, f32, f32, f32)) {
-        let (mx, my, size) = self.map_rect(fr);
-        let y = my + size + 68.0 * fr.s;
-        let bw = (size - 12.0 * fr.s) / 2.0;
-        ((mx, y, bw, 44.0 * fr.s), (mx + bw + 12.0 * fr.s, y, bw, 44.0 * fr.s))
+    fn map_confirm_rects(&self, fr: &Frame)
+        -> ((f32, f32, f32, f32), (f32, f32, f32, f32)) {
+        let (.., yes, no) = map_layout(fr.view_w, fr.s, fr.oy);
+        (yes, no)
     }
+
 
     // geometri panel toko: (x, y, lebar) piksel layar
     fn shop_rect(&self, fr: &Frame) -> (f32, f32, f32) {
@@ -3744,6 +3773,20 @@ impl Game {
             let taps: Vec<Vec2> =
                 fr.taps.iter().take(1).copied().collect();
             for &tap in &taps {
+                let (.., close_r, _, _) =
+                    map_layout(fr.view_w, fr.s, fr.oy);
+                if rect_hit(close_r, tap) {
+                    if self.settings.map_confirm.is_some()
+                        || self.settings.map_confirm_tile.is_some() {
+                        self.settings.map_confirm = None;
+                        self.settings.map_confirm_tile = None;
+                    } else {
+                        self.settings.map_open = false;
+                        self.combat.atk_gate = true;
+                        self.player.joy_id = None;
+                    }
+                    continue;
+                }
                 if self.settings.map_confirm.is_some() || self.settings.map_confirm_tile.is_some() {
                     let (yes, no) = self.map_confirm_rects(&fr);
                     if rect_hit(yes, tap) {
@@ -3758,13 +3801,6 @@ impl Game {
                         self.settings.map_confirm = None;
                         self.settings.map_confirm_tile = None;
                     }
-                    continue;
-                }
-                let close = (mx + size - 44.0 * fr.s, my - 40.0 * fr.s, 52.0 * fr.s, 40.0 * fr.s);
-                if rect_hit(close, tap) {
-                    self.settings.map_open = false;
-                    self.combat.atk_gate = true;
-                    self.player.joy_id = None;
                     continue;
                 }
                 // ketuk marker: hub dest 0, node i dest i+1
@@ -4107,11 +4143,16 @@ impl Game {
             // kamera/Suara/simpan/hapus + grinding, tanpa bocor
             let lay = settings_layout(fr.view_w, fr.s, fr.oy);
             let mut close = self.menu_back();
-            if self.nav_up() {
-                self.settings.menu_sel = (self.settings.menu_sel + 10) % 11;
-            }
-            else if self.nav_down() {
-                self.settings.menu_sel = (self.settings.menu_sel + 1) % 11;
+            // navigasi spasial dua kolom kartu
+            for (dir, hit) in [(0usize, self.nav_up()),
+                               (1, self.nav_down()),
+                               (2, self.nav_left()),
+                               (3, self.nav_right())] {
+                if hit {
+                    self.settings.menu_sel = settings_nav(
+                        self.settings.menu_sel % 11, dir);
+                    self.settings.delete_confirm = false;
+                }
             }
             // Enter/Space = ketuk baris terpilih (satu jalur aksi)
             let mut taps: Vec<Vec2> = fr.taps.iter().take(1).copied().collect();
@@ -4121,6 +4162,16 @@ impl Game {
                 taps = vec![vec2(r.0 + r.2 / 2.0, r.1 + r.3 / 2.0)];
             }
             for &tap in taps.iter() {
+                // highlight mengikuti kartu yang disentuh;
+                // aksi lain membatalkan konfirmasi hapus
+                for i in 0..11 {
+                    if rect_hit(lay.rows[i], tap) {
+                        self.settings.menu_sel = i;
+                        if i != 10 {
+                            self.settings.delete_confirm = false;
+                        }
+                    }
+                }
                 if rect_hit(lay.close, tap) {
                     close = true;
                 }
@@ -4245,11 +4296,14 @@ impl Game {
             let lay = bag_layout(fr.view_w, fr.s, fr.oy);
             let mut close = self.menu_back()
                 || self.act_pressed(ACT_BAG);
-            if self.nav_up() {
-                self.settings.menu_sel = (self.settings.menu_sel + 8) % 9;
-            }
-            else if self.nav_down() {
-                self.settings.menu_sel = (self.settings.menu_sel + 1) % 9;
+            for (dir, hit) in [(0usize, self.nav_up()),
+                               (1, self.nav_down()),
+                               (2, self.nav_left()),
+                               (3, self.nav_right())] {
+                if hit {
+                    self.settings.menu_sel = bag_nav(
+                        self.settings.menu_sel % 9, dir);
+                }
             }
             for (i, key) in [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3,
                              KeyCode::Key4, KeyCode::Key5, KeyCode::Key6,
@@ -4272,6 +4326,7 @@ impl Game {
                 if rect_hit(lay.close, tap) { close = true; continue; }
                 for i in 0..9 {
                     if !rect_hit(lay.rows[i], tap) { continue; }
+                    self.settings.menu_sel = i;
                     match i {
                         0..=3 => { // senjata (semua dimiliki)
                             if self.progress.weapon != i {
@@ -6743,6 +6798,7 @@ impl Game {
                                 reset_skill_buffers(&mut self.guard.skill_buf,
                                         &mut self.guard.skill2_buf);
                     self.settings.bag_open = true;
+                    self.settings.menu_sel = self.progress.weapon;
                     self.settings.panel_guard = true;
                     self.settings.bag_msg.clear();
                     self.player.joy_id = None;
@@ -11702,7 +11758,8 @@ impl Game {
                           Color::new(1.0, 0.92, 0.55, 1.0));
         }
     }
-    // panel Pengaturan: grinding + Kidal/Tombol/FPS/Suara
+    // panel Pengaturan: kartu dua kolom berketerangan,
+    // bahasa sederhana, nilai jadi badge (bukan teks panjang)
     fn draw_settings(&mut self, fr: &Frame) {
         let lay = settings_layout(fr.view_w, fr.s, fr.oy);
         let (x, y, w, h) = lay.panel;
@@ -11713,104 +11770,109 @@ impl Game {
                    fr.s * 0.8, WHITE);
         draw_text("Pengaturan", x + 52.0 * fr.s, y + 38.0 * fr.s,
                   26.0 * fr.s, WHITE);
-        draw_text("X", x + w - 34.0 * fr.s, y + 38.0 * fr.s,
-                  26.0 * fr.s, Color::new(1.0, 0.75, 0.65, 1.0));
-        draw_text(&self.grind_line(), x + 20.0 * fr.s,
-                  y + 60.0 * fr.s, 19.0 * fr.s,
-                  Color::new(1.0, 0.92, 0.55, 1.0));
-        // seed/koin di dalam header layout, di atas row0
-        draw_text(&format!("Seed {} - Koin {} - HP {}/{} - autosave 15 dtk",
-                           self.world.seed, self.progress.koin,
-                           self.progress.hp,
-                           max_hp(self.progress.level)),
-                  lay.header.0 + 4.0 * fr.s,
-                  lay.header.1 + lay.header.3 - 8.0 * fr.s,
-                  16.0 * fr.s,
-                  Color::new(0.85, 0.90, 1.0, 0.95));
-        let rows = [
-            format!("Kidal (joystick kanan): {}",
-                    if self.settings.mirror { "Nyala" } else { "Mati" }),
-            format!("Ukuran tombol: {}",
-                    if self.settings.btn_scale < 0.95 { "Kecil" }
-                    else if self.settings.btn_scale > 1.05 { "Besar" }
-                    else { "Sedang" }),
-            format!("FPS / performa: {}",
-                    if self.settings.perf_on { "Nyala" } else { "Mati" }),
-            format!("Kualitas: {} (chunk {}x{})",
-                    quality_name(self.settings.quality),
-                    quality_preset(self.settings.quality)
-                        .chunk_radius * 2 + 1,
-                    quality_preset(self.settings.quality)
-                        .chunk_radius * 2 + 1),
-            format!("Sensitivitas kamera: {}",
-                    if self.settings.cam_sens < 0.8 { "Rendah" }
-                    else if self.settings.cam_sens > 1.2 { "Tinggi" }
-                    else { "Sedang" }),
-            format!("Balik Y kamera: {}",
-                    if self.settings.cam_invert { "Nyala" }
-                    else { "Mati" }),
-            format!("Mode kamera: {}",
-                    cam_mode_name(self.settings.cam_mode)),
-            format!("Kontrol / Rebinding{} >",
-                    if !DESKTOP { " (pad: tombol tetap)" }
-                    else if self.settings.pad.connected {
-                        " (gamepad terhubung)" }
-                    else if self.settings.pad_reader
-                        .permission_denied {
-                        " (gamepad: izin js*)" } else { "" }),
-            "Suara (volume + mute) >".to_string(),
-            "Simpan progres sekarang".to_string(),
-            if self.settings.delete_confirm {
-                "Yakin hapus save? Ketuk lagi = hapus".to_string()
-            } else { "Hapus save...".to_string() },
+        ui_close(lay.close, fr.s);
+        // ringkasan progres satu baris, selalu muat (fit)
+        ui_text_fit(&format!("{} | Koin {} | HP {}/{} | Tersimpan otomatis",
+                self.grind_line(), self.progress.koin,
+                self.progress.hp, max_hp(self.progress.level)),
+            x + 20.0 * fr.s, y + 66.0 * fr.s, 16.0 * fr.s,
+            w - 40.0 * fr.s, Color::new(1.0, 0.92, 0.55, 1.0));
+        ui_section(lay.cats[0].0, lay.cats[0].1,
+                   "Kontrol & kamera", fr.s);
+        ui_section(lay.cats[1].0, lay.cats[1].1,
+                   "Tampilan, suara & data", fr.s);
+        let onoff = |b: bool| if b { "Nyala" } else { "Mati" };
+        // (judul, keterangan, badge, kind badge, aktif)
+        let cards: [(String, &str, String, u8, bool); 11] = [
+            ("Mode kidal".into(),
+             "Joystick di kanan, tombol di kiri",
+             onoff(self.settings.mirror).into(),
+             if self.settings.mirror { 1 } else { 2 },
+             self.settings.mirror),
+            ("Ukuran tombol".into(),
+             "Ketuk untuk ganti Kecil/Sedang/Besar",
+             if self.settings.btn_scale < 0.95 { "Kecil" }
+             else if self.settings.btn_scale > 1.05 { "Besar" }
+             else { "Sedang" }.into(), 0, false),
+            ("Info FPS".into(),
+             "Angka performa di layar (untuk cek HP)",
+             onoff(self.settings.perf_on).into(),
+             if self.settings.perf_on { 1 } else { 2 },
+             self.settings.perf_on),
+            ("Kualitas gambar".into(),
+             "Rendah lebih ringan, Tinggi lebih jauh",
+             quality_name(self.settings.quality).into(), 0, false),
+            ("Kecepatan kamera".into(),
+             "Seberapa cepat kamera berputar saat diseret",
+             if self.settings.cam_sens < 0.8 { "Pelan" }
+             else if self.settings.cam_sens > 1.2 { "Cepat" }
+             else { "Sedang" }.into(), 0, false),
+            ("Balik arah kamera".into(),
+             "Seret atas = kamera turun (balik Y)",
+             onoff(self.settings.cam_invert).into(),
+             if self.settings.cam_invert { 1 } else { 2 },
+             self.settings.cam_invert),
+            ("Mode kamera".into(),
+             "TPS di belakang karakter, atau Orbit lama",
+             cam_mode_name(self.settings.cam_mode).into(), 0,
+             cam_is_tps(self.settings.cam_mode)),
+            ("Tombol & gamepad".into(),
+             if !DESKTOP { "Lihat daftar tombol (pad tetap)" }
+             else if self.settings.pad.connected {
+                 "Gamepad terhubung, atur tombol di sini" }
+             else if self.settings.pad_reader.permission_denied {
+                 "Gamepad belum terbaca: izin input" }
+             else { "Atur tombol keyboard sesukamu" },
+             "Buka >".into(), 0, false),
+            ("Suara".into(),
+             "Volume musik, efek, warga, dan mute",
+             "Buka >".into(), 0, false),
+            ("Simpan sekarang".into(),
+             "Simpan progres tanpa menunggu autosave",
+             "Simpan".into(), 1, false),
+            (if self.settings.delete_confirm {
+                 "Yakin hapus? Ketuk lagi = hapus".into()
+             } else { "Hapus data simpan".into() },
+             "Progres hilang permanen, hati-hati",
+             "Hapus".into(), 3, false),
         ];
-        for (i, label) in rows.iter().enumerate() {
+        for (i, (title, desc, badge, kind, active))
+                in cards.iter().enumerate() {
             let r = lay.rows[i];
-            let active = (i == 0 && self.settings.mirror)
-                || (i == 2 && self.settings.perf_on)
-                || (i == 5 && self.settings.cam_invert)
-                || (i == 6 && cam_is_tps(self.settings.cam_mode));
-            draw_rectangle(r.0, r.1, r.2, r.3,
-                if active { Color::new(0.14, 0.42, 0.26, 0.98) }
-                else { Color::new(0.10, 0.30, 0.55, 0.95) });
-            draw_rectangle_lines(r.0, r.1, r.2, r.3, 2.5 * fr.s,
-                Color::new(1.0, 0.92, 0.55, 1.0));
-            // bingkai pilihan keyboard (sama Tas/Toko): tanpa
-            // ini Up/Down+Enter di Pengaturan buta
+            ui_card(r, fr.s, if i == 10 { 3 }
+                    else if *active { 1 } else { 0 });
             if self.settings.menu_sel % 11 == i {
                 draw_rectangle_lines(r.0 - 3.0 * fr.s,
                     r.1 - 3.0 * fr.s, r.2 + 6.0 * fr.s,
                     r.3 + 6.0 * fr.s, 3.0 * fr.s, WHITE);
             }
-            draw_text(label, r.0 + 16.0 * fr.s,
-                      r.1 + r.3 / 2.0 + 7.0 * fr.s, 20.0 * fr.s, WHITE);
+            let bw = ui_badge(r.0 + r.2 - 10.0 * fr.s,
+                r.1 + 16.0 * fr.s, badge, fr.s, *kind);
+            ui_text_fit(title, r.0 + 14.0 * fr.s,
+                r.1 + 21.0 * fr.s, 17.0 * fr.s,
+                r.2 - bw - 32.0 * fr.s, WHITE);
+            ui_text_fit(desc, r.0 + 14.0 * fr.s,
+                r.1 + r.3 - 9.0 * fr.s, 13.0 * fr.s,
+                r.2 - 28.0 * fr.s,
+                Color::new(0.85, 0.90, 1.0, 0.95));
         }
-        // Android tanpa F1: cara orbit + reset kompas harus
-        // terbaca di Pengaturan, bukan hanya bantuan desktop
-        if !DESKTOP {
-            draw_text("Seret dunia kosong: kamera TPS - ketuk kompas: reset utara",
-                      lay.hint.0, lay.hint.1 + 14.0 * fr.s,
-                      15.0 * fr.s,
-                      Color::new(0.85, 0.95, 0.85, 0.95));
-        } else {
-            draw_text_fit(&if self.settings.pad.connected {
-                    "Gamepad terhubung: stik kiri gerak, stik kanan kamera, Start Pengaturan".to_string()
-                } else if self.settings.pad_reader
-                    .permission_denied {
-                    "Gamepad belum terbaca: izin /dev/input/js* (grup input), lalu colok ulang".to_string()
-                } else {
-                    format!("Seret kamera - {} lock-on - {} ganti bahu TPS - F1 bantuan",
-                            key_label(&self.settings.bindings,
-                                      ACT_LOCK),
-                            key_label(&self.settings.bindings,
-                                      ACT_SHOULDER))
-                },
-                      lay.hint.0, lay.hint.1 + 14.0 * fr.s,
-                      15.0 * fr.s, lay.hint.2,
-                      Color::new(0.85, 0.95, 0.85, 0.95));
-        }
+        // petunjuk singkat bahasa sederhana
+        ui_text_fit(&if !DESKTOP {
+                "Seret layar kosong untuk memutar kamera. Ketuk kompas untuk menghadap utara.".to_string()
+            } else if self.settings.pad.connected {
+                "Gamepad: stik kiri gerak, stik kanan kamera, Start membuka Pengaturan.".to_string()
+            } else if self.settings.pad_reader.permission_denied {
+                "Gamepad belum terbaca: beri izin /dev/input/js* lalu colok ulang.".to_string()
+            } else {
+                format!("Seret kamera | {} kunci target | {} ganti bahu | F1 bantuan tombol",
+                        key_label(&self.settings.bindings, ACT_LOCK),
+                        key_label(&self.settings.bindings, ACT_SHOULDER))
+            },
+            lay.hint.0, lay.hint.1 + 14.0 * fr.s, 14.0 * fr.s,
+            lay.hint.2, Color::new(0.85, 0.95, 0.85, 0.95));
     }
-    // panel Tas/equipment: senjata + alat gali + pakaian
+    // panel Tas: kartu senjata/alat/pakaian berkategori,
+    // badge Dipakai/Punya/harga, yang belum punya redup
     fn draw_bag(&mut self, fr: &Frame) {
         let lay = bag_layout(fr.view_w, fr.s, fr.oy);
         let (x, y, w, h) = lay.panel;
@@ -11819,107 +11881,142 @@ impl Game {
         ff_panel(x, y, w, h, fr.s);
         pixel_icon(10, x + 30.0 * fr.s, y + 30.0 * fr.s,
                    fr.s * 0.8, WHITE);
-        draw_text("Tas / Equipment", x + 52.0 * fr.s, y + 38.0 * fr.s,
+        draw_text("Tas", x + 52.0 * fr.s, y + 38.0 * fr.s,
                   26.0 * fr.s, WHITE);
-        draw_text("X", x + w - 34.0 * fr.s, y + 38.0 * fr.s,
-                  26.0 * fr.s, Color::new(1.0, 0.75, 0.65, 1.0));
-        draw_text(&format!(
-            "Bahan {} - Ikan {} - Koin {} - Inti {} - Lv{} - {} memakai {}",
-            self.progress.bahan, self.progress.ikan,
-            self.progress.koin, self.progress.inti,
-            self.progress.level, HEROES[self.player.leader],
-            OUTFITS[self.player.leader]
-                [self.progress.outfit_sel[self.player.leader]].name),
-            x + 20.0 * fr.s, y + 66.0 * fr.s, 18.0 * fr.s,
-            Color::new(0.88, 0.93, 1.0, 1.0));
-        let mut rows: Vec<(String, bool)> = Vec::new();
-        for i in 0..4 {
-            rows.push((format!("Senjata: {}{} - {}{}", WEAPONS[i].0,
-                               if self.progress.weapon_up[i] > 0 {
-                                   format!("+{}", self.progress.weapon_up[i])
-                               } else { String::new() },
-                               if i == 3 {
-                                   format!("{} {}",
-                                       weapon_combo_chip_label(i,
-                                           self.progress.level),
-                                       element_name(
-                                           self.guard.mage_element))
-                               } else {
-                                   weapon_combo_chip_label(i,
-                                       self.progress.level)
-                               },
-                               if self.progress.weapon == i {
-                                   "  [terpasang]" } else { "" }),
-                       self.progress.weapon == i));
+        ui_text_fit(&format!("{} Lv{} - ketuk kartu untuk memakai",
+                HEROES[self.player.leader], self.progress.level),
+            x + 110.0 * fr.s, y + 38.0 * fr.s, 16.0 * fr.s,
+            w - 230.0 * fr.s, Color::new(0.85, 0.90, 1.0, 1.0));
+        ui_close(lay.close, fr.s);
+        // sumber daya jadi pill terpisah, tidak meluber
+        let res = [format!("Bahan {}", self.progress.bahan),
+                   format!("Ikan {}", self.progress.ikan),
+                   format!("Koin {}", self.progress.koin),
+                   format!("Inti {}", self.progress.inti)];
+        let mut rx = x + 16.0 * fr.s;
+        for t in &res {
+            let tw = measure_text(t, None,
+                (14.0 * fr.s) as u16, 1.0).width;
+            draw_rectangle(rx, y + 56.0 * fr.s, tw + 20.0 * fr.s,
+                26.0 * fr.s, Color::new(0.08, 0.16, 0.40, 0.96));
+            draw_rectangle_lines(rx, y + 56.0 * fr.s,
+                tw + 20.0 * fr.s, 26.0 * fr.s, 1.5 * fr.s,
+                Color::new(0.91, 0.71, 0.30, 0.8));
+            draw_text(t, rx + 10.0 * fr.s, y + 74.0 * fr.s,
+                14.0 * fr.s, Color::new(1.0, 0.96, 0.80, 1.0));
+            rx += tw + 30.0 * fr.s;
         }
-        for tool in 0..4 {
-            let owned = tool == 0
-                || tool_owned(self.progress.tool_owned, tool);
-            rows.push((format!("Alat: {}{}{}", TOOLS[tool],
-                               if self.progress.tool_equipped == tool {
-                                   "  [terpasang]" } else { "" },
-                               if owned { String::new() } else {
-                                   format!("  (beli di warung {} koin)",
-                                           match tool { 1 => HARGA_PACUL,
-                                               2 => HARGA_SEKOP, _ => HARGA_OBOR })
-                               }),
-                       self.progress.tool_equipped == tool));
-        }
-        rows.push((format!("Pakaian {}: {} (ketuk: ganti yang dimiliki)",
-                           HEROES[self.player.leader],
-                           OUTFITS[self.player.leader]
-                               [self.progress.outfit_sel
-                                   [self.player.leader]].name),
-                   false));
-        for (i, (label, active)) in rows.iter().enumerate() {
+        ui_section(lay.cats[0].0, lay.cats[0].1, "Senjata", fr.s);
+        ui_section(lay.cats[1].0, lay.cats[1].1, "Alat", fr.s);
+        ui_section(lay.cats[2].0, lay.cats[2].1, "Pakaian", fr.s);
+        for i in 0..9 {
             let r = lay.rows[i];
-            draw_rectangle(r.0, r.1, r.2, r.3,
-                if *active { Color::new(0.14, 0.42, 0.26, 0.98) }
-                else { Color::new(0.10, 0.30, 0.55, 0.95) });
-            draw_rectangle_lines(r.0, r.1, r.2, r.3, 2.5 * fr.s,
-                Color::new(1.0, 0.92, 0.55, 1.0));
+            let (state, badge, kind) = if i < 4 {
+                if self.progress.weapon == i { (1, "Dipakai", 1) }
+                else { (0, "Ketuk pakai", 0) }
+            } else if i < 8 {
+                let tool = i - 4;
+                let owned = tool == 0
+                    || tool_owned(self.progress.tool_owned, tool);
+                if self.progress.tool_equipped == tool {
+                    (1, "Dipakai", 1)
+                } else if owned { (0, "Punya", 0) }
+                else { (2, "Belum punya", 2) }
+            } else { (0, "Ketuk ganti", 0) };
+            ui_card(r, fr.s, state);
             if self.settings.menu_sel % 9 == i {
-                draw_rectangle_lines(r.0 - 3.0 * fr.s, r.1 - 3.0 * fr.s,
-                    r.2 + 6.0 * fr.s, r.3 + 6.0 * fr.s, 3.0 * fr.s, WHITE);
+                draw_rectangle_lines(r.0 - 3.0 * fr.s,
+                    r.1 - 3.0 * fr.s, r.2 + 6.0 * fr.s,
+                    r.3 + 6.0 * fr.s, 3.0 * fr.s, WHITE);
             }
             if i < 4 {
-                pixel_icon(i, r.0 + 24.0 * fr.s, r.1 + r.3 / 2.0,
-                           fr.s * 0.62, WHITE);
-            } else if i < 8 && i > 4 {
-                pixel_icon(8, r.0 + 24.0 * fr.s, r.1 + r.3 / 2.0,
-                           fr.s * 0.62, WHITE);
+                pixel_icon(i, r.0 + 26.0 * fr.s,
+                    r.1 + r.3 / 2.0, fr.s * 0.72, WHITE);
+                let bw = ui_badge(r.0 + r.2 - 10.0 * fr.s,
+                    r.1 + 15.0 * fr.s, badge, fr.s, kind);
+                let name = format!("{}{}", WEAPONS[i].0,
+                    if self.progress.weapon_up[i] > 0 {
+                        format!(" +{}", self.progress.weapon_up[i])
+                    } else { String::new() });
+                ui_text_fit(&name, r.0 + 48.0 * fr.s,
+                    r.1 + 22.0 * fr.s, 19.0 * fr.s,
+                    r.2 - bw - 66.0 * fr.s, WHITE);
+                let sub = if i == 3 {
+                    format!("{} | Elemen {}",
+                        weapon_combo_chip_label(i,
+                            self.progress.level),
+                        element_name(self.guard.mage_element))
+                } else {
+                    weapon_combo_chip_label(i, self.progress.level)
+                };
+                ui_text_fit(&sub, r.0 + 48.0 * fr.s,
+                    r.1 + 44.0 * fr.s, 13.5 * fr.s,
+                    r.2 - 62.0 * fr.s,
+                    Color::new(0.85, 0.90, 1.0, 0.95));
+            } else if i < 8 {
+                let tool = i - 4;
+                let owned = tool == 0
+                    || tool_owned(self.progress.tool_owned, tool);
+                if tool > 0 {
+                    pixel_icon(8, r.0 + r.2 / 2.0,
+                        r.1 + 18.0 * fr.s, fr.s * 0.55,
+                        if owned { WHITE }
+                        else { Color::new(0.6, 0.65, 0.8, 1.0) });
+                }
+                let name = if tool == 0 { "Tanpa alat" }
+                           else { TOOLS[tool] };
+                let nw = measure_text(name, None,
+                    (16.0 * fr.s) as u16, 1.0).width;
+                draw_text(name, r.0 + (r.2 - nw) / 2.0,
+                    r.1 + 42.0 * fr.s, 16.0 * fr.s,
+                    if owned { WHITE }
+                    else { Color::new(0.75, 0.80, 0.95, 1.0) });
+                let sub = if self.progress.tool_equipped == tool {
+                    "Dipakai".to_string()
+                } else if owned { "Ketuk pakai".to_string() }
+                else {
+                    format!("{} koin di warung",
+                        match tool { 1 => HARGA_PACUL,
+                            2 => HARGA_SEKOP, _ => HARGA_OBOR })
+                };
+                let sw = measure_text(&sub, None,
+                    (12.5 * fr.s) as u16, 1.0).width;
+                draw_text(&sub, r.0 + (r.2 - sw) / 2.0,
+                    r.1 + 59.0 * fr.s, 12.5 * fr.s,
+                    if owned { Color::new(0.85, 0.95, 0.85, 1.0) }
+                    else { Color::new(1.0, 0.85, 0.55, 1.0) });
+            } else {
+                ui_badge(r.0 + r.2 - 10.0 * fr.s,
+                    r.1 + r.3 / 2.0, badge, fr.s, kind);
+                ui_text_fit(&format!("{} memakai {}",
+                        HEROES[self.player.leader],
+                        OUTFITS[self.player.leader]
+                            [self.progress.outfit_sel
+                                [self.player.leader]].name),
+                    r.0 + 16.0 * fr.s, r.1 + 22.0 * fr.s,
+                    18.0 * fr.s, r.2 - 140.0 * fr.s, WHITE);
+                ui_text_fit("Ketuk untuk ganti pakaian yang sudah dimiliki",
+                    r.0 + 16.0 * fr.s, r.1 + 41.0 * fr.s,
+                    13.0 * fr.s, r.2 - 140.0 * fr.s,
+                    Color::new(0.85, 0.90, 1.0, 0.95));
             }
-            let lw = measure_text(label, None,
-                (18.0 * fr.s) as u16, 1.0).width;
-            let fs = 18.0 * fr.s * text_fit_scale(lw, r.2 - 56.0 * fr.s);
-            draw_text(label, r.0 + 44.0 * fr.s,
-                      r.1 + r.3 / 2.0 + 6.0 * fr.s, fs, WHITE);
         }
-        let bag_note = if !self.settings.bag_msg.is_empty() {
+        // catatan bawah: pesan aksi, atau cara pakai senjata
+        // aktif dengan bahasa sederhana
+        let note = if !self.settings.bag_msg.is_empty() {
             self.settings.bag_msg.clone()
-        } else if self.progress.weapon == 1 {
-            "1T tameng+shield-poke | 2T dmg+1 Partizan | Terjang 5 cd 6 | Rage 10/25"
-                .to_string()
-        } else if self.progress.weapon == 2 {
-            "Panah jeda 1 dtk (Rage 0,6) | Api 2x+burn+tembus 6 dtk cd 18 | Rage 10 dtk cd 25"
-                .to_string()
-        } else if self.progress.weapon == 3 {
-            format!("{}: cast FP/stamina | Y/2xHeal 2T skill+1 efek x1,25 | Dash+Serang Rolling Cast | Skill {} cd {} | Elemen cd 10 | Heal 30% cd 45",
-                element_name(self.guard.mage_element),
-                mage_skill(self.guard.mage_element,
-                           self.progress.level).name,
-                mage_skill(self.guard.mage_element,
-                           self.progress.level).cd as i32)
         } else {
-            "Tusuk koridor | 2T dmg+25% block rapuh | Tameng/Anti 10 dtk cd 25"
-                .to_string()
+            match self.progress.weapon {
+                1 => "Tombak: tahan Parry + Serang untuk menusuk dari balik tameng.".into(),
+                2 => "Panah: tahan Serang untuk menarik, lepas untuk menembak.".into(),
+                3 => format!("Sihir elemen {}: ketuk Serang untuk cast, Skill untuk skill elemen.",
+                        element_name(self.guard.mage_element)),
+                _ => "Pedang: ketuk Serang beruntun untuk combo, Skill untuk Tameng.".into(),
+            }
         };
-        let nw = measure_text(&bag_note, None,
-            (15.0 * fr.s) as u16, 1.0).width;
-        draw_text(&bag_note, x + 20.0 * fr.s,
-                  y + h - 8.0 * fr.s,
-                  15.0 * fr.s * text_fit_scale(nw, w - 40.0 * fr.s),
-                  Color::new(1.0, 0.96, 0.75, 1.0));
+        ui_text_fit(&note, lay.footer.0, lay.footer.1 + 14.0 * fr.s,
+            14.5 * fr.s, lay.footer.2,
+            Color::new(1.0, 0.96, 0.75, 1.0));
     }
 
     fn draw_sound(&mut self, fr: &Frame) {
@@ -12061,9 +12158,9 @@ impl Game {
         if self.settings.hud_cache.as_ref().map_or(true, |c| c.key != key) {
             let obj = self.progress.quest.map(|q| {
                 let o = if ready {
-                    format!("Q: Kembali ke pemberi quest (+{} koin)", q.reward_koin)
-                } else { format!("Q: {}", q.objective()) };
-                let ow = measure_text(&o, None, (17.0 * fr.s) as u16, 1.0).width;
+                    format!("Tugas: kembali (+{} koin)", q.reward_koin)
+                } else { format!("Tugas: {}", q.objective()) };
+                let ow = measure_text(&o, None, (12.5 * fr.s) as u16, 1.0).width;
                 (o, ow, ready)
             });
             self.settings.hud_cache = Some(HudCache {
@@ -12265,16 +12362,17 @@ impl Game {
                             self.guard.mage_cast_dur),
                             self.guard.mage_cast_kind) as i32
                 }, self.combat.variant as i32,
-                self.progress.weapon_up[self.progress.weapon.min(3)]];
+                self.progress.weapon_up[self.progress.weapon.min(3)],
+                fr.view_w as i32];
             if self.settings.chip_cache.as_ref()
                 .map_or(true, |c| c.0 != key) {
-                let short = ["Tmg", "Anti"];
+                let short = ["Tameng", "Anti-Sihir"];
                 let st = |i: usize| {
                     if self.guard.sword_buff_t[i] > 0.0 {
                         format!("{} {}d", short[i],
                                 timer_label(self.guard.sword_buff_t[i]))
                     } else if self.guard.sword_skill_cd[i] > 0.0 {
-                        format!("{} cd {}d", short[i],
+                        format!("{} tunggu {}d", short[i],
                                 timer_label(self.guard.sword_skill_cd[i]))
                     } else { format!("{} siap", short[i]) }
                 };
@@ -12307,15 +12405,23 @@ impl Game {
                     weapon_combo_chip_label(self.progress.weapon,
                                             self.progress.level)
                 } else { "Buff aktif".to_string() };
-                let line1 = format!("+{} {} | {}",
-                    self.progress.weapon_up[self.progress.weapon.min(3)],
-                    if self.combat.variant == VAR_NEUTRAL {
-                        variant_hint(VAR_NEUTRAL)
-                    } else {
-                        variant_name(self.progress.weapon,
-                                     self.combat.variant)
-                    },
-                    line1);
+                let tier = self.progress.weapon_up
+                    [self.progress.weapon.min(3)];
+                let gaya = if self.combat.variant != VAR_NEUTRAL {
+                    variant_name(self.progress.weapon,
+                                 self.combat.variant)
+                } else if fr.view_w >= 800.0 {
+                    variant_hint(VAR_NEUTRAL)
+                } else { "" };
+                let line1 = if gaya.is_empty() {
+                    format!("{}{}",
+                        if tier > 0 { format!("+{tier} ") }
+                        else { String::new() }, line1)
+                } else {
+                    format!("{}{} | {}",
+                        if tier > 0 { format!("+{tier} ") }
+                        else { String::new() }, gaya, line1)
+                };
                 let line2 = if self.progress.weapon == 1 {
                     // siap hanya bila cd skill DAN cd dash siap
                     let tcd = self.guard.skill_cd[1]
@@ -12334,9 +12440,9 @@ impl Game {
                     } else if self.world.boat.aboard {
                         "Rage —".to_string()
                     } else { "Rage siap".to_string() };
-                    let stance = if self.guard.twohand { "2T" }
-                        else if self.guard.blocking { "Poke" }
-                        else { "1T" };
+                    let stance = if self.guard.twohand { "Dua tangan" }
+                        else if self.guard.blocking { "Poke tameng" }
+                        else { "Satu tangan" };
                     let mut line = format!("{} | {} | {}",
                         stance, terjang, rage);
                     if self.guard.bow_fire_t > 0.0 {
@@ -12531,13 +12637,19 @@ impl Game {
                 Color::new(0.85, 0.95, 0.85, 0.95));
         }
         if let Some((obj, ow, ready)) = &hud.obj {
-            let (cx, cw, fs) = hud_chip_layout(fr.view_w, fr.s,
-                self.settings.mirror, fr.compass, *ow,
-                30.0 * fr.s);
-            ff_panel(cx, fr.oy + 62.0 * fr.s,
-                cw, 24.0 * fr.s, fr.s);
-            draw_text(obj, cx + 13.0 * fr.s,
-                fr.oy + 78.0 * fr.s, 12.5 * fr.s * fs,
+            // chip Tugas di bawah kompas, lebar mengikuti teks
+            // (maks 46% layar) supaya terbaca, bukan terjepit
+            let cw = (ow + 30.0 * fr.s)
+                .min(fr.view_w * fr.s * 0.46);
+            let cx = if self.settings.mirror {
+                SAFE_MARGIN * fr.s
+            } else {
+                fr.view_w * fr.s - SAFE_MARGIN * fr.s - cw
+            };
+            ff_panel(cx, fr.oy + 78.0 * fr.s, cw, 24.0 * fr.s, fr.s);
+            ui_text_fit(obj, cx + 13.0 * fr.s,
+                fr.oy + 94.0 * fr.s, 12.5 * fr.s,
+                cw - 22.0 * fr.s,
                 if *ready { Color::new(0.91, 0.71, 0.30, 1.0) }
                 else { Color::new(0.88, 0.82, 1.0, 1.0) });
         }
@@ -12649,26 +12761,18 @@ impl Game {
                     1000.0 / self.settings.perf_ms } else { 0.0 };
                 let worst = worst_ms(&self.settings.perf_samples,
                                      self.settings.perf_t, 1.0);
-                // batch macroquad pecah di cap vertex: estimasi
-                // dari total vertex, bukan chunk+2 yang meremehkan
-                let draw_est = (self.settings.render3d.last_verts
-                    .div_ceil(BATCH_VERT_CAP)).max(1) + 2;
                 draw_text(&format!("FPS {:.0}  {:.1} ms {}",
                                    fps, self.settings.perf_ms,
                                    quality_name(
                                        self.settings.quality)),
                           px + 8.0 * fr.s, py + 15.0 * fr.s,
                           13.0 * fr.s, Color::new(0.75, 1.0, 0.82, 1.0));
-                draw_text(&format!("worst {:.1} ms/1dtk", worst),
+                draw_text(&format!("terburuk {:.1} ms", worst),
                           px + 8.0 * fr.s, py + 28.0 * fr.s,
                           12.0 * fr.s, Color::new(1.0, 0.92, 0.65, 1.0));
-                draw_text(&format!("chunk{} v{}k d~{} w{} q{} u{}",
+                draw_text(&format!("dunia {} petak, {}rb titik",
                                    self.settings.render3d.last_chunks,
-                                   self.settings.render3d.last_verts / 1000,
-                                   draw_est,
-                                   self.settings.render3d.job_workers,
-                                   self.settings.render3d.job_inflight,
-                                   self.settings.render3d.job_pending),
+                                   self.settings.render3d.last_verts / 1000),
                           px + 8.0 * fr.s, py + 41.0 * fr.s,
                           11.5 * fr.s, Color::new(0.85, 0.93, 1.0, 1.0));
                 // budget subsystem Fase 2: ms/budget, merah

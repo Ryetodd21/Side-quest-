@@ -3173,9 +3173,11 @@ fn shader_fog_color0_dinormalisasi_dan_hud_tidak_tumpang_tindih() {
                 assert!(r.0 >= set.panel.0
                         && r.0 + r.2 <= set.panel.0 + set.panel.2
                         && r.1 + r.3 <= set.panel.1 + set.panel.3);
-                if i > 0 {
-                    assert!(r.1 >= set.rows[i - 1].1
-                            + set.rows[i - 1].3);
+                for j in 0..i {
+                    let q = set.rows[j];
+                    assert!(r.0 + r.2 <= q.0 || q.0 + q.2 <= r.0
+                        || r.1 + r.3 <= q.1 || q.1 + q.3 <= r.1,
+                        "kartu pengaturan {i}/{j} tumpang {view_w}");
                 }
             }
             let bag = bag_layout(view_w, 1.0, 0.0);
@@ -3183,14 +3185,16 @@ fn shader_fog_color0_dinormalisasi_dan_hud_tidak_tumpang_tindih() {
                     && bag.panel.0 + bag.panel.2 <= view_w
                     && bag.panel.1 + bag.panel.3 <= VIEW_H,
                     "panel Tas muat {view_w}");
-            for i in 0..8 {
+            for i in 0..9 {
                 let r = bag.rows[i];
                 assert!(r.0 >= bag.panel.0
                         && r.0 + r.2 <= bag.panel.0 + bag.panel.2
                         && r.1 + r.3 <= bag.panel.1 + bag.panel.3);
-                if i > 0 {
-                    assert!(r.1 >= bag.rows[i - 1].1
-                            + bag.rows[i - 1].3);
+                for j in 0..i {
+                    let q = bag.rows[j];
+                    assert!(r.0 + r.2 <= q.0 || q.0 + q.2 <= r.0
+                        || r.1 + r.3 <= q.1 || q.1 + q.3 <= r.1,
+                        "kartu tas {i}/{j} tumpang {view_w}");
                 }
             }
         }
@@ -9961,8 +9965,8 @@ fn kamera_orbit_review_r8_puncak_bangunan_selatan_hint_mouse() {
         .nth(1).unwrap().split("fn draw_bag").next().unwrap();
     assert!(settings_src.contains("!DESKTOP")
             && settings_src.contains(
-                "Seret dunia kosong: kamera TPS")
-            && settings_src.contains("ketuk kompas: reset utara"),
+                "Seret layar kosong untuk memutar kamera")
+            && settings_src.contains("Ketuk kompas untuk menghadap utara"),
         "hint orbit Android di Pengaturan");
 
     // 5) ambang seret mouse: mouse_last = mp saat ambang
@@ -10855,10 +10859,11 @@ fn fase2_preset_kualitas_dan_budget() {
                 && r.1 >= lay.panel.1
                 && r.1 + r.3 <= lay.panel.1 + lay.panel.3,
                 "baris {i} keluar panel {view_w}");
-            if i > 0 {
-                assert!(r.1 >= lay.rows[i - 1].1
-                        + lay.rows[i - 1].3,
-                    "baris {i} tumpang tindih {view_w}");
+            for j in 0..i {
+                let q = lay.rows[j];
+                assert!(r.0 + r.2 <= q.0 || q.0 + q.2 <= r.0
+                    || r.1 + r.3 <= q.1 || q.1 + q.3 <= r.1,
+                    "kartu {i}/{j} tumpang tindih {view_w}");
             }
         }
         assert!(lay.hint.1 >= lay.rows[10].1 + lay.rows[10].3
@@ -11323,10 +11328,12 @@ fn tps_review_crosshair_pullin_settings_perahu_pendamping_strafe() {
     // row0, baris mulai >=y+92, tinggi sentuh 28
     for view_w in [640.0f32, 853.0, 1067.0] {
         let set = settings_layout(view_w, 1.0, 0.0);
-        assert!(set.rows[0].1 >= set.panel.1 + 92.0);
+        assert!(set.rows.iter().all(|r| r.1
+                >= set.panel.1 + 100.0));
         assert!(set.header.1 + set.header.3
-                <= set.rows[0].1);
-        assert!(set.rows.iter().all(|r| r.3 >= 28.0));
+                <= set.cats[0].1);
+        assert!(set.rows.iter().all(|r| r.3 >= 40.0),
+            "kartu sentuh besar");
         assert!(set.rows[10].1 + set.rows[10].3
                 <= set.hint.1);
     }
@@ -12498,4 +12505,86 @@ fn senjata_cinematic_variatif_dan_tier() {
     }
     assert!(weapon_tier_glow(3) > weapon_tier_glow(0));
     assert_eq!(weapon_tier_gems(-2), 0);
+}
+
+#[test]
+fn ui_friendly_kartu_kategori_legenda_bahasa_sederhana() {
+    // Tas: senjata grid 2x2 di atas alat, alat sebaris,
+    // pakaian full-width, kategori berurutan, footer di panel
+    for view_w in [640.0f32, 853.0, 960.0, 1067.0] {
+        let bag = bag_layout(view_w, 1.0, 0.0);
+        assert!(bag.rows[0].1 == bag.rows[1].1
+            && bag.rows[2].1 > bag.rows[0].1
+            && bag.rows[4].1 > bag.rows[2].1 + bag.rows[2].3
+            && bag.rows[8].1 > bag.rows[4].1 + bag.rows[4].3);
+        assert!(bag.rows[8].2 > bag.rows[0].2);
+        assert!(bag.cats[0].1 < bag.cats[1].1
+            && bag.cats[1].1 < bag.cats[2].1);
+        assert!(bag.footer.1 >= bag.rows[8].1 + bag.rows[8].3
+            && bag.footer.1 + bag.footer.3
+                <= bag.panel.1 + bag.panel.3);
+        assert!(bag.close.2 >= 90.0 && bag.close.3 >= 36.0,
+            "tombol Tutup berlabel besar");
+        // Pengaturan: dua kolom, hapus full-width terbawah,
+        // kartu sentuh >=40, kategori di atas kartu
+        let set = settings_layout(view_w, 1.0, 0.0);
+        assert!(set.rows[0].0 < set.rows[3].0, "dua kolom");
+        assert!(set.rows[10].2 > set.rows[0].2 * 1.8);
+        assert!(set.rows.iter().all(|r| r.3 >= 40.0));
+        assert!(set.cats[0].1 < set.rows[0].1
+            && set.cats[1].1 < set.rows[3].1);
+        assert!(set.hint.1 >= set.rows[10].1 + set.rows[10].3
+            && set.hint.1 + set.hint.3
+                <= set.panel.1 + set.panel.3);
+    }
+    // bahasa sederhana + badge + legenda di sumber gambar;
+    // judul peta tanpa glyph em-dash (tofu di screenshot)
+    let main_src = include_str!("main.rs");
+    for needle in ["Dipakai", "Belum punya", "koin di warung",
+                   "Kontrol & kamera", "Tampilan, suara & data",
+                   "Mode kidal", "Kualitas gambar",
+                   "Kamu di ", "Ketuk desa atau titik",
+                   "Tugas: kembali",
+                   "Tameng", "Satu tangan"] {
+        assert!(main_src.contains(needle), "UI friendly: {needle}");
+    }
+    let map_src = main_src.split("fn draw_map")
+        .nth(1).unwrap().split("fn map_confirm_rects")
+        .next().unwrap();
+    assert!(map_src.contains("\"Kamu\"")
+        && map_src.contains("\"Ponggo\"")
+        && map_src.contains("draw_text_outline")
+        && !map_src.contains("Peta —"),
+        "legenda + label outline + judul tanpa tofu");
+}
+
+#[test]
+fn ui_friendly_peta_muat_layar_dan_nav_spasial() {
+    for view_w in [640.0f32, 853.0, 960.0, 1067.0] {
+        let (mx, my, size, panel, close, yes, no) =
+            map_layout(view_w, 1.0, 0.0);
+        assert!(panel.1 >= 0.0 && panel.1 + panel.3 <= VIEW_H,
+            "panel peta keluar layar {view_w}");
+        for r in [close, yes, no] {
+            assert!(r.0 >= panel.0 && r.0 + r.2 <= panel.0 + panel.2
+                && r.1 >= panel.1 && r.1 + r.3 <= panel.1 + panel.3,
+                "tombol peta keluar panel {view_w}: {r:?}");
+        }
+        assert!(yes.1 >= my + size && no.0 > yes.0 + yes.2);
+        let _ = mx;
+    }
+    // nav Pengaturan antar kolom sebaris + turun ke hapus
+    assert_eq!(settings_nav(0, 3), 3);
+    assert_eq!(settings_nav(3, 2), 0);
+    assert_eq!(settings_nav(6, 1), 10);
+    assert_eq!(settings_nav(10, 0), 9);
+    assert_eq!(settings_nav(0, 0), 0);
+    // nav Tas mengikuti grid visual
+    assert_eq!(bag_nav(0, 1), 2);
+    assert_eq!(bag_nav(1, 1), 3);
+    assert_eq!(bag_nav(2, 1), 4);
+    assert_eq!(bag_nav(6, 0), 3);
+    assert_eq!(bag_nav(4, 3), 5);
+    assert_eq!(bag_nav(7, 1), 8);
+    assert_eq!(bag_nav(8, 0), 5);
 }

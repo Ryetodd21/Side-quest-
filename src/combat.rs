@@ -1315,7 +1315,7 @@ pub(crate) fn variant_name(weapon: usize, v: u8) -> &'static str {
     }
 }
 pub(crate) fn variant_hint(_v: u8) -> &'static str {
-    "arah+Serang: varian"
+    "Gerak + Serang = gaya beda"
 }
 // hitbox varian pedang: reach/sweep dari modifier yang sama
 // dengan FX/step, bukan angka visual terpisah.
