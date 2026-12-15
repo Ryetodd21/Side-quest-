@@ -496,40 +496,40 @@ pub(crate) struct ComboStep {
     pub(crate) snd_vol: f32,       // volume ayun (pitch lewat varian)
 }
 pub(crate) const COMBO: [ComboStep; 9] = [
-    ComboStep { name: "Tebasan Pembuka", unlock: 1, dmg: 3, cd: 0.48,
-        reach: 62.0, sweep: 2.6, sign: 1.0, shape: 0,
-        col: (0.72, 0.78, 0.86), step_in: 85.0, slash_dur: 0.42, snd_vol: 0.70 },
-    ComboStep { name: "Tebasan Balik", unlock: 1, dmg: 3, cd: 0.44,
-        reach: 66.0, sweep: 2.6, sign: -1.0, shape: 1,
-        col: (0.76, 0.74, 0.68), step_in: 95.0, slash_dur: 0.40, snd_vol: 0.72 },
-    ComboStep { name: "Tebasan Penutup", unlock: 1, dmg: 5, cd: 0.72,
-        reach: 78.0, sweep: 3.2, sign: 1.0, shape: 0,
-        col: (0.82, 0.84, 0.88), step_in: 135.0, slash_dur: 0.58, snd_vol: 0.90 },
-    ComboStep { name: "Tebasan Bayu", unlock: 5, dmg: 4, cd: 0.52,
-        reach: 84.0, sweep: 3.6, sign: -1.0, shape: 2,
-        col: (0.64, 0.72, 0.78), step_in: 110.0, slash_dur: 0.46, snd_vol: 0.80 },
-    ComboStep { name: "Silang Cahaya", unlock: 10, dmg: 4, cd: 0.50,
+    ComboStep { name: "Tebasan Naik", unlock: 1, dmg: 3, cd: 0.48,
+        reach: 64.0, sweep: 2.6, sign: 1.0, shape: 0,
+        col: (0.72, 0.78, 0.86), step_in: 85.0, slash_dur: 0.44, snd_vol: 0.70 },
+    ComboStep { name: "Silang Diagonal", unlock: 1, dmg: 3, cd: 0.44,
+        reach: 68.0, sweep: 2.6, sign: -1.0, shape: 1,
+        col: (0.76, 0.74, 0.68), step_in: 95.0, slash_dur: 0.42, snd_vol: 0.74 },
+    ComboStep { name: "Sapuan Pinggang", unlock: 1, dmg: 4, cd: 0.52,
+        reach: 78.0, sweep: 3.4, sign: 1.0, shape: 2,
+        col: (0.64, 0.72, 0.78), step_in: 110.0, slash_dur: 0.48, snd_vol: 0.82 },
+    ComboStep { name: "Hantaman Puncak", unlock: 1, dmg: 5, cd: 0.72,
+        reach: 84.0, sweep: 2.0, sign: 1.0, shape: 5,
+        col: (0.86, 0.84, 0.78), step_in: 145.0, slash_dur: 0.60, snd_vol: 0.92 },
+    ComboStep { name: "Silang Cahaya", unlock: 5, dmg: 4, cd: 0.52,
         reach: 88.0, sweep: 2.9, sign: 1.0, shape: 3,
         col: (0.86, 0.80, 0.64), step_in: 105.0, slash_dur: 0.44, snd_vol: 0.84 },
-    ComboStep { name: "Putaran Daun", unlock: 15, dmg: 5, cd: 0.64,
+    ComboStep { name: "Putaran Daun", unlock: 10, dmg: 5, cd: 0.64,
         reach: 92.0, sweep: 6.28, sign: 1.0, shape: 4,
         col: (0.68, 0.74, 0.76), step_in: 80.0, slash_dur: 0.56, snd_vol: 0.88 },
-    ComboStep { name: "Jatuh Bintang", unlock: 20, dmg: 5, cd: 0.58,
-        reach: 96.0, sweep: 1.7, sign: 1.0, shape: 5,
-        col: (0.82, 0.76, 0.66), step_in: 150.0, slash_dur: 0.50, snd_vol: 0.92 },
-    ComboStep { name: "Gelombang Danau", unlock: 25, dmg: 6, cd: 0.56,
-        reach: 100.0, sweep: 3.9, sign: -1.0, shape: 6,
+    ComboStep { name: "Jatuh Bintang", unlock: 15, dmg: 5, cd: 0.58,
+        reach: 96.0, sweep: 1.8, sign: 1.0, shape: 6,
         col: (0.62, 0.70, 0.82), step_in: 120.0, slash_dur: 0.48, snd_vol: 0.90 },
-    ComboStep { name: "Mahkota Fajar", unlock: 30, dmg: 7, cd: 0.78,
-        reach: 108.0, sweep: 4.4, sign: 1.0, shape: 7,
+    ComboStep { name: "Sayap Fajar", unlock: 20, dmg: 6, cd: 0.56,
+        reach: 100.0, sweep: 4.1, sign: 1.0, shape: 7,
+        col: (0.82, 0.76, 0.66), step_in: 150.0, slash_dur: 0.52, snd_vol: 0.94 },
+    ComboStep { name: "Mahkota Fajar", unlock: 25, dmg: 7, cd: 0.78,
+        reach: 108.0, sweep: 4.4, sign: 1.0, shape: 0,
         col: (0.88, 0.74, 0.54), step_in: 165.0, slash_dur: 0.64, snd_vol: 1.0 },
 ];
-// tier combo dari level: 0 basis .. 6 (Lv30). Di bawah 5 tetap 0.
+// tier combo dari level: 0 basis .. 5 (Lv25+ = 9 langkah penuh).
 pub(crate) fn combo_tier(level: i32) -> u8 {
-    ((level.clamp(1, 30) / 5) as u8).min(6)
+    ((level.clamp(1, 30) / 5) as u8).min(5)
 }
-// jumlah langkah terbuka di level ini: 3 + tier
-pub(crate) fn combo_steps(level: i32) -> u8 { 3 + combo_tier(level) }
+// jumlah langkah terbuka di level ini: 4-hit DS3/ER sejak Lv1 + 1 tiap 5 level
+pub(crate) fn combo_steps(level: i32) -> u8 { (4 + combo_tier(level)).min(COMBO_STEPS_MAX) }
 pub(crate) fn combo_step_data(step: u8) -> ComboStep {
     COMBO[(step.min(COMBO_STEPS_MAX - 1)) as usize]
 }
@@ -775,7 +775,7 @@ pub(crate) fn souls_sword_pose(atk: f32, sign: f32) -> SoulsPose {
     }
 }
 
-/// Pose combo 4-hit DS3 Greatsword (cleave -> cross-cut -> waist sweep -> heavy slam).
+/// Pose combo 4-hit DS3 Greatsword (cleave -> cross-cut -> waist sweep -> heavy slam + heave).
 pub(crate) fn souls_sword_combo_pose(atk: f32, step: u8) -> SoulsPose {
     let st = combo_step_data(step);
     if !atk.is_finite() || atk < 0.0 {
@@ -784,28 +784,32 @@ pub(crate) fn souls_sword_combo_pose(atk: f32, step: u8) -> SoulsPose {
     let a = atk.clamp(0.0, 1.0);
     let mut p = souls_sword_pose(a, st.sign);
     let env = smooth01(a / 0.16) * (1.0 - smooth01((a - 0.84) / 0.16));
-    match st.shape {
+    match step % 4 {
         0 => {
-            p.crouch += 0.03 * env;
-            p.step += 0.04 * env;
-            p.lean += 0.03 * env;
-        }
-        1 | 3 => {
-            p.twist *= 1.0 + 0.12 * env;
-            p.crouch += 0.02 * env;
-        }
-        2 | 4 | 6 => {
+            p.crouch += if a < 0.25 { 0.08 } else { 0.04 } * env;
             p.step += 0.08 * env;
-            p.twist *= 1.0 + 0.22 * env;
+            p.lean += 0.06 * env;
+        }
+        1 => {
+            p.twist *= 1.0 + 0.18 * env;
             p.crouch += 0.04 * env;
         }
+        2 => {
+            p.step += 0.10 * env;
+            p.twist *= 1.0 + 0.32 * env;
+            p.crouch += 0.10 * env;
+        }
         _ => {
-            if a < 0.36 {
-                p.crouch = (p.crouch - 0.04 * env).max(0.0);
+            if a < 0.34 {
+                p.crouch = (p.crouch - 0.06 * env).max(0.0);
+                p.lean -= 0.10 * env;
+            } else if a < 0.68 {
+                p.crouch += 0.16 * env;
+                p.step += 0.22 * env;
+                p.lean += 0.20 * env;
             } else {
-                p.crouch += 0.08 * env;
-                p.step += 0.14 * env;
-                p.lean += 0.12 * env;
+                p.crouch += 0.06 * env;
+                p.lean -= 0.04 * env;
             }
         }
     }
@@ -936,12 +940,12 @@ pub(crate) fn souls_spear_combo_lift(step: u8, atk: f32, ext: f32) -> f32 {
         return 0.02;
     }
     let a = atk.clamp(0.0, 1.0);
-    match spear_step_data(step).shape {
+    match step % 4 {
         0 => 0.02,
-        1 | 3 => -0.04 + 0.34 * ext.max(0.0),
-        4 | 5 | 7 => 0.10 - 0.18 * smooth01(a),
-        6 => 0.36 - 0.50 * ext.max(0.0),
-        _ => -0.02,
+        1 => -0.14 + 0.68 * ext.max(0.0),
+        2 => 0.10 - 0.18 * smooth01(a),
+        _ => if a < 0.34 { -0.18 * smooth01(a / 0.34) }
+             else { -0.06 + 0.08 * ext.max(0.0) },
     }
 }
 
@@ -1967,31 +1971,31 @@ pub(crate) fn sword_timer_step(t: f32, dt: f32) -> f32 {
 // 7 arus rendah lebar, 8 naga.
 pub(crate) const SPEAR_COMBO_WINDOW: f32 = 1.35;
 pub(crate) const SPEAR_COMBO: [ComboStep; 9] = [
-    ComboStep { name: "Tusuk Pembuka", unlock: 1, dmg: 4, cd: 0.78,
+    ComboStep { name: "Tusuk Lurus", unlock: 1, dmg: 4, cd: 0.78,
         reach: 150.0, sweep: 26.0, sign: 1.0, shape: 0,
         col: (0.72, 0.78, 0.86), step_in: 55.0, slash_dur: 0.66, snd_vol: 0.72 },
-    ComboStep { name: "Tusuk Balik", unlock: 1, dmg: 4, cd: 0.72,
-        reach: 154.0, sweep: 28.0, sign: -1.0, shape: 1,
-        col: (0.82, 0.74, 0.60), step_in: 60.0, slash_dur: 0.60, snd_vol: 0.74 },
-    ComboStep { name: "Tusuk Penutup", unlock: 1, dmg: 6, cd: 0.98,
-        reach: 162.0, sweep: 30.0, sign: 1.0, shape: 2,
-        col: (0.86, 0.84, 0.78), step_in: 85.0, slash_dur: 0.86, snd_vol: 0.90 },
-    ComboStep { name: "Angin Timur", unlock: 5, dmg: 5, cd: 0.70,
-        reach: 168.0, sweep: 30.0, sign: -1.0, shape: 3,
+    ComboStep { name: "Tusuk Menanjak", unlock: 1, dmg: 4, cd: 0.72,
+        reach: 156.0, sweep: 28.0, sign: -1.0, shape: 1,
+        col: (0.82, 0.74, 0.60), step_in: 65.0, slash_dur: 0.60, snd_vol: 0.76 },
+    ComboStep { name: "Sapuan Partizan", unlock: 1, dmg: 5, cd: 0.80,
+        reach: 162.0, sweep: 44.0, sign: 1.0, shape: 4,
+        col: (0.80, 0.78, 0.62), step_in: 75.0, slash_dur: 0.64, snd_vol: 0.84 },
+    ComboStep { name: "Terjang Penembus", unlock: 1, dmg: 6, cd: 1.00,
+        reach: 174.0, sweep: 30.0, sign: 1.0, shape: 6,
+        col: (0.86, 0.84, 0.78), step_in: 115.0, slash_dur: 0.86, snd_vol: 0.92 },
+    ComboStep { name: "Silang Bambu", unlock: 5, dmg: 5, cd: 0.76,
+        reach: 168.0, sweep: 38.0, sign: -1.0, shape: 3,
         col: (0.66, 0.76, 0.74), step_in: 75.0, slash_dur: 0.58, snd_vol: 0.82 },
-    ComboStep { name: "Silang Bambu", unlock: 10, dmg: 5, cd: 0.68,
-        reach: 166.0, sweep: 38.0, sign: 1.0, shape: 4,
-        col: (0.80, 0.78, 0.62), step_in: 70.0, slash_dur: 0.56, snd_vol: 0.84 },
-    ComboStep { name: "Putaran Lontar", unlock: 15, dmg: 6, cd: 0.86,
+    ComboStep { name: "Putaran Lontar", unlock: 10, dmg: 6, cd: 0.86,
         reach: 132.0, sweep: 6.28, sign: 1.0, shape: 5,
         col: (0.66, 0.76, 0.80), step_in: 40.0, slash_dur: 0.74, snd_vol: 0.88 },
-    ComboStep { name: "Jatuh Langit", unlock: 20, dmg: 6, cd: 0.78,
-        reach: 178.0, sweep: 28.0, sign: -1.0, shape: 6,
-        col: (0.78, 0.74, 0.84), step_in: 95.0, slash_dur: 0.66, snd_vol: 0.92 },
-    ComboStep { name: "Arus Danau", unlock: 25, dmg: 7, cd: 0.76,
+    ComboStep { name: "Tusuk Penutup", unlock: 15, dmg: 6, cd: 0.78,
+        reach: 176.0, sweep: 28.0, sign: -1.0, shape: 2,
+        col: (0.78, 0.74, 0.84), step_in: 95.0, slash_dur: 0.66, snd_vol: 0.90 },
+    ComboStep { name: "Arus Danau", unlock: 20, dmg: 7, cd: 0.76,
         reach: 172.0, sweep: 44.0, sign: 1.0, shape: 7,
         col: (0.64, 0.72, 0.82), step_in: 80.0, slash_dur: 0.64, snd_vol: 0.90 },
-    ComboStep { name: "Naga Petir", unlock: 30, dmg: 8, cd: 1.05,
+    ComboStep { name: "Naga Petir", unlock: 25, dmg: 8, cd: 1.05,
         reach: 190.0, sweep: 34.0, sign: 1.0, shape: 8,
         col: (0.88, 0.72, 0.52), step_in: 110.0, slash_dur: 0.93, snd_vol: 1.0 },
 ];
@@ -2038,7 +2042,7 @@ pub(crate) fn spear_mode(blocking: bool, twohand: bool) -> u8 {
 }
 pub(crate) fn spear_partizan(step: u8, mode: u8) -> bool {
     mode == SPEAR_MODE_TWOHAND
-        && matches!(spear_step_data(step).shape, 4 | 5 | 7)
+        && matches!(spear_step_data(step).shape, 3 | 4 | 5 | 7)
 }
 pub(crate) fn spear_stamina_cost(step: u8, finisher: bool,
                                   mode: u8) -> f32 {
@@ -2348,36 +2352,36 @@ pub(crate) struct BowStepData {
     pub(crate) shape: u8, pub(crate) snd_vol: f32,
 }
 pub(crate) const BOW_COMBO: [BowStepData; 9] = [
-    BowStepData { name: "Panah Pembuka", unlock: 1, arrows: 1,
+    BowStepData { name: "Tarik Tegak", unlock: 1, arrows: 1,
         spread: 0.0, dmg_bonus: 0, pierce: 0, speed_mult: 1.0,
         col: (0.74, 0.80, 0.84), shape: 0, snd_vol: 0.70 },
-    BowStepData { name: "Panah Balik", unlock: 1, arrows: 1,
-        spread: 0.0, dmg_bonus: 0, pierce: 0, speed_mult: 1.18,
+    BowStepData { name: "Jongkok Kilat", unlock: 1, arrows: 1,
+        spread: 0.0, dmg_bonus: 0, pierce: 0, speed_mult: 1.22,
         col: (0.82, 0.74, 0.60), shape: 1, snd_vol: 0.74 },
-    BowStepData { name: "Panah Penutup", unlock: 1, arrows: 1,
-        spread: 0.0, dmg_bonus: 1, pierce: 0, speed_mult: 1.05,
+    BowStepData { name: "Tarik Kuat", unlock: 1, arrows: 1,
+        spread: 0.0, dmg_bonus: 1, pierce: 0, speed_mult: 1.08,
         col: (0.86, 0.82, 0.76), shape: 2, snd_vol: 0.88 },
+    BowStepData { name: "Kipas Tiga Panah", unlock: 1, arrows: 3,
+        spread: 0.30, dmg_bonus: 0, pierce: 0, speed_mult: 1.02,
+        col: (0.82, 0.78, 0.62), shape: 4, snd_vol: 0.86 },
     BowStepData { name: "Kembar Bayu", unlock: 5, arrows: 2,
         spread: 0.20, dmg_bonus: 0, pierce: 0, speed_mult: 1.0,
         col: (0.68, 0.76, 0.72), shape: 3, snd_vol: 0.82 },
-    BowStepData { name: "Segitiga Cahaya", unlock: 10, arrows: 3,
-        spread: 0.32, dmg_bonus: 0, pierce: 0, speed_mult: 1.0,
-        col: (0.82, 0.78, 0.62), shape: 4, snd_vol: 0.86 },
-    BowStepData { name: "Hujan Daun", unlock: 15, arrows: 3,
+    BowStepData { name: "Hujan Daun", unlock: 10, arrows: 3,
         spread: 0.26, dmg_bonus: 0, pierce: 1, speed_mult: 1.08,
         col: (0.66, 0.76, 0.80), shape: 5, snd_vol: 0.90 },
-    BowStepData { name: "Bintang Jatuh", unlock: 20, arrows: 1,
+    BowStepData { name: "Bintang Jatuh", unlock: 15, arrows: 1,
         spread: 0.0, dmg_bonus: 2, pierce: -1, speed_mult: 1.25,
         col: (0.78, 0.74, 0.84), shape: 6, snd_vol: 0.94 },
-    BowStepData { name: "Gelombang Danau", unlock: 25, arrows: 4,
+    BowStepData { name: "Gelombang Danau", unlock: 20, arrows: 4,
         spread: 0.40, dmg_bonus: 0, pierce: 1, speed_mult: 1.05,
         col: (0.64, 0.72, 0.82), shape: 7, snd_vol: 0.92 },
-    BowStepData { name: "Mahkota Fajar", unlock: 30, arrows: 5,
+    BowStepData { name: "Mahkota Fajar", unlock: 25, arrows: 5,
         spread: 0.48, dmg_bonus: 1, pierce: -1, speed_mult: 1.12,
         col: (0.88, 0.74, 0.54), shape: 8, snd_vol: 1.0 },
 ];
 
-/// Pose combo 4-hit Elden Ring Black Bow (upright -> crouch quick-shot -> power -> 3-fan).
+/// Pose combo 4-hit Elden Ring Black Bow (upright -> crouch quick-shot -> braced power -> 3-fan).
 pub(crate) fn souls_bow_combo_pose(step: u8, bow_draw: f32, atk: f32,
                                      bow_class: u8) -> SoulsPose {
     let mut out = SoulsPose {
@@ -2393,10 +2397,10 @@ pub(crate) fn souls_bow_combo_pose(step: u8, bow_draw: f32, atk: f32,
         return out;
     };
     let (c, t, st, ln) = match step % 4 {
-        0 => (0.06, -0.14, 0.10, -0.06),
-        1 => (0.18, -0.10, 0.24, 0.10),
-        2 => (0.10, -0.20, 0.18, -0.14),
-        _ => (0.13, -0.18, 0.22, -0.08),
+        0 => (0.05, -0.14, 0.10, -0.06),
+        1 => (0.36, -0.10, 0.24, 0.12),
+        2 => (0.10, -0.22, 0.18, -0.22),
+        _ => (0.14, -0.18, 0.24, -0.08),
     };
     out.sweep = env;
     out.crouch = c * env;
@@ -2868,8 +2872,8 @@ pub(crate) fn mage_knockback(element: u8) -> (f32, f32) {
         _ => (120.0, 25.0),
     }
 }
-// jendela combo > cd orb terlama (1,85) + ruang tekan berikut
-pub(crate) const MAGE_COMBO_WINDOW: f32 = 2.35;
+// jendela combo > cd orb terlama (2,08) + ruang tekan berikut
+pub(crate) const MAGE_COMBO_WINDOW: f32 = 2.55;
 #[derive(Clone, Copy)]
 pub(crate) struct MageStepData {
     pub(crate) name: &'static str, pub(crate) unlock: i32,
@@ -2881,31 +2885,31 @@ pub(crate) struct MageStepData {
     pub(crate) snd_vol: f32,
 }
 pub(crate) const MAGE_COMBO: [MageStepData; 9] = [
-    MageStepData { name: "Orb Pembuka", unlock: 1, orbs: 1,
+    MageStepData { name: "Glintstone Pebble", unlock: 1, orbs: 1,
         spread: 0.0, dmg_bonus: 0, pierce: 0, burst: 0.0,
         cd: 1.45, speed_mult: 1.0, snd_vol: 0.55 },
-    MageStepData { name: "Orb Balik", unlock: 1, orbs: 1,
+    MageStepData { name: "Slicer Turun", unlock: 1, orbs: 1,
         spread: 0.0, dmg_bonus: 0, pierce: 0, burst: 0.0,
         cd: 1.40, speed_mult: 1.22, snd_vol: 0.58 },
-    MageStepData { name: "Orb Penutup", unlock: 1, orbs: 1,
+    MageStepData { name: "Slicer Naik", unlock: 1, orbs: 1,
         spread: 0.0, dmg_bonus: 1, pierce: 0, burst: 0.0,
-        cd: 1.65, speed_mult: 1.05, snd_vol: 0.72 },
+        cd: 1.65, speed_mult: 1.08, snd_vol: 0.72 },
+    MageStepData { name: "Carian Piercer", unlock: 1, orbs: 3,
+        spread: 0.26, dmg_bonus: 0, pierce: 0, burst: 0.0,
+        cd: 2.08, speed_mult: 1.05, snd_vol: 0.76 },
     MageStepData { name: "Kembar Elemen", unlock: 5, orbs: 2,
         spread: 0.20, dmg_bonus: 0, pierce: 0, burst: 0.0,
-        cd: 1.85, speed_mult: 1.0, snd_vol: 0.66 },
-    MageStepData { name: "Segitiga Mantra", unlock: 10, orbs: 3,
-        spread: 0.32, dmg_bonus: 0, pierce: 0, burst: 0.0,
-        cd: 1.55, speed_mult: 1.0, snd_vol: 0.70 },
-    MageStepData { name: "Hujan Mantra", unlock: 15, orbs: 3,
+        cd: 2.05, speed_mult: 1.0, snd_vol: 0.66 },
+    MageStepData { name: "Hujan Mantra", unlock: 10, orbs: 3,
         spread: 0.26, dmg_bonus: 0, pierce: 1, burst: 0.0,
-        cd: 1.60, speed_mult: 1.08, snd_vol: 0.74 },
-    MageStepData { name: "Bintang Mantra", unlock: 20, orbs: 1,
+        cd: 1.65, speed_mult: 1.08, snd_vol: 0.74 },
+    MageStepData { name: "Bintang Mantra", unlock: 15, orbs: 1,
         spread: 0.0, dmg_bonus: 2, pierce: -1, burst: 64.0,
         cd: 1.70, speed_mult: 1.25, snd_vol: 0.80 },
-    MageStepData { name: "Gelombang Mantra", unlock: 25, orbs: 4,
+    MageStepData { name: "Gelombang Mantra", unlock: 20, orbs: 4,
         spread: 0.40, dmg_bonus: 0, pierce: 1, burst: 0.0,
-        cd: 1.60, speed_mult: 1.05, snd_vol: 0.78 },
-    MageStepData { name: "Mahkota Mantra", unlock: 30, orbs: 5,
+        cd: 1.65, speed_mult: 1.05, snd_vol: 0.78 },
+    MageStepData { name: "Mahkota Mantra", unlock: 25, orbs: 5,
         spread: 0.48, dmg_bonus: 1, pierce: -1, burst: 80.0,
         cd: 1.75, speed_mult: 1.12, snd_vol: 0.88 },
 ];
@@ -3366,9 +3370,9 @@ pub(crate) fn mage_slicer_phase(atk: f32, mage_cast: f32, combo: u8)
     }
     let k = smooth01((p - 0.08) / 0.84);
     let ang = if combo % 4 == 1 {
-        -1.10 + (0.62 - (-1.10)) * k
+        -1.25 + (0.85 - (-1.25)) * k
     } else {
-        0.62 + (-0.95 - 0.62) * k
+        0.85 + (-1.15 - 0.85) * k
     };
     let alpha = (smooth01((p - 0.08) / 0.18)
         * (1.0 - smooth01((p - 0.72) / 0.20))).clamp(0.0, 1.0);

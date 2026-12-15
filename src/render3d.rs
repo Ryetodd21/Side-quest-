@@ -1860,33 +1860,45 @@ impl B {
                    vec3(cx, y0 + h, cz + hw), vec3(cx, y0 + h, cz - hw)],
                   cell, shade(tint, 0.86));
     }
-    // Bayangan 2 lapis cool-indigo terarah matahari (umbra kontak + penumbra geser, bukan kotak hijau)
+}
+// alpha penumbra & umbra bayangan selalu >= 0.48 (aman di atas discard WGSL 0.45)
+pub(crate) fn shadow_dir_alphas(strength: f32) -> (f32, f32) {
+    if !strength.is_finite() || strength <= 0.05 { return (0.0, 0.0); }
+    let s = strength.clamp(0.15, 0.95);
+    ((0.50 + s * 0.26).clamp(0.50, 0.78), (0.64 + s * 0.26).clamp(0.64, 0.90))
+}
+impl B {
     fn shadow_dir(&mut self, cx: f32, cz: f32, rx: f32, rz: f32,
                   dx: f32, dz: f32, strength: f32) {
-        let s = strength.clamp(0.15, 0.92);
-        let pen_col = Color::new(0.16, 0.19, 0.30, (s * 0.74).min(0.85));
+        let (pen_a, um_a) = shadow_dir_alphas(strength);
+        if pen_a <= 0.0 { return; }
+        let pen_col = Color::new(0.08, 0.11, 0.22, pen_a);
+        let um_col = Color::new(0.05, 0.07, 0.16, um_a);
         let px = cx + dx;
         let pz = cz + dz;
-        self.quad([vec3(px - rx, 0.011, pz + rz * 0.72),
-                   vec3(px + rx, 0.011, pz + rz * 0.72),
-                   vec3(px + rx, 0.011, pz - rz * 0.72),
-                   vec3(px - rx, 0.011, pz - rz * 0.72)],
+        let dlen = dx.hypot(dz);
+        if dlen > 0.05 {
+            let perp = vec2(-dz / dlen, dx / dlen) * (rx.min(rz) * 0.85);
+            self.quad([vec3(cx - perp.x, 0.034, cz - perp.y),
+                       vec3(cx + perp.x, 0.034, cz + perp.y),
+                       vec3(px + perp.x * 0.88, 0.034, pz + perp.y * 0.88),
+                       vec3(px - perp.x * 0.88, 0.034, pz - perp.y * 0.88)],
+                      TX_WALL_WHITE, pen_col);
+        }
+        self.quad([vec3(px - rx * 0.85, 0.038, pz + rz * 0.85),
+                   vec3(px + rx * 0.85, 0.038, pz + rz * 0.85),
+                   vec3(px + rx * 0.85, 0.038, pz - rz * 0.85),
+                   vec3(px - rx * 0.85, 0.038, pz - rz * 0.85)],
                   TX_WALL_WHITE, pen_col);
-        self.quad([vec3(px - rx * 0.72, 0.012, pz + rz),
-                   vec3(px + rx * 0.72, 0.012, pz + rz),
-                   vec3(px + rx * 0.72, 0.012, pz - rz),
-                   vec3(px - rx * 0.72, 0.012, pz - rz)],
-                  TX_WALL_WHITE, pen_col);
-        let um_col = Color::new(0.10, 0.12, 0.21, (s + 0.12).min(0.95));
-        let (ux, uz) = (rx * 0.62, rz * 0.62);
-        self.quad([vec3(cx - ux, 0.015, cz + uz),
-                   vec3(cx + ux, 0.015, cz + uz),
-                   vec3(cx + ux, 0.015, cz - uz),
-                   vec3(cx - ux, 0.015, cz - uz)],
+        let (ux, uz) = (rx * 0.68, rz * 0.68);
+        self.quad([vec3(cx - ux, 0.042, cz + uz),
+                   vec3(cx + ux, 0.042, cz + uz),
+                   vec3(cx + ux, 0.042, cz - uz),
+                   vec3(cx - ux, 0.042, cz - uz)],
                   TX_WALL_WHITE, um_col);
     }
     fn contact(&mut self, cx: f32, cz: f32, rx: f32, rz: f32) {
-        self.shadow_dir(cx, cz, rx, rz, rx * 0.52, rz * 0.34, 0.68);
+        self.shadow_dir(cx, cz, rx, rz, rx * 1.15, rz * 0.78, 0.78);
     }
     // kotak satu sel semua sisi
     fn cube(&mut self, x0: f32, y0: f32, z0: f32, x1: f32, y1: f32,
@@ -2365,10 +2377,10 @@ fn building(b: &mut B, bd: &Building, is_shop: bool) {
               TX_ROOF_BROWN][v % 4],
     };
     let wh = bd.wall_h;
-    // Bayangan bangunan terarah + fondasi batu menonjol 0,08 m
+    // Bayangan bangunan terarah matahari + fondasi batu menonjol
     b.shadow_dir((x0 + x1) * 0.5, (z0 + z1) * 0.5,
-                 (x1 - x0) * 0.54, (z1 - z0) * 0.54,
-                 wh * 0.36, wh * 0.20, 0.60);
+                 (x1 - x0) * 0.52, (z1 - z0) * 0.52,
+                 wh * 0.58, wh * 0.36, 0.76);
     b.cube(x0 - 0.08, -1.2, z0 - 0.08, x1 + 0.08, 0.38, z1 + 0.08,
            TX_STONE, WHITE);
     // dinding: kotak utuh, tekstur direntangkan per sisi; segmen
@@ -3288,20 +3300,27 @@ pub(crate) fn hand_anchors_ex(weapon: usize, atk: f32,
             let r = if skill >= 0.0 {
                 (0.30, 0.34, y(1.30 + skill * 0.25))
             } else if atk >= 0.0 {
-                // busur ter-remap fase DS3: H1 cleave naik, H2 cross turun, H3 waist sweep, H4 overhead slam
-                let a = st.sign * (-st.sweep / 2.0
-                                   + st.sweep * sp.sweep) * 0.55;
-                let lift = match st.shape {
-                    0 => -0.14 + 0.36 * sp.sweep,
-                    1 | 3 => 0.28 - 0.38 * sp.sweep,
-                    2 | 4 | 6 => -0.06,
-                    _ => 0.46 - 0.62 * sp.sweep,
+                // DS3 4-hit: H1 cleave naik, H2 cross-cut turun, H3 waist sweep,
+                // H4 overhead apex (0..0.34) -> heavy slam (0.34..0.64) -> heave bahu
+                let c4 = combo % 4;
+                let a = (st.sign * (-st.sweep / 2.0 + st.sweep * sp.sweep) * 0.55).clamp(-0.92, 0.92);
+                let (lat, fwd, lift) = match c4 {
+                    0 => (a.sin() * 0.52 + 0.12, a.cos() * 0.52 + sp.step * 0.35, -0.22 + 0.56 * sp.sweep),
+                    1 => (a.sin() * 0.52 + 0.10, a.cos() * 0.52 + sp.step * 0.35, 0.44 - 0.58 * sp.sweep),
+                    2 => (a.sin() * 0.48 + 0.14, a.cos() * 0.52 + sp.step * 0.34, -0.10),
+                    _ => if atk < 0.34 {
+                        let k = smooth01(atk / 0.34);
+                        (0.14 * (1.0 - k), 0.12 + 0.10 * k, 0.54 * k)
+                    } else if atk < 0.64 {
+                        let k = smooth01((atk - 0.34) / 0.30);
+                        (0.06, 0.22 + 0.44 * k, 0.54 - 0.88 * k)
+                    } else {
+                        let k = smooth01((atk - 0.64) / 0.36);
+                        (0.06 + 0.32 * k, 0.66 - 0.64 * k, -0.34 + 0.36 * k)
+                    }
                 };
-                (a.sin() * 0.52 + 0.10,
-                 a.cos() * 0.52 + sp.step * 0.35,
-                 yc(1.08 + lift))
+                (lat, fwd, yc(1.08 + lift))
             } else if guard { (0.24, 0.18, yc(1.02)) }
-            // siaga asimetris: bahu/belakang sedikit
             else { (0.38, 0.02 + swing * 0.25, yc(0.98)) };
             // tameng: depan saat siaga/block, tertarik
             // belakang counter-balance saat pedang berayun
@@ -3358,15 +3377,16 @@ pub(crate) fn hand_anchors_ex(weapon: usize, atk: f32,
             // dua tangan: kiri pivot jauh di depan, kanan
             // pendorong belakang; Partizan memutar pasangan
             // tangan mengelilingi pusat badan
-            let partizan = spear_partizan(combo,
-                                          SPEAR_MODE_TWOHAND);
-            let ang = if partizan && atk >= 0.0 {
-                // envelope: coil masuk, retract pulih ke 0
+            let partizan = spear_partizan(combo, SPEAR_MODE_TWOHAND)
+                || (combo % 4 == 2 && two > 0.25);
+            let wide_sweep = partizan || (combo % 4 == 2);
+            let ang = if wide_sweep && atk >= 0.0 {
                 let env = smooth01(atk / SPEAR_COIL_END)
                     * (1.0 - smooth01((atk - SPEAR_THRUST_END)
                                       / (1.0 - SPEAR_THRUST_END)));
+                let mag = if partizan { 1.12 } else { 0.85 };
                 spear_step_data(combo).sign
-                    * (-0.72 + 1.44 * smooth01(
+                    * (-mag + 2.0 * mag * smooth01(
                         (atk - SPEAR_COIL_END) / 0.30)) * env
             } else { 0.0 };
             let rot = |q: (f32, f32, f32)| {
@@ -3490,10 +3510,10 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
     let (x, z) = (pos.x / T, pos.y / T);
     let s = scale;
     let a = |c: Color| Color::new(c.r, c.g, c.b, alpha);
-    // Bayangan indigo-slate terarah matahari, menyusut saat melompat
+    // Bayangan indigo-slate terarah matahari memanjang
     let shs = s * (1.0 - pose.jump.min(1.0) * 0.45);
-    bt.shadow_dir(x, z, 0.38 * shs, 0.28 * shs,
-                  pose.sun_sh.0 * 0.45 * shs, pose.sun_sh.1 * 0.45 * shs,
+    bt.shadow_dir(x, z, 0.40 * shs, 0.30 * shs,
+                  pose.sun_sh.0 * 1.65 * shs, pose.sun_sh.1 * 1.45 * shs,
                   alpha * pose.sun_sh.2);
     // lokomosi prosedural: pinggul/dada/kepala/lean/kain
     let air = if pose.jump > 0.05 {
@@ -5521,11 +5541,17 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
                 -0.10 - 0.25 * o
             } else if skill >= 0.0 { 0.58 }
                 else if atk >= 0.0 {
-                    match st.shape {
-                        0 => -0.26 + 0.72 * swp.sweep,
-                        1 | 3 => 0.52 - 0.78 * swp.sweep,
-                        2 | 4 | 6 => 0.04,
-                        _ => 0.84 - 1.12 * swp.sweep,
+                    match combo % 4 {
+                        0 => -0.56 + 1.20 * swp.sweep,
+                        1 => 0.60 - 0.96 * swp.sweep,
+                        2 => -0.08,
+                        _ => if atk < 0.34 {
+                            -0.04 + 1.22 * smooth01(atk / 0.34)
+                        } else if atk < 0.64 {
+                            1.18 - 1.96 * smooth01((atk - 0.34) / 0.30)
+                        } else {
+                            -0.78 + 1.04 * smooth01((atk - 0.64) / 0.36)
+                        }
                     }
                 } else { -0.04 + 0.52 * tw };
             let len = 1.36;
@@ -5611,10 +5637,12 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
             let shaft = if shaft == Vec3::ZERO { shaft1 } else { shaft };
             let back = hand - shaft * 0.88;
             let tip_len = if poke { 0.82 + ext.max(0.0) * 0.54 }
+                else if combo % 4 == 3 && atk >= 0.0 { 1.24 + ext.max(0.0) * 0.64 }
                 else { 1.14 + ext.max(0.0) * 0.60 };
             let tip1 = hand + shaft * tip_len;
             let tip2 = hand_l + shaft * (0.72 + ext.max(0.0) * 0.54);
-            let tip = tip1 + (tip2 - tip1) * two;
+            let h3_sweep = if combo % 4 == 2 && atk >= 0.0 && two < 0.5 { 0.45 } else { two };
+            let tip = tip1 + (tip2 - tip1) * h3_sweep;
             let sd = vec2(shaft.x, shaft.z).normalize_or_zero();
             let sd = if sd == Vec2::ZERO { vec2(0.0, 1.0) } else { sd };
             let s_side = vec2(-sd.y, sd.x);
@@ -5705,7 +5733,7 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
             let string_col = Color::new(0.84, 0.78, 0.68, 1.0);
             beam_cubes(bt, ends[0], nock, 0.035, TX_WALL_WHITE, string_col);
             beam_cubes(bt, nock, ends[1], 0.035, TX_WALL_WHITE, string_col);
-            if bow_draw > 0.0 {
+            if bow_draw > 0.0 || (atk >= 0.0 && atk < 0.26) {
                 let bst = bow_step_data(combo);
                 let shaft = vec2(hand_l.x - hand.x,
                                  hand_l.z - hand.z)
@@ -5713,12 +5741,14 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
                 let shaft = if shaft == Vec2::ZERO { d }
                             else { shaft };
                 let base_ang = shaft.y.atan2(shaft.x);
+                let release_f = if bow_draw > 0.0 { 0.0 } else { (atk / 0.26) * 0.45 };
                 for i in 0..bst.arrows {
                     let a = base_ang + bow_arrow_angle(combo, i);
                     let ad = vec2(a.cos(), a.sin());
-                    let tip = hand_l + vec3(ad.x * 0.55, 0.0,
-                                            ad.y * 0.55);
-                    beam_cubes(bt, nock, tip, 0.048, TX_WOOD,
+                    let nock_p = nock + vec3(ad.x * release_f, 0.0, ad.y * release_f);
+                    let tip = hand_l + vec3(ad.x * (0.55 + release_f), 0.0,
+                                            ad.y * (0.55 + release_f));
+                    beam_cubes(bt, nock_p, tip, 0.048, TX_WOOD,
                                if bow_fire {
                                    Color::new(1.75, 0.78, 0.30, 1.0)
                                } else {
@@ -5823,16 +5853,35 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
                             0.14, TX_GEM, ecol);
                 }
             }
-            // Bilah spektral Carian Slicer (H2 tebas turun / H3 tebas balik naik)
+            // Bilah spektral pipih Carian Slicer (H2 tebas turun / H3 tebas balik naik)
             if sl_on {
                 let s_dir = (top - hand).normalize_or_zero();
                 let s_dir = if s_dir == Vec3::ZERO { vec3(d.x, 0.0, d.y) } else { s_dir };
+                let flat_s = vec3(-s_dir.z, 0.0, s_dir.x).normalize_or_zero();
+                let up_s = s_dir.cross(flat_s).normalize_or_zero();
                 let st_p = gem_c + s_dir * 0.14;
-                let en_p = st_p + s_dir * (0.95 * sl_alpha.max(0.35));
-                let sl_col = Color::new(ec.0 * 1.55, ec.1 * 1.65, ec.2 * 1.80, 1.0);
-                beam_cubes(bt, st_p, en_p, 0.085, TX_GEM, sl_col);
-                beam_cubes(bt, st_p, en_p, 0.045, TX_WALL_WHITE,
-                           Color::new(1.65, 1.85, 2.05, 1.0));
+                let en_p = st_p + s_dir * (1.32 * sl_alpha.max(0.35));
+                let sl_col = Color::new(ec.0 * 1.75, ec.1 * 1.85, ec.2 * 2.10, 1.0);
+                blade_seg(bt, st_p, en_p, flat_s, up_s, 0.085, 0.025, 0.012, 0.008,
+                          TX_GEM, sl_col);
+                blade_seg(bt, st_p, en_p, up_s, flat_s, 0.045, 0.018, 0.008, 0.006,
+                          TX_WALL_WHITE, Color::new(1.85, 2.05, 2.35, 1.0));
+            } else if combo % 4 == 3 && (mage_cast >= 0.0 || atk >= 0.0) {
+                // H4 focus 2H + 3 shard Carian Piercer + wrist flourish
+                let pf = if mage_cast >= 0.0 { mage_cast } else { atk };
+                let spin = if pf > 0.72 { (pf - 0.72) * 14.0 } else { 0.0 };
+                let s_col = Color::new(ec.0 * 1.8, ec.1 * 1.9, ec.2 * 2.15, 1.0);
+                for sh in -1..=1 {
+                    let sh_ang = sh as f32 * 0.24 + spin * 0.2;
+                    let sd3 = vec3(rot2(d, sh_ang).x, 0.06 * sh as f32,
+                                   rot2(d, sh_ang).y).normalize();
+                    let sf = vec3(-sd3.z, 0.0, sd3.x).normalize_or_zero();
+                    let su = sd3.cross(sf).normalize_or_zero();
+                    let p0 = gem_c + sd3 * 0.18 + sf * (sh as f32 * 0.12);
+                    let p1 = p0 + sd3 * (0.58 + 0.30 * (1.0 - (pf - 0.5).abs() * 2.0).clamp(0.0, 1.0));
+                    blade_seg(bt, p0, p1, sf, su, 0.045, 0.015, 0.006, 0.004,
+                              TX_GEM, s_col);
+                }
             }
             if skill >= 0.0 || (mage_cast >= 0.0
                     && mage_kind != MAGE_CAST_ORB) {
@@ -6533,7 +6582,7 @@ fn animal(b: &mut B, kind: u8, x: f32, z: f32, t: f32, h: u32,
     let sc = 1.28 * fade.max(0.05);
     let shw = match kind { AN_GOAT => 0.55, AN_DOG => 0.42,
                            _ => 0.34 } * sc;
-    b.shadow_dir(x, z, shw, shw * 0.70, shw * 0.45, shw * 0.30, 0.62);
+    b.shadow_dir(x, z, shw, shw * 0.72, shw * 0.85, shw * 0.55, 0.70);
     let peck = ((t * 2.4 + h as f32).sin() > 0.55) as i32 as f32;
     let bob = (t * 6.0 + h as f32).sin().abs() * 0.03;
     let bx = |b: &mut B, dx: f32, y0: f32, dz: f32, w: f32,
@@ -8882,12 +8931,10 @@ fn draw_world_entities(g: &mut Game, fr: &Frame, wc: &WorldCam,
             } else if mon.elite { Color::new(1.9, 1.45, 0.45, 1.0) }
             else { WHITE };
         let (x, z) = (pos.x / T, pos.y / T);
-        // bayangan blob
-        bt.quad([vec3(x - size * 0.55, 0.03, z + size * 0.4),
-                vec3(x + size * 0.55, 0.03, z + size * 0.4),
-                vec3(x + size * 0.55, 0.03, z - size * 0.4),
-                vec3(x - size * 0.55, 0.03, z - size * 0.4)],
-               TX_GRASS_DARK, Color::new(0.16, 0.30, 0.16, 1.0));
+        // bayangan monster terarah cahaya matahari
+        let m_sun = sun_shadow_offset(clock_hour(g.world.clock));
+        bt.shadow_dir(x, z, size * 0.54, size * 0.42,
+                      m_sun.0 * hgt * 0.95, m_sun.1 * hgt * 0.82, m_sun.2);
         // arah hadap: kecepatan, atau ke pemain saat ancang
         let face = if vel.length() > 8.0 { vel.normalize_or_zero() }
             else { (g.player.hero_pos[leader] - pos)

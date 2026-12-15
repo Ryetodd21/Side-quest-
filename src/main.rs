@@ -9308,6 +9308,19 @@ impl Game {
                                 self.combat.melee_thrust,
                                 self.settings.quality, 0.0),
                             self.settings.quality);
+                        if !self.combat.melee_thrust && step % 4 == 3 {
+                            // H4 heavy slam: cincin kejut + kepulan debu tanah
+                            let slam_p = c + dir * (st.reach * 0.68);
+                            self.entities.world.spawn_ring(slam_p,
+                                Color::new(0.95, 0.82, 0.52, 1.0));
+                            for k in 0..6 {
+                                let a = k as f32 * std::f32::consts::TAU / 6.0;
+                                self.entities.world.spawn_particle_fx(
+                                    slam_p, vec2(a.cos() * 70.0, a.sin() * 70.0 - 30.0),
+                                    0.38, Color::new(0.88, 0.78, 0.62, 0.9),
+                                    FX_LEAF_DUST, slam_p);
+                            }
+                        }
                         self.combat.fov_kick_t = SWORD_FOV_KICK_T;
                         self.combat.fov_kick_deg = if fin { 2.6 }
                             else if self.combat.melee_twohand { 2.0 }
@@ -9320,6 +9333,16 @@ impl Game {
                                 step, self.combat.melee_spear_mode,
                                 self.settings.quality, 0.0),
                             self.settings.quality);
+                        if step % 4 == 3 {
+                            // H4 piercing charge: kepulan debu boot ke belakang
+                            for k in -1..=1 {
+                                let back = -dir * 85.0 + vec2(-dir.y, dir.x) * (k as f32 * 30.0);
+                                self.entities.world.spawn_particle_fx(
+                                    c, back + vec2(0.0, -24.0), 0.34,
+                                    Color::new(0.86, 0.76, 0.60, 0.85),
+                                    FX_LEAF_DUST, c);
+                            }
+                        }
                         self.combat.fov_kick_t = SWORD_FOV_KICK_T;
                         self.combat.fov_kick_deg =
                             if spear_partizan(step,

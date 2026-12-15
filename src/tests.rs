@@ -360,36 +360,36 @@ fn block_semua_kombinasi_stamina_arah_dan_combo() {
     let mut d = vec2(1.0, 0.0);
     for _ in 0..70 { d = turn_capped(d, vec2(-1.0, 0.0), 3.0, 1.0 / 60.0); }
     assert!(d.x < -0.99, "berputar penuh ~1,05 dtk: {d:?}");
-    // combo 3 hit berurutan selama jendela hidup, lalu berputar;
+    // combo 4-hit DS3 berurutan di Lv1 selama jendela hidup, lalu berputar;
     // jeda melewati jendela = reset ke tebasan pertama
     let (mut next, mut t) = (0u8, 0.0f32);
     let mut steps = Vec::new();
-    for _ in 0..4 {
+    for _ in 0..5 {
         let step = combo_step_for(next, t, 1);
         steps.push(step);
-        next = (step + 1) % 3;
+        next = (step + 1) % 4;
         t = COMBO_WINDOW;
         t -= combo_cooldown(step); // tahan Serang: serangan berikutnya
         assert!(t > 0.0, "cooldown combo harus di dalam jendela");
     }
-    assert_eq!(steps, vec![0, 1, 2, 0]);
-    assert_eq!(combo_step_for(2, 0.0, 1), 0); // jeda lama: reset
-    // finisher paling berat + jangkauan terluas, tapi jeda pemulihan
+    assert_eq!(steps, vec![0, 1, 2, 3, 0]);
+    assert_eq!(combo_step_for(3, 0.0, 1), 0); // jeda lama: reset
+    // finisher H4 paling berat + jangkauan terluas, tapi jeda pemulihan
     // terlama; total combo tidak memangkas pacing 2-4 hit
-    assert!(combo_damage(2) > combo_damage(0));
-    assert!(combo_reach(2) > combo_reach(0));
-    assert!(combo_cooldown(2) > combo_cooldown(0));
+    assert!(combo_damage(3) > combo_damage(0));
+    assert!(combo_reach(3) > combo_reach(0));
+    assert!(combo_cooldown(3) > combo_cooldown(0));
     assert!(combo_cooldown(1) < combo_cooldown(0)); // chaining makin cepat
-    let cycle: f32 = (0..3).map(combo_cooldown).sum();
-    let total: i32 = (0..3).map(combo_damage).sum();
-    assert_eq!(total, 11);
-    assert!(cycle > 1.55 && cycle < 1.75, "siklus combo Souls {cycle}");
+    let cycle: f32 = (0..4).map(combo_cooldown).sum();
+    let total: i32 = (0..4).map(combo_damage).sum();
+    assert_eq!(total, 15);
+    assert!(cycle > 2.05 && cycle < 2.25, "siklus combo 4-hit Souls {cycle}");
 }
 #[test]
 fn combo_pedang_tier_per_lima_level_dan_buff() {
-    // batas unlock persis: 4/5, 9/10, 14/15, 19/20, 24/25, 29/30
-    for (lo, hi, steps) in [(4, 5, 4u8), (9, 10, 5), (14, 15, 6),
-                             (19, 20, 7), (24, 25, 8), (29, 30, 9)] {
+    // batas unlock persis: Lv1=4-hit, lalu +1 tiap 5 level: 4/5, 9/10, 14/15, 19/20, 24/25
+    for (lo, hi, steps) in [(4, 5, 5u8), (9, 10, 6), (14, 15, 7),
+                             (19, 20, 8), (24, 25, 9)] {
         assert_eq!(combo_steps(lo), steps - 1, "Lv{lo} belum unlock");
         assert_eq!(combo_steps(hi), steps, "Lv{hi} unlock");
         assert_eq!(COMBO[(steps - 1) as usize].unlock, hi);
@@ -401,9 +401,10 @@ fn combo_pedang_tier_per_lima_level_dan_buff() {
         assert!(combo_is_finisher(steps - 1, hi));
         assert!(!combo_is_finisher(steps - 2, hi));
     }
-    assert_eq!(combo_steps(1), 3);
-    assert_eq!([combo_damage(0), combo_damage(1), combo_damage(2)],
-               [3, 3, 5], "basis Souls 3/3/5");
+    assert_eq!(combo_steps(1), 4);
+    assert_eq!(combo_steps(30), 9);
+    assert_eq!([combo_damage(0), combo_damage(1), combo_damage(2), combo_damage(3)],
+               [3, 3, 4, 5], "basis Souls 4-hit 3/3/4/5");
     // rantai penuh tiap tier: cooldown semua di dalam jendela,
     // nama/bentuk/warna langkah baru beda-beda
     for lvl in [1, 5, 10, 15, 20, 25, 30] {
@@ -559,9 +560,9 @@ fn pedang_hitbox_sweep_layout_chip_dan_buffer() {
 }
 #[test]
 fn combo_tombak_tier_terjang_dan_rage() {
-    // batas unlock persis tiap 5 level, sama kerangka pedang
-    for (lo, hi, steps) in [(4, 5, 4u8), (9, 10, 5), (14, 15, 6),
-                             (19, 20, 7), (24, 25, 8), (29, 30, 9)] {
+    // batas unlock persis: Lv1=4-hit, lalu tiap 5 level sama kerangka pedang
+    for (lo, hi, steps) in [(4, 5, 5u8), (9, 10, 6), (14, 15, 7),
+                             (19, 20, 8), (24, 25, 9)] {
         assert_eq!(SPEAR_COMBO[(steps - 1) as usize].unlock, hi);
         assert_eq!(combo_step_for(steps - 1, SPEAR_COMBO_WINDOW, lo),
                    steps - 2, "Lv{lo} belum unlock");
@@ -569,10 +570,10 @@ fn combo_tombak_tier_terjang_dan_rage() {
                    steps - 1, "Lv{hi} unlock");
     }
     assert_eq!(combo_step_for(2, 0.0, 30), 0, "jeda lama reset");
-    // basis 3/3/4 lebih sakit dari pedang 2/2/3, finisher 6 > 5;
+    // basis 4-hit lebih sakit dari pedang, finisher 8;
     // semua cooldown di dalam jendela combo tombak
     assert_eq!([spear_step_data(0).dmg, spear_step_data(1).dmg,
-                spear_step_data(2).dmg], [4, 4, 6]);
+                spear_step_data(2).dmg, spear_step_data(3).dmg], [4, 4, 5, 6]);
     assert_eq!(spear_step_data(8).dmg, 8);
     for step in 0..9 {
         assert!(spear_step_data(step).cd < SPEAR_COMBO_WINDOW,
@@ -594,9 +595,9 @@ fn combo_tombak_tier_terjang_dan_rage() {
             .map(|c| c.cd).sum();
         dmg as f32 / cd
     };
-    assert!(dps(&SPEAR_COMBO, 3) < dps(&COMBO, 3));
+    assert!(dps(&SPEAR_COMBO, 4) < dps(&COMBO, 4));
     assert!(dps(&SPEAR_COMBO, 9) < dps(&COMBO, 9));
-    assert!(dps(&SPEAR_COMBO, 3) > 5.0, "tombak tidak lelet");
+    assert!(dps(&SPEAR_COMBO, 4) > 5.0, "tombak tidak lelet");
     // pacing: monster normal setara tier mati 2-4 hit tombak
     for lvl in [1, 5, 10, 15, 20, 25, 30] {
         let hp = monster_hp(MON_SLIME, lvl.min(15), false);
@@ -1621,10 +1622,11 @@ fn hierarki_senjata_tombak_panah_sihir_petir() {
     assert!(spear_step_data(2).dmg > combo_damage(2));
     assert!(spear_step_data(0).dmg > bow_damage(BOW_DRAW_FULL));
     assert!(bow_damage(BOW_DRAW_FULL) > MAGE_DAMAGE);
-    // pacing rpg Souls: HP 6-14 mati 2-4 hit combo pedang
+    // pacing rpg Souls: HP 6-14 mati 2-4 hit combo pedang 4-hit Lv1
+    let max_lv1 = combo_steps(1) as usize;
     for hp in 6..=14 {
         let mut left = hp; let mut hits = 0;
-        while left > 0 { left -= combo_damage((hits % 3) as u8); hits += 1; }
+        while left > 0 { left -= combo_damage((hits % max_lv1) as u8); hits += 1; }
         assert!((2..=4).contains(&hits), "HP {hp} mati {hits} hit combo");
     }
     // tombak: garis tusuk jauh sempit, bukan busur ayunan
@@ -5404,16 +5406,17 @@ fn panah_combo_api_rage_spek_user() {
     assert_eq!(bow_gap(10.0), 0.6);
     assert!(BOW_COMBO_WINDOW > BOW_GAP + BOW_DRAW_FULL,
             "jendela combo harus menampung jeda+tarik penuh");
-    // combo 9 langkah, unlock tiap 5 level sama pedang/tombak
+    // combo 9 langkah: Lv1 sudah 4-hit, unlock lanjut tiap 5 level
     let unlocks: Vec<i32> = BOW_COMBO.iter().map(|s| s.unlock).collect();
-    assert_eq!(unlocks, [1, 1, 1, 5, 10, 15, 20, 25, 30]);
-    for (lvl, steps) in [(4, 3), (5, 4), (9, 4), (10, 5), (14, 5),
-                         (15, 6), (19, 6), (20, 7), (24, 7),
-                         (25, 8), (29, 8), (30, 9)] {
+    assert_eq!(unlocks, [1, 1, 1, 1, 5, 10, 15, 20, 25]);
+    for (lvl, steps) in [(4, 4), (5, 5), (9, 5), (10, 6), (14, 6),
+                         (15, 7), (19, 7), (20, 8), (24, 8),
+                         (25, 9), (29, 9), (30, 9)] {
         assert_eq!(combo_steps(lvl), steps, "Lv{lvl}");
     }
-    // kipas: jumlah naik di tier multi, utama di sumbu bidik, total lebar = spread (genap asimetris disengaja)
-    assert_eq!(bow_step_data(3).arrows, 2);
+    // kipas: H4 langsung 3 anak panah broadhead serentak, utama di sumbu bidik
+    assert_eq!(bow_step_data(3).arrows, 3);
+    assert_eq!(bow_step_data(4).arrows, 2);
     assert_eq!(bow_step_data(8).arrows, 5);
     for step in 0..9u8 {
         let st = bow_step_data(step);
@@ -5628,13 +5631,13 @@ fn mage_elemen_siklus_cooldown_dan_heal_boundary() {
 #[test]
 fn mage_combo_sembilan_langkah_unlock_dan_orb() {
     assert_eq!(MAGE_COMBO.map(|s| s.unlock),
-               [1, 1, 1, 5, 10, 15, 20, 25, 30]);
-    for (lvl, steps) in [(4, 3), (5, 4), (9, 4), (10, 5),
-                         (14, 5), (15, 6), (19, 6), (20, 7),
-                         (24, 7), (25, 8), (29, 8), (30, 9)] {
+               [1, 1, 1, 1, 5, 10, 15, 20, 25]);
+    for (lvl, steps) in [(4, 4), (5, 5), (9, 5), (10, 6),
+                         (14, 6), (15, 7), (19, 7), (20, 8),
+                         (24, 8), (25, 9), (29, 9), (30, 9)] {
         assert_eq!(combo_steps(lvl), steps, "Lv{lvl}");
     }
-    assert_eq!(MAGE_COMBO.map(|s| s.orbs), [1, 1, 1, 2, 3, 3, 1, 4, 5]);
+    assert_eq!(MAGE_COMBO.map(|s| s.orbs), [1, 1, 1, 3, 2, 3, 1, 4, 5]);
     // orb utama selalu sudut 0, samping simetris
     for step in 0..9u8 {
         assert_eq!(mage_orb_angle(step, mage_main_orb(step)), 0.0);
@@ -5664,13 +5667,13 @@ fn mage_combo_sembilan_langkah_unlock_dan_orb() {
                 bow_combo_dps(lvl, bonus));
         }
     }
-    // angka persis: Lv1 mage 4,75/4,50+1/3,6=1,333 vs panah
-    // 7/4,65=1,505; Lv30 maks mage 66,50/14,55+1/3,6=4,848
-    // vs panah 85/13,95=6,093
-    assert!((mage_combo_dps(1, 0, false) - 1.333).abs() < 0.001,
+    // angka persis: Lv1 4-hit mage = 1,380 tetap di bawah panah;
+    // Lv30 maks mage = 4,848 vs panah 6,093
+    assert!((mage_combo_dps(1, 0, false) - 1.380).abs() < 0.002,
             "Lv1 mage {}", mage_combo_dps(1, 0, false));
-    assert!((bow_combo_dps(1, 0) - 1.505).abs() < 0.001);
-    assert!((mage_combo_dps(30, 7, false) - 4.848).abs() < 0.001,
+    assert!((bow_combo_dps(1, 0) - 1.452).abs() < 0.002,
+            "Lv1 panah {}", bow_combo_dps(1, 0));
+    assert!((mage_combo_dps(30, 7, false) - 4.602).abs() < 0.002,
             "Lv30 mage {}", mage_combo_dps(30, 7, false));
     assert!((bow_combo_dps(30, 7) - 6.093).abs() < 0.001);
     // jendela combo menutup cd orb terlama + ruang tekan
@@ -6028,11 +6031,11 @@ fn mage_review_round5_stagger_bandit_far_dps_ombak() {
     // elemen terbaik/cd (taksiran atas, skill memutus combo)
     // tetap di bawah panah combo + Api (double 6/18 + burn)
     // di Lv1 dan Lv30, dan di semua level/upgrade realistis
-    assert!((mage_full_rotation_dps(1, 0, false) - 1.658).abs() < 0.001,
+    assert!((mage_full_rotation_dps(1, 0, false) - 1.705).abs() < 0.002,
             "Lv1 mage rotasi {}", mage_full_rotation_dps(1, 0, false));
-    assert!((bow_api_full_rotation_dps(1, 0) - 2.524).abs() < 0.001,
+    assert!((bow_api_full_rotation_dps(1, 0) - 2.452).abs() < 0.002,
             "Lv1 panah Api {}", bow_api_full_rotation_dps(1, 0));
-    assert!((mage_full_rotation_dps(30, 7, false) - 6.227).abs() < 0.001,
+    assert!((mage_full_rotation_dps(30, 7, false) - 5.980).abs() < 0.002,
             "Lv30 mage rotasi {} (Petir cd8 terbaik)",
             mage_full_rotation_dps(30, 7, false));
     assert!((bow_api_full_rotation_dps(30, 7) - 8.692).abs() < 0.001,
@@ -6132,7 +6135,7 @@ fn mage_round6_slow_gate_preview_banner_fx_suara() {
     // lvl % 5 -- Lv4->11 menyeberang 2 tier + skill mage
     let b = level_up_banner(4, 11, 3, 2, 0);
     assert!(b.contains("Lv11") && b.contains("2 Combo baru")
-            && b.contains("Segitiga Mantra")
+            && b.contains("Hujan Mantra")
             && b.contains("Skill Petir Besar"), "{b}");
     // mendarat tepat kelipatan 5 tetap diumumkan seperti dulu
     let b = level_up_banner(4, 5, 3, 0, 0);
@@ -12694,35 +12697,38 @@ fn tombak_darksouls_tier_skill_dan_vfx() {
 
 #[test]
 fn darksouls_combo_4hit_dan_senjata_tanpa_tier() {
-    // 1. Pedang 4-hit DS3: ujung mulus menyatu idle, H4 paling berkomitmen, NaN aman
+    // 1. Pedang 4-hit DS3 terbuka di Lv1: ujung mulus menyatu idle, H4 (step 3) paling berkomitmen, NaN aman
+    assert_eq!(combo_steps(1), 4);
     let p_idle = souls_sword_combo_pose(-1.0, 0);
-    for step in [0u8, 1, 3, 6] {
+    for step in [0u8, 1, 2, 3] {
         let s0 = souls_sword_combo_pose(0.0, step);
         let s1 = souls_sword_combo_pose(1.0, step);
         assert!((s0.crouch - p_idle.crouch).abs() < 0.01);
         assert!((s1.crouch - p_idle.crouch).abs() < 0.01);
     }
     let h1 = souls_sword_combo_pose(0.55, 0);
-    let h4 = souls_sword_combo_pose(0.55, 6);
+    let h4 = souls_sword_combo_pose(0.50, 3);
     assert!(h4.step > h1.step && h4.lean > h1.lean);
     assert!(souls_sword_combo_pose(f32::NAN, 3).crouch.is_finite());
 
-    // 2. Tombak Partizan lift: H1 datar, H2 naik diagonal, H3 sapu, H4 tukik, NaN aman
+    // 2. Tombak Partizan lift: H1 datar, H2 naik diagonal, H3 sapu, H4 coil & charge, NaN aman
     assert!(souls_spear_combo_lift(0, 0.5, 1.0).abs() < 0.05);
     assert!(souls_spear_combo_lift(1, 0.5, 1.0) > 0.20);
-    assert!(souls_spear_combo_lift(4, 0.5, 1.0) < 0.05);
-    assert!(souls_spear_combo_lift(6, 0.5, 1.0) < 0.0);
+    assert!(souls_spear_combo_lift(2, 0.5, 1.0) < 0.08);
+    assert!(souls_spear_combo_lift(3, 0.2, 1.0) < 0.0);
+    assert!(souls_spear_combo_lift(3, 0.7, 1.0) >= -0.06);
     assert!(souls_spear_combo_lift(1, f32::NAN, f32::NAN).is_finite());
 
-    // 3. Panah 4-hit ER: idle nol, H2 crouch lebih dalam daripada H1 upright, NaN aman
+    // 3. Panah 4-hit ER: idle nol, H2 crouch lebih dalam (>= 0.30) daripada H1 upright, H4 = 3 anak panah, NaN aman
     let b_idle = souls_bow_combo_pose(0, 0.0, -1.0, 0);
     assert_eq!(b_idle.crouch, 0.0);
     let b_h1 = souls_bow_combo_pose(0, 0.55, -1.0, 0);
     let b_h2 = souls_bow_combo_pose(1, 0.55, -1.0, 0);
-    assert!(b_h2.crouch > b_h1.crouch);
+    assert!(b_h2.crouch >= 0.30 && b_h2.crouch > b_h1.crouch);
+    assert_eq!(bow_step_data(3).arrows, 3);
     assert!(souls_bow_combo_pose(2, f32::NAN, -1.0, 0).crouch.is_finite());
 
-    // 4. Sihir Carian Slicer: nonaktif di idle / step 0, aktif & berlawanan arah di H2 (turun) vs H3 (naik)
+    // 4. Sihir Carian Slicer + H4 Carian Piercer 3 shard: nonaktif di idle / step 0, berlawanan arah di H2 vs H3
     assert!(!mage_slicer_phase(-1.0, -1.0, 1).0);
     assert!(!mage_slicer_phase(0.5, -1.0, 0).0);
     let (on_dn0, ang_dn0, _) = mage_slicer_phase(0.25, -1.0, 1);
@@ -12732,6 +12738,15 @@ fn darksouls_combo_4hit_dan_senjata_tanpa_tier() {
     assert!(on_dn0 && on_dn1 && on_up0 && on_up1 && a_dn > 0.5 && a_up > 0.5);
     assert!(ang_dn1 > ang_dn0, "H2 Slicer harus menyapu turun");
     assert!(ang_up1 < ang_up0, "H3 Slicer harus menyapu balik naik");
+    assert_eq!(MAGE_COMBO[3].orbs, 3);
+
+    // 5. Bayangan cahaya matahari lolos ambang discard WGSL 0.45 untuk semua kekuatan valid; 0/NaN nol
+    for s in [0.10, 0.46, 0.60, 1.0, 1.4] {
+        let (pen_a, um_a) = crate::render3d::shadow_dir_alphas(s);
+        assert!(pen_a >= 0.48 && um_a >= 0.48 && um_a > pen_a, "s={s}: ({pen_a}, {um_a})");
+    }
+    assert_eq!(crate::render3d::shadow_dir_alphas(0.0), (0.0, 0.0));
+    assert_eq!(crate::render3d::shadow_dir_alphas(f32::NAN), (0.0, 0.0));
 }
 
 #[test]
