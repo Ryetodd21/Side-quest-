@@ -3064,6 +3064,9 @@ pub(crate) struct PersonPose {
     pub(crate) jump_v: f32,  // kecepatan vertikal lompat
     pub(crate) land: f32,    // settle mendarat 0..1
     pub(crate) turn: f32,    // lean belokan -1..1
+    pub(crate) mage_cast: f32, // progres cast catalyst 0..1 (-1 mati)
+    pub(crate) mage_kind: u8, // MAGE_CAST_* (255 mati)
+    pub(crate) mage_element: u8, // elemen cast (255 pendamping)
 }
 impl Default for PersonPose {
     fn default() -> Self {
@@ -3074,7 +3077,8 @@ impl Default for PersonPose {
                      combo: 0, move_dot: 1.0, move_side: 0.0, recoil: 0.0,
                      guard_blend: 1.0, twohand: 0.0, thrust: false,
                      broken: 0.0, dash_p: -1.0, jump_v: 0.0,
-                     land: 0.0, turn: 0.0 }
+                     land: 0.0, turn: 0.0, mage_cast: -1.0,
+                     mage_kind: 255, mage_element: 255 }
     }
 }
 // kotak 8 sudut (atas 4, bawah 4) untuk anggota badan miring
@@ -3425,6 +3429,29 @@ pub(crate) fn hand_anchors_ex(weapon: usize, atk: f32,
         }
     }
 }
+// tangan mage Souls: cast/2T dari mage_cast_hands
+// (combat.rs, beda per elemen+kind), guard/idle lama
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn hand_anchors_mage(atk: f32, skill: f32,
+        guard: bool, time: f32, jump: f32, walk: f32,
+        moving: bool, dash: bool, combo: u8, move_dot: f32,
+        twohand: f32, broken: f32, mage_cast: f32,
+        mage_kind: u8, mage_element: u8)
+    -> ((f32, f32, f32), (f32, f32, f32)) {
+    if !dash && broken <= 0.0
+        && (mage_cast >= 0.0 || twohand > 0.0) {
+        let bob = if moving {
+            (walk * 2.0).sin().abs() * 0.055
+        } else { (time * 2.4).sin() * 0.018 + 0.018 };
+        let (r, l) = mage_cast_hands(mage_cast, mage_kind,
+                                     mage_element, twohand);
+        let y = |h: f32| h + bob + jump;
+        return ((r.0, r.1, y(r.2)), (l.0, l.1, y(l.2)));
+    }
+    hand_anchors_ex(3, atk, skill, guard, 0.0, time, jump,
+                    walk, moving, dash, combo, move_dot,
+                    twohand, false, broken, 0)
+}
 // gambar satu orang voxel; pos unit game (kaki), dir hadap,
 // scale 1 = 1,7 m. alpha <1 untuk afterimage dash/kedip kebal.
 #[allow(clippy::too_many_arguments)]
@@ -3496,6 +3523,18 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
         else { let mut sp = souls_sword_pose(pose.atk,
                    combo_step_data(pose.combo).sign);
                sp.twohand = pose.twohand; sp }
+    } else if pose.weapon == 3 && !pose.dash
+            && pose.mage_element <= 4 {
+        if pose.broken > 0.0 {
+            let bp = souls_guard_break_pose(1.0 - pose.broken);
+            souls_pose_blend(souls_mage_pose(-1.0, 255,
+                                             pose.mage_element,
+                                             pose.twohand),
+                             bp, bp.broken)
+        } else {
+            souls_mage_pose(pose.mage_cast, pose.mage_kind,
+                            pose.mage_element, pose.twohand)
+        }
     } else { SoulsPose { sweep: 0.0, crouch: 0.0, twist: 0.0,
                          step: 0.0, shield_back: 0.0, lean: 0.0,
                          twohand: 0.0, thrust: -1.0, broken: 0.0 } };
@@ -3543,6 +3582,8 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
             else if pose.weapon == 1 { 0.22 }
             else if pose.weapon == 2 && pose.bow_draw > 0.0 {
                 0.13 + pose.bow_class as f32 * 0.04 * bow_curve
+            } else if pose.weapon == 3
+                    && pose.mage_cast >= 0.0 { 0.20
             } else { 0.13 };
         let hip = base + vec3(
             side.x * (sgn * stance + shuffle) * s
@@ -3777,7 +3818,14 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
                 else { -swing };
     // hero bersenjata: lengan digambar sendi->tangan persis
     // titik grip weapon3d (hand_anchors), bukan sudut bebas
-    let anchors = if pose.weapon >= 0 {
+    let anchors = if pose.weapon == 3 {
+        Some(hand_anchors_mage(pose.atk, pose.skill,
+             pose.guard, pose.time, pose.jump, pose.walk,
+             pose.moving, pose.dash, pose.combo,
+             pose.move_dot, pose.twohand, pose.broken,
+             pose.mage_cast, pose.mage_kind,
+             pose.mage_element))
+    } else if pose.weapon >= 0 {
         Some(hand_anchors_ex(pose.weapon as usize, pose.atk,
              pose.skill, pose.guard, pose.bow_draw, pose.time,
              pose.jump, pose.walk, pose.moving, pose.dash,
@@ -5265,15 +5313,22 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
             time: f32, jump: f32, combo: u8, bow_fire: bool,
             element: u8, preview: bool, walk: f32, moving: bool,
             dash: bool, move_dot: f32, twohand: f32,
-            thrust: bool, broken: f32, bow_class: u8) {
+            thrust: bool, broken: f32, bow_class: u8,
+            mage_cast: f32, mage_kind: u8) {
     bt.y_off = ground_y(pos);
     let d = dir.normalize_or_zero();
     let d = if d == Vec2::ZERO { vec2(0.0, 1.0) } else { d };
     let side = vec2(-d.y, d.x);
     // grip = titik tangan yang sama dengan lengan badan
-    let (hr, hl) = hand_anchors_ex(weapon, atk, skill, guard,
-        bow_draw, time, jump, walk, moving, dash, combo,
-        move_dot, twohand, thrust, broken, bow_class);
+    let (hr, hl) = if weapon == 3 {
+        hand_anchors_mage(atk, skill, guard, time, jump, walk,
+            moving, dash, combo, move_dot, twohand, broken,
+            mage_cast, mage_kind, element)
+    } else {
+        hand_anchors_ex(weapon, atk, skill, guard,
+            bow_draw, time, jump, walk, moving, dash, combo,
+            move_dot, twohand, thrust, broken, bow_class)
+    };
     let to_world = |h: (f32, f32, f32)| vec3(
         pos.x / T + side.x * h.0 + d.x * h.1, h.2,
         pos.y / T + side.y * h.0 + d.y * h.1);
@@ -5593,16 +5648,35 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
                 7 => (-0.42, -0.06, 1.12), // Gelombang rendah kiri
                 _ => (0.0, 0.66, 1.5),     // Mahkota tertinggi besar
             };
-            let swing = if atk >= 0.0 {
-                (atk * std::f32::consts::PI).sin()
-            } else { 0.35 }; // idle: pose langkah berikut terbaca
-            let top = hand + vec3(
-                d.x * 0.10 + side.x * side_tilt * swing,
-                0.68 + lift * swing,
-                d.y * 0.10 + side.y * side_tilt * swing);
+            // cast Souls: charge anticipation->channel
+            // membesarkan orb, release melepasnya; heal
+            // catalyst di atas kepala dua tangan
+            let charge = if mage_cast >= 0.0 {
+                souls_mage_pose(mage_cast, mage_kind,
+                                element, twohand).sweep
+            } else { 0.0 };
+            let swing = if mage_cast >= 0.0 { charge }
+                else if atk >= 0.0 {
+                    (atk * std::f32::consts::PI).sin()
+                } else { 0.35 }; // idle: langkah berikut terbaca
+            let top = if mage_kind == MAGE_CAST_HEAL
+                    && mage_cast >= 0.0 {
+                (hand + hand_l) * 0.5 + vec3(0.0, 0.42, 0.0)
+            } else {
+                hand + vec3(
+                    d.x * 0.10 + side.x * side_tilt * swing,
+                    0.68 + lift * swing,
+                    d.y * 0.10 + side.y * side_tilt * swing)
+            };
             beam_cubes(bt, hand - vec3(0.0, 0.72, 0.0), top, 0.085,
                        TX_WOOD, Color::new(0.75, 0.52, 0.34, 1.0));
+            if twohand > 0.05 {
+                // shaft lewat grip tangan kiri juga (2T)
+                beam_cubes(bt, hand_l, top, 0.075,
+                           TX_WOOD, Color::new(0.85, 0.60, 0.38, 1.0));
+            }
             let pulse = 1.0 + (time * 5.0).sin() * 0.14
+                + charge * 0.65
                 + if skill >= 0.0 { 0.55 } else if atk >= 0.0 { 0.30 } else { 0.0 };
             // orb permata warna elemen aktif (pendamping ungu)
             let ec = if element <= 4 { element_col(element) }
@@ -5657,9 +5731,13 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
                            0.055, TX_WALL_WHITE,
                            Color::new(1.85, 1.85, 1.85, 1.0));
             }
-            if skill >= 0.0 { // cincin orb saat skill elemen
-                ring_cubes(bt, pos, 1.85, 0.55, 0.08, TX_WALL_WHITE,
-                           ecol);
+            if skill >= 0.0 || (mage_cast >= 0.0
+                    && mage_kind != MAGE_CAST_ORB) {
+                // cincin channel skill/heal/switch menyempit
+                // ikut charge menuju release
+                let rr = 1.85 - charge * 0.85;
+                ring_cubes(bt, pos, rr, 0.55, 0.08,
+                           TX_WALL_WHITE, ecol);
             }
         }
     }
@@ -5746,7 +5824,8 @@ pub(crate) fn weapon_mesh(weapon: usize) -> MeshData {
     let mut b = B::new();
     weapon3d(&mut b, vec2(0.0, 0.0), vec2(1.0, 0.0), weapon,
              0.5, -1.0, false, 0.55, 0.0, 0.0, 8, true, 2, false,
-             0.0, false, false, 1.0, 0.0, false, 0.0, 0);
+             0.0, false, false, 1.0, 0.0, false, 0.0, 0,
+             -1.0, 255);
     let gy = ground_y(vec2(0.0, 0.0));
     for v in &mut b.v { v.position.y -= gy; }
     MeshData { vertices: b.v, indices: b.i, dropped_quads: b.dropped }
@@ -8354,8 +8433,15 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                          ground_off: if g.world.boat.aboard {
                              0.34 } else { 0.0 },
                          move_dot, move_side,
-                         twohand: if is_leader && weapon <= 1 {
+                         twohand: if is_leader && weapon != 2 {
                              g.guard.twohand_blend } else { 0.0 },
+                         mage_cast: if is_leader && weapon == 3 {
+                             g.mage_cast_progress() } else { -1.0 },
+                         mage_kind: if is_leader && weapon == 3 {
+                             g.guard.mage_cast_kind } else { 255 },
+                         mage_element: if is_leader && weapon == 3 {
+                             g.guard.mage_cast_element
+                         } else { 255 },
                          thrust: is_leader && g.guard.thrust,
                          broken: if is_leader { reel } else { 0.0 },
                          dash_p: if dashing {
@@ -8380,11 +8466,15 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                  } else { 255 }, preview,
                  g.player.hero_walk[f], moving, dashing,
                  move_dot,
-                 if is_leader && weapon <= 1 {
+                 if is_leader && weapon != 2 {
                      g.guard.twohand_blend } else { 0.0 },
                  is_leader && g.guard.thrust,
                  if is_leader { reel } else { 0.0 },
-                 if is_leader { g.guard.bow_class } else { 0 });
+                 if is_leader { g.guard.bow_class } else { 0 },
+                 if is_leader && weapon == 3 {
+                     g.mage_cast_progress() } else { -1.0 },
+                 if is_leader && weapon == 3 {
+                     g.guard.mage_cast_kind } else { 255 });
         }
         bt.alpha_mul = 1.0;
     }
@@ -9354,6 +9444,17 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                                       ec.2 * 1.8, 0.95);
                 ring_cubes(&mut bt, lpos, 0.14, 0.92, 0.09,
                            TX_GEM, ecol);
+                if g.guard.mage_cast_kind != MAGE_CAST_NONE {
+                    // cincin channel menyempit ke release
+                    let ch = souls_mage_pose(
+                        g.mage_cast_progress(),
+                        g.guard.mage_cast_kind,
+                        g.guard.mage_cast_element,
+                        g.guard.twohand_blend).sweep;
+                    ring_cubes(&mut bt, lpos, 0.55 + ch * 0.5,
+                               1.45 - ch * 0.85, 0.08,
+                               TX_WALL_WHITE, ecol);
+                }
                 for k in 0..5 {
                     let a = fr.time * 2.6
                         + k as f32 * std::f32::consts::TAU / 5.0;
@@ -9827,9 +9928,21 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
                                           g.guard.block_brute)
                                   } else { 0.0 },
                                   twohand: if f == leader
-                                      && weapon <= 1 {
+                                      && weapon != 2 {
                                       g.guard.twohand_blend
                                   } else { 0.0 },
+                                  mage_cast: if f == leader
+                                      && weapon == 3 {
+                                      g.mage_cast_progress()
+                                  } else { -1.0 },
+                                  mage_kind: if f == leader
+                                      && weapon == 3 {
+                                      g.guard.mage_cast_kind
+                                  } else { 255 },
+                                  mage_element: if f == leader
+                                      && weapon == 3 {
+                                      g.guard.mage_cast_element
+                                  } else { 255 },
                                   thrust: f == leader
                                       && g.guard.thrust,
                                   broken: if f == leader {
@@ -9860,14 +9973,18 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
                  } else { 255 }, preview,
                  g.player.hero_walk[f], moving, dash_i,
                  move_dot,
-                 if f == leader && weapon <= 1 {
+                 if f == leader && weapon != 2 {
                      g.guard.twohand_blend } else { 0.0 },
                  f == leader && g.guard.thrust,
                  if f == leader {
                      (g.guard.guard_break_t / GUARD_BREAK_T)
                          .clamp(0.0, 1.0)
                  } else { 0.0 },
-                 if f == leader { g.guard.bow_class } else { 0 });
+                 if f == leader { g.guard.bow_class } else { 0 },
+                 if f == leader && weapon == 3 {
+                     g.mage_cast_progress() } else { -1.0 },
+                 if f == leader && weapon == 3 {
+                     g.guard.mage_cast_kind } else { 255 });
         bt.alpha_mul = 1.0;
         if f == leader && g.progress.tool_equipped == 3 {
             let hp = g.player.hero_pos[f];

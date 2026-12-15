@@ -110,6 +110,33 @@ i-frame seperti dash biasa. **Rage** (T) +1 damage,
 cooldown serangan -15%, gerak +12% selama 10 detik,
 cooldown 25 detik; hilang saat tumbang, tidak disimpan.
 
+## Mage (Souls)
+
+Catalyst cast berkomitmen: ancang-ancang 0-32%, channel,
+release (orb 58%, skill 62%, Heal 66%, ganti elemen 55%),
+pulih; cancel ke guard/roll/lompat/Tas/panel/konteks baru
+sesudah 82% (sebelumnya konteks/pintu/dialog/peta/
+Pengaturan/mancing ditolak; masuk-keluar bangunan, tangga,
+dan teleport membersihkan cast, FP hangus tanpa release
+menyeberang). Orb berikut tetap menunggu cooldown orb-nya
+-- cancel tidak memotong anti-spam, jadi serangan berikut
+sesudah orb tidak bisa menyusul di 82%. Durasi orb 0,52-0,68 dtk per langkah, skill 0,78,
+Heal 0,92 (berlutut, catalyst diangkat), ganti elemen
+0,46. Cast memakai FP dari pool stamina: orb 10-18,
+skill 24, Heal 20, ganti elemen 6; stamina menyentuh 0 =
+exhausted (cast x1,25, cooldown orb x1,45). Pose + partikel
+beda per elemen (Api/Air/Petir/Tanah/Cahaya), badan atas
+menghadap target lock, kaki strafe di bawahnya.
+**Dua tangan catalyst** (Y; sentuh/gamepad ketuk dua kali
+Heal/2T, ketuk sekali = Heal ditunda 0,40 dtk): cast
+x1,22 (ganti elemen x0,85), FP x1,30, cooldown orb x1,15,
+skill +1 damage, efek elemen x1,25, burst +16, Heal +2,
+block lebih rapuh; orb utama tanpa +damage agar DPS tetap
+di bawah panah. **Rolling Cast**: tekan Serang saat dash
+atau dalam 0,45 dtk sesudahnya = cast x0,55 lebih cepat,
+FP +6, cooldown orb tidak dipotong. Stance dua tangan
+tidak disimpan di save.
+
 ## Rebinding + gamepad
 
 Pengaturan > **Kontrol / Rebinding**: klik/Enter/A pada aksi,
@@ -129,7 +156,7 @@ semua js0-js3 yang terbaca digabung): stik kiri gerak
 kamera, X serang, RB skill, RT skill 2, LB parry/block,
 B dash, A lompat/konfirmasi menu, Y konteks, LT Bantu,
 Back Tas, Start Pengaturan, Dpad kanan Peta, Dpad atas
-Heal, Dpad kiri Suara, Dpad bawah pakaian, R3 ganti
+Heal/2T, Dpad kiri Suara, Dpad bawah pakaian, R3 ganti
 karakter, L3 reset kamera. Pedang: **Dpad Atas dua kali**
 = dua tangan (ketuk sekali = Anti-Sihir sesudah jendela
 0,40 detik). Menu: dpad/stik kiri navigasi
