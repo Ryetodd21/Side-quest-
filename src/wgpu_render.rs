@@ -35,7 +35,8 @@ struct Vs {
     } else {
         o.p = u.mvp * vec4<f32>(pos, 1.0);
         let d = distance(pos, u.cam_pos);
-        o.fog_f = clamp((d - u.fog_near) / (u.fog_far - u.fog_near),
+        let span = max(u.fog_far - u.fog_near, 0.0001);
+        o.fog_f = clamp((d - u.fog_near) / span,
                         0.0, 1.0);
     }
     return o;
@@ -343,6 +344,9 @@ impl Renderer {
     }
     pub(crate) fn render(&mut self, view: &wgpu::TextureView,
                          w: u32, h: u32, clear: Color, draws: Vec<DrawCmd>) {
+        if w == 0 || h == 0 { return; }
+        let max_dim = self.device.limits().max_texture_dimension_2d.max(1);
+        let (w, h) = (w.min(max_dim), h.min(max_dim));
         self.tex_cache.retain(|id, _| platform_texture(*id).is_some());
         self.frame += 1;
         // upload glyph baru (wilayah kotor saja)
@@ -362,8 +366,8 @@ impl Renderer {
         let mut prepared: Vec<Prepared> = Vec::new();
         let uniform_of = |bytes: [u8; UNIFORM_SIZE],
                               uniforms: &mut Vec<[u8; UNIFORM_SIZE]>| -> u32 {
-            if let Some(last) = uniforms.last() {
-                if *last == bytes { return (uniforms.len() - 1) as u32; }
+            if let Some(idx) = uniforms.iter().position(|u| *u == bytes) {
+                return idx as u32;
             }
             if uniforms.len() >= MAX_UNIFORMS {
                 return (MAX_UNIFORMS - 1) as u32;
@@ -507,6 +511,7 @@ impl Renderer {
                 multiview_mask: None });
             let mut cur_pipe3d: Option<bool> = None;
             for p in &prepared {
+                if p.index_start >= p.index_end { continue; }
                 let is3d = p.mesh.is_some();
                 if cur_pipe3d != Some(is3d) {
                     pass.set_pipeline(if is3d { &self.pipe3d } else { &self.pipe2d });
@@ -556,7 +561,8 @@ pub(crate) fn create_headless() -> Result<Renderer, String> {
         match pollster::block_on(adapter.request_device(
             &wgpu::DeviceDescriptor { label: Some("muse-n-one"),
                 required_features: wgpu::Features::empty(),
-                required_limits: wgpu::Limits::downlevel_defaults(),
+                required_limits: wgpu::Limits::downlevel_defaults()
+                    .using_resolution(adapter.limits()),
                 ..Default::default() })) {
             Ok((device, queue)) => return Ok(Renderer::new(
                 device, queue, wgpu::TextureFormat::Rgba8Unorm,
@@ -636,5 +642,15 @@ mod tests {
         assert!(c[0].abs() < 1e-5 && c[1].abs() < 1e-5);
         assert!(apply(vec3(10.0, 0.0, -10.0))[0] > 0.99);
         assert!(apply(vec3(0.0, 10.0, -10.0))[1] > 0.99);
+    }
+    #[test]
+    fn wgpu_shader_fog_guard_dan_font_atlas_reset() {
+        assert!(SHADER.contains("max(u.fog_far - u.fog_near"));
+        platform_set_size(1280, 720);
+        let _ = draw_text("Muse", 10.0, 20.0, 16.0, WHITE);
+        let _ = platform_take_draws();
+        font_atlas_invalidate();
+        assert!(font_atlas_dirty().is_some());
+        platform_end_frame();
     }
 }

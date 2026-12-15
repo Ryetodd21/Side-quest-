@@ -758,11 +758,13 @@ pub(crate) fn platform_end_frame() {
         }
         if st.font.atlas_full {
             // atlas glyph penuh (resize Linux banyak ukuran):
-            // reset, frame berikut re-raster yang dibutuhkan.
+            // nolkan piksel lama agar tidak jadi ghost pixel lalu upload ulang.
             st.font.glyphs.clear();
+            st.font.atlas.fill(0);
             st.font.shelf_x = 1;
             st.font.shelf_y = 1;
             st.font.shelf_h = 0;
+            st.font.dirty = Some((0, 0, FONT_ATLAS, FONT_ATLAS));
             st.font.atlas_full = false;
         }
         st.chars.clear();

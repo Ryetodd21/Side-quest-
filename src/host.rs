@@ -131,13 +131,27 @@ impl App {
             Err(e) => eprintln!("Muse N One audio gagal: {e}"),
         }
     }
+    fn sync_config_to_window(&mut self) -> Option<wgpu::SurfaceConfiguration> {
+        let size = self.window.as_ref()?.inner_size();
+        if size.width == 0 || size.height == 0 { return None; }
+        let max_dim = self.renderer.as_ref()?.device.limits()
+            .max_texture_dimension_2d.max(1);
+        let (w, h) = (size.width.min(max_dim), size.height.min(max_dim));
+        if let Some(cfg) = &mut self.config {
+            cfg.width = w;
+            cfg.height = h;
+            platform_set_size(w, h);
+            Some(cfg.clone())
+        } else { None }
+    }
     fn recreate_surface(&mut self) -> bool {
-        let (Some(instance), Some(window), Some(renderer), Some(config)) =
-            (&self.instance, &self.window, &self.renderer, &self.config)
+        let Some(config) = self.sync_config_to_window() else { return false; };
+        let (Some(instance), Some(window), Some(renderer)) =
+            (&self.instance, &self.window, &self.renderer)
             else { return false };
         match instance.create_surface(window.clone()) {
             Ok(surface) => {
-                surface.configure(&renderer.device, config);
+                surface.configure(&renderer.device, &config);
                 self.surface = Some(surface);
                 true
             }
@@ -205,7 +219,8 @@ impl winit::application::ApplicationHandler for App {
             match pollster::block_on(adapter.request_device(
                 &wgpu::DeviceDescriptor { label: Some("muse-n-one"),
                     required_features: wgpu::Features::empty(),
-                    required_limits: wgpu::Limits::downlevel_defaults(),
+                    required_limits: wgpu::Limits::downlevel_defaults()
+                        .using_resolution(adapter.limits()),
                     ..Default::default() })) {
                 Ok((device, queue)) => {
                     let renderer = Renderer::new(device, queue, format,
@@ -222,10 +237,12 @@ impl winit::application::ApplicationHandler for App {
                 "tidak ada adapter Vulkan/GLES: {}", errors.join("; ")));
         eprintln!("Muse N One backend={} format={format:?}", renderer.backend);
         let size = window.inner_size();
+        let max_dim = renderer.device.limits().max_texture_dimension_2d.max(1);
         let config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             format, color_space: wgpu::SurfaceColorSpace::Auto,
-            width: size.width.max(1), height: size.height.max(1),
+            width: size.width.clamp(1, max_dim),
+            height: size.height.clamp(1, max_dim),
             present_mode: wgpu::PresentMode::AutoVsync,
             desired_maximum_frame_latency: 2,
             alpha_mode, view_formats: vec![] };
@@ -267,15 +284,13 @@ impl winit::application::ApplicationHandler for App {
                 if let Some(w) = &self.window { w.request_redraw(); }
             }
             WindowEvent::Focused(false) => platform_clear_input(),
-            WindowEvent::Resized(size) => {
-                if size.width == 0 || size.height == 0 { return; }
-                platform_set_size(size.width, size.height);
-                if let (Some(s), Some(r), Some(c)) =
-                    (&self.surface, &self.renderer, &mut self.config) {
-                    c.width = size.width; c.height = size.height;
-                    s.configure(&r.device, c);
+            WindowEvent::Resized(_) => {
+                if let Some(cfg) = self.sync_config_to_window() {
+                    if let (Some(s), Some(r)) = (&self.surface, &self.renderer) {
+                        s.configure(&r.device, &cfg);
+                    }
+                    if let Some(w) = &self.window { w.request_redraw(); }
                 }
-                if let Some(w) = &self.window { w.request_redraw(); }
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 let pressed = event.state == ElementState::Pressed;
@@ -319,33 +334,23 @@ impl winit::application::ApplicationHandler for App {
                                touch.location.y as f32);
             }
             WindowEvent::RedrawRequested => {
-                let (Some(window), Some(config)) =
-                    (self.window.clone(), self.config.clone())
-                    else { return };
+                let Some(window) = self.window.clone() else { return };
                 self.start_audio();
                 if self.surface.is_none() {
-                    // Lost/recreate gagal sekali tidak boleh
-                    // membekukan layar selamanya: coba lagi
-                    // tiap redraw, config ikut ukuran window.
-                    let size = window.inner_size();
-                    if size.width > 0 && size.height > 0 {
-                        if let Some(c) = &mut self.config {
-                            c.width = size.width;
-                            c.height = size.height;
-                        }
-                    }
                     if !self.recreate_surface() {
                         window.request_redraw();
-                        return;
                     }
+                    return;
                 }
                 let Some(surface) = self.surface.take() else { return };
                 let (frame, suboptimal) = match surface.get_current_texture() {
                     wgpu::CurrentSurfaceTexture::Success(f) => (f, false),
                     wgpu::CurrentSurfaceTexture::Suboptimal(f) => (f, true),
                     wgpu::CurrentSurfaceTexture::Outdated => {
-                        if let Some(r) = &self.renderer {
-                            surface.configure(&r.device, &config);
+                        if let Some(cfg) = self.sync_config_to_window() {
+                            if let Some(r) = &self.renderer {
+                                surface.configure(&r.device, &cfg);
+                            }
                         }
                         self.surface = Some(surface);
                         window.request_redraw();
@@ -391,7 +396,13 @@ impl winit::application::ApplicationHandler for App {
                 if let Some(renderer) = &mut self.renderer {
                     renderer.render(&view, fw, fh, clear, draws);
                     renderer.queue.present(frame);
-                    if suboptimal { surface.configure(&renderer.device, &config); }
+                }
+                if suboptimal {
+                    if let Some(cfg) = self.sync_config_to_window() {
+                        if let Some(r) = &self.renderer {
+                            surface.configure(&r.device, &cfg);
+                        }
+                    }
                 }
                 platform_end_frame();
                 self.surface = Some(surface);
