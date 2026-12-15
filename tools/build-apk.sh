@@ -20,7 +20,7 @@ BT="$ANDROID_HOME/build-tools/${BUILD_TOOLS:-37.0.0}"
 AJAR="$ANDROID_HOME/platforms/${ANDROID_PLATFORM:-android-37.1}/android.jar"
 NDKBIN="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
 VER=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-# versionCode dari versi yang sama: 0.5.0 -> 500, naik tiap rilis
+# versionCode dari versi yang sama: 0.5.1 -> 501, naik tiap rilis
 VCODE=$(echo "$VER" | awk -F. '{printf "%d", $1*10000+$2*100+$3}')
 OUT=target/manual-apk
 rm -rf "$OUT"; mkdir -p "$OUT/obj" "$OUT/apk/lib/arm64-v8a"

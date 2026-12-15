@@ -15,7 +15,7 @@ Status tiap bagian ditandai jujur:
 - **Ditunda** — sengaja tidak dikerjakan pada skala sekarang, alasannya
   ditulis, syarat membukanya ditulis.
 
-Angka di dokumen ini diambil dari kode versi 0.5.0 (ditulis 2026-12-14, status wgpu diperbarui 2026-12-16). Bila angka
+Angka di dokumen ini diambil dari kode versi 0.5.1 (ditulis 2026-12-14, status wgpu diperbarui 2026-12-16). Bila angka
 berubah, kode adalah sumber kebenaran; perbarui dokumen ini dalam PR yang
 sama (satu fakta, satu rumah).
 

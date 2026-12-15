@@ -14,6 +14,13 @@
 - Gate HP menunggu: install-over+save, backend/FPS/panas,
   multi-touch, immersive/notch, Back, audio, gamepad Android
   (stik analog tidak diekspos winit 0.30).
+- 0.5.1 (versionCode 501): naik versi saja, tanpa perubahan
+  gameplay. APK migrasi dan APK fix AAudio sama-sama
+  versionCode 500 dan HP masih crash `__cxa_pure_virtual`
+  sesudah file fix dipasang, padahal audit APK fix bersih;
+  versionCode baru memastikan jalur upgrade
+  Android mengganti paket lama.
+  Badge judul `v0.5.1` jadi bukti paket baru terpasang.
 
 ## UI friendly (2026-12-15, belum cek HP)
 - **Tas kartu berkategori**: senjata grid 2x2, alat 4 kartu,
