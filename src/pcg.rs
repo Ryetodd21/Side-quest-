@@ -2987,7 +2987,7 @@ pub(crate) fn minimap_rgba(w: &PcgWorld) -> (u16, u16, Vec<u8>) {
                             + nx as usize] as i32).max(0)
                             .div_euclid(4) < lv.div_euclid(4)
                 });
-            let mut f = 0.90 + (lv.min(28) as f32) * 0.005;
+            let mut f = 0.94 + ((lv.min(28) / 10) as f32) * 0.04; // 3 langkah palet
             // tanpa gerbang level: batas 3/4 dataran rendah juga
             // bergaris (kontur <8 hanya 1,2-2,3% piksel layak di
             // 5 seed terukur, bukan noise berlebihan)

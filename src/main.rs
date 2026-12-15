@@ -1945,8 +1945,7 @@ impl Game {
             my + (ty + WORLD_HALF as f32) / WORLD_TILES as f32 * size);
         // hub kampus
         let hub = to_map(SPAWN_TILE.0 as f32, SPAWN_TILE.1 as f32);
-        draw_circle(hub.x, hub.y, 8.0 * fr.s, Color::new(0.91, 0.71, 0.30, 1.0));
-        draw_circle_lines(hub.x, hub.y, 8.0 * fr.s, 2.5 * fr.s, BLACK);
+        pixel_marker(hub.x, hub.y, 10.0 * fr.s, Color::new(0.91, 0.71, 0.30, 1.0));
         draw_text("Kampus", hub.x + 11.0 * fr.s, hub.y + 5.0 * fr.s, 17.0 * fr.s,
             Color::new(1.0, 0.95, 0.75, 1.0));
         let nodes = with_world(|w| w.nodes.clone());
@@ -1955,20 +1954,18 @@ impl Game {
             let p = to_map(nx as f32, ny as f32);
             let seen = self.world.visited & (1u32 << (i + 1)) != 0;
             if seen {
-                draw_circle(p.x, p.y, 7.0 * fr.s, Color::new(0.35, 0.95, 0.45, 1.0));
-                draw_circle_lines(p.x, p.y, 7.0 * fr.s, 2.5 * fr.s, BLACK);
+                pixel_marker(p.x, p.y, 9.0 * fr.s, Color::new(0.35, 0.95, 0.45, 1.0));
                 draw_text(village_name(i), p.x + 10.0 * fr.s, p.y + 5.0 * fr.s,
                     16.0 * fr.s, WHITE);
             } else {
-                draw_circle(p.x, p.y, 6.0 * fr.s, Color::new(0.55, 0.58, 0.65, 0.9));
+                pixel_marker(p.x, p.y, 8.0 * fr.s, Color::new(0.55, 0.58, 0.65, 0.9));
                 draw_text("?", p.x - 4.0 * fr.s, p.y + 5.0 * fr.s, 16.0 * fr.s, WHITE);
             }
             // dua desa Ponggo selalu ditandai ungu (tujuan
             // boss + reward terbaca; nama desa tetap rahasia
             // sampai ditemukan)
             if ponggo_vs.contains(&i) {
-                draw_circle_lines(p.x, p.y, 12.0 * fr.s,
-                    3.0 * fr.s, Color::new(0.72, 0.35, 0.95, 1.0));
+                pixel_ring(p.x, p.y, 13.0 * fr.s, Color::new(0.72, 0.35, 0.95, 1.0));
                 draw_text("PONGGO", p.x + 14.0 * fr.s,
                     p.y + 18.0 * fr.s, 14.0 * fr.s,
                     Color::new(0.85, 0.60, 1.0, 1.0));
@@ -1981,8 +1978,7 @@ impl Game {
                 to_map(nodes[sel - 1].0 as f32,
                        nodes[sel - 1].1 as f32)
             };
-            draw_circle_lines(p.x, p.y, 15.0 * fr.s,
-                3.5 * fr.s, WHITE);
+            pixel_ring(p.x, p.y, 16.0 * fr.s, WHITE);
         }
         // warung desa terunjungi: kotak emas + label Toko (landmark
         // layanan; desa belum ditemukan tidak dibocorkan posisinya)
@@ -2007,9 +2003,7 @@ impl Game {
                 || self.world.visited & (1u32 << poi.node) != 0;
             if !seen { continue; }
             let p = to_map(poi.tile.0 as f32, poi.tile.1 as f32);
-            draw_circle(p.x, p.y, 4.0 * fr.s,
-                        Color::new(0.45, 0.95, 0.55, 0.95));
-            draw_circle_lines(p.x, p.y, 4.0 * fr.s, 1.5 * fr.s, BLACK);
+            pixel_marker(p.x, p.y, 5.5 * fr.s, Color::new(0.45, 0.95, 0.55, 0.95));
         }
         // penanda perahu: segitiga cokelat + label (terlihat
         // walau pemain jauh, supaya perahu tidak pernah hilang)
@@ -2034,10 +2028,8 @@ impl Game {
             if m.kind != MON_PONGGO { continue; }
             let mp = self.entities.world.pos_of(e);
             let p = to_map(mp.x / T, mp.y / T);
-            draw_circle(p.x, p.y, 10.0 * fr.s,
-                        Color::new(0.62, 0.25, 0.85, 1.0));
-            draw_circle_lines(p.x, p.y, 10.0 * fr.s, 2.5 * fr.s,
-                              Color::new(1.0, 0.45, 0.40, 1.0));
+            pixel_marker(p.x, p.y, 12.0 * fr.s, Color::new(0.62, 0.25, 0.85, 1.0));
+            pixel_ring(p.x, p.y, 14.0 * fr.s, Color::new(1.0, 0.45, 0.40, 1.0));
             draw_text("PONGGO", p.x + 13.0 * fr.s, p.y + 5.0 * fr.s,
                       16.0 * fr.s, Color::new(0.92, 0.70, 1.0, 1.0));
         }
@@ -2049,18 +2041,16 @@ impl Game {
             let p = to_map(qt.0 as f32, qt.1 as f32);
             let ready = quest_ready_at_giver(&q,
                 self.progress.bahan, self.progress.ikan);
-            draw_circle(p.x, p.y, 10.0 * fr.s,
+            pixel_marker(p.x, p.y, 12.0 * fr.s,
                 if ready { Color::new(1.0, 0.80, 0.25, 1.0) }
                 else { Color::new(0.62, 0.38, 0.95, 1.0) });
-            draw_circle_lines(p.x, p.y, 10.0 * fr.s, 2.5 * fr.s, BLACK);
             draw_text("Q", p.x - 5.0 * fr.s, p.y + 6.0 * fr.s,
                 17.0 * fr.s, WHITE);
         }
         // penanda titik bebas yang menunggu konfirmasi
         if let Some(tile) = self.settings.map_confirm_tile {
             let p = to_map(tile.0 as f32, tile.1 as f32);
-            draw_circle_lines(p.x, p.y, 11.0 * fr.s, 3.0 * fr.s,
-                Color::new(1.0, 0.45, 0.35, 1.0));
+            pixel_ring(p.x, p.y, 12.0 * fr.s, Color::new(1.0, 0.45, 0.35, 1.0));
             draw_line(p.x - 7.0 * fr.s, p.y, p.x + 7.0 * fr.s, p.y,
                 3.0 * fr.s, Color::new(1.0, 0.45, 0.35, 1.0));
             draw_line(p.x, p.y - 7.0 * fr.s, p.x, p.y + 7.0 * fr.s,
@@ -2084,9 +2074,9 @@ impl Game {
                 Color::new(1.0, 0.92, 0.55, 0.55));
         }
         let pulse = 7.0 + (fr.time * 5.0).sin() * 2.0;
-        draw_circle(pp.x, pp.y, 6.0 * fr.s, WHITE);
-        draw_circle_lines(pp.x, pp.y, pulse * fr.s, 3.0 * fr.s,
-            Color::new(1.0, 0.35, 0.30, 1.0));
+        pixel_marker(pp.x, pp.y, 8.0 * fr.s, WHITE);
+        pixel_ring(pp.x, pp.y, (pulse + 3.0) * fr.s,
+                   Color::new(1.0, 0.35, 0.30, 1.0));
         let foot_y = my + size + 30.0 * fr.s;
         if self.settings.map_confirm.is_some()
             || self.settings.map_confirm_tile.is_some() {
@@ -11693,7 +11683,7 @@ impl Game {
                 Color::new(0.45, 0.95, 0.60, 1.0),
                 Color::new(1.0, 0.85, 0.35, 1.0), // Lock emas
             ];
-            let btn_icon = [10usize, 8, 0, 9, 7, 4, 5, 6, 12, 14, 18, 4];
+            let btn_icon = [10usize, 8, 0, 9, 7, 4, 5, 6, 12, 21, 22, 20];
             for i in 0..12 {
                 if i == 1 && fr.labels[1].is_empty() { continue; }
                 if i == 10 && self.progress.weapon != 3 && self.progress.weapon != 0 { continue; }
@@ -11719,13 +11709,15 @@ impl Game {
                 draw_circle_lines(bx, by, r * 0.84, 1.8 * fr.s,
                     Color::new(btn_col[i].r, btn_col[i].g,
                                btn_col[i].b, a * 0.55));
-                let icon_kind = if i == 2 { self.progress.weapon }
+                let icon_kind = if i == 1 && fr.labels[1] != "Gali" { 9 }
+                    else if i == 2 { self.progress.weapon }
                     else if i == 6 && self.progress.weapon == 0 { 13 }
                     else if i == 6 && self.progress.weapon == 1 { 15 }
                     else if i == 6 && self.progress.weapon == 2 { 17 }
                     else if i == 9 && self.progress.weapon >= 1
                         && self.progress.weapon <= 2 { 16 }
                     else if i == 9 && self.progress.weapon == 3 { 19 }
+                    else if i == 10 && self.progress.weapon == 3 { 18 }
                     else { btn_icon[i] };
                 pixel_icon(icon_kind, bx, by - r * 0.30,
                            fr.s * (r / fr.s) / 58.0,
