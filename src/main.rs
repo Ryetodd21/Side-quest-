@@ -1,5 +1,3 @@
-pub(crate) use macroquad::audio::{load_sound_from_bytes, play_sound, set_sound_volume, stop_sound, PlaySoundParams, Sound};
-pub(crate) use macroquad::prelude::*;
 pub(crate) use std::collections::{HashSet, VecDeque};
 
 // Muse N One — JRPG pixel voxel grinding monster (tanpa cerita;
@@ -14,10 +12,15 @@ pub(crate) use std::collections::{HashSet, VecDeque};
 // aturan murni di modul.
 mod atlas;
 mod audio;
+mod audio_backend;
+mod font_data;
+mod platform;
+mod wgpu_render;
 mod combat;
 mod content;
 mod draw;
 mod grind;
+mod host;
 mod input;
 mod ecs;
 mod pcg;
@@ -31,6 +34,9 @@ mod weather;
 mod world;
 pub(crate) use atlas::*;
 pub(crate) use audio::*;
+pub(crate) use audio_backend::{load_sound_from_bytes, play_sound,
+    set_sound_volume, stop_sound, PlaySoundParams, Sound};
+pub(crate) use platform::*;
 pub(crate) use combat::*;
 pub(crate) use content::*;
 pub(crate) use draw::*;
@@ -844,7 +850,8 @@ fn make_villagers(seed: u64, shops: &[Building], pois: &[Poi],
 }
 
 impl Game {
-    async fn new() -> Game {
+    fn new() -> Game {
+        crate::audio_backend::clear_voices();
         let edits: HashSet<(i32, i32)> = HashSet::new(); // tile lubang galian
         // dua karakter: posisi, arah hadap, fase jalan; leader yang dikendalikan
         let hero_pos = [spawn_pos(), spawn_pos() - vec2(42.0, 0.0)];
@@ -922,7 +929,7 @@ impl Game {
         let (dash_t, dash_cd, dash_buf, dash_ghost_t) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
         let dash_dir = vec2(0.0, 1.0);
         let dash_ghosts: Vec<(Vec2, usize, Vec2, f32)> = Vec::new();
-        let sounds = load_sfx().await;
+        let sounds = load_sfx();
         let sprites = SpriteAtlas::new();
         let tex = TexAtlas::new();
         // save dimuat sebelum musik mulai: mute/volume tersimpan
@@ -1058,7 +1065,7 @@ impl Game {
     // generasi suara tertunda: 1 per frame sesudah judul
     // tampil, startup tidak menunggu 36 suara warga + 4 lapisan.
     // Lapisan yang baru siap langsung loop di volume target kini.
-    async fn load_pending_sfx(&mut self) {
+    fn load_pending_sfx(&mut self) {
         // generasi tema/voice tertunda bisa hitch puluhan ms di
         // HP: jangan di frame dash (dash beruntun terasa freeze),
         // antrean lanjut frame berikutnya sesudah dash selesai
@@ -1069,7 +1076,7 @@ impl Game {
             if self.settings.sfx_pending.is_empty() { break; }
             let i = self.settings.sfx_pending.remove(0);
             if let Some(slot) = self.settings.sounds.get_mut(i) {
-                *slot = load_one_sfx(i).await;
+                *slot = load_one_sfx(i);
             }
             if (SND_AMB_WATER..=SND_AMB_FALLS).contains(&i) {
                 if let Some(Some(layer)) = self.settings.sounds.get(i) {
@@ -3366,9 +3373,9 @@ impl Game {
         );
         (best.0, self.world.rep.get(best.0).copied().unwrap_or(0)) }
     // satu frame: input+timer -> (Title) -> update -> draw
-    async fn frame(&mut self) {
+    fn frame(&mut self) {
         let fr = self.begin_frame();
-        self.load_pending_sfx().await;
+        self.load_pending_sfx();
         if self.progress.state == State::Splash {
             // splash 2,6 dtk: generasi audio tertunda tetap jalan
             // 1/frame di atas (tidak menghalangi), tema judul sudah
@@ -3393,7 +3400,7 @@ impl Game {
                 self.progress.splash_t = homescreen_scene_t(t);
                 self.progress.state = State::Title;
             }
-            next_frame().await;
+            
             return;
         }
         if self.progress.state == State::Title {
@@ -3480,7 +3487,7 @@ impl Game {
                 if let Some(n) = next {
                     self.progress.keypad = n;
                 }
-                next_frame().await;
+                
                 return;
             }
             // UI seed judul: stepper/acak/ketik angka; ada save =
@@ -3608,7 +3615,7 @@ impl Game {
                 _ => {
                 }
             }
-            next_frame().await;
+            
             return;
         }
         // toggle peta (M): hanya Play di luar bangunan
@@ -3708,7 +3715,7 @@ impl Game {
                 } else if self.settings.help_open {
                     self.draw_controls(&fr);
                 }
-                next_frame().await;
+                
                 return;
             }
         }
@@ -3730,7 +3737,7 @@ impl Game {
                 self.update_ambient(&fr, false);
                 self.draw(&fr);
                 if self.settings.map_open { self.draw_map(&fr); }
-                next_frame().await;
+                
                 return;
             }
             // keyboard: Tab/Shift+Tab pilih tujuan (hub+desa),
@@ -3840,7 +3847,7 @@ impl Game {
             if self.settings.map_open {
                 self.draw_map(&fr);
             }
-            next_frame().await;
+            
             return;
         }
         if self.settings.shop_open && self.progress.state == State::Play {
@@ -3857,7 +3864,7 @@ impl Game {
                 self.update_ambient(&fr, false);
                 self.draw(&fr);
                 if self.settings.shop_open { self.draw_shop(&fr); }
-                next_frame().await;
+                
                 return;
             }
             let (x, y, w) = self.shop_rect(&fr);
@@ -3916,7 +3923,7 @@ impl Game {
             if self.settings.shop_open {
                 self.draw_shop(&fr);
             }
-            next_frame().await;
+            
             return;
         }
         if self.settings.social_open.is_some() && self.progress.state == State::Play {
@@ -3969,7 +3976,7 @@ impl Game {
             if self.settings.social_open.is_some() {
                 self.draw_social(&fr);
             }
-            next_frame().await;
+            
             return;
         }
         if self.settings.bind_open && self.progress.state == State::Play {
@@ -4135,7 +4142,7 @@ impl Game {
             self.update_ambient(&fr, false);
             self.draw(&fr);
             if self.settings.bind_open { self.draw_bindings(&fr); }
-            next_frame().await;
+            
             return;
         }
         if self.settings.settings_open && self.progress.state == State::Play {
@@ -4287,7 +4294,7 @@ impl Game {
             if self.settings.settings_open {
                 self.draw_settings(&fr);
             }
-            next_frame().await;
+            
             return;
         }
         if self.settings.bag_open && self.progress.state == State::Play {
@@ -4406,7 +4413,7 @@ impl Game {
             if self.settings.bag_open {
                 self.draw_bag(&fr);
             }
-            next_frame().await;
+            
             return;
         }
         if self.settings.sound_open && self.progress.state == State::Play {
@@ -4502,7 +4509,7 @@ impl Game {
             self.update_ambient(&fr, false);
             self.draw(&fr);
             if self.settings.sound_open { self.draw_sound(&fr); }
-            next_frame().await;
+            
             return;
         }
         if self.settings.help_open && self.progress.state == State::Play {
@@ -4513,7 +4520,7 @@ impl Game {
             self.update_ambient(&fr, false);
             self.draw(&fr);
             if self.settings.help_open { self.draw_controls(&fr); }
-            next_frame().await;
+            
             return;
         }
         // budget subsystem Fase 2: ukur update vs draw;
@@ -4524,7 +4531,7 @@ impl Game {
             self.settings.perf_sub[0],
             ((get_time() - t_upd) * 1000.0) as f32);
         self.draw(&fr);
-        next_frame().await;
+        
     }
 
     // input sentuh/keyboard + layout tombol/pojok + timer global
@@ -5044,6 +5051,20 @@ impl Game {
                     self.player.cam_pitch = pi;
                     self.player.mouse_last = mp;
                 }
+            }
+        }
+        // id sentuh basi sesudah suspend (platform_clear_input)
+        // tidak boleh menggerakkan hero/kamera sendiri.
+        {
+            let active: Vec<u64> = touches().iter().map(|t| t.id).collect();
+            if self.player.joy_id.is_some_and(|id| !active.contains(&id)) {
+                self.player.joy_id = None;
+            }
+            if self.player.orbit_id.is_some_and(|id| !active.contains(&id)) {
+                self.player.orbit_id = None;
+            }
+            if self.player.orbit2_id.is_some_and(|id| !active.contains(&id)) {
+                self.player.orbit2_id = None;
             }
         }
         for t in touches() {
@@ -13156,67 +13177,52 @@ impl Game {
     // dinding, keset pintu; hero digambar di atasnya lalu HUD sama
 }
 
-fn window_conf() -> macroquad::conf::Conf {
-    // desktop: --help/--version keluar sebelum window dibuat
+fn main() {
+    // desktop: --help/--version/--headless sebelum window dibuat
     #[cfg(not(target_os = "android"))]
-    for arg in std::env::args().skip(1) {
-        match arg.as_str() {
-            "--help" | "-h" => {
+    {
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        match args.first().map(|a| a.as_str()) {
+            Some("--help") | Some("-h") => {
                 println!("Muse N One {} - JRPG pixel grinding monster", env!("CARGO_PKG_VERSION"));
                 println!("Jalankan tanpa argumen untuk bermain (keyboard: F1 di dalam game).");
                 println!("Save progres grinding: autosave 15 dtk, Lanjut di layar judul.");
                 println!("Boss malam Ponggo (kuyang Gorontalo): hanya 2 desa bertanda ungu di peta, peti hadiahnya bagus.");
-                std::process::exit(0);
+                println!("--headless <frame> <file.ppm> [play]: render offscreen wgpu.");
+                return;
             }
-            "--version" | "-V" => {
+            Some("--version") | Some("-V") => {
                 println!("muse-n-one {}", env!("CARGO_PKG_VERSION"));
-                std::process::exit(0);
+                return;
+            }
+            Some("--headless") => {
+                let frames: u32 = args.get(1).and_then(|a| a.parse().ok())
+                    .unwrap_or(200);
+                let path = args.get(2).map(|a| a.as_str())
+                    .unwrap_or("headless.ppm");
+                let play = args.get(3).map(|a| a == "play").unwrap_or(false);
+                match host::run_headless(frames, path, play) {
+                    Ok(msg) => println!("{msg}"),
+                    Err(e) => {
+                        eprintln!("headless gagal: {e}");
+                        std::process::exit(1);
+                    }
+                }
+                return;
             }
             _ => {}
         }
     }
-    macroquad::conf::Conf {
-        miniquad_conf: macroquad::miniquad::conf::Conf {
-            window_title: "Muse N One".to_owned(),
-            // desktop landscape resizable; Android mengabaikan
-            // ukuran ini (fullscreen landscape dari manifest)
-            window_width: 1280,
-            window_height: 720,
-            window_resizable: true,
-            // Android: immersive fullscreen sejak splash (Java
-            // applyImmersive + set_full_screen miniquad); desktop
-            // tetap windowed, F11 manual
-            fullscreen: cfg!(target_os = "android"),
-            platform: macroquad::miniquad::conf::Platform {
-                // vsync hint (swap interval 1) di desktop
-                swap_interval: Some(1),
-                ..Default::default()
-            },
-            ..Default::default()
-        },
-        // KRITIS: default macroquad (10000 vertex / 5000 indeks)
-        // memotong mesh chunk voxel di tengah -> pita langit biru
-        // melintang di tanah (bug screenshot seed 91888241).
-        draw_call_vertex_capacity: BATCH_VERT_CAP,
-        draw_call_index_capacity: BATCH_INDEX_CAP,
-        ..Default::default()
-    }
-}
-
-#[macroquad::main(window_conf)]
-async fn main() {
-    install_panic_hook(); // sebelum apa pun: crash tercatat ke file
-    let mut game = Game::new().await;
-    loop { game.frame().await; }
+    host::run_windowed();
 }
 
 #[cfg(test)]
 mod tests;
 
-// Entry Android: miniquad memanggil quad_main() dari JNI; macroquad::main
-// hanya membuat fn main() biasa (cargo-quad-apk me-rename-nya saat link).
+// Entry Android: NativeActivity memanggil android_main;
+// package tetap rust.pixel supaya save lama terbaca.
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
-pub extern "C" fn quad_main() {
-    main()
+fn android_main(app: android_activity::AndroidApp) {
+    host::run_android(app);
 }

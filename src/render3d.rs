@@ -12,7 +12,6 @@
 // satu atlas + fog + cache/build chunk 7x7, gambarnya
 // di-cull frustum/fog (chunk_visible) tiap frame).
 use crate::*;
-use macroquad::miniquad::{BlendFactor, BlendState, BlendValue, CullFace, Equation};
 use std::collections::HashMap;
 use std::sync::mpsc::{Receiver, SyncSender, TryRecvError};
 use std::sync::Arc;
@@ -22,14 +21,15 @@ pub(crate) const CHUNK: i32 = 32; // meter per sisi chunk
 pub(crate) const FOG_NEAR: f32 = 30.0;
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) const FOG_FAR: f32 = 68.0;
-// Kapasitas batch macroquad (Conf di main.rs memakai konstanta
-// ini): default macroquad 10000 vertex / 5000 indeks MEMOTONG
+// Kapasitas batch builder mesh: cap lama 10000 vertex /
+// 5000 indeks MEMOTONG
 // mesh chunk (~6700 vertex / ~10000 indeks) di tengah jalan --
 // separuh selatan tiap chunk tidak digambar dan langit terlihat
 // sebagai pita biru melintang (bug screenshot seed 91888241).
 // Batas vertex < 65536 supaya offset indeks u16 batch gabungan
 // tidak wrap; indeks cukup untuk rasio quad 6 indeks/4 vertex.
 pub(crate) const BATCH_VERT_CAP: usize = 60_000;
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) const BATCH_INDEX_CAP: usize = 100_000;
 // kamera sebelum: H21/BACK14,5/FOV48 = pitch 55,4 derajat,
 // jarak 25,5 m. Sesudah: H13,8/BACK16,8/FOV43 = pitch 39,4
@@ -1712,7 +1712,7 @@ pub(crate) const SKIRT_R: f32 = 96.0; // radius skirt tanah anti-langit
 const SKY: Color = Color::new(0.55, 0.76, 0.94, 1.0);
 
 // ---- builder mesh murni (tanpa GPU: bisa dites) ----
-// Vertex macroquad: posisi meter (x timur, y atas, z selatan =
+// Vertex platform: posisi meter (x timur, y atas, z selatan =
 // tile y), uv sel atlas, warna = arsiran sisi/bayangan palsu.
 #[derive(Default)]
 pub(crate) struct MeshData {
@@ -1723,27 +1723,6 @@ pub(crate) struct MeshData {
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) dropped_quads: usize,
 }
-/// Konversi ke format mesh bersama renderer (optim.rs §13):
-/// posisi/uv sama, warna u8 -> 0..1, indeks u16 -> u32,
-/// alpha DIPAKSA 0 (seam mesh dunia optim.rs: alpha >0,5 =
-/// penanda HUD di shader spike, tint macroquad alpha 1 akan
-/// salah jadi HUD; cutout dari alpha tekstur, bukan vertex).
-/// macroquad tetap renderer utama; ini batas yang akan
-/// dikonsumsi wgpu tanpa gameplay/PCG tahu backend.
-#[allow(dead_code)] // batas wgpu: dipakai tes, runtime macroquad
-pub(crate) fn shared_mesh(m: &MeshData) -> SharedMesh {
-    SharedMesh {
-        vertices: m.vertices.iter().map(|v| SharedVertex {
-            pos: [v.position.x, v.position.y, v.position.z],
-            uv: [v.uv.x, v.uv.y],
-            color: [v.color[0] as f32 / 255.0,
-                    v.color[1] as f32 / 255.0,
-                    v.color[2] as f32 / 255.0, 0.0],
-        }).collect(),
-        indices: m.indices.iter().map(|&i| i as u32).collect(),
-    }
-}
-
 struct B {
     v: Vec<Vertex>,
     i: Vec<u16>,
@@ -1769,7 +1748,7 @@ impl B {
     fn quad_uv(&mut self, p: [Vec3; 4], uv: (f32, f32, f32, f32),
                tint: Color) {
         // cap batch 60k (< u16): lewati quad ekor daripada
-        // batch macroquad memotong mesh di tengah
+        // batch lama memotong mesh di tengah
         if self.v.len() + 4 > BATCH_VERT_CAP {
             self.dropped += 1;
             return;
@@ -5094,79 +5073,20 @@ impl Render3d {
                    cam_y: f32::NAN, cam_lift_y: f32::NAN }
     }
     fn material(&mut self) -> Option<Material> {
+        // fog WGSL selalu ada di renderer wgpu; Material kini
+        // hanya uniform cam_pos/fog_color/fog_range.
         if self.material.is_none() {
-            // fog linear + alpha-test billboard; gagal compile =
-            // None dan renderer jatuh ke pipeline bawaan tanpa fog
-            // (tidak boleh crash startup seperti layar hitam lama)
-            let shader = ShaderSource::Glsl {
-                vertex: VERT, fragment: FRAG,
-            };
-            let params = MaterialParams {
-                pipeline_params: PipelineParams {
-                    cull_face: CullFace::Nothing,
-                    depth_test: Comparison::LessOrEqual,
-                    depth_write: true,
-                    color_blend: Some(BlendState::new(
-                        Equation::Add,
-                        BlendFactor::Value(BlendValue::SourceAlpha),
-                        BlendFactor::OneMinusValue(
-                            BlendValue::SourceAlpha))),
-                    ..Default::default()
-                },
-                uniforms: vec![
-                    UniformDesc::new("cam_pos", UniformType::Float3),
-                    UniformDesc::new("fog_color", UniformType::Float3),
-                    UniformDesc::new("fog_range", UniformType::Float2),
-                ],
-                textures: vec![],
-            };
-            self.material = load_material(shader, params).ok();
+            self.material = Some(Material::default());
         }
         self.material.clone()
     }
 }
 
-// PENTING: atribut color0 macroquad adalah Byte4 TIDAK
-// ternormalisasi (0..255); shader bawaan macroquad membaginya
-// dengan 255. Tanpa pembagian itu semua geometri 3D jadi putih
-// di HP (bug screenshot 2026-12-12). Fog dihitung per-vertex:
-// varying vec3 posisi dunia di mediump Mali kehilangan presisi
-// di koordinat ~500 m, faktor fog skalar aman diinterpolasi.
-pub(crate) const VERT: &str = r#"#version 100
-attribute vec3 position;
-attribute vec2 texcoord;
-attribute vec4 color0;
-varying vec2 uv;
-varying vec4 col;
-varying float fog_f;
-uniform mat4 Model;
-uniform mat4 Projection;
-uniform vec3 cam_pos;
-uniform vec2 fog_range;
-void main() {
-    uv = texcoord;
-    col = color0 / 255.0;
-    vec4 wp = Model * vec4(position, 1.0);
-    float d = distance(wp.xyz, cam_pos);
-    fog_f = clamp((d - fog_range.x) / (fog_range.y - fog_range.x),
-                  0.0, 1.0);
-    gl_Position = Projection * wp;
-}
-"#;
-
-pub(crate) const FRAG: &str = r#"#version 100
-precision mediump float;
-varying vec2 uv;
-varying vec4 col;
-varying float fog_f;
-uniform sampler2D Texture;
-uniform vec3 fog_color;
-void main() {
-    vec4 c = texture2D(Texture, uv) * col;
-    if (c.a < 0.45) discard;
-    gl_FragColor = vec4(mix(c.rgb, fog_color, fog_f * fog_f), c.a);
-}
-"#;
+// Shader WGSL renderer wgpu (wgpu_render.rs): warna vertex
+// u8 dinormalisasi saat upload buffer, fog dihitung per-vertex
+// dari cam_pos/fog_range, alpha < 0,45 dibuang (billboard).
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) const WGSL_SHADER: &str = crate::wgpu_render::SHADER;
 
 // sidik jari lubang galian di chunk: rebuild hanya chunk yang
 // berubah saat menggali (edits <= 512, murah dihitung per frame)
@@ -7967,11 +7887,11 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
     // membuat skirt di bawah tanah berkedip menembus permukaan
     // (z-fighting platform). Chunk lebih dekat menang depth.
     if !bt.v.is_empty() {
-        let mesh = Mesh { vertices: std::mem::take(&mut bt.v),
-                          indices: std::mem::take(&mut bt.i),
-                          texture: Some(tex.clone()) };
+        let mesh = Mesh::new(std::mem::take(&mut bt.v),
+                          std::mem::take(&mut bt.i),
+                          Some(tex.clone()));
         draw_mesh(&mesh);
-        bt.v = mesh.vertices; bt.i = mesh.indices;
+        (bt.v, bt.i) = mesh.into_buffers();
         bt.clear();
     }
     let (mut n_chunks, mut n_verts) = (0usize, 0usize);
@@ -8062,9 +7982,9 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                 rest.push(done); continue;
             }
             if let Some(data) = done.data {
-                let mesh = Mesh { vertices: data.vertices,
-                    indices: data.indices,
-                    texture: Some(tex.clone()) };
+                let mesh = Mesh::new(data.vertices,
+                    data.indices,
+                    Some(tex.clone()));
                 g.settings.render3d.chunks
                     .insert((done.cx, done.cy), (done.fp, mesh));
                 uploaded += 1;
@@ -8097,9 +8017,9 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                 let data = with_world(|w| build_chunk(
                     w, &g.world.edits, &g.world.shops,
                     &g.progress.loot_claimed, cx, cy));
-                let mesh = Mesh { vertices: data.vertices,
-                                  indices: data.indices,
-                                  texture: Some(tex.clone()) };
+                let mesh = Mesh::new(data.vertices,
+                                  data.indices,
+                                  Some(tex.clone()));
                 g.settings.render3d.chunks
                     .insert((cx, cy), (fp, mesh));
             }
@@ -9614,15 +9534,15 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
     nature_fx(&mut bt, g, fr, focus);
     bt.y_off = 0.0;
     // satu mesh entitas atlas tekstur (orang voxel + efek +
-    // skirt): macroquad menggabungkan batch se-texture sampai
+    // skirt): renderer menggabungkan batch se-texture sampai
     // kapasitas Conf, depth test menentukan urutan gambar
     g.settings.render3d.last_verts += bt.v.len();
     if !bt.v.is_empty() {
-        let mesh = Mesh { vertices: std::mem::take(&mut bt.v),
-                          indices: std::mem::take(&mut bt.i),
-                          texture: Some(tex.clone()) };
+        let mesh = Mesh::new(std::mem::take(&mut bt.v),
+                          std::mem::take(&mut bt.i),
+                          Some(tex.clone()));
         draw_mesh(&mesh);
-        bt.v = mesh.vertices; bt.i = mesh.indices;
+        (bt.v, bt.i) = mesh.into_buffers();
     }
     g.settings.render3d.scratch_bt = bt;
     if mat.is_some() { gl_use_default_material(); }
@@ -9921,9 +9841,9 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
                     shop, interior.floor);
     if g.settings.render3d.room.as_ref().map_or(true, |(k, _)| *k != room_key) {
         let data = interior_mesh(&interior, shop);
-        g.settings.render3d.room = Some((room_key, Mesh {
-            vertices: data.vertices, indices: data.indices,
-            texture: Some(tex.clone()) }));
+        g.settings.render3d.room = Some((room_key, Mesh::new(
+            data.vertices, data.indices,
+            Some(tex.clone()))));
     }
     g.settings.render3d.last_chunks = 1;
     if let Some((_, room)) = &g.settings.render3d.room {
@@ -10288,11 +10208,11 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
     // lokal ruangan, sama seperti proyektil di atas)
     draw_fx_rings_particles(&mut bt, &g.entities.world);
     if !bt.v.is_empty() {
-        let mesh = Mesh { vertices: std::mem::take(&mut bt.v),
-                          indices: std::mem::take(&mut bt.i),
-                          texture: Some(tex) };
+        let mesh = Mesh::new(std::mem::take(&mut bt.v),
+                          std::mem::take(&mut bt.i),
+                          Some(tex));
         draw_mesh(&mesh);
-        bt.v = mesh.vertices; bt.i = mesh.indices;
+        (bt.v, bt.i) = mesh.into_buffers();
     }
     g.settings.render3d.scratch_bt = bt;
     if mat.is_some() { gl_use_default_material(); }

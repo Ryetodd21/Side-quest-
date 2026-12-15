@@ -3,10 +3,10 @@ pkgname=muse-n-one
 # pkgver harus sama dengan version Cargo.toml (cek saat rilis)
 pkgver=0.5.0
 pkgrel=1
-pkgdesc="Muse N One - JRPG pixel open-world (Rust + macroquad)"
+pkgdesc="Muse N One - JRPG pixel open-world (Rust + wgpu/winit)"
 arch=('x86_64')
 license=('custom')
-depends=('glibc' 'alsa-lib' 'libx11' 'mesa')
+depends=('glibc' 'alsa-lib' 'libx11' 'libxkbcommon' 'wayland' 'mesa' 'vulkan-icd-loader')
 source=("muse-n-one-$pkgver-linux-x86_64.tar.gz")
 # SKIP disengaja: tarball lokal dibangun sendiri di mesin ini,
 # checksum akan basi tiap rebuild; untuk distribusi isi sha256 nyata

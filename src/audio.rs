@@ -6,7 +6,7 @@
 // soft-clip + normalisasi puncak -1 dB (audio-design: headroom,
 // loudness konsisten, variasi anti-repetisi, ducking ambient,
 // bus master/musik/efek/suara dengan slider kuadrat).
-// Pan stereo dibakar ke sampel (API macroquad tidak punya pan):
+// Pan stereo dibakar ke sampel (mixer cpal tanpa pan per-voice):
 // suara warga dibuat 3 posisi pan x 2 varian nada per jenis.
 // Rate: efek dasar 44,1 kHz (transien + partial logam tinggi);
 // varian tertunda (pitch/combo/skill/langkah baru), hewan,
@@ -112,7 +112,7 @@ pub(crate) const ANIMAL_VOICES: usize = 8;
 // tempur, dimulai sinkron, volume dari intensitas (audio-design)
 pub(crate) const SND_BATTLE_STEM: usize = 110;
 // varian pitch pra-generate (+/-6%) untuk SFX kunci: API
-// macroquad tanpa pitch per-play, jadi take dipilih acak
+// mixer tanpa pitch per-play, jadi take dipilih acak
 pub(crate) const SND_PITCH_VAR: usize = 111; // 8 suara x 2
 pub(crate) const PITCH_BASES: [usize; 8] = [
     SND_SWING, SND_HIT, SND_BLIP, SND_STEP_GRASS, SND_STEP_DIRT,
@@ -177,7 +177,7 @@ pub(crate) const SAMPLE_RATE: u32 = 44100;
 pub(crate) const AMBIENT_RATE: u32 = 22050;
 // tema/jingle di 12 kHz: isinya <5,5 kHz (melodi/bass/drum
 // sintesis, partial metalofon tertinggi ~3,2 kHz), 7 loop 4-bar
-// tetap ramping memori; macroquad resample saat mix
+// tetap ramping memori; mixer cpal resample saat mix
 pub(crate) const MUSIC_RATE: u32 = 12000;
 
 // bus volume (audio-design: slider menggerakkan bus, bukan klip;
@@ -1866,20 +1866,20 @@ pub(crate) fn load_bytes(i: usize) -> Vec<u8> {
 // lapisan siang, efek dasar); sisanya sfx_deferred()
 // digenerasi per frame sesudah judul tampil, slot-nya None
 // sampai siap (play_sfx aman + pitch_fallback).
-pub(crate) async fn load_sfx() -> Vec<Option<Sound>> {
+pub(crate) fn load_sfx() -> Vec<Option<Sound>> {
     let deferred = sfx_deferred();
     let mut out = Vec::with_capacity(SND_COUNT);
     for i in 0..SND_COUNT {
         if deferred.contains(&i) {
             out.push(None);
         } else {
-            out.push(load_sound_from_bytes(&load_bytes(i)).await.ok());
+            out.push(load_sound_from_bytes(&load_bytes(i)).ok());
         }
     }
     out
 }
-pub(crate) async fn load_one_sfx(i: usize) -> Option<Sound> {
-    load_sound_from_bytes(&load_bytes(i)).await.ok()
+pub(crate) fn load_one_sfx(i: usize) -> Option<Sound> {
+    load_sound_from_bytes(&load_bytes(i)).ok()
 }
 thread_local! {
     // take terakhir per suara dasar (pitch_base_slot); 9 =

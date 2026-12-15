@@ -3124,24 +3124,14 @@ fn efek_senjata_interior_3d_fase45() {
 }
 
 #[test]
-fn shader_fog_color0_dinormalisasi_dan_hud_tidak_tumpang_tindih() {
-    // Bug HP 2026-12-12: dunia 3D putih semua. Atribut color0
-    // macroquad Byte4 tidak ternormalisasi (0..255); shader
-    // bawaan membagi 255, shader fog wajib sama.
-    assert!(VERT.contains("color0 / 255.0"),
-            "VERT harus menormalisasi color0");
-    // uniform yang dideklarasikan di MaterialParams render3d
-    // harus persis yang dipakai shader (nama salah = nilai
-    // default 0 diam-diam di GLES)
-    for name in ["cam_pos", "fog_range"] {
-        assert!(VERT.contains(&format!("uniform vec3 {name}"))
-                || VERT.contains(&format!("uniform vec2 {name}")),
-                "uniform {name} di VERT");
+fn shader_fog_wgsl_dan_hud_tidak_tumpang_tindih() {
+    // Shader WGSL wgpu: fog per-vertex dari cam_pos +
+    // fog_near/fog_far, alpha-test billboard, fog_color mix.
+    for name in ["cam_pos", "fog_near", "fog_far", "fog_color"] {
+        assert!(WGSL_SHADER.contains(name), "uniform {name} di WGSL");
     }
-    assert!(FRAG.contains("uniform vec3 fog_color"));
-    assert!(FRAG.contains("uniform sampler2D Texture"));
-    assert!(!FRAG.contains("wpos"),
-            "fog per-vertex, bukan varying posisi mediump");
+    assert!(WGSL_SHADER.contains("discard"));
+    assert!(WGSL_SHADER.contains("textureSample"));
     // HUD revisi: pojok atas [Peta, Pengaturan] berlawanan
     // panel HP, panel Pengaturan/Tas muat layar + baris tidak
     // tumpang tindih, di aspek HP 4:3..20:9 kedua cermin
@@ -10583,15 +10573,17 @@ fn review17_input_batas_semua_temuan() {
     assert!(input_src.contains("if young { 2.0 } else { 0.0 }"),
             "retry reset saat putus");
     assert!(input_src.contains("permission_denied"));
-    let java = include_str!(
-        "../patches/miniquad/java/MainActivity.java");
-    assert!(java.contains("event.getRepeatCount() > 0"));
-    assert!(java.contains("onBackPressed"));
-    let keycodes = include_str!(
-        "../patches/miniquad/src/native/android/keycodes.rs");
-    assert!(keycodes.contains("0x60 => KeyCode::F13"));
-    assert!(keycodes.contains("0x61 => KeyCode::F14"));
-    assert!(!keycodes.contains("BUTTON_A = Lompat"));
+    // host winit: repeat diteruskan apa adanya, Back Android
+    // (native 4) + tombol pad (96..) jadi sentinel F13..F24,
+    // MainActivity NativeActivity immersive.
+    let host_src = include_str!("host.rs");
+    assert!(host_src.contains("platform_key(k, pressed, event.repeat)"));
+    assert!(host_src.contains("4 => GKey::Back"));
+    assert!(host_src.contains("96 => GKey::F13"));
+    assert!(host_src.contains("97 => GKey::F14"));
+    let java = include_str!("../tools/android/MainActivity.java");
+    assert!(java.contains("extends NativeActivity"));
+    assert!(java.contains("applyImmersive"));
 }
 
 #[test]
@@ -10671,47 +10663,6 @@ fn optim_batas_lod_prioritas_budget_mesh() {
         (100.0, 0.0), 32.0) - 0.0).abs() < 1e-4);
     assert!((chunk_priority_score(-1, 0, (0.0, 0.0),
         (100.0, 0.0), 32.0) - 64.0).abs() < 1e-4);
-    // budget upload: urut skor, tepat pas muat, lebih 1 byte
-    // tertunda, budget 0 / item raksasa tetap maju satu.
-    let mut q = vec![("c", 100usize, 3.0f32),
-                     ("a", 100, 1.0), ("b", 100, 2.0)];
-    assert_eq!(upload_take(&mut q, 200), vec!["a", "b"]);
-    assert_eq!(q.len(), 1);
-    assert_eq!(upload_take(&mut q, 99), vec!["c"],
-        "pertama selalu diambil walau > budget");
-    let mut q2 = vec![("x", 10usize, 0.0f32), ("y", 10, 1.0)];
-    assert_eq!(upload_take(&mut q2, 0), vec!["x"]);
-    assert_eq!(upload_take(&mut q2, 10), vec!["y"]);
-    assert!(upload_take::<&str>(&mut Vec::new(), 100).is_empty());
-    // converter MeshData -> SharedMesh: pos/uv sama, warna
-    // u8/255, indeks diperlebar, byte_len 36/vertex + 4/indeks.
-    let m = MeshData {
-        vertices: vec![
-            Vertex::new2(vec3(1.0, 2.0, 3.0), vec2(0.25, 0.5),
-                         Color::new(1.0, 0.5, 0.0, 1.0)),
-            Vertex::new2(vec3(4.0, 5.0, 6.0), vec2(0.0, 1.0),
-                         WHITE),
-            Vertex::new2(vec3(7.0, 8.0, 9.0), vec2(1.0, 0.0),
-                         Color::new(0.0, 0.0, 0.0, 0.55))],
-        indices: vec![0, 1, 2], dropped_quads: 0 };
-    let sh = shared_mesh(&m);
-    assert!(sh.is_valid());
-    assert_eq!(sh.vertices[0].pos, [1.0, 2.0, 3.0]);
-    assert_eq!(sh.vertices[0].uv, [0.25, 0.5]);
-    assert_eq!(sh.vertices[0].color[0], 1.0);
-    assert!((sh.vertices[0].color[1] - 127.0 / 255.0).abs()
-        < 0.01);
-    // seam alpha: alpha vertex dunia SELALU 0 (penanda HUD
-    // spike >0,5), apa pun alpha tint macroquad masukannya
-    assert!(sh.vertices.iter().all(|v| v.color[3] == 0.0),
-        "alpha shared_mesh harus 0: {:?}",
-        sh.vertices.iter().map(|v| v.color[3])
-            .collect::<Vec<_>>());
-    assert_eq!(sh.indices, vec![0, 1, 2]);
-    assert_eq!(sh.byte_len(), 3 * 36 + 3 * 4);
-    let bad = SharedMesh { vertices: sh.vertices.clone(),
-                           indices: vec![0, 1, 99] };
-    assert!(!bad.is_valid());
 }
 
 #[test]

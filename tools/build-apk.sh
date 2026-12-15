@@ -1,7 +1,12 @@
 #!/bin/sh
-# Build APK Muse N One tanpa cargo-quad-apk (parser Cargo-nya menolak
-# edition 2024 + lockfile v4). Jalur resmi Android: cargo cdylib +
-# javac MainActivity miniquad + aapt2 + d8 + zipalign + apksigner.
+# Build APK Muse N One wgpu/winit: cargo cdylib (android_main
+# NativeActivity) + MainActivity Java tipis untuk immersive
+# fullscreen + aapt2 + d8 + zipalign + apksigner.
+# Package TETAP rust.pixel + signer yang sama supaya APK ini
+# meng-upgrade instalasi lama dan save di
+# /data/data/rust.pixel/files tetap terbaca.
+# minSdk 24 (Vulkan Android mulai API 24; GLES fallback wgpu
+# di .so yang sama). HP API 18-23 tidak bisa install lagi.
 # Butuh: JAVA_HOME (JDK 17), ANDROID_HOME (SDK platform 37.1 +
 # build-tools 37; override BUILD_TOOLS/ANDROID_PLATFORM),
 # NDK_HOME (NDK r30), target aarch64-linux-android.
@@ -18,25 +23,42 @@ VER=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 # versionCode dari versi yang sama: 0.5.0 -> 500, naik tiap rilis
 VCODE=$(echo "$VER" | awk -F. '{printf "%d", $1*10000+$2*100+$3}')
 OUT=target/manual-apk
-rm -rf "$OUT"; mkdir -p "$OUT/res/layout" "$OUT/gen" "$OUT/obj" "$OUT/apk/lib/arm64-v8a"
+rm -rf "$OUT"; mkdir -p "$OUT/obj" "$OUT/apk/lib/arm64-v8a"
 
-# 1. .so Rust (edition 2024, quad_main diekspor src/main.rs)
-export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$NDKBIN/aarch64-linux-android21-clang"
-export CC_aarch64_linux_android="$NDKBIN/aarch64-linux-android21-clang"
-export CXX_aarch64_linux_android="$NDKBIN/aarch64-linux-android21-clang++"
+# 1. .so Rust wgpu/winit (android_main diekspor src/main.rs)
+export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$NDKBIN/aarch64-linux-android24-clang"
+export CC_aarch64_linux_android="$NDKBIN/aarch64-linux-android24-clang"
+export CXX_aarch64_linux_android="$NDKBIN/aarch64-linux-android24-clang++"
 export AR_aarch64_linux_android="$NDKBIN/llvm-ar"
-cargo build --release --offline --lib --target aarch64-linux-android
+export ANDROID_NDK_ROOT="$NDK_HOME"
+# Audio Android FFI Rust (AAudio/OpenSL ES), tanpa cpal/Oboe/
+# C++ runtime.
+cargo build --release --locked --lib --target aarch64-linux-android
+# Gerbang linkage: simbol C++ ABI undefined (selain
+# __cxa_atexit/__cxa_finalize dari libc) = build GAGAL,
+# jangan sampai APK crash dlopen terkirim lagi.
+UNDEF=$("$NDKBIN/llvm-nm" -D --undefined-only \
+    target/aarch64-linux-android/release/libpixel.so \
+    | grep -E '__cxa_|__gxx|_Z' \
+    | grep -vE '__cxa_atexit|__cxa_finalize' || true)
+if [ -n "$UNDEF" ]; then
+    echo "GAGAL: simbol C++ undefined tanpa provider:" >&2
+    echo "$UNDEF" >&2
+    exit 1
+fi
 cp target/aarch64-linux-android/release/libpixel.so "$OUT/apk/lib/arm64-v8a/"
 
-# 2. Manifest + layout (sama persis keluaran cargo-quad-apk lama)
+# 2. Manifest: package/label/landscape/cutout sama seperti
+#    lama; activity NativeActivity subclass + minSdk 24.
 cat > "$OUT/AndroidManifest.xml" <<EOF
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
         package="rust.pixel"
         android:versionCode="$VCODE"
         android:versionName="$VER">
-    <uses-sdk android:targetSdkVersion="29" android:minSdkVersion="18" />
-    <uses-feature android:glEsVersion="0x00020000" android:required="true"></uses-feature>
+    <uses-sdk android:targetSdkVersion="29" android:minSdkVersion="24" />
+    <uses-feature android:name="android.hardware.vulkan.version" android:version="4194304" android:required="false" />
+    <uses-feature android:glEsVersion="0x00030000" android:required="false" />
     <application android:hasCode="true" android:label="Muse N One"
             android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
         <activity
@@ -55,38 +77,26 @@ cat > "$OUT/AndroidManifest.xml" <<EOF
     </application>
 </manifest>
 EOF
-cat > "$OUT/res/layout/main.xml" <<'EOF'
-<?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:orientation="vertical"
-    android:layout_width="fill_parent"
-    android:layout_height="fill_parent">
-</LinearLayout>
-EOF
-"$BT/aapt2" compile --dir "$OUT/res" -o "$OUT/res.zip"
-"$BT/aapt2" link -o "$OUT/base.apk" -I "$AJAR" --manifest "$OUT/AndroidManifest.xml" \
-    --java "$OUT/gen" "$OUT/res.zip"
+"$BT/aapt2" link -o "$OUT/base.apk" -I "$AJAR" --manifest "$OUT/AndroidManifest.xml"
 
-# 3. Java miniquad (patch lokal) -> dex
-mkdir -p "$OUT/java/rust/pixel" "$OUT/java/quad_native"
-sed 's/TARGET_PACKAGE_NAME/rust.pixel/; s/LIBRARY_NAME/pixel/' \
-    patches/miniquad/java/MainActivity.java > "$OUT/java/rust/pixel/MainActivity.java"
-cp patches/miniquad/java/QuadNative.java "$OUT/java/quad_native/"
+# 3. Java MainActivity (immersive) -> dex
 "$JAVA_HOME/bin/javac" -source 8 -target 8 -cp "$AJAR" -d "$OUT/obj" \
-    "$OUT/gen/rust/pixel/R.java" \
-    "$OUT/java/rust/pixel/MainActivity.java" \
-    "$OUT/java/quad_native/QuadNative.java"
+    tools/android/MainActivity.java
 find "$OUT/obj" -name '*.class' -print0 | xargs -0 \
-    "$BT/d8" --min-api 18 --lib "$AJAR" --output "$OUT/apk"
+    "$BT/d8" --min-api 24 --lib "$AJAR" --output "$OUT/apk"
 
 # 4. Gabung + align + sign (debug keystore sama seperti sebelumnya)
-cd "$OUT/apk" && unzip -o -q ../base.apk AndroidManifest.xml resources.arsc 'res/*' && cd - >/dev/null
+(cd "$OUT/apk" && unzip -o -q ../base.apk AndroidManifest.xml resources.arsc 2>/dev/null \
+    || unzip -o -q ../base.apk AndroidManifest.xml)
 (cd "$OUT/apk" && zip -q -r ../unsigned.apk .)
 "$BT/zipalign" -f 4 "$OUT/unsigned.apk" "$OUT/aligned.apk"
 # signing debug untuk build pribadi; rilis isi KEYSTORE +
 # KEYSTORE_PASS eksplisit (jangan andalkan default debug)
 KS="${KEYSTORE:-${DEBUG_KEYSTORE:-$HOME/.android/debug.keystore}}"
-KSP="${KEYSTORE_PASS:-android}"
-"$BT/apksigner" sign --ks "$KS" --ks-pass "pass:$KSP" --key-pass "pass:$KSP" \
+# Password lewat env, bukan argv (argv terlihat di ps).
+export APKSIGNER_KS_PASS="${KEYSTORE_PASS:-android}"
+export APKSIGNER_KEY_PASS="${KEY_PASS:-$APKSIGNER_KS_PASS}"
+"$BT/apksigner" sign --ks "$KS" --ks-pass env:APKSIGNER_KS_PASS \
+    --key-pass env:APKSIGNER_KEY_PASS \
     --out "$OUT/pixel.apk" "$OUT/aligned.apk"
-echo "APK: $OUT/pixel.apk ($(stat -c%s "$OUT/pixel.apk") byte, versionName $VER code $VCODE)"
+echo "APK: $OUT/pixel.apk ($(stat -c%s "$OUT/pixel.apk") byte, versionName $VER code $VCODE, minSdk 24)"

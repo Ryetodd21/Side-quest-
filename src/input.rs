@@ -1,7 +1,7 @@
 // Input bernama (gamedev-input-systems): aksi, bukan tombol
 // mentah. Rebinding keyboard tersimpan di save; gamepad Linux
 // dibaca dari joydev /dev/input/js* (std saja, tanpa dependensi
-// baru -- macroquad/miniquad tidak punya API gamepad).
+// baru -- winit tidak punya API gamepad Linux).
 // Konflik rebind = TUKAR otomatis; Esc/Enter/F1/F3/F11/panah/
 // angka panel ditolak (reserved, jalan pulang menu tidak bisa
 // hilang). Tombol cadangan lama (J/U/K/Q/Tab/panah) tetap hidup
@@ -162,7 +162,7 @@ pub(crate) fn key_from_name(s: &str) -> Option<KeyCode> {
         t if t.len() == 1 => {
             let c = t.as_bytes()[0];
             if c.is_ascii_uppercase() {
-                // A..Z berurutan di enum miniquad? tidak
+                // A..Z berurutan di enum KeyCode? tidak
                 // dijamin: tabel eksplisit lewat key_name
                 (0..26).find_map(|i| {
                     let k = [KeyCode::A,KeyCode::B,KeyCode::C,
@@ -514,7 +514,7 @@ pub(crate) fn pad_virtual_bits(p: &PadState) -> u32 {
 }
 
 // sentinel gamepad Android: BUTTON_* dipetakan patch
-// miniquad ke KeyCode F13..F24 yang tidak dipakai keyboard
+// host winit ke KeyCode F13..F24 yang tidak dipakai keyboard
 // game, BUKAN ke tombol bawaan aksi. Jadi aksi gamepad
 // mengikuti pad_button() apa pun rebind keyboard-nya,
 // capture bisa menolak tombol pad, dan B = kembali di menu
@@ -628,7 +628,7 @@ pub(crate) fn pad_name_ok(name: &str) -> bool {
 }
 
 // pembaca joydev non-blocking (Linux saja; Android tombol
-// gamepad masuk lewat sentinel F13..F24 patch miniquad).
+// gamepad masuk lewat sentinel F13..F24 host winit).
 // Semua /dev/input/js0..3 yang bisa dibuka digabung, jadi
 // pad kedua / js0 yang bukan pad tidak mengunci selamanya.
 #[cfg(target_os = "linux")]

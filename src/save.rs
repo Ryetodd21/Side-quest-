@@ -376,7 +376,13 @@ pub(crate) fn save_parse(text: &str) -> Option<SaveData> {
     } else { None }
 }
 
+// Headless/preview: jangan baca/tulis save asli pemain.
+pub(crate) static NO_SAVE: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 pub(crate) fn save_path() -> Option<std::path::PathBuf> {
+    if NO_SAVE.load(std::sync::atomic::Ordering::Relaxed) {
+        return None;
+    }
     data_dir().and_then(|d| {
         std::fs::create_dir_all(&d).ok()
             .map(|_| d.join("muse_n_one_save.txt"))
