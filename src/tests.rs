@@ -549,6 +549,19 @@ fn pedang_hitbox_sweep_layout_chip_dan_buffer() {
                     "chip/perf {view_w} {mirror}");
         }
     }
+    // popup kill di atas: rect pertama di bawah banner
+    // (98..132+dy) dan seluruh tumpukan di atas baseline
+    // lama 200 untuk popup pertama; jarak 30 > tinggi 28
+    for dy in [0.0f32, 42.0] {
+        assert!(popup_y(0.0, 1.0, dy, 0) - 20.0 >= 132.0 + dy);
+        assert!(popup_y(0.0, 1.0, dy, 0) < 200.0 + dy);
+        for i in 0..3 {
+            assert!(popup_y(0.0, 1.0, dy, i + 1)
+                    - popup_y(0.0, 1.0, dy, i) >= 28.0);
+        }
+        // popup ke-4 (cap) masih di sepertiga atas 480
+        assert!(popup_y(0.0, 1.0, dy, 3) + 8.0 <= 480.0);
+    }
     // fit teks: tidak membesar, menyusut secukupnya, ada lantai
     assert_eq!(text_fit_scale(100.0, 200.0), 1.0);
     assert!((text_fit_scale(400.0, 200.0) - 0.55).abs() < 1e-6);
