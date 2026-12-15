@@ -8,21 +8,20 @@ edition = "2024"
 autobins = false
 
 [dependencies]
-macroquad = { version = "0.4", features = ["audio"] }
+wgpu = { version = "31", default-features = false, features = ["std", "wgsl", "vulkan", "gles"] }
+winit = { version = "0.30", default-features = false, features = ["rwh_06", "x11", "wayland", "android-native-activity"] }
+bytemuck = { version = "1", features = ["derive"] }
+pollster = "0.4"
+fontdue = "0.9"
+lewton = "0.9"
 
-[package.metadata.android]
-label = "Muse N One"
-build_targets = ["aarch64-linux-android"]
+[target.'cfg(not(target_os = "android"))'.dependencies]
+cpal = "0.15"
 
-[package.metadata.android.activity_attributes]
-"android:exported" = "true"
-"android:screenOrientation" = "userLandscape"
+[target.'cfg(target_os = "android")'.dependencies]
+android-activity = { version = "0.6", features = ["native-activity"] }
 
-# Patch lokal miniquad (crash HP 2026-12-12): send_message di callback
-# JNI tidak boleh panic/abort saat receiver thread render sudah mati.
-# Salinan crate utuh di patches/ supaya ikut repo; vendor/ tetap lokal.
-[patch.crates-io]
-miniquad = { path = "patches/miniquad" }
+
 
 # Profil rilis (upgrade engine 2026-12-12): LTO penuh + satu
 # codegen unit + strip simbol = .so lebih kecil dan cepat;
@@ -32,8 +31,8 @@ lto = "fat"
 codegen-units = 1
 strip = "symbols"
 
-# cdylib Android (lib.rs meng-include main.rs yang sama; quad_main
-# diekspor di main.rs). Bin tetap untuk jalan/tes host; test=false
+# cdylib Android (lib.rs meng-include main.rs yang sama;
+# android_main NativeActivity diekspor di main.rs). Bin tetap untuk jalan/tes host; test=false
 # supaya tes tidak jalan dua kali.
 [lib]
 crate-type = ["cdylib"]

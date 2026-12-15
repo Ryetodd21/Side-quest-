@@ -113,7 +113,8 @@ Kredit tidak wajib, dicantumkan sukarela.
 - Varian pitch (111-126): take +/-6% pra-generate dari
   buffer sintesis 8 SFX kunci (tebas/kena/UI/langkah),
   dipilih acak tanpa pengulangan; take dasar tetap
-  rekaman asli. API macroquad tanpa pitch per-play.
+  rekaman asli. Mixer sekarang juga tanpa pitch per-play
+  (varian pra-generate dipertahankan).
 - Varian echo ruang (127-129): pantulan tap + reverb
   dibakar untuk kena/UI/langkah kayu di interior, aula
   masjid, dan biome puncak/gunung; bukan efek realtime.

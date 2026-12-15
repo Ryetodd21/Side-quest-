@@ -1,5 +1,20 @@
 # Muse N One — Roadmap
 
+## Migrasi wgpu penuh (2026-12-16, belum cek HP)
+- Game utama satu-satunya: Rust + wgpu 31 + winit 0.30 + audio FFI Rust (AAudio/OpenSL ES Android, cpal Linux)
+  (Vulkan dulu, GLES fallback belum terbukti perangkat nyata).
+  macroquad/miniquad, shell `spike-wgpu/` + patch dihapus lokal (stub README pensiun di repo);
+  gameplay/PCG/save/190 suara dipakai ulang lewat lapisan
+  `platform.rs`/`wgpu_render.rs`/`host.rs`/`audio_backend.rs`.
+- Package `rust.pixel` + signer sama (install-over aman, save
+  lama terbaca), **minSdk naik 18 -> 24**. APK 3.809.850 byte,
+  binary Linux 10.266.952 byte, 171 tes lulus (200 seed),
+  headless SwiftShader judul+gameplay benar
+  (`art-preview/wgpu-title.png`, `wgpu-play.png`).
+- Gate HP menunggu: install-over+save, backend/FPS/panas,
+  multi-touch, immersive/notch, Back, audio, gamepad Android
+  (stik analog tidak diekspos winit 0.30).
+
 ## UI friendly (2026-12-15, belum cek HP)
 - **Tas kartu berkategori**: senjata grid 2x2, alat 4 kartu,
   pakaian full-width; badge Dipakai/Punya/harga warung, yang
@@ -30,7 +45,7 @@
   (total 4 inti, ekonomi upgrade tetap tertutup). Preview:
   art-preview/ai-monster-ponggo.png.
 
-Game pixel 2D RPG (JRPG) berbahasa Rust + macroquad, untuk Android (landscape).
+Game pixel RPG voxel TPS berbahasa Rust + wgpu/winit, Android landscape + Linux. (Baris sejarah di bawah menyebut macroquad sesuai zamannya.)
 Tema: grinding monster pixel open-world. Judul: **Muse N One** (Muse, bukan Miss).
 
 ## Kamera orbit (2026-12-14, belum build/cek HP)

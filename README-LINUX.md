@@ -1,6 +1,7 @@
 # Muse N One 0.5.0 — Linux (Arch)
 
-JRPG pixel open-world grinding monster (Rust + macroquad).
+JRPG pixel open-world grinding monster (Rust + wgpu/winit;
+Vulkan dulu, GLES fallback).
 Versi desktop Linux
 x86_64, kontrol keyboard primer, mouse opsional untuk menu.
 
@@ -12,10 +13,12 @@ cd muse-n-one-0.5.0-linux-x86_64
 ./muse-n-one
 ```
 
-Dependensi runtime Arch: `glibc alsa-lib libx11 mesa`
-(binary hanya menaut langsung libasound/libc/libm; libX11 dan
-libGL dimuat miniquad saat runtime). Wayland: jalan lewat
-XWayland (backend X11 bawaan miniquad).
+Dependensi runtime Arch: `glibc alsa-lib libx11 libxkbcommon
+wayland mesa vulkan-icd-loader` (binary hanya menaut langsung
+libasound/libc/libm; Vulkan/GLES dan X11/Wayland dimuat wgpu/
+winit saat runtime). Wayland native didukung winit; X11 juga.
+Tanpa GPU Vulkan, wgpu mencoba GLES — jalur GLES belum
+terverifikasi di perangkat nyata.
 
 ## Install Arch (makepkg)
 

@@ -142,7 +142,11 @@ dan `gamedev-game-feel`.
   tetap seni 2D (rumah/pohon/hero dekorasi), HUD/dialog/minimap/
   toko overlay 2D.
 - Shader fog: color0 Byte4 macroquad tidak ternormalisasi, wajib
-  dibagi 255 (bug dunia putih HP 2026-12-12, dites).
+  dibagi 255 (bug dunia putih HP 2026-12-12, dites). Sejak
+  migrasi wgpu 2026-12-16 shader WGSL `wgpu_render.rs`
+  menormalisasi warna vertex u8 di CPU dan mempertahankan
+  fog per-vertex + alpha-test yang sama; atlas/palet tidak
+  berubah.
 
 ## Pass pixel art + alam (2026-12-12, arahan user "Game pixel art sekali lagi")
 - **Prioritas terkunci: pixel art di atas realisme voxel.**

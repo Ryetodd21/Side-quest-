@@ -2,9 +2,10 @@
 
 Dokumen ini mengadaptasi rancangan *data-oriented, chunk-based, hybrid
 procedural game engine* ke keadaan nyata Muse N One: **Rust edition 2024 +
-macroquad/miniquad, Android arm64 landscape + Linux x86_64, satu basis kode**.
+wgpu 31 + winit 0.30 + audio FFI Rust (AAudio/OpenSL ES Android, cpal Linux), Android arm64 landscape + Linux x86_64, satu basis kode**.
 Tidak ada rewrite ke C++. Tekniknya diambil, bahasanya tetap Rust.
-wgpu dibuktikan lewat spike lalu shell terpisah (§13), belum mengganti renderer utama.
+Migrasi gameplay penuh dari macroquad selesai di kode 2026-12-16 atas
+perintah user (§13); gate HP-nya belum lulus.
 
 Status tiap bagian ditandai jujur:
 
@@ -14,7 +15,7 @@ Status tiap bagian ditandai jujur:
 - **Ditunda** — sengaja tidak dikerjakan pada skala sekarang, alasannya
   ditulis, syarat membukanya ditulis.
 
-Angka di dokumen ini diambil dari kode versi 0.5.0 saat dokumen ditulis (2026-12-14, di atas tumpukan PR #1–#17). Bila angka
+Angka di dokumen ini diambil dari kode versi 0.5.0 (ditulis 2026-12-14, status wgpu diperbarui 2026-12-16). Bila angka
 berubah, kode adalah sumber kebenaran; perbarui dokumen ini dalam PR yang
 sama (satu fakta, satu rumah).
 
@@ -65,7 +66,7 @@ pekerjaan tanpa manfaat terukur.
 | Gameplay | aturan sandbox, pemain, senjata/combo/skill, inventaris/Tas, quest, toko, sosial, perahu, memancing/memasak | `main.rs`, `combat.rs`, `content.rs`, `grind.rs` |
 | World system | PCG, chunk mesh + streaming, cuaca, persistensi | `pcg.rs`, `world.rs`, `render3d.rs` (chunk), `weather.rs`, `save.rs` |
 | Engine core | ECS minimal, atlas/render voxel, HUD/gambar 2D, audio, sprite, panic hook | `ecs.rs`, `atlas.rs`, `render3d.rs`, `draw.rs`, `audio.rs`, `sprites.rs`, `sfx_data.rs`, `panic.rs` |
-| Platform abstraction | macroquad/miniquad (window, input, audio, GL), keyboard/gamepad, patch JNI lokal, build APK manual, save path per platform | dependensi `macroquad`, `input.rs`, `patches/miniquad/`, `tools/build-apk.sh`, `save.rs` |
+| Platform abstraction | wgpu/winit/audio-FFI (window, input, audio, Vulkan/GLES), keyboard/gamepad, MainActivity immersive, build APK manual, save path per platform | `platform.rs`, `wgpu_render.rs`, `host.rs`, `audio_backend.rs`, `input.rs`, `tools/build-apk.sh`, `tools/android/MainActivity.java`, `save.rs` |
 | Hardware | CPU/GPU/RAM Android + Linux | — |
 
 Aturan ketergantungan yang dijaga:
@@ -75,19 +76,18 @@ Aturan ketergantungan yang dijaga:
   `Vec<u8>`/`Vec<i16>`), dites tanpa GPU.
 - Render membaca dunia lewat `with_world(...)`; mesh chunk adalah fungsi
   murni `build_chunk(...) -> MeshData`, dites tanpa GPU.
-- Gameplay tidak memanggil API GL langsung di luar jalur gambar
-  macroquad; logika murni (damage, cooldown, AI, ekonomi) dipisah dan
-  dites di `tests.rs`.
+- Gameplay menggambar lewat antrean perintah `platform.rs`
+  (tipe vektor/warna/mesh/teks sendiri), dieksekusi renderer wgpu
+  berurutan dalam satu render pass; logika murni (damage, cooldown,
+  AI, ekonomi) dipisah dan dites di `tests.rs`.
 - Platform hanya bocor di titik yang memang beda: save path, immersive
   fullscreen Android, keyboard/gamepad Linux, tombol sentuh.
 
 Ini pemetaan konseptual, bukan isolasi yang ditegakkan compiler: semua
-modul menerima glob macroquad lewat `main.rs`, `pcg.rs` juga membuat
+modul menerima glob tipe platform lewat `main.rs`, `pcg.rs` juga membuat
 interior/quest/POI/warga, dan `DESKTOP = !android` berarti non-Android
-apa pun dianggap desktop. Keuntungan rancangan didapat sebagian: PCG
-dan logika murni tidak bergantung macroquad selain tipe di tepi. Mengganti macroquad tetap
-pekerjaan besar di `render3d.rs`/`draw.rs`/`audio.rs`, dan itu diterima:
-tidak ada alasan terukur untuk melakukannya sekarang (§11).
+apa pun dianggap desktop. Lapisan platform sempit inilah yang membuat
+migrasi macroquad -> wgpu bisa tanpa rewrite gameplay (§13).
 
 ## 3. Teknologi: adaptasi Rust
 
@@ -95,10 +95,10 @@ tidak ada alasan terukur untuk melakukannya sekarang (§11).
 |---|---|---|
 | C++20/23 | **Rust edition 2024** | keputusan user; keamanan memori tanpa GC, satu toolchain Android+Linux |
 | CMake | Cargo + `tools/build-apk.sh` | APK dibangun cargo cdylib + aapt2/d8/apksigner resmi; `cargo-quad-apk` menolak edition 2024 (teruji) |
-| Vulkan + fallback GLES | game utama macroquad/miniquad (GLES Android, GL Linux); shell `spike-wgpu/` wgpu 31 Vulkan→GLES (crate terpisah) | keputusan user 2026-12-14: ukuran APK naik boleh, pakai wgpu; migrasi bertahap bergate (§13), bukan rewrite sekali jalan |
-| GLSL/SPIR-V | shader GLSL kecil untuk fog/alpha-test di `render3d.rs` | cukup untuk kebutuhan; material gagal = tanpa fog, cull 160 m |
+| Vulkan + fallback GLES | game utama wgpu 31 Vulkan dulu, GLES fallback (satu game, shell terpisah sudah dihapus) | keputusan user 2026-12-14 ukuran APK naik boleh + 2026-12-15 migrasi penuh; GLES belum terbukti render di perangkat nyata (§13) |
+| GLSL/SPIR-V | satu shader WGSL di `wgpu_render.rs` (2D piksel + 3D fog/alpha-test) | paritas shader GLSL lama: fog per-vertex kuadrat, discard alpha <0,45 |
 | Jolt/custom physics | fisika custom tile/slope di `world.rs`+`combat.rs` (kapsul hanya hitbox Terjang) | dunia voxel tile; rigid body umum tidak dibutuhkan |
-| miniaudio | audio macroquad + sintesis/rekaman CC0/CC-BY ter-embed | 190 suara, bus Master/Musik/Efek/Warga; 39 rekaman OGG sebagai base64 teks di `sfx_data.rs` |
+| miniaudio | mixer sendiri (`audio_backend.rs` + `audio_android.rs` FFI AAudio/OpenSL ES, Linux cpal, OGG lewton + WAV sintesis) | 190 suara sama, bus Master/Musik/Efek/Warga; 39 rekaman OGG base64 di `sfx_data.rs` |
 | Basis/KTX2 | atlas voxel prosedural + tekstur sprite/title + minimap, nearest-neighbor | gaya Codixel chunky texel; kompresi tekstur merusak pixel art |
 | FlatBuffers/binary | save teks `key=value` berversi | kecil, bisa dibaca manusia, defensif; binary belum perlu (§9) |
 | Tracy/RenderDoc/AGI | overlay perf in-game (FPS, worst ms, chunk, vertex, estimasi draw), tes profil host `#[ignore]`, verdict HP user | `build_ms` tampil di overlay perf baris chunk (Fase 2); belum ada profiler eksternal |
@@ -116,11 +116,11 @@ Prinsip Rust yang menggantikan pola C++ rancangan:
   harus `Send`; `PcgWorld` data polos `Send + Sync` dibagikan
   `Arc<PcgWorld>` (`world_arc()`, Fase 3), thread-local hanya
   memegang Arc dunia aktif untuk query lama.
-- **Tanpa dependensi baru untuk pekerjaan kecil**: satu dependensi
-  langsung (macroquad; 49 transitif) + patch miniquad lokal utuh. ECS,
-  PCG, save, audio sintesis hand-rolled karena ukurannya kecil.
-- Build APK memaksa `cargo build --offline`: clone segar butuh vendor
-  dibuat dulu untuk APK (`BUILD.md`).
+- **Tanpa dependensi baru untuk pekerjaan kecil**: dependensi langsung
+  wgpu/winit/fontdue/lewton/bytemuck/pollster (295 entri lockfile
+  semua platform); ECS, PCG, save, audio sintesis hand-rolled.
+- Vendor offline lokal diregenerasi untuk wgpu (~662 MB, gitignore);
+  clone segar mengambil crate dari jaringan (`BUILD.md`).
 
 ## 4. PCG hierarkis hybrid
 
@@ -453,24 +453,25 @@ atau waktu muat terukur jadi masalah.
   crosshair saat tanpa lock. Orbit Lama =
   fallback persis lama (21,74 m, pitch 22..62°, FOV 43,
   lantai pull-in 9 m + lift; interior yaw ±70°). Angka TPS
-  pilihan agent. Shell wgpu: TPS Kanan saja tanpa Pengaturan/ganti
-  bahu/Orbit/lock-on penuh (paritas sebagian; framing
-  lock-on baru matematika, tanpa musuh/marker), pull-in
-  tanah/pohon placeholder + roda zoom khusus shell.
+  pilihan agent. Semua mode ini jalan di renderer wgpu yang sama.
 - Overlay perf menampilkan chunk ter gambar, vertex, perkiraan draw,
   build ms — alat ukur yang ada sebelum profiler eksternal.
-- Android immersive + margin aman; Linux windowed F11/Alt+Enter,
-  mouse orbit, keyboard/gamepad. Minimum: APK arm64 saja, minSdk 18,
-  targetSdk 29, GLES2 wajib; gamepad Android tombol saja; non-Android
-  dianggap desktop.
+- Android immersive (MainActivity NativeActivity + cutout
+  shortEdges, margin aman tetap) + Linux windowed F11/Alt+Enter,
+  mouse orbit, keyboard/gamepad. Minimum: APK arm64 saja,
+  **minSdk 24** (naik dari 18 untuk Vulkan), targetSdk 29,
+  Vulkan/GLES3 fitur tidak wajib (fallback); gamepad Android
+  tombol saja (stik analog tidak diekspos winit 0.30);
+  non-Android dianggap desktop. Notch/Back/immersive belum
+  terverifikasi HP.
 
-Yang **Ditunda** dari rancangan GPU game utama: instancing GPU formal
-(instancing pohon baru ada di shell wgpu §13), impostor,
-HLOD, tessellation, Vulkan. Alasan sama: belum ada bukti GPU-bound di HP
-target; fill-rate dan draw call saat ini kecil (chunk ter-cull + satu
-atlas). Gerbangnya pengukuran: overlay perf + verdict FPS/panas user di
-scene terburuk (desa ramai badai, hutan, kampus) sebelum optimasi GPU
-apa pun.
+Yang **Ditunda** dari rancangan GPU game utama: instancing GPU formal,
+impostor, HLOD, tessellation. Vulkan sudah dipakai lewat wgpu.
+Alasan penundaan sama: belum ada bukti GPU-bound di HP target;
+fill-rate dan draw call kecil (chunk ter-cull + satu atlas, mesh
+chunk ter-cache GPU, entitas dinamis per frame). Gerbangnya
+pengukuran: overlay perf + verdict FPS/panas user di scene terburuk
+sebelum optimasi GPU apa pun.
 
 Kualitas per platform **Sudah (kode), gate HP belum**: preset
 kualitas Rendah/Sedang/Tinggi di Pengaturan (Fase 2) mengubah radius
@@ -487,7 +488,7 @@ ringan atau belum.
 | Ditunda | Alasan | Syarat membuka |
 |---|---|---|
 | Rewrite C++ | keputusan user tetap Rust; membuang tes/fitur teruji | hanya keputusan produk baru |
-| Renderer wgpu penuh | shell terpisah jalan (§13); gameplay belum pindah, macroquad tetap default | gate HP shell lulus, lalu migrasi gameplay per sistem |
+| Instancing/HLOD wgpu | renderer wgpu penuh sudah jalan (§13), draw call kecil | verdict HP GPU-bound terukur |
 | HLOD / impostor | fog + skirt menutup jarak pandang | jarak pandang naik jauh (dunia lebih besar / fog lebih jauh) |
 | Floating origin | dunia 1 km, presisi float aman | dunia orde 8–16 km atau jitter terukur |
 | Region/sector streaming 16 km | dunia muat digenerate utuh | dunia melewati ukuran generate-sekali yang wajar |
@@ -496,7 +497,7 @@ ringan atau belum.
 | Physics engine umum | fisika tile/kapsul cukup dan adil | objek rigid body bebas masuk scope |
 | Save binary | teks kecil dan migrasi terbukti | ukuran/waktu muat save terukur bermasalah |
 | Networking | satu pemain | keputusan produk baru |
-| Profiler eksternal, instancing/tessellation game utama | job system chunk Fase 3 kode selesai (§6), gate HP belum | verdict HP Fase 1–3 |
+| Profiler eksternal, instancing/tessellation | job system chunk Fase 3 + wgpu kode selesai, gate HP belum | verdict HP Fase 1–3 + migrasi wgpu |
 
 ## 12. Roadmap fase dan gerbang ukur
 
@@ -551,7 +552,27 @@ review akurasi dokumen terhadap kode.
   delta per chunk, versi generator + migrasi save. Perubahan produk:
   keputusan user ukuran dunia + nasib save lama sebelum kode.
 
-## 13. Keputusan wgpu: spike lalu shell terpisah, migrasi bergate
+## 13. Keputusan wgpu: spike, shell, lalu migrasi penuh
+
+**Status kini (2026-12-16)**: atas perintah user 2026-12-15 23:58
+WITA, gameplay PENUH sudah migrasi ke satu game utama wgpu 31 +
+winit 0.30 + audio FFI. macroquad/miniquad, `spike-wgpu/` dan `patches/` dihapus lokal (stub README pensiun di repo; snapshot push tidak bisa menghapus file lama di GitHub); vendor diregenerasi. Bentuknya bukan trait
+Renderer sketsa lama, melainkan lapisan platform sempit:
+`platform.rs` (tipe/antrean gambar/input/teks ProggyClean yang
+sama), `wgpu_render.rs` (satu shader WGSL, pipeline 2D/3D,
+cache mesh chunk + tekstur + atlas glyph), `host.rs` (winit
+Linux/Android, surface lifecycle, Back/gamepad native code),
+`audio_backend.rs`/`audio_android.rs` (mixer 190 suara; Android AAudio API 26+ dlopen + fallback OpenSL ES API 24-25, Linux cpal; cpal/Oboe/C++ runtime keluar dari Android sesudah crash dlopen `__cxa_pure_virtual` 2026-12-16, gerbang simbol di build-apk.sh). Modul gameplay/PCG/
+save/audio data dipakai ulang apa adanya. Package tetap
+`rust.pixel`, signer sama, save lama terbaca, **minSdk 24**.
+Terukur host: 171 tes lulus (200 seed), APK 3.809.850 byte,
+binary Linux 10.266.952 byte, headless SwiftShader Vulkan
+judul+gameplay render benar. **Gate HP belum lulus**: backend/
+FPS/panas, multi-touch, immersive/notch, Back, gamepad analog
+Android (tidak diekspos winit), GLES perangkat nyata, audio
+Oboe, install-over di HP — semua menunggu verdict user.
+Paragraf sejarah spike/shell di bawah dipertahankan apa adanya
+sebagai log, bukan status sekarang.
 
 Keputusan user (2026-12-14): ukuran APK naik boleh, pakai wgpu.
 Spike + chunk renderer selesai lebih dulu; sesudah itu user
@@ -575,8 +596,8 @@ game utama. Shell membuktikan rumah barunya saja:
   agent; budget lunak, item pertama selalu maju) urut prioritas
   `optim.rs` yang sama dengan game utama (`chunk_m` 16 shell,
   32 utama; lead kecepatan kini runtime nyata dari kecepatan
-  pemain). Format bersama `optim.rs::SharedMesh/SharedVertex`
-  di-include apa adanya; alpha vertex dunia 0, alpha >0,5
+  pemain). Format bersama `optim.rs::SharedMesh/SharedVertex` (sudah
+  dihapus saat migrasi penuh) di-include apa adanya; alpha vertex dunia 0, alpha >0,5
   penanda HUD, cutout sprite dari alpha tekstur. Batching
   jujur: 1 draw indexed per chunk + 1 draw instanced pohon
   per chunk berpohon + hero + HUD. Cull frustum chunk
@@ -708,8 +729,10 @@ shell itu per sistem, bukan menulis ulang shell-nya.
    sesudah shell stabil di HP (vendor + patch miniquad ikut
    pensiun di PR yang sama).
 
-Sampai gate fase 3 lulus, tidak ada kode gameplay yang
-dipindah dan macroquad tetap default.
+(Sejarah: sampai gate fase 3 lulus rencana awalnya tidak ada
+kode gameplay dipindah; user membatalkan penantian itu
+2026-12-15 dan memerintahkan migrasi penuh — lihat status kini
+di awal §13.)
 
 ## 14. Aturan kerja yang mengikat dokumen ini
 

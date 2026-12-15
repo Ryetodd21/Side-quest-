@@ -1,5 +1,10 @@
 # Rencana Revisi Besar Muse N One — Skala 1:2 + Upgrade 3D
 
+> Catatan status 2026-12-16: dokumen ini rencana historis era
+> macroquad. Engine sekarang Rust + wgpu/winit (migrasi penuh,
+> lihat ARCHITECTURE.md §13); fakta macroquad di bawah adalah
+> konteks keputusan saat itu, bukan status sekarang.
+
 Status: **Fase 1 selesai + lolos cek HP user 2026-12-12** ("Aman"). **Fase 2 selesai dieksekusi 2026-12-12** (gedung & grafik 2D siap 3D: atlas tekstur, data tinggi, varian gedung; APK terkirim, menunggu cek HP user). **Fase 3 selesai dieksekusi 2026-12-12** atas arahan user "Opsi A dengan pendekatan seperti Minecraft tapi versi RPG yang lebih banyak pixel" (renderer voxel `src/render3d.rs`: chunk 32 m, kamera miring ~55°, fog, billboard pixel, toggle 2D/3D; APK terkirim, menunggu gerbang cek HP user). **Fase 4 + 5 selesai dieksekusi 2026-12-12** atas perintah user "Kerjakan yang di lewati dengan skill game dev" (efek tempur voxel + senjata di tangan billboard + interior 3D cutaway + label terproyeksi; APK terkirim, menunggu cek HP).  **Bug gerbang HP 2026-12-12:** dunia 3D putih semua di Redmi user (shader fog tidak membagi color0 Byte4 dengan 255); sudah diperbaiki (color0/255.0 + fog per-vertex + pill baris kedua), menunggu cek ulang HP seed 91888241 sebelum Fase 6. **Fase 6 selesai dieksekusi 2026-12-12** atas perintah user "Lanjutkan fasenya" (poles/performa/audit, renderer dunia 2D + toggle dihapus, 3D satu-satunya renderer dunia; menunggu cek HP final). Dikerjakan per fase atas kata user:
 satu fase → APK → user install, cek, revisi → fase berikutnya hanya atas perintah user.
 Tidak ada fase yang jalan otomatis.

@@ -16,7 +16,7 @@ pub(crate) fn data_dir() -> Option<std::path::PathBuf> {
 }
 // ---- log panic: crash berikutnya harus bisa didiagnosis dari HP.
 // Hook menulis pesan+lokasi panic ke folder data aplikasi,
-// lalu meneruskan ke hook lama (log console miniquad/macroquad).
+// lalu meneruskan ke hook lama (log console).
 // Semua error tulis diabaikan: hook tidak boleh ikut panic.
 pub(crate) fn panic_log_path() -> Option<std::path::PathBuf> {
     data_dir().and_then(|d| {
