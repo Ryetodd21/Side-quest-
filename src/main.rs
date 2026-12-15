@@ -2918,6 +2918,8 @@ impl Game {
             self.guard.bow_gap_t = 0.0; // respawn tanpa jeda basi
             self.clear_spear_dash();
             self.combat.atk_buf = 0.0;
+            self.combat.fov_kick_t = 0.0;
+            self.combat.fov_kick_deg = 0.0;
             self.combat.atk_gate = true; // Serang ditahan saat mati != serangan respawn
             self.guard.dash_t = 0.0; self.guard.dash_buf = 0.0;
             self.companion.dash_t = 0.0;
@@ -5199,6 +5201,9 @@ impl Game {
         self.combat.trauma = (self.combat.trauma - raw_dt * 1.6).max(0.0);
         self.combat.fov_kick_t =
             (self.combat.fov_kick_t - raw_dt).max(0.0);
+        if self.combat.fov_kick_t <= 0.0 {
+            self.combat.fov_kick_deg = 0.0;
+        }
         // overlay peta/toko/sosial = pause lembut: timer tempur membeku,
         // kalau tidak guard break/skill cooldown bisa ditunggu pulih
         // dengan aman di dalam overlay sementara slime membeku
@@ -8405,7 +8410,7 @@ impl Game {
                                     let pdir = (epos - c).normalize_or_zero();
                                     let pdir = if pdir == Vec2::ZERO { fdir } else { pdir };
                                     hit_enemy(&mut self.entities.world, e, 1, pdir,
-                                              (240.0, 75.0), false);
+                                              (240.0, 75.0), true);
                                 }
                             }
                             for vi in 0..self.world.villagers.len() {

@@ -4034,14 +4034,14 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
             }
         }
         5 => { // mahkota Bili'u Gorontalo: tiga puncak emas + bunga Mela + hiasan pelipis
-            obox(bt, head_c, side, d, 0.29 * s, 0.23 * s,
+            obox(bt, head_c, side, d, 0.29 * s, 0.245 * s,
                  1.68 * s + (bob + pose.jump) * s, 1.83 * s + (bob + pose.jump) * s,
                  TX_GOLDTRIM, a(WHITE));
             obox(bt, head_c, side, d, 0.085 * s, 0.075 * s,
                  1.82 * s + (bob + pose.jump) * s, 1.91 * s + (bob + pose.jump) * s,
                  TX_GOLDTRIM, a(WHITE));
-            cube_at(bt, head_c + vec3(d.x * 0.24 * s, (1.79 + bob + pose.jump) * s,
-                                      d.y * 0.24 * s),
+            cube_at(bt, head_c + vec3(d.x * 0.25 * s, (1.79 + bob + pose.jump) * s,
+                                      d.y * 0.25 * s),
                     0.11 * s, TX_ACCENT_MAROON,
                     a(Color::new(1.4, 0.28, 0.34, 1.0)));
             for sgn in [-1.0f32, 1.0] {
@@ -4057,9 +4057,9 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
                      TX_GOLDTRIM, a(WHITE));
             }
         }
-        7 => { // Upia Karanji: peci anyaman rotan Gorontalo + lis emas bawah
-            obox(bt, head_c, side, d, 0.25 * s, 0.23 * s,
-                 1.70 * s + (bob + pose.jump) * s, 1.90 * s + (bob + pose.jump) * s,
+        7 => { // Upia Karanji: peci anyaman rotan Gorontalo + lis emas bawah (bebas z-fighting)
+            obox(bt, head_c, side, d, 0.265 * s, 0.245 * s,
+                 1.69 * s + (bob + pose.jump) * s, 1.90 * s + (bob + pose.jump) * s,
                  TX_UPPIA, a(WHITE));
         }
         _ => {}
@@ -5218,10 +5218,13 @@ fn ring_cubes(b: &mut B, center: Vec2, y: f32, radius: f32,
 /// Aura buff pedang Souls (Tameng cyan-emas + Anti-Sihir ungu-perak) untuk luar ruangan & interior.
 fn draw_sword_buff_aura(bt: &mut B, lpos: Vec2, jump_z: f32, time: f32,
                         sword_buff_t: [f32; 2]) {
+    if sword_buff_t[0] <= 0.0 && sword_buff_t[1] <= 0.0 { return; }
+    let prev_y = bt.y_off;
+    bt.y_off = ground_y(lpos);
     if sword_buff_t[0] > 0.0 {
-        ring_cubes(bt, lpos, 0.85, 0.78, 0.09,
+        ring_cubes(bt, lpos, 0.85 + jump_z, 0.78, 0.09,
                    TX_SHIELD, Color::new(0.9, 1.6, 2.1, 0.95));
-        ring_cubes(bt, lpos, 0.30, 0.92, 0.07,
+        ring_cubes(bt, lpos, 0.30 + jump_z, 0.92, 0.07,
                    TX_WALL_WHITE, Color::new(0.7, 1.4, 1.9, 0.9));
         for k in 0..4 {
             let a = time * 2.6 + k as f32 * std::f32::consts::FRAC_PI_2;
@@ -5231,9 +5234,9 @@ fn draw_sword_buff_aura(bt: &mut B, lpos: Vec2, jump_z: f32, time: f32,
         }
     }
     if sword_buff_t[1] > 0.0 {
-        ring_cubes(bt, lpos, 1.92, 0.58, 0.09,
+        ring_cubes(bt, lpos, 1.92 + jump_z, 0.58, 0.09,
                    TX_GEM, Color::new(1.5, 1.0, 2.1, 0.95));
-        ring_cubes(bt, lpos, 1.45, 0.72, 0.06,
+        ring_cubes(bt, lpos, 1.45 + jump_z, 0.72, 0.06,
                    TX_WALL_WHITE, Color::new(1.3, 0.9, 1.9, 0.85));
         for k in 0..4 {
             let a = -time * 3.1 + k as f32 * std::f32::consts::FRAC_PI_2;
@@ -5243,6 +5246,7 @@ fn draw_sword_buff_aura(bt: &mut B, lpos: Vec2, jump_z: f32, time: f32,
                     0.11, TX_GEM, Color::new(1.45, 1.0, 2.25, 1.0));
         }
     }
+    bt.y_off = prev_y;
 }
 // tanda "!" voxel di atas kepala (alert/cue parry/penghuni)
 // kotak voxel monster: pusat + ukuran (x,y,z), tekstur + tint
