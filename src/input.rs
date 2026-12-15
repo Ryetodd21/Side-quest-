@@ -30,14 +30,15 @@ pub(crate) const ACT_SETTINGS: usize = 17;
 pub(crate) const ACT_SOUND: usize = 18;
 pub(crate) const ACT_OUTFIT: usize = 19;
 pub(crate) const ACT_CAMRESET: usize = 20;
-pub(crate) const ACT_N: usize = 21;
+pub(crate) const ACT_TORCH: usize = 21;
+pub(crate) const ACT_N: usize = 22;
 
 pub(crate) const ACT_NAMES: [&str; ACT_N] = [
     "Gerak atas", "Gerak bawah", "Gerak kiri", "Gerak kanan",
     "Sprint", "Serang", "Skill", "Skill 2 / Elemen", "Heal mage",
     "Lompat", "Parry / Block", "Dash", "Konteks", "Bantu",
     "Ganti karakter", "Tas", "Peta", "Pengaturan", "Suara",
-    "Ganti pakaian", "Reset kamera",
+    "Ganti pakaian", "Reset kamera", "Obor",
 ];
 pub(crate) const ACT_DEFAULT: [KeyCode; ACT_N] = [
     KeyCode::W, KeyCode::S, KeyCode::A, KeyCode::D,
@@ -45,7 +46,7 @@ pub(crate) const ACT_DEFAULT: [KeyCode; ACT_N] = [
     KeyCode::H, KeyCode::Space, KeyCode::L, KeyCode::I,
     KeyCode::G, KeyCode::E, KeyCode::C, KeyCode::B,
     KeyCode::M, KeyCode::P, KeyCode::V, KeyCode::O,
-    KeyCode::Home,
+    KeyCode::Home, KeyCode::N,
 ];
 // tombol cadangan tetap per aksi (None = tidak ada)
 pub(crate) fn act_alt(a: usize) -> Option<KeyCode> {

@@ -39,10 +39,11 @@ pub(crate) fn key_help(b: &Bindings)
                  key_name(b.0[ACT_OUTFIT])),
          "Suara / ganti pakaian"),
         (k(ACT_HEAL), "Heal mage"),
-        ("1-4 / 1-8".into(), "Pilihan sosial / baris Tas"),
+        ("1-4 / 1-9".into(), "Pilihan sosial / baris Tas"),
         ("Panah+Enter".into(), "Navigasi panel"),
         ("Y / N".into(), "Ya / tidak (quest/toko/peta)"),
         (k(ACT_CAMRESET), "Reset kamera ke utara"),
+        (k(ACT_TORCH), "Obor (malam lebih jauh)"),
         ("F3 / F11".into(), "FPS / layar penuh"),
     ];
     (left, right)
@@ -1139,12 +1140,12 @@ pub(crate) fn settings_layout(view_w: f32, s: f32, oy: f32)
                18.0 * s) }
 }
 
-// Subpanel Kontrol/Rebinding: 21 aksi dua kolom (11+10) +
+// Subpanel Kontrol/Rebinding: 22 aksi dua kolom (11+11) +
 // baris pesan + baris reset; murni, dites layout. Pesan
 // punya ruang sendiri di antara baris aksi dan reset,
 // tidak menimpa keduanya.
 pub(crate) fn bind_layout(view_w: f32, s: f32, oy: f32)
-    -> ((f32, f32, f32, f32), [(f32, f32, f32, f32); 22],
+    -> ((f32, f32, f32, f32), [(f32, f32, f32, f32); 23],
         (f32, f32, f32, f32), (f32, f32, f32, f32)) {
     // margin aman 28 dua sisi (notch/gestur)
     let w = (760.0 * s).min(view_w * s - 56.0 * s);
@@ -1152,8 +1153,8 @@ pub(crate) fn bind_layout(view_w: f32, s: f32, oy: f32)
     let y = oy + 8.0 * s;
     let h = 464.0 * s;
     let cw = (w - 48.0 * s) / 2.0;
-    let mut rows = [(0.0, 0.0, 0.0, 0.0); 22];
-    for i in 0..21 {
+    let mut rows = [(0.0, 0.0, 0.0, 0.0); 23];
+    for i in 0..22 {
         let (col, row) = (i / 11, i % 11);
         rows[i] = (x + 16.0 * s + col as f32 * (cw + 16.0 * s),
                    y + (78.0 + row as f32 * 29.0) * s, cw, 27.0 * s);
@@ -1162,28 +1163,28 @@ pub(crate) fn bind_layout(view_w: f32, s: f32, oy: f32)
     // reset y+424..454, semua di dalam panel 464
     let msg = (x + 16.0 * s, y + 400.0 * s, w - 32.0 * s,
                20.0 * s);
-    rows[21] = (x + 16.0 * s, y + 424.0 * s, w - 32.0 * s, 30.0 * s);
+    rows[22] = (x + 16.0 * s, y + 424.0 * s, w - 32.0 * s, 30.0 * s);
     ((x, y, w, h), rows,
      (x + w - 52.0 * s, y, 52.0 * s, 52.0 * s), msg)
 }
 
 // Panel Tas/Equipment (modal pause lembut): 4 senjata +
-// 3 alat (Tanpa/Pacul/Sekop) + 1 pakaian pemimpin = 8 baris.
+// 4 alat (Tanpa/Pacul/Sekop/Obor) + 1 pakaian = 9 baris.
 // Ganti senjata HANYA dari sini (revisi user).
 pub(crate) struct BagLayout {
     pub(crate) panel: (f32, f32, f32, f32),
-    pub(crate) rows: [(f32, f32, f32, f32); 8],
+    pub(crate) rows: [(f32, f32, f32, f32); 9],
     pub(crate) close: (f32, f32, f32, f32),
 }
 pub(crate) fn bag_layout(view_w: f32, s: f32, oy: f32) -> BagLayout {
     let w = (620.0 * s).min(view_w * s - 24.0 * s);
     let x = (view_w * s - w) / 2.0;
     let y = oy + 10.0 * s;
-    let h = (84.0 + 8.0 * 44.0 + 24.0) * s;
-    let mut rows = [(0.0, 0.0, 0.0, 0.0); 8];
-    for i in 0..8 {
-        rows[i] = (x + 16.0 * s, y + (84.0 + i as f32 * 44.0) * s,
-                   w - 32.0 * s, 40.0 * s);
+    let h = (84.0 + 9.0 * 40.0 + 24.0) * s;
+    let mut rows = [(0.0, 0.0, 0.0, 0.0); 9];
+    for i in 0..9 {
+        rows[i] = (x + 16.0 * s, y + (84.0 + i as f32 * 40.0) * s,
+                   w - 32.0 * s, 36.0 * s);
     }
     BagLayout { panel: (x, y, w, h), rows,
         close: (x + w - 52.0 * s, y, 52.0 * s, 52.0 * s) }

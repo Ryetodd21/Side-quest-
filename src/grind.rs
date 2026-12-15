@@ -10,8 +10,9 @@ use crate::*;
 
 // ---- level pemain ----
 pub(crate) const LEVEL_MAX: i32 = 30;
-// XP ke level berikut: awal cepat (3 slime), tengah belasan
-// kill, akhir ~55 kill zona tertinggi (XP monster ikut naik).
+// XP ke level berikut NAIK tiap level (kuadratik: selisih
+// antar level ikut membesar): Lv1 24, Lv6 209, Lv15 830,
+// Lv29 2932; total ke Lv30 32.770 (pacing dites).
 pub(crate) fn xp_to_next(level: i32) -> i32 {
     if level >= LEVEL_MAX { return i32::MAX / 2; }
     let l = (level - 1).max(0);
@@ -251,4 +252,15 @@ pub(crate) fn poi_claim(koin_now: i32, claimed: bool,
         return None;
     }
     Some((koin, bahan))
+}
+
+// sisa XP ke level berikut untuk HUD (0 di Lv maks)
+pub(crate) fn xp_remaining(level: i32, xp: i32) -> i32 {
+    if level >= LEVEL_MAX { 0 }
+    else { (xp_to_next(level) - xp.max(0)).max(0) }
+}
+// total XP kumulatif mencapai level (monoton naik)
+#[cfg(test)]
+pub(crate) fn xp_total_to(level: i32) -> i32 {
+    (1..level.clamp(1, LEVEL_MAX)).map(xp_to_next).sum()
 }

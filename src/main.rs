@@ -226,7 +226,7 @@ struct Progress {
     talk_action: TalkAction, // pilihan quest di akhir dialog penghuni
     outfit_sel: [usize; 2], // pakaian terpilih Muse/Hana
     outfit_owned: [u8; 2], // mask kepemilikan pakaian
-    tool_owned: u8, // mask pacul/sekop
+    tool_owned: u8, // mask pacul/sekop/obor
     tool_equipped: usize, // 0 tanpa, 1 pacul, 2 sekop
     title_seed: u64, // seed pending di layar judul
     keypad: Option<String>, // buffer keypad seed; Some = modal terbuka
@@ -2092,8 +2092,8 @@ impl Game {
     // kepala 70, baris 28+4, kaki 52
     fn shop_row_rect(&self, fr: &Frame, i: usize) -> (f32, f32, f32, f32) {
         let (x, y, w) = self.shop_rect(fr);
-        (x + 16.0 * fr.s, y + (70.0 + i as f32 * 32.0) * fr.s,
-         w - 32.0 * fr.s, 28.0 * fr.s)
+        (x + 16.0 * fr.s, y + (70.0 + i as f32 * 29.0) * fr.s,
+         w - 32.0 * fr.s, 25.0 * fr.s)
     }
     // label baris toko dinamis: pakaian menampilkan nama berikut
     // + harga (atau gratis ganti bila sudah dimiliki)
@@ -2119,16 +2119,17 @@ impl Game {
                     name, tier, tier + 1, koin, inti, self.progress.inti)
             };
         }
-        if matches!(a, ShopAction::BeliPacul | ShopAction::BeliSekop) {
-            let tool = if a == ShopAction::BeliPacul { 1 } else { 2 };
+        if matches!(a, ShopAction::BeliPacul | ShopAction::BeliSekop | ShopAction::BeliObor) {
+            let tool = match a { ShopAction::BeliPacul => 1, ShopAction::BeliSekop => 2, _ => 3 };
             return if tool_owned(self.progress.tool_owned, tool) {
                 format!("{}: sudah punya (pasang dari Tas)", TOOLS[tool])
             } else {
-                format!("Beli {} (alat gali, tombol Gali muncul) - {} koin",
-                        TOOLS[tool],
-                        rep_price(if tool == 1 { HARGA_PACUL }
-                                  else { HARGA_SEKOP },
-                                  self.shop_rep()))
+                format!("Beli {} ({}) - {} koin", TOOLS[tool],
+                        if tool == 3 { "pandangan malam lebih jauh" }
+                        else { "alat gali, tombol Gali muncul" },
+                        rep_price(match tool { 1 => HARGA_PACUL,
+                            2 => HARGA_SEKOP, _ => HARGA_OBOR },
+                            self.shop_rep()))
             };
         }
         let hero = match a {
@@ -2150,7 +2151,7 @@ impl Game {
     fn shop_confirm_rects(&self, fr: &Frame)
         -> ((f32, f32, f32, f32), (f32, f32, f32, f32)) {
         let (x, y, w) = self.shop_rect(fr);
-        let by = y + (70.0 + 11.0 * 32.0 + 6.0) * fr.s;
+        let by = y + (70.0 + 12.0 * 29.0 + 6.0) * fr.s;
         let bw = (w - 44.0 * fr.s) / 2.0;
         ((x + 16.0 * fr.s, by, bw, 42.0 * fr.s),
          (x + 28.0 * fr.s + bw, by, bw, 42.0 * fr.s))
@@ -2220,8 +2221,8 @@ impl Game {
         }
         // alat gali: beli sekali, langsung terpasang (tombol
         // Gali muncul); lepas/ganti alat dari Tas
-        if matches!(a, ShopAction::BeliPacul | ShopAction::BeliSekop) {
-            let tool = if a == ShopAction::BeliPacul { 1 } else { 2 };
+        if matches!(a, ShopAction::BeliPacul | ShopAction::BeliSekop | ShopAction::BeliObor) {
+            let tool = match a { ShopAction::BeliPacul => 1, ShopAction::BeliSekop => 2, _ => 3 };
             match tool_buy(self.progress.koin,
                            self.progress.tool_owned, tool,
                            self.shop_rep()) {
@@ -2230,8 +2231,9 @@ impl Game {
                     self.progress.tool_owned = mask;
                     self.progress.tool_equipped = eq;
                     self.settings.shop_msg = format!(
-                        "{} terpasang. Tombol Gali kini muncul. Koin {}",
-                        TOOLS[tool], koin);
+                        "{} terpasang. {} Koin {}", TOOLS[tool],
+                        if tool == 3 { "Obor menyala: malam lebih jauh." }
+                        else { "Tombol Gali kini muncul." }, koin);
                     self.play_sfx(SND_COIN, 0.85);
                 }
                 Err(msg) => {
@@ -2303,7 +2305,7 @@ impl Game {
     // dompet selalu terlihat, konfirmasi sebelum transaksi)
     fn draw_shop(&mut self, fr: &Frame) {
         let (x, y, w) = self.shop_rect(fr);
-        let h = (70.0 + 11.0 * 32.0 + 52.0) * fr.s;
+        let h = (70.0 + 12.0 * 29.0 + 52.0) * fr.s;
         draw_rectangle(0.0, 0.0, screen_width(), screen_height(),
             Color::new(0.02, 0.03, 0.12, 0.66));
         draw_rectangle(x, y, w, h, Color::new(0.05, 0.08, 0.30, 0.98));
@@ -2336,7 +2338,7 @@ impl Game {
                 else { Color::new(0.10, 0.30, 0.55, 0.95) });
             draw_rectangle_lines(r.0, r.1, r.2, r.3, 2.5 * fr.s,
                 Color::new(1.0, 0.92, 0.55, 1.0));
-            if self.settings.menu_sel % 11 == i {
+            if self.settings.menu_sel % 12 == i {
                 draw_rectangle_lines(r.0 - 3.0 * fr.s, r.1 - 3.0 * fr.s,
                     r.2 + 6.0 * fr.s, r.3 + 6.0 * fr.s, 3.0 * fr.s, WHITE);
             }
@@ -2345,7 +2347,7 @@ impl Game {
         }
         if let Some(a) = self.settings.shop_confirm {
             draw_text(&format!("{}?", self.shop_row_label(a, stock)), x + 16.0 * fr.s,
-                y + (70.0 + 11.0 * 32.0 - 2.0) * fr.s, 16.0 * fr.s,
+                y + (70.0 + 12.0 * 29.0 - 2.0) * fr.s, 16.0 * fr.s,
                 Color::new(1.0, 0.96, 0.75, 1.0));
             let (yes, no) = self.shop_confirm_rects(fr);
             for (r, label) in [(yes, "Ya"), (no, "Batal")] {
@@ -2362,7 +2364,7 @@ impl Game {
                 &lines[2]
             } else { &self.settings.shop_msg };
             draw_text(msg, x + 16.0 * fr.s,
-                y + (70.0 + 11.0 * 32.0 + 24.0) * fr.s, 16.0 * fr.s,
+                y + (70.0 + 12.0 * 29.0 + 24.0) * fr.s, 16.0 * fr.s,
                 Color::new(0.88, 0.93, 1.0, 1.0));
         }
     }
@@ -3537,37 +3539,37 @@ impl Game {
                 // navigasi dua kolom: atas/bawah dalam kolom,
                 // kiri/kanan pindah kolom, reset di bawah
                 // atas/bawah dalam kolom; dasar kolom -> reset
-                let sel = self.settings.bind_sel % 22;
+                let sel = self.settings.bind_sel % 23;
                 // satu sumbu per frame: diagonal stik tidak
                 // melompat dua langkah ke Reset
                 if self.nav_up() {
                     self.settings.bind_sel = match sel {
-                        0 => 10, 11 => 20, 21 => 10, s => s - 1,
+                        0 => 10, 11 => 21, 22 => 10, s => s - 1,
                     };
                 } else if self.nav_down() {
                     self.settings.bind_sel = match sel {
-                        10 | 20 => 21, 21 => 0, s => s + 1,
+                        10 | 21 => 22, 22 => 0, s => s + 1,
                     };
                 } else if self.nav_left() {
                     self.settings.bind_sel = match sel {
-                        11..=20 => sel - 11, 21 => 10, s => s,
+                        11..=21 => sel - 11, 22 => 10, s => s,
                     };
                 } else if self.nav_right() {
                     self.settings.bind_sel = match sel {
-                        0..=9 => sel + 11, 10 => 21,
-                        21 => 11, s => s,
+                        0..=10 => sel + 11,
+                        22 => 11, s => s,
                     };
                 }
-                if self.settings.bind_sel != 21 {
+                if self.settings.bind_sel != 22 {
                     self.settings.bind_reset_confirm = false;
                 }
                 let mut pick: Option<usize> = None;
                 if self.menu_confirm() {
-                    pick = Some(self.settings.bind_sel % 22);
+                    pick = Some(self.settings.bind_sel % 23);
                 }
                 for &tap in fr.taps.iter().take(1) {
                     if rect_hit(close_r, tap) { back = true; }
-                    else if let Some(i) = (0..22)
+                    else if let Some(i) = (0..23)
                         .find(|&i| rect_hit(rows[i], tap)) {
                         self.settings.bind_sel = i;
                         pick = Some(i);
@@ -3575,12 +3577,12 @@ impl Game {
                 }
                 if back { pick = None; }
                 if let Some(i) = pick {
-                    if i == 21 && !self.settings.bind_reset_confirm {
+                    if i == 22 && !self.settings.bind_reset_confirm {
                         self.settings.bind_reset_confirm = true;
                         self.settings.bind_msg =
                             "Reset semua binding? Tekan lagi untuk konfirmasi.".into();
                         self.play_sfx(SND_BLIP, 0.6);
-                    } else if i == 21 {
+                    } else if i == 22 {
                         self.settings.bind_reset_confirm = false;
                         self.settings.bindings = Bindings::default();
                         self.settings.bind_msg =
@@ -3739,14 +3741,14 @@ impl Game {
             let mut close = self.menu_back()
                 || self.act_pressed(ACT_BAG);
             if self.nav_up() {
-                self.settings.menu_sel = (self.settings.menu_sel + 7) % 8;
+                self.settings.menu_sel = (self.settings.menu_sel + 8) % 9;
             }
             else if self.nav_down() {
-                self.settings.menu_sel = (self.settings.menu_sel + 1) % 8;
+                self.settings.menu_sel = (self.settings.menu_sel + 1) % 9;
             }
             for (i, key) in [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3,
                              KeyCode::Key4, KeyCode::Key5, KeyCode::Key6,
-                             KeyCode::Key7, KeyCode::Key8].iter().enumerate() {
+                             KeyCode::Key7, KeyCode::Key8, KeyCode::Key9].iter().enumerate() {
                 if is_key_pressed(*key) { self.settings.menu_sel = i; }
             }
             let mut taps: Vec<Vec2> = fr.taps.iter().take(1).copied().collect();
@@ -3758,12 +3760,12 @@ impl Game {
                 || self.settings.pad_edge & 1 != 0;
             if close { taps.clear(); }
             if !close && confirm {
-                let r = lay.rows[self.settings.menu_sel % 8];
+                let r = lay.rows[self.settings.menu_sel % 9];
                 taps = vec![vec2(r.0 + r.2 / 2.0, r.1 + r.3 / 2.0)];
             }
             for &tap in taps.iter() {
                 if rect_hit(lay.close, tap) { close = true; continue; }
-                for i in 0..8 {
+                for i in 0..9 {
                     if !rect_hit(lay.rows[i], tap) { continue; }
                     match i {
                         0..=3 => { // senjata (semua dimiliki)
@@ -3787,7 +3789,7 @@ impl Game {
                                 self.play_sfx(SND_BLIP, 0.7);
                             }
                         }
-                        4..=6 => { // alat: tanpa/pacul/sekop
+                        4..=7 => { // alat: tanpa/pacul/sekop/obor
                             let tool = i - 4;
                             if tool == 0
                                 || tool_owned(self.progress.tool_owned,
@@ -3796,6 +3798,8 @@ impl Game {
                                 self.settings.bag_msg = if tool == 0 {
                                     "Alat dilepas. Tombol Gali sembunyi."
                                         .into()
+                                } else if tool == 3 {
+                                    "Obor terpasang. Malam lebih jauh.".into()
                                 } else {
                                     format!("{} terpasang. Tombol Gali muncul.",
                                             TOOLS[tool])
@@ -3805,8 +3809,8 @@ impl Game {
                                 self.settings.bag_msg = format!(
                                     "{} belum punya: beli di warung ({} koin).",
                                     TOOLS[tool],
-                                    if tool == 1 { HARGA_PACUL }
-                                    else { HARGA_SEKOP });
+                                    match tool { 1 => HARGA_PACUL,
+                                        2 => HARGA_SEKOP, _ => HARGA_OBOR });
                                 self.play_sfx(SND_HIT, 0.4);
                             }
                         }
@@ -4300,6 +4304,19 @@ impl Game {
         // lain; panel/dialog tidak menerima reset)
         if orbit_ok && self.act_pressed(ACT_CAMRESET) {
             self.reset_camera();
+        }
+        // obor: toggle pasang/lepas bila punya (beli warung)
+        if orbit_ok && self.act_pressed(ACT_TORCH) {
+            if self.progress.tool_equipped == 3 {
+                self.progress.tool_equipped = 0;
+                self.show_banner("Obor dilepas. Malam lebih pendek.".into(), 1.6, BANNER_NORMAL);
+            } else if tool_owned(self.progress.tool_owned, 3) {
+                self.progress.tool_equipped = 3;
+                self.show_banner("Obor menyala. Pandangan malam lebih jauh.".into(), 1.6, BANNER_NORMAL);
+            } else {
+                self.show_banner(format!("Belum punya obor: beli di warung ({} koin).", HARGA_OBOR), 1.8, BANNER_NORMAL);
+            }
+            self.play_sfx(SND_BLIP, 0.7);
         }
         // stik kanan gamepad: orbit analog (sensitivitas +
         // balik Y sama seret mouse; 240 unit/dtk pilihan agent)
@@ -5121,7 +5138,7 @@ impl Game {
         }
         self.progress.talk_npc = idx_clamp(self.progress.talk_npc, 3);
         self.progress.tool_equipped =
-            idx_clamp(self.progress.tool_equipped, 3);
+            idx_clamp(self.progress.tool_equipped, 4);
         self.update_ambient(fr, weather_advances(
             self.progress.state == State::Play, fr.dt));
         let was_play = self.progress.state == State::Play;
@@ -9745,7 +9762,7 @@ impl Game {
         for (col, rows) in [left, right].iter().enumerate() {
             let cx = x + 20.0 * fr.s + col as f32 * col_w;
             for (i, (key, what)) in rows.iter().enumerate() {
-                let ry = y + (76.0 + i as f32 * 33.0) * fr.s;
+                let ry = y + (76.0 + i as f32 * 30.0) * fr.s;
                 draw_text_fit(key, cx, ry, 18.0 * fr.s,
                               118.0 * fr.s,
                               Color::new(1.0, 0.92, 0.55, 1.0));
@@ -9785,22 +9802,22 @@ impl Game {
         draw_text_fit(&head, x + 20.0 * fr.s, y + 64.0 * fr.s,
                       16.0 * fr.s, w - 40.0 * fr.s,
                       Color::new(0.85, 0.90, 1.0, 0.95));
-        for i in 0..22 {
+        for i in 0..23 {
             let r = rows[i];
             let capturing = self.settings.bind_capture
-                && self.settings.bind_sel % 22 == i;
+                && self.settings.bind_sel % 23 == i;
             draw_rectangle(r.0, r.1, r.2, r.3,
                 if capturing { Color::new(0.55, 0.32, 0.08, 0.98) }
-                else if i == 21 { Color::new(0.35, 0.16, 0.20, 0.95) }
+                else if i == 22 { Color::new(0.35, 0.16, 0.20, 0.95) }
                 else { Color::new(0.10, 0.30, 0.55, 0.95) });
             draw_rectangle_lines(r.0, r.1, r.2, r.3, 2.0 * fr.s,
                 Color::new(1.0, 0.92, 0.55, 1.0));
-            if self.settings.bind_sel % 22 == i {
+            if self.settings.bind_sel % 23 == i {
                 draw_rectangle_lines(r.0 - 3.0 * fr.s,
                     r.1 - 3.0 * fr.s, r.2 + 6.0 * fr.s,
                     r.3 + 6.0 * fr.s, 3.0 * fr.s, WHITE);
             }
-            let label = if i == 21 {
+            let label = if i == 22 {
                 if self.settings.bind_reset_confirm {
                     "Yakin reset? Tekan lagi untuk konfirmasi".into()
                 } else {
@@ -9972,7 +9989,7 @@ impl Game {
                                    "  [terpasang]" } else { "" }),
                        self.progress.weapon == i));
         }
-        for tool in 0..3 {
+        for tool in 0..4 {
             let owned = tool == 0
                 || tool_owned(self.progress.tool_owned, tool);
             rows.push((format!("Alat: {}{}{}", TOOLS[tool],
@@ -9980,8 +9997,8 @@ impl Game {
                                    "  [terpasang]" } else { "" },
                                if owned { String::new() } else {
                                    format!("  (beli di warung {} koin)",
-                                           if tool == 1 { HARGA_PACUL }
-                                           else { HARGA_SEKOP })
+                                           match tool { 1 => HARGA_PACUL,
+                                               2 => HARGA_SEKOP, _ => HARGA_OBOR })
                                }),
                        self.progress.tool_equipped == tool));
         }
@@ -9998,14 +10015,14 @@ impl Game {
                 else { Color::new(0.10, 0.30, 0.55, 0.95) });
             draw_rectangle_lines(r.0, r.1, r.2, r.3, 2.5 * fr.s,
                 Color::new(1.0, 0.92, 0.55, 1.0));
-            if self.settings.menu_sel % 8 == i {
+            if self.settings.menu_sel % 9 == i {
                 draw_rectangle_lines(r.0 - 3.0 * fr.s, r.1 - 3.0 * fr.s,
                     r.2 + 6.0 * fr.s, r.3 + 6.0 * fr.s, 3.0 * fr.s, WHITE);
             }
             if i < 4 {
                 pixel_icon(i, r.0 + 24.0 * fr.s, r.1 + r.3 / 2.0,
                            fr.s * 0.62, WHITE);
-            } else if i < 7 && i > 4 {
+            } else if i < 8 && i > 4 {
                 pixel_icon(8, r.0 + 24.0 * fr.s, r.1 + r.3 / 2.0,
                            fr.s * 0.62, WHITE);
             }
@@ -10237,9 +10254,11 @@ impl Game {
         // tidak pernah tumpang tindih (screenshot user)
         let name = format!("{}  Lv{}", HEROES[self.player.leader],
                            self.progress.level);
-        let xp_text = format!("XP {}/{}", self.progress.xp,
-            if self.progress.level >= LEVEL_MAX { 0 }
-            else { xp_to_next(self.progress.level) });
+        let xp_text = if self.progress.level >= LEVEL_MAX {
+            "XP MAKS".to_string()
+        } else { format!("XP {}/{} -{}", self.progress.xp,
+            xp_to_next(self.progress.level),
+            xp_remaining(self.progress.level, self.progress.xp)) };
         let mw = |txt: &str, size: f32|
             measure_text(txt, None, (size * fr.s) as u16, 1.0).width;
         let (panel_w, hp_dx, xp_dx, xp_on_bar, name_scale) =

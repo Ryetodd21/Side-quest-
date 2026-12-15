@@ -80,20 +80,21 @@ pub(crate) fn rep_price_note(rep: i32) -> &'static str {
 // 2 sekop; owned mask bit0 pacul, bit1 sekop.
 pub(crate) const HARGA_PACUL: i32 = 25;
 pub(crate) const HARGA_SEKOP: i32 = 40;
-pub(crate) const TOOLS: [&str; 3] = ["Tanpa Alat", "Pacul", "Sekop"];
+pub(crate) const HARGA_OBOR: i32 = 30; // pilihan agent
+pub(crate) const TOOLS: [&str; 4] = ["Tanpa Alat", "Pacul", "Sekop", "Obor"];
 pub(crate) fn tool_owned(mask: u8, tool: usize) -> bool {
-    (1..=2).contains(&tool) && mask & (1u8 << (tool - 1)) != 0
+    (1..=3).contains(&tool) && mask & (1u8 << (tool - 1)) != 0
 }
 // beli alat: Ok((koin, mask, equipped)) langsung terpasang;
 // sudah punya = Err jelas (pasang dari Tas, bukan beli lagi)
 pub(crate) fn tool_buy(koin: i32, mask: u8, tool: usize, rep: i32)
     -> Result<(i32, u8, usize), &'static str> {
-    if !(1..=2).contains(&tool) { return Err("Alat itu tidak ada."); }
+    if !(1..=3).contains(&tool) { return Err("Alat itu tidak ada."); }
     if tool_owned(mask, tool) {
         return Err("Sudah punya alat itu. Pasang dari Tas.");
     }
     let harga = rep_price(
-        if tool == 1 { HARGA_PACUL } else { HARGA_SEKOP }, rep);
+        match tool { 1 => HARGA_PACUL, 2 => HARGA_SEKOP, _ => HARGA_OBOR }, rep);
     if koin < harga { return Err("Koinmu tidak cukup untuk alat itu."); }
     Ok((koin - harga, mask | (1u8 << (tool - 1)), tool))
 }
@@ -113,16 +114,16 @@ pub(crate) fn can_open_bag(slash: f32, dash_t: f32,
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum ShopAction {
     BeliNasi, BeliIkanBakar, BeliBahan, BeliIkan, JualBahan, JualIkan,
-    OutfitMuse, OutfitHana, BeliPacul, BeliSekop, UpgradeSenjata,
+    OutfitMuse, OutfitHana, BeliPacul, BeliSekop, BeliObor, UpgradeSenjata,
 }
 impl ShopAction {
-    pub(crate) const ALL: [ShopAction; 11] = [
+    pub(crate) const ALL: [ShopAction; 12] = [
         ShopAction::BeliNasi, ShopAction::BeliIkanBakar,
         ShopAction::BeliBahan, ShopAction::BeliIkan,
         ShopAction::JualBahan, ShopAction::JualIkan,
         ShopAction::OutfitMuse, ShopAction::OutfitHana,
         ShopAction::BeliPacul, ShopAction::BeliSekop,
-        ShopAction::UpgradeSenjata,
+        ShopAction::BeliObor, ShopAction::UpgradeSenjata,
     ];
     pub(crate) fn label(self) -> String {
         match self {
@@ -146,6 +147,8 @@ impl ShopAction {
                 format!("Beli Pacul (alat gali) — {} koin", HARGA_PACUL),
             ShopAction::BeliSekop =>
                 format!("Beli Sekop (alat gali) — {} koin", HARGA_SEKOP),
+            ShopAction::BeliObor =>
+                format!("Beli Obor (malam lebih jauh) — {} koin", HARGA_OBOR),
             ShopAction::UpgradeSenjata =>
                 "Upgrade senjata terpasang (mage: orb 3/4 bonus, skill +1)".into(),
         }
@@ -184,7 +187,7 @@ impl ShopAction {
             // pakaian/alat: label dinamis di main.rs (nama/harga)
             ShopAction::OutfitMuse | ShopAction::OutfitHana
             | ShopAction::BeliPacul | ShopAction::BeliSekop
-            | ShopAction::UpgradeSenjata =>
+            | ShopAction::BeliObor | ShopAction::UpgradeSenjata =>
                 return self.label(),
         };
         format!("{} - Stok {}", self.label(), stok)
@@ -252,7 +255,7 @@ pub(crate) fn shop_trade_rep(w: Wallet, stock: ShopStock,
         ShopAction::OutfitMuse | ShopAction::OutfitHana => {
             return Err("Pakaian dipilih dari baris pakaian warung.");
         }
-        ShopAction::BeliPacul | ShopAction::BeliSekop => {
+        ShopAction::BeliPacul | ShopAction::BeliSekop | ShopAction::BeliObor => {
             return Err("Alat dipilih dari baris alat warung.");
         }
         ShopAction::UpgradeSenjata => {

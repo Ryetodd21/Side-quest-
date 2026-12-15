@@ -223,9 +223,9 @@ pub(crate) fn save_parse(text: &str) -> Option<SaveData> {
                 }
             }
             "tool_owned" => d.tool_owned =
-                v.parse::<u8>().unwrap_or(0) & 0b011, // bit0 pacul bit1 sekop
+                v.parse::<u8>().unwrap_or(0) & 0b111, // bit0 pacul bit1 sekop bit2 obor
             "tool_equipped" => d.tool_equipped =
-                i(v).unwrap_or(0).clamp(0, 2) as usize,
+                i(v).unwrap_or(0).clamp(0, 3) as usize,
             "rep" => {
                 d.rep = if v.is_empty() { Vec::new() } else {
                     v.split(',').take(64)
@@ -356,6 +356,9 @@ pub(crate) fn save_parse(text: &str) -> Option<SaveData> {
         }
     }
     if have_version && have_seed && have_level {
+        // normalisasi XP save lama/rusak ke kurva level
+        let (lv, xp, _) = gain_xp(d.level, d.xp, 0);
+        d.level = lv; d.xp = xp;
         d.hp = d.hp.min(max_hp(d.level));
         Some(d)
     } else { None }
