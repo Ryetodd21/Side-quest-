@@ -391,8 +391,12 @@ pub(crate) fn turn_capped(dir: Vec2, want: Vec2, max_rad_s: f32, dt: f32) -> Vec
     let na = a + d.clamp(-max_rad_s * dt, max_rad_s * dt);
     vec2(na.cos(), na.sin())
 }
-// combo pedang hack-and-slash ala Dead Cells: basis 3 tebasan
-// (2/2/3, spek user), tiap 5 level membuka SATU langkah baru
+// combo pedang Souls (retune user 2026-12-15, angka agent):
+// basis 3 tebasan 3/3/5, cooldown 0,48/0,44/0,72 dan
+// slash 0,42/0,40/0,58 -- komitmen ancang/aksi/pulih;
+// damage naik sebanding jeda supaya DPS ~lama (6,7 vs 7,3),
+// finisher Lv30 7/0,78. Tombak ikut retune konsistensi
+// hierarki (4/4/6, lebih lambat, DPS combo di bawah). tiap 5 level membuka SATU langkah baru
 // dengan animasi/bentuk/warna/suara sendiri (Lv5..30 = langkah
 // 3..8, total 9). Langkah terakhir tier aktif = finisher
 // (knockback/hit-stop/trauma terbesar). Damage per langkah naik
@@ -400,7 +404,7 @@ pub(crate) fn turn_capped(dir: Vec2, want: Vec2, max_rad_s: f32, dt: f32) -> Vec
 // ~1/3 dari basis: monster normal setara level tetap mati 2-4
 // hit di semua tier (bonus level/upgrade yang menutup HP zona),
 // boss tetap puluhan hit. Jeda lama / ganti senjata = reset.
-pub(crate) const COMBO_WINDOW: f32 = 0.55;
+pub(crate) const COMBO_WINDOW: f32 = 1.05; // Souls: jendela ikut komitmen panjang
 pub(crate) const COMBO_STEPS_MAX: u8 = 9;
 // bentuk busur slash per langkah (render3d): 0 busur, 1 busur
 // balik, 2 busur lebar rendah, 3 silang X, 4 putaran penuh,
@@ -421,33 +425,33 @@ pub(crate) struct ComboStep {
     pub(crate) snd_vol: f32,       // volume ayun (pitch lewat varian)
 }
 pub(crate) const COMBO: [ComboStep; 9] = [
-    ComboStep { name: "Tebasan Pembuka", unlock: 1, dmg: 2, cd: 0.27,
+    ComboStep { name: "Tebasan Pembuka", unlock: 1, dmg: 3, cd: 0.48,
         reach: 62.0, sweep: 2.6, sign: 1.0, shape: 0,
-        col: (0.55, 0.90, 1.0), step_in: 85.0, slash_dur: 0.15, snd_vol: 0.70 },
-    ComboStep { name: "Tebasan Balik", unlock: 1, dmg: 2, cd: 0.25,
+        col: (0.55, 0.90, 1.0), step_in: 85.0, slash_dur: 0.42, snd_vol: 0.70 },
+    ComboStep { name: "Tebasan Balik", unlock: 1, dmg: 3, cd: 0.44,
         reach: 66.0, sweep: 2.6, sign: -1.0, shape: 1,
-        col: (0.65, 0.95, 0.85), step_in: 95.0, slash_dur: 0.15, snd_vol: 0.72 },
-    ComboStep { name: "Tebasan Penutup", unlock: 1, dmg: 3, cd: 0.44,
+        col: (0.65, 0.95, 0.85), step_in: 95.0, slash_dur: 0.40, snd_vol: 0.72 },
+    ComboStep { name: "Tebasan Penutup", unlock: 1, dmg: 5, cd: 0.72,
         reach: 78.0, sweep: 3.2, sign: 1.0, shape: 0,
-        col: (0.85, 0.92, 1.0), step_in: 135.0, slash_dur: 0.20, snd_vol: 0.90 },
-    ComboStep { name: "Tebasan Bayu", unlock: 5, dmg: 3, cd: 0.30,
+        col: (0.85, 0.92, 1.0), step_in: 135.0, slash_dur: 0.58, snd_vol: 0.90 },
+    ComboStep { name: "Tebasan Bayu", unlock: 5, dmg: 4, cd: 0.52,
         reach: 84.0, sweep: 3.6, sign: -1.0, shape: 2,
-        col: (0.45, 0.95, 0.55), step_in: 110.0, slash_dur: 0.17, snd_vol: 0.80 },
-    ComboStep { name: "Silang Cahaya", unlock: 10, dmg: 3, cd: 0.28,
+        col: (0.45, 0.95, 0.55), step_in: 110.0, slash_dur: 0.46, snd_vol: 0.80 },
+    ComboStep { name: "Silang Cahaya", unlock: 10, dmg: 4, cd: 0.50,
         reach: 88.0, sweep: 2.9, sign: 1.0, shape: 3,
-        col: (1.0, 0.95, 0.55), step_in: 105.0, slash_dur: 0.16, snd_vol: 0.84 },
-    ComboStep { name: "Putaran Daun", unlock: 15, dmg: 4, cd: 0.38,
+        col: (1.0, 0.95, 0.55), step_in: 105.0, slash_dur: 0.44, snd_vol: 0.84 },
+    ComboStep { name: "Putaran Daun", unlock: 15, dmg: 5, cd: 0.64,
         reach: 92.0, sweep: 6.28, sign: 1.0, shape: 4,
-        col: (0.35, 0.90, 0.45), step_in: 80.0, slash_dur: 0.22, snd_vol: 0.88 },
-    ComboStep { name: "Jatuh Bintang", unlock: 20, dmg: 4, cd: 0.34,
+        col: (0.35, 0.90, 0.45), step_in: 80.0, slash_dur: 0.56, snd_vol: 0.88 },
+    ComboStep { name: "Jatuh Bintang", unlock: 20, dmg: 5, cd: 0.58,
         reach: 96.0, sweep: 1.7, sign: 1.0, shape: 5,
-        col: (0.75, 0.65, 1.0), step_in: 150.0, slash_dur: 0.19, snd_vol: 0.92 },
-    ComboStep { name: "Gelombang Danau", unlock: 25, dmg: 4, cd: 0.32,
+        col: (0.75, 0.65, 1.0), step_in: 150.0, slash_dur: 0.50, snd_vol: 0.92 },
+    ComboStep { name: "Gelombang Danau", unlock: 25, dmg: 6, cd: 0.56,
         reach: 100.0, sweep: 3.9, sign: -1.0, shape: 6,
-        col: (0.35, 0.75, 1.0), step_in: 120.0, slash_dur: 0.18, snd_vol: 0.90 },
-    ComboStep { name: "Mahkota Fajar", unlock: 30, dmg: 5, cd: 0.48,
+        col: (0.35, 0.75, 1.0), step_in: 120.0, slash_dur: 0.48, snd_vol: 0.90 },
+    ComboStep { name: "Mahkota Fajar", unlock: 30, dmg: 7, cd: 0.78,
         reach: 108.0, sweep: 4.4, sign: 1.0, shape: 7,
-        col: (1.0, 0.72, 0.30), step_in: 165.0, slash_dur: 0.24, snd_vol: 1.0 },
+        col: (1.0, 0.72, 0.30), step_in: 165.0, slash_dur: 0.64, snd_vol: 1.0 },
 ];
 // tier combo dari level: 0 basis .. 6 (Lv30). Di bawah 5 tetap 0.
 pub(crate) fn combo_tier(level: i32) -> u8 {
@@ -532,6 +536,100 @@ pub(crate) fn weapon_combo_chip_label(weapon: usize, level: i32)
         format!("Combo {} - Lv{} {}", steps, unlock, short)
     }
 }
+
+// ---- animasi pedang+tameng ala Souls (prinsip user):
+// anticipation/action/recovery dalam slash_dur/cooldown
+// retune Souls (damage mendarat awal fase action),
+// hanya kurva pose: ancang lambat terbaca (bahu/pinggul
+// berputar, lutut menekuk), eksekusi cepat, pemulihan
+// berkomitmen menyeimbangkan badan ke stance tameng.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct SoulsPose {
+    pub(crate) sweep: f32,   // progres busur ter-remap 0..1
+    pub(crate) crouch: f32,  // turun pusat gravitasi (m)
+    pub(crate) twist: f32,   // putar pinggul/bahu (rad, tanda ayun)
+    pub(crate) step: f32,    // langkah kaki depan root-motion (m)
+    pub(crate) shield_back: f32, // tameng counter-balance ke belakang (m)
+    pub(crate) lean: f32,    // condong badan depan(+)/belakang(-)
+}
+fn smooth01(x: f32) -> f32 {
+    let x = x.clamp(0.0, 1.0); x * x * (3.0 - 2.0 * x)
+}
+// atk 0..1 pose ayun. Fase: 0..0,35 anticipation (busur baru
+// 12% -- telegraph), 0,35..0,65 action (12%->92% cepat),
+// 0,65..1 recovery (92%->100% + overshoot settle).
+pub(crate) fn souls_sword_pose(atk: f32, sign: f32) -> SoulsPose {
+    if !atk.is_finite() || atk < 0.0 {
+        // stance siaga: kuda-kuda rendah, tameng depan,
+        // pedang sedikit belakang (asimetris)
+        return SoulsPose { sweep: 0.0, crouch: 0.07,
+            twist: -0.10 * sign, step: 0.0, shield_back: 0.0,
+            lean: 0.04 };
+    }
+    let a = atk.clamp(0.0, 1.0);
+    let sweep = if a < 0.35 {
+        0.12 * smooth01(a / 0.35)
+    } else if a < 0.65 {
+        0.12 + 0.80 * smooth01((a - 0.35) / 0.30)
+    } else {
+        0.92 + 0.08 * smooth01((a - 0.65) / 0.35)
+    };
+    // ancang: crouch+twist memuncak akhir anticipation;
+    // action: twist berbalik + langkah depan menjejak;
+    // recovery: semua meluruh ke stance, tidak snap idle
+    let anc = smooth01(a / 0.35) * (1.0 - smooth01((a - 0.35) / 0.30));
+    let act = smooth01((a - 0.35) / 0.30)
+        * (1.0 - smooth01((a - 0.65) / 0.35));
+    let rec = smooth01((a - 0.65) / 0.35);
+    SoulsPose {
+        sweep,
+        // ujung a=0 dan a=1 persis stance idle (tanpa pop)
+        crouch: 0.07 + 0.09 * anc + 0.04 * act,
+        twist: sign * (-0.10 - 0.32 * anc + 0.48 * act),
+        step: 0.34 * smooth01((a - 0.30) / 0.35) * (1.0 - rec),
+        shield_back: 0.42 * act,
+        lean: 0.04 - 0.10 * anc + 0.22 * act,
+    }
+}
+// stance block: lebih rendah dari idle, tameng depan penuh
+pub(crate) fn souls_guard_pose() -> SoulsPose {
+    SoulsPose { sweep: 0.0, crouch: 0.13, twist: -0.16,
+        step: 0.10, shield_back: -0.06, lean: 0.10 }
+}
+// hitstop 2-5 frame @60fps: block biasa 2, block brute 3,
+// pedang kena 3, finisher/counter 5. (Parry 0,14 lama =
+// slow-mo tier besar, di luar tabel ini.)
+pub(crate) fn souls_hitstop(kind: u8, brute: bool) -> f32 {
+    match kind {
+        0 => if brute { 3.0 / 60.0 } else { 2.0 / 60.0 }, // block
+        1 => 3.0 / 60.0, // pedang kena
+        _ => 5.0 / 60.0, // finisher/counter
+    }
+}
+// recoil block: bahu/punggung melengkung menyerap + kaki
+// geser mundur; brute dua kali lipat, meluruh halus.
+pub(crate) fn souls_recoil(hurt_t: f32, brute: bool) -> f32 {
+    if !hurt_t.is_finite() || hurt_t <= 0.0 { return 0.0; }
+    (hurt_t / 0.22).clamp(0.0, 1.0) * if brute { 1.0 } else { 0.55 }
+}
+// IK kaki dua segmen: lutut di depan garis pinggul->kaki,
+// kaki menapak target (lereng/tangga). Kembali titik lutut;
+// panjang paha+betis dijaga, target jauh di-clamp jangkauan.
+pub(crate) fn knee_ik(hip: (f32, f32), foot: (f32, f32),
+                       thigh: f32, shin: f32) -> (f32, f32) {
+    let (dx, dy) = (foot.0 - hip.0, foot.1 - hip.1);
+    let raw = (dx * dx + dy * dy).sqrt().max(0.001);
+    let dist = raw.min((thigh + shin) * 0.999);
+    let a = ((thigh * thigh - shin * shin + dist * dist)
+        / (2.0 * dist)).clamp(-thigh, thigh);
+    let h = (thigh * thigh - a * a).max(0.0).sqrt();
+    let (ux, uy) = (dx / raw, dy / raw);
+    // lutut ke depan (+x lokal = arah hadap bidang sagital)
+    let (px, py) = (-uy, ux);
+    let s = if px >= 0.0 { 1.0 } else { -1.0 };
+    (hip.0 + ux * a + px * h * s, hip.1 + uy * a + py * h * s)
+}
+
 // ---- dua skill pedang (spek user): Tameng + Anti-Sihir.
 // Keduanya buff pemain saja (pendamping tidak punya HP sendiri,
 // NPC tidak ikut): aktif 10 dtk, cooldown 25 dtk sejak cast
@@ -612,10 +710,9 @@ pub(crate) fn timer_label(t: f32) -> i32 {
 pub(crate) fn sword_timer_step(t: f32, dt: f32) -> f32 {
     (t - dt.max(0.0)).max(0.0)
 }
-// ---- hierarki senjata (spek user): tombak LEBIH SAKIT per
-// tusukan dari pedang (basis 3/3/4 vs 2/2/3, finisher Lv30 6
-// vs 5), tapi siklus combo jauh lebih lambat (basis 1,68 dtk
-// vs 0,96; Lv30 4,84 vs 3,06) dan garis tusuk sempit: DPS
+// ---- hierarki senjata: tombak LEBIH SAKIT per tusukan
+// dari pedang (basis 4/4/6 vs 3/3/5, finisher Lv30 8 vs 7),
+// tapi siklus combo lebih lambat (basis 2,48 vs 1,64 dtk) dan garis tusuk sempit: DPS
 // berkelanjutan COMBO SAJA pedang di atas; rotasi penuh
 // tombak (Rage 10/25 + Terjang AoE 5/6 dtk) mengejar/melewati
 // karena skill pedang defensif -- identitas tombak ofensif,
@@ -629,35 +726,35 @@ pub(crate) fn sword_timer_step(t: f32, dt: f32) -> f32 {
 // Bentuk: 0 lurus, 1 balik diagonal, 2 penutup berat,
 // 3 angin ganda, 4 silang X, 5 putaran, 6 jatuhan langit,
 // 7 arus rendah lebar, 8 naga.
-pub(crate) const SPEAR_COMBO_WINDOW: f32 = 0.85;
+pub(crate) const SPEAR_COMBO_WINDOW: f32 = 1.35;
 pub(crate) const SPEAR_COMBO: [ComboStep; 9] = [
-    ComboStep { name: "Tusuk Pembuka", unlock: 1, dmg: 3, cd: 0.52,
+    ComboStep { name: "Tusuk Pembuka", unlock: 1, dmg: 4, cd: 0.78,
         reach: 150.0, sweep: 26.0, sign: 1.0, shape: 0,
-        col: (0.55, 0.90, 1.0), step_in: 55.0, slash_dur: 0.26, snd_vol: 0.72 },
-    ComboStep { name: "Tusuk Balik", unlock: 1, dmg: 3, cd: 0.48,
+        col: (0.55, 0.90, 1.0), step_in: 55.0, slash_dur: 0.66, snd_vol: 0.72 },
+    ComboStep { name: "Tusuk Balik", unlock: 1, dmg: 4, cd: 0.72,
         reach: 154.0, sweep: 28.0, sign: -1.0, shape: 1,
-        col: (1.0, 0.75, 0.47), step_in: 60.0, slash_dur: 0.24, snd_vol: 0.74 },
-    ComboStep { name: "Tusuk Penutup", unlock: 1, dmg: 4, cd: 0.68,
+        col: (1.0, 0.75, 0.47), step_in: 60.0, slash_dur: 0.60, snd_vol: 0.74 },
+    ComboStep { name: "Tusuk Penutup", unlock: 1, dmg: 6, cd: 0.98,
         reach: 162.0, sweep: 30.0, sign: 1.0, shape: 2,
-        col: (1.0, 0.92, 0.86), step_in: 85.0, slash_dur: 0.32, snd_vol: 0.90 },
-    ComboStep { name: "Angin Timur", unlock: 5, dmg: 4, cd: 0.46,
+        col: (1.0, 0.92, 0.86), step_in: 85.0, slash_dur: 0.86, snd_vol: 0.90 },
+    ComboStep { name: "Angin Timur", unlock: 5, dmg: 5, cd: 0.70,
         reach: 168.0, sweep: 30.0, sign: -1.0, shape: 3,
-        col: (0.45, 0.95, 0.55), step_in: 75.0, slash_dur: 0.22, snd_vol: 0.82 },
-    ComboStep { name: "Silang Bambu", unlock: 10, dmg: 4, cd: 0.44,
+        col: (0.45, 0.95, 0.55), step_in: 75.0, slash_dur: 0.58, snd_vol: 0.82 },
+    ComboStep { name: "Silang Bambu", unlock: 10, dmg: 5, cd: 0.68,
         reach: 166.0, sweep: 38.0, sign: 1.0, shape: 4,
-        col: (0.86, 0.96, 0.47), step_in: 70.0, slash_dur: 0.22, snd_vol: 0.84 },
-    ComboStep { name: "Putaran Lontar", unlock: 15, dmg: 5, cd: 0.58,
+        col: (0.86, 0.96, 0.47), step_in: 70.0, slash_dur: 0.56, snd_vol: 0.84 },
+    ComboStep { name: "Putaran Lontar", unlock: 15, dmg: 6, cd: 0.86,
         reach: 132.0, sweep: 6.28, sign: 1.0, shape: 5,
-        col: (0.35, 0.90, 0.82), step_in: 40.0, slash_dur: 0.30, snd_vol: 0.88 },
-    ComboStep { name: "Jatuh Langit", unlock: 20, dmg: 5, cd: 0.52,
+        col: (0.35, 0.90, 0.82), step_in: 40.0, slash_dur: 0.74, snd_vol: 0.88 },
+    ComboStep { name: "Jatuh Langit", unlock: 20, dmg: 6, cd: 0.78,
         reach: 178.0, sweep: 28.0, sign: -1.0, shape: 6,
-        col: (0.75, 0.65, 1.0), step_in: 95.0, slash_dur: 0.28, snd_vol: 0.92 },
-    ComboStep { name: "Arus Danau", unlock: 25, dmg: 5, cd: 0.50,
+        col: (0.75, 0.65, 1.0), step_in: 95.0, slash_dur: 0.66, snd_vol: 0.92 },
+    ComboStep { name: "Arus Danau", unlock: 25, dmg: 7, cd: 0.76,
         reach: 172.0, sweep: 44.0, sign: 1.0, shape: 7,
-        col: (0.35, 0.75, 1.0), step_in: 80.0, slash_dur: 0.26, snd_vol: 0.90 },
-    ComboStep { name: "Naga Petir", unlock: 30, dmg: 6, cd: 0.72,
+        col: (0.35, 0.75, 1.0), step_in: 80.0, slash_dur: 0.64, snd_vol: 0.90 },
+    ComboStep { name: "Naga Petir", unlock: 30, dmg: 8, cd: 1.05,
         reach: 190.0, sweep: 34.0, sign: 1.0, shape: 8,
-        col: (1.0, 0.59, 0.27), step_in: 110.0, slash_dur: 0.34, snd_vol: 1.0 },
+        col: (1.0, 0.59, 0.27), step_in: 110.0, slash_dur: 0.93, snd_vol: 1.0 },
 ];
 pub(crate) fn spear_step_data(step: u8) -> ComboStep {
     SPEAR_COMBO[(step.min(COMBO_STEPS_MAX - 1)) as usize]

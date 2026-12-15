@@ -262,6 +262,11 @@ struct Combat {
     lock_boss: bool,
     lock_los_t: f32, // lama LOS tertutup (lepas >2,5 dtk)
     lock_flick: f32, // akumulasi seret ganti target
+    melee_hit_t: f32, // damage melee mendarat awal action Souls
+    melee_dir: Vec2,
+    melee_bonus: i32,
+    melee_weapon: usize,
+    melee_step: u8,
 }
 
 // pendamping ala Atreus: tembakan, volley perintah, seruan
@@ -293,6 +298,7 @@ struct Guard {
     block_armed: bool,
     blocking: bool,
     block_hit: bool,
+    block_brute: bool,
     prev_parry_held: bool,
     block_held_t: f32,
     block_recover: f32,
@@ -825,7 +831,7 @@ impl Game {
         let (parry_fx_t, counter_swing) = (0.0f32, false);
         // block semua kombinasi (tahan Parry) + combo pedang 3 hit;
         // stamina + guard break (transien)
-        let (block_armed, blocking, block_hit) = (false, false, false);
+        let (block_armed, blocking, block_hit, block_brute) = (false, false, false, false);
         let prev_parry_held = false; // tepi naik tombol Parry (geser jempol masuk)
         let (block_held_t, block_recover) = (0.0f32, 0.0f32);
         let (stamina, stamina_idle, guard_break_t) =
@@ -904,7 +910,7 @@ impl Game {
                      cam_invert, quality_default(DESKTOP),
                      cam_mode),
         };
-        Game { world: TileWorld { edits, seed, visited, interior: None, shops, stocks, restock_t, escort: None, resident: None, resident_up: None, door_grace: 0.0, villagers, pois, clock, rep, boat, sim_frame: 0 }, player: Player { hero_pos, hero_dir, hero_walk, leader, vel, trail, follower_speed, follower_vel, cam, cam_yaw: 0.0, cam_pitch: cam_pitch_default(cam_mode), cam_yaw_s: 0.0, cam_pitch_s: cam_pitch_default(cam_mode), cam_dist_s: cam_effective_mode(0.0, cam_pitch_default(cam_mode), false, cam_mode).2, cam_pitch_eff: cam_pitch_default(cam_mode), last_view_w, orbit_id: None, orbit_last: vec2(0.0, 0.0), orbit2_id: None, orbit2_last: vec2(0.0, 0.0), mouse_orbit: None, mouse_last: vec2(0.0, 0.0), mouse_dragging: false, joy_id, joy_origin, joy_pos, anim_speed, hurt_t, hurt, jump_z: [0.0; 2], jump_v: [0.0; 2], jump_buf: 0.0 }, progress: Progress { state, weapon, hp, invuln, kills, level: 1, xp: 0, inti: 0, weapon_up: [0; 4], boss_cd: 0.0, ponggo_cd: 0.0, golem_kills: 0, ponggo_kills: 0, save_t: 0.0, fear_t: 0.0, saved, title_confirm: false, popups: Vec::new(), bahan, ikan, koin, fish_state, fish_t, bobber, talk_npc, talk_line, talk_text: Vec::new(), talk_name: String::new(), quest, quest_cds, loot_claimed: Vec::new(), talk_action: TalkAction::None, outfit_sel, outfit_owned, tool_owned: tool_owned_m, tool_equipped, title_seed: seed, keypad: None, splash_t: 0.0, splash_sting: 0 }, entities: Entities { world: World::new(), spawn_timer }, combat: Combat { cooldown, slash, slash_dur, atk_buf, banner, banner_timer, banner_prio, banner_queue, trauma, hit_stop, atk_gate, cue_cd, contact_cue_cd, lock_monster: None, lock_villager: None, lock_pos: None, lock_boss: false, lock_los_t: 0.0, lock_flick: 0.0 }, companion: Companion { comp_cd, cmd_cd, comp_atk, volley, volley_t, callout, callout_t, callout_cd, low_hp_warned, dash_t: comp_dash_t, dash_cd: comp_dash_cd, dash_dir: comp_dash_dir, dash_ghost_t: comp_dash_ghost_t, target_id: u64::MAX, behind_off: vec2(0.0, 0.0) }, guard: Guard { parry_t, parry_cd, counter_t, parry_fx_t, counter_swing, block_armed, blocking, block_hit, prev_parry_held, block_held_t, block_recover, stamina, stamina_idle, guard_break_t, combo_step, swing_step, combo_t, skill_cd, sword_buff_t, sword_skill_cd, rage_t, rage_cd, spear_dash: false, spear_dash_dmg: 0, spear_dash_hit: Vec::new(), spear_dash_npc: Vec::new(), skill_buf, skill2_buf, skill_t, bow_draw_t, bow_fire_t: 0.0, bow_gap_t: 0.0, bow_gap_max: 1.0, bow_volley_seq: 0, mage_element: 0, mage_switch_cd: 0.0,
+        Game { world: TileWorld { edits, seed, visited, interior: None, shops, stocks, restock_t, escort: None, resident: None, resident_up: None, door_grace: 0.0, villagers, pois, clock, rep, boat, sim_frame: 0 }, player: Player { hero_pos, hero_dir, hero_walk, leader, vel, trail, follower_speed, follower_vel, cam, cam_yaw: 0.0, cam_pitch: cam_pitch_default(cam_mode), cam_yaw_s: 0.0, cam_pitch_s: cam_pitch_default(cam_mode), cam_dist_s: cam_effective_mode(0.0, cam_pitch_default(cam_mode), false, cam_mode).2, cam_pitch_eff: cam_pitch_default(cam_mode), last_view_w, orbit_id: None, orbit_last: vec2(0.0, 0.0), orbit2_id: None, orbit2_last: vec2(0.0, 0.0), mouse_orbit: None, mouse_last: vec2(0.0, 0.0), mouse_dragging: false, joy_id, joy_origin, joy_pos, anim_speed, hurt_t, hurt, jump_z: [0.0; 2], jump_v: [0.0; 2], jump_buf: 0.0 }, progress: Progress { state, weapon, hp, invuln, kills, level: 1, xp: 0, inti: 0, weapon_up: [0; 4], boss_cd: 0.0, ponggo_cd: 0.0, golem_kills: 0, ponggo_kills: 0, save_t: 0.0, fear_t: 0.0, saved, title_confirm: false, popups: Vec::new(), bahan, ikan, koin, fish_state, fish_t, bobber, talk_npc, talk_line, talk_text: Vec::new(), talk_name: String::new(), quest, quest_cds, loot_claimed: Vec::new(), talk_action: TalkAction::None, outfit_sel, outfit_owned, tool_owned: tool_owned_m, tool_equipped, title_seed: seed, keypad: None, splash_t: 0.0, splash_sting: 0 }, entities: Entities { world: World::new(), spawn_timer }, combat: Combat { cooldown, slash, slash_dur, atk_buf, banner, banner_timer, banner_prio, banner_queue, trauma, hit_stop, atk_gate, cue_cd, contact_cue_cd, lock_monster: None, lock_villager: None, lock_pos: None, lock_boss: false, lock_los_t: 0.0, lock_flick: 0.0, melee_hit_t: 0.0, melee_dir: vec2(0.0, 1.0), melee_bonus: 0, melee_weapon: 0, melee_step: 0 }, companion: Companion { comp_cd, cmd_cd, comp_atk, volley, volley_t, callout, callout_t, callout_cd, low_hp_warned, dash_t: comp_dash_t, dash_cd: comp_dash_cd, dash_dir: comp_dash_dir, dash_ghost_t: comp_dash_ghost_t, target_id: u64::MAX, behind_off: vec2(0.0, 0.0) }, guard: Guard { parry_t, parry_cd, counter_t, parry_fx_t, counter_swing, block_armed, blocking, block_hit, block_brute, prev_parry_held, block_held_t, block_recover, stamina, stamina_idle, guard_break_t, combo_step, swing_step, combo_t, skill_cd, sword_buff_t, sword_skill_cd, rage_t, rage_cd, spear_dash: false, spear_dash_dmg: 0, spear_dash_hit: Vec::new(), spear_dash_npc: Vec::new(), skill_buf, skill2_buf, skill_t, bow_draw_t, bow_fire_t: 0.0, bow_gap_t: 0.0, bow_gap_max: 1.0, bow_volley_seq: 0, mage_element: 0, mage_switch_cd: 0.0,
             mage_heal_cd: 0.0, mage_skill_cd: [0.0; 5],
             rel_popup_cd: 0.0,
             cahaya_heal_cd: 0.0, tanah_volley: 0, heal_buf: 0.0, dash_t, dash_cd, dash_buf, dash_dir, dash_ghost_t, dash_ghosts }, settings: Settings { mirror, btn_scale, cam_sens, cam_invert, cam_mode, sounds, sprites, tex, wrap_cache, hud_cache: None, chip_cache: None, panic_note, map_open: false, panel_guard: false, map_confirm: None, map_confirm_tile: None, map_msg: String::new(), shop_open: false, shop_confirm: None, shop_msg: String::new(), social_open: None, social_msg: String::new(), social_lines: Vec::new(), minimap_tex: None, render3d: Render3d::new(),
@@ -6372,6 +6378,7 @@ impl Game {
                 self.guard.dash_buf = 0.0;
                 self.guard.dash_ghost_t = 0.0;
                 self.combat.slash = 0.0;
+                self.combat.melee_hit_t = 0.0;
                 self.guard.skill_t = 0.0;
                 // dash membatalkan recovery pedang/tombak saja;
                 // jeda panah + cooldown orb mage tetap utuh
@@ -7897,6 +7904,102 @@ impl Game {
                     }
                 }
             }
+            // damage melee Souls mendarat awal fase action:
+            // step-in root-motion, partikel jejak, hitbox,
+            // hitstop -- semua sinkron bilah, bukan ancang
+            if self.combat.melee_hit_t > 0.0 {
+                self.combat.melee_hit_t -= fr.dt;
+                if self.combat.melee_hit_t <= 0.0
+                    && self.combat.slash > 0.0 && !aboard {
+                    let weapon = self.combat.melee_weapon;
+                    let step = self.combat.melee_step;
+                    let dir = self.combat.melee_dir;
+                    let bonus = self.combat.melee_bonus;
+                    let c = self.player.hero_pos[self.player.leader]
+                        - vec2(0.0, 14.0);
+                    self.player.vel += dir * if weapon == 0 {
+                        combo_step_data(step).step_in
+                    } else { spear_step_data(step).step_in };
+                    let st = if weapon == 0 {
+                        combo_step_data(step)
+                    } else { spear_step_data(step) };
+                    let col = if weapon == 1 && self.guard.rage_t > 0.0 {
+                        Color::new(1.0, 0.45, 0.25, 1.0)
+                    } else {
+                        Color::new(st.col.0, st.col.1, st.col.2, 1.0)
+                    };
+                    let n = 6 + step as i32 * 2;
+                    for k in 0..n {
+                        let f = k as f32 / n as f32;
+                        let pos = if weapon == 0 {
+                            let a = dir.y.atan2(dir.x) + st.sign
+                                * (f - 0.5) * st.sweep;
+                            c + vec2(a.cos(), a.sin()) * st.reach * 0.75
+                        } else if st.shape == 5 {
+                            let a = f * std::f32::consts::TAU;
+                            c + vec2(a.cos(), a.sin()) * st.reach * 0.85
+                        } else {
+                            c + dir * (30.0 + f * (st.reach - 30.0))
+                        };
+                        self.entities.world.spawn_particle(pos,
+                            dir * 90.0 + vec2(0.0, -30.0), 0.32, col);
+                    }
+                    let dmg = if weapon == 0 {
+                        combo_damage(step) + bonus
+                    } else { spear_step_data(step).dmg + bonus };
+                    let origin = if weapon == 1 {
+                        self.player.hero_pos[self.player.leader]
+                    } else { c };
+                    let fin = combo_is_finisher(step,
+                                                 self.progress.level);
+                    let mut hit_any = false;
+                    for idx in 0..self.entities.world.ai.len() {
+                        let e = self.entities.world.ai.entity_at(idx);
+                        let to = self.entities.world.pos_of(e) - c;
+                        if (if weapon == 1 {
+                                spear_hits(step, origin, dir,
+                                           self.entities.world.pos_of(e))
+                            } else { combo_hits(step, dir, to) })
+                            && !shot_blocked(origin,
+                                self.entities.world.pos_of(e)
+                                    - vec2(0.0, 10.0)) {
+                            hit_enemy(&mut self.entities.world, e, dmg,
+                                dir, (if fin { 300.0 } else { 160.0 },
+                                      if fin { 95.0 } else { 55.0 }),
+                                false);
+                            hit_any = true;
+                        }
+                    }
+                    for vi in 0..self.world.villagers.len() {
+                        let vp = self.world.villagers[vi].pos;
+                        if (if weapon == 1 {
+                                spear_hits(step, origin, dir, vp)
+                            } else { combo_hits(step, dir, vp - c) })
+                            && !shot_blocked(origin, vp - vec2(0.0, 10.0))
+                            && self.hurt_npc(vi, dmg, dir, true) {
+                            hit_any = true;
+                        }
+                    }
+                    if hit_any {
+                        self.play_sfx(SND_HIT, 0.8);
+                        self.combat.hit_stop = self.combat.hit_stop.max(
+                            if self.guard.counter_swing || fin {
+                                souls_hitstop(2, false)
+                            } else { souls_hitstop(1, false) });
+                        if self.guard.counter_swing {
+                            self.combat.trauma =
+                                (self.combat.trauma + 0.3).min(1.0);
+                        }
+                        if fin {
+                            self.combat.trauma =
+                                (self.combat.trauma + 0.25).min(1.0);
+                            self.entities.world.spawn_ring(c,
+                                Color::new(st.col.0, st.col.1,
+                                           st.col.2, 1.0));
+                        }
+                    }
+                }
+            }
             if !aboard && self.progress.weapon != 2
                 && (self.combat.atk_buf > 0.0 || (!self.combat.atk_gate && atk_held))
                 && attack_gate_open(self.progress.weapon,
@@ -8048,43 +8151,23 @@ impl Game {
                 // step-in: badan ikut melangkah ke arah serangan, lalu
                 // deselerasi gerak memulihkannya (tidak membeku kaku)
                 // step-in per tebasan combo, finisher melangkah paling jauh
-                self.player.vel += dir * match self.progress.weapon {
-                    0 => combo_step_data(self.guard.swing_step).step_in,
-                    1 => spear_step_data(self.guard.swing_step).step_in,
-                    _ => 35.0,
-                };
+                if self.progress.weapon == 3 {
+                    self.player.vel += dir * 35.0;
+                } else {
+                    // Souls: step-in + damage mendarat di
+                    // awal fase action (35% slash), bukan
+                    // saat ancang baru mulai
+                    self.combat.melee_hit_t =
+                        self.combat.slash_dur * 0.35;
+                    self.combat.melee_dir = dir;
+                    self.combat.melee_bonus = bonus;
+                    self.combat.melee_weapon = self.progress.weapon;
+                    self.combat.melee_step = self.guard.swing_step;
+                }
                 // partikel jejak warna tier (menonjol, game-feel):
                 // pedang sepanjang busur, tombak sepanjang garis
                 // tusuk (putaran = lingkaran)
-                if self.progress.weapon <= 1 {
-                    let st = if self.progress.weapon == 0 {
-                        combo_step_data(self.guard.swing_step)
-                    } else {
-                        spear_step_data(self.guard.swing_step)
-                    };
-                    let col = if self.progress.weapon == 1
-                        && self.guard.rage_t > 0.0 {
-                        Color::new(1.0, 0.45, 0.25, 1.0)
-                    } else {
-                        Color::new(st.col.0, st.col.1, st.col.2, 1.0)
-                    };
-                    let n = 6 + self.guard.swing_step as i32 * 2;
-                    for k in 0..n {
-                        let f = k as f32 / n as f32;
-                        let pos = if self.progress.weapon == 0 {
-                            let a = dir.y.atan2(dir.x) + st.sign
-                                * (f - 0.5) * st.sweep;
-                            c + vec2(a.cos(), a.sin()) * st.reach * 0.75
-                        } else if st.shape == 5 {
-                            let a = f * std::f32::consts::TAU;
-                            c + vec2(a.cos(), a.sin()) * st.reach * 0.85
-                        } else {
-                            c + dir * (30.0 + f * (st.reach - 30.0))
-                        };
-                        self.entities.world.spawn_particle(pos,
-                            dir * 90.0 + vec2(0.0, -30.0), 0.32, col);
-                    }
-                }
+
                 if self.progress.weapon == 3 {
                     // semburan cast warna elemen, jumlah naik
                     // per langkah combo (pose tongkat di render3d)
@@ -8106,78 +8189,8 @@ impl Game {
                     }
                 }
                 match self.progress.weapon {
-                    0 | 1 => {
-                        let dmg = if self.progress.weapon == 0 {
-                                combo_damage(self.guard.swing_step) + bonus
-                            } else {
-                                spear_step_data(self.guard.swing_step).dmg
-                                    + bonus
-                            };
-                        // origin tombak = kaki (hero_pos), sama
-                        // dengan garis visual + kapsul Terjang;
-                        // pedang tetap dari dada seperti busurnya
-                        let origin = if self.progress.weapon == 1 {
-                            self.player.hero_pos[self.player.leader]
-                        } else { c };
-                        let mut hit_any = false;
-                        for idx in 0..self.entities.world.ai.len() {
-                            let e = self.entities.world.ai.entity_at(idx);
-                            let to = self.entities.world.pos_of(e) - c;
-                            if (if self.progress.weapon == 1 {
-                                    spear_hits(self.guard.swing_step, origin, dir, self.entities.world.pos_of(e))
-                                } else {
-                                    // hitbox = busur sweep tabel
-                                    combo_hits(self.guard.swing_step, dir, to)
-                                })
-                                && !shot_blocked(origin, self.entities.world.pos_of(e) - vec2(0.0, 10.0)) {
-                                // knockback: finisher combo mendorong
-                                // paling jauh; brute tetap tahan
-                                let finisher = self.progress.weapon <= 1
-                                    && combo_is_finisher(
-                                        self.guard.swing_step,
-                                        self.progress.level);
-                                hit_enemy(&mut self.entities.world, e, dmg,
-                                    dir, (if finisher { 300.0 } else { 160.0 },
-                                          if finisher { 95.0 } else { 55.0 }),
-                                    false);
-                                hit_any = true;
-                            }
-                        }
-                        for vi in 0..self.world.villagers.len() {
-                            let vp = self.world.villagers[vi].pos;
-                            let to = vp - c;
-                            if (if self.progress.weapon == 1 {
-                                spear_hits(self.guard.swing_step, origin, dir, vp)
-                            } else {
-                                combo_hits(self.guard.swing_step, dir, to)
-                            }) && !shot_blocked(origin, vp - vec2(0.0, 10.0)) {
-                                if self.hurt_npc(vi, dmg, dir, true) {
-                                    hit_any = true;
-                                }
-                            }
-                        }
-                        if hit_any {
-                            self.play_sfx(SND_HIT, 0.8);
-                            let fin = self.progress.weapon <= 1
-                                && combo_is_finisher(self.guard.swing_step,
-                                                     self.progress.level);
-                            self.combat.hit_stop = self.combat.hit_stop.max(if self.guard.counter_swing { 0.09 }
-                                else if fin { 0.085 }
-                                else if self.progress.weapon == 0 { 0.05 } else { 0.06 });
-                            if self.guard.counter_swing { self.combat.trauma = (self.combat.trauma + 0.3).min(1.0); }
-                            if fin {
-                                self.combat.trauma = (self.combat.trauma + 0.25).min(1.0);
-                                // kilat finisher: cincin warna tier
-                                let st = if self.progress.weapon == 0 {
-                                    combo_step_data(self.guard.swing_step)
-                                } else {
-                                    spear_step_data(self.guard.swing_step)
-                                };
-                                self.entities.world.spawn_ring(c,
-                                    Color::new(st.col.0, st.col.1, st.col.2, 1.0));
-                            }
-                        }
-                    }
+                    0 | 1 => {} // damage pending fase action
+
                     _ => { // kipas orb elemen: utama spawn dulu
                         // (klaim anti-shotgun), samping damage 1
                         let step = self.guard.swing_step;
@@ -9497,11 +9510,12 @@ impl Game {
                             DmgKind::Fisik, self.guard.sword_buff_t[0],
                             self.guard.sword_buff_t[1], true);
                         self.guard.block_hit = true;
+                        self.guard.block_brute = brute;
                         self.play_sfx(SND_BLOCK, 0.9);
                         self.progress.invuln = 0.7;
                         self.player.hurt_t[self.player.leader] = 0.22;
                         self.player.hurt[self.player.leader] = vec2(away.x * 0.35, 0.35);
-                        self.combat.hit_stop = self.combat.hit_stop.max(0.03);
+                        self.combat.hit_stop = self.combat.hit_stop.max(souls_hitstop(0, brute));
                         self.combat.trauma = (self.combat.trauma + 0.22).min(1.0);
                         vel += -away * if brute { 50.0 } else { 140.0 };
                         let face = self.player.hero_pos[self.player.leader] - vec2(0.0, 16.0) - away * 26.0;
@@ -9510,8 +9524,9 @@ impl Game {
                                 + (i as f32 - 3.5) * 0.22;
                             self.entities.world.spawn_particle(face, vec2(a.cos(), a.sin()) * 210.0, 0.3, Color::new(0.80, 0.90, 1.0, 1.0));
                         }
-                        self.player.hero_pos[self.player.leader] += away * 8.0;
-                        if blocked_leader(self.player.hero_pos[self.player.leader], false) { self.player.hero_pos[self.player.leader] -= away * 8.0; }
+                        let slide = if brute { 16.0 } else { 8.0 };
+                        self.player.hero_pos[self.player.leader] += away * slide;
+                        if blocked_leader(self.player.hero_pos[self.player.leader], false) { self.player.hero_pos[self.player.leader] -= away * slide; }
                         let (left, broken) = stamina_block_hit(self.guard.stamina, brute);
                         self.guard.stamina = left;
                         self.guard.stamina_idle = 0.0;

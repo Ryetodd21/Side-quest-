@@ -3032,6 +3032,8 @@ pub(crate) struct PersonPose {
     // badan=crosshair, gerak menyamping/mundur)
     pub(crate) move_dot: f32,
     pub(crate) move_side: f32,
+    pub(crate) recoil: f32, // recoil block Souls 0..1
+    pub(crate) guard_blend: f32, // 0..1 masuk stance block
 }
 impl Default for PersonPose {
     fn default() -> Self {
@@ -3039,7 +3041,8 @@ impl Default for PersonPose {
                      guard: false, dash: false, hurt: 0.0, work: 0,
                      time: 0.0, talk: false, bow_draw: 0.0,
                      jump: 0.0, speed: 0.5, ground_off: 0.0, weapon: -1,
-                     combo: 0, move_dot: 1.0, move_side: 0.0 }
+                     combo: 0, move_dot: 1.0, move_side: 0.0, recoil: 0.0,
+                     guard_blend: 1.0 }
     }
 }
 // kotak 8 sudut (atas 4, bawah 4) untuk anggota badan miring
@@ -3155,40 +3158,52 @@ pub(crate) fn hand_anchors_dot(weapon: usize, atk: f32,
         return ((0.36, -0.30, y(0.92)), (-0.34, 0.28, y(0.95)));
     }
     match weapon {
-        0 => { // pedang: tangan mengikuti busur tebasan
+        0 => { // pedang+tameng Souls: fase ancang/aksi/pulih
             let st = combo_step_data(combo);
+            let sp = if guard && atk < 0.0 { souls_guard_pose() }
+                     else { souls_sword_pose(atk, st.sign) };
+            let yc = |h: f32| y(h - sp.crouch);
             let r = if skill >= 0.0 {
                 (0.30, 0.34, y(1.30 + skill * 0.25))
             } else if atk >= 0.0 {
+                // busur ter-remap fase: ancang lambat di
+                // belakang, aksi cepat, pulih settle
                 let a = st.sign * (-st.sweep / 2.0
-                                   + st.sweep * atk) * 0.55;
+                                   + st.sweep * sp.sweep) * 0.55;
                 let lift = match st.shape {
-                    5 => 0.45 - 0.55 * atk, 6 => -0.10,
+                    5 => 0.45 - 0.55 * sp.sweep, 6 => -0.10,
                     7 => 0.22, _ => 0.06 };
-                (a.sin() * 0.52 + 0.10, a.cos() * 0.52,
-                 y(1.08 + lift))
-            } else if guard { (0.16, 0.46, y(1.14)) }
-            else { (0.36, 0.26 + swing * 0.4, y(0.94)) };
-            let l = if guard { (-0.14, 0.44, y(1.10)) }
-                    else if skill >= 0.0 { (-0.28, 0.30, y(1.18)) }
-                    else { free_l };
+                (a.sin() * 0.52 + 0.10,
+                 a.cos() * 0.52 + sp.step * 0.35,
+                 yc(1.08 + lift))
+            } else if guard { (0.24, 0.18, yc(1.02)) }
+            // siaga asimetris: pedang sedikit belakang
+            else { (0.38, 0.02 + swing * 0.25, yc(0.98)) };
+            // tameng: depan saat siaga/block, tertarik
+            // belakang counter-balance saat pedang berayun
+            let l = if guard { (-0.16, 0.50, yc(1.08)) }
+                    else if skill >= 0.0 { (-0.28, 0.34, y(1.14)) }
+                    else if atk >= 0.0 {
+                        (-0.32, 0.40 - sp.shield_back, yc(1.04))
+                    } else { (-0.28, 0.34 + swing * 0.15, yc(1.04)) };
             (r, l)
         }
         1 => { // tombak: dua tangan di poros yang sama
             let st = spear_step_data(combo);
+            let ph = souls_sword_pose(atk, st.sign).sweep;
             let (pd_ang, ext, lift) = if skill >= 0.0 {
                 (-0.35 + skill * 0.3, 0.55, 0.30)
             } else if atk >= 0.0 {
                 let a = match st.shape {
-                    1 => st.sign * (0.55 - atk * 0.9),
-                    4 => st.sign * (atk - 0.5) * 0.8,
-                    5 => atk * std::f32::consts::TAU,
-                    6 => st.sign * (0.3 - atk * 0.5),
+                    1 => st.sign * (0.55 - ph * 0.9),
+                    4 => st.sign * (ph - 0.5) * 0.8,
+                    5 => ph * std::f32::consts::TAU,
+                    6 => st.sign * (0.3 - ph * 0.5),
                     _ => 0.0 };
                 let lift = match st.shape {
-                    6 => 0.55 - 0.70 * atk, 7 => -0.28,
+                    6 => 0.55 - 0.70 * ph, 7 => -0.28,
                     8 => 0.16, _ => 0.06 };
-                (a, (atk * std::f32::consts::PI).sin()
+                (a, (ph * std::f32::consts::PI).sin()
                     * (0.45 + st.reach / 420.0), lift)
             } else { (0.0, 0.0, 0.04) };
             let lift = if guard && atk < 0.0 && skill < 0.0 {
@@ -3268,6 +3283,25 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
     let bob = if pose.moving {
         (pose.walk * 2.0).sin().abs() * 0.055
     } else { (pose.time * 2.4).sin() * 0.018 + 0.018 };
+    // Souls pedang+tameng: stance rendah/twist/langkah/
+    // recoil hanya hero pedang; senjata lain pose lama
+    let souls = if pose.weapon == 0 && !pose.dash {
+        if pose.guard && pose.atk < 0.0 {
+            let g = souls_guard_pose();
+            let i = souls_sword_pose(-1.0, 1.0);
+            let t = pose.guard_blend.clamp(0.0, 1.0);
+            SoulsPose { sweep: 0.0,
+                crouch: i.crouch + (g.crouch - i.crouch) * t,
+                twist: i.twist + (g.twist - i.twist) * t,
+                step: g.step * t, shield_back: 0.0,
+                lean: i.lean + (g.lean - i.lean) * t }
+        }
+        else { souls_sword_pose(pose.atk,
+                   combo_step_data(pose.combo).sign) }
+    } else { SoulsPose { sweep: 0.0, crouch: 0.0, twist: 0.0,
+                         step: 0.0, shield_back: 0.0, lean: 0.0 } };
+    let crouch = souls.crouch + pose.recoil.clamp(0.0, 1.0) * 0.06;
+    let bob = bob - crouch;
     let lean = if pose.dash { 0.55 } else if pose.hurt > 0.2 { -0.3 }
                else if pose.jump > 0.05 { 0.28 }
                else if pose.moving {
@@ -3275,30 +3309,85 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
                    // strafe tegak
                    0.12 * pose.move_dot.clamp(-1.0, 1.0)
                } else { 0.0 };
-    let base = vec3(x + d.x * lean * 0.18 * s, (bob + pose.jump) * s,
-                    z + d.y * lean * 0.18 * s);
+    let lean = lean + souls.lean - pose.recoil.clamp(0.0, 1.0) * 0.38;
+    let base = vec3(x + d.x * (lean * 0.18 + souls.step * 0.30) * s,
+                    (bob + pose.jump) * s,
+                    z + d.y * (lean * 0.18 + souls.step * 0.30) * s);
     let swing = if pose.jump > 0.05 { 0.55 } // kaki menekuk di udara
                 else if pose.moving {
                     strafe_swing(pose.walk, pose.speed,
                                  pose.move_dot)
                 }
                 else { (pose.time * 1.8).sin() * 0.05 };
-    // kaki (rok menutupi pangkal kaki untuk miko/warga perempuan)
+    // kaki IK dua segmen: lutut menekuk ke depan, kaki
+    // menapak tanah di titiknya sendiri (lereng/tangga:
+    // ground_y_smooth per kaki, clamp undakan 0,45).
+    // Stance Souls: kaki selebar bahu, depan melangkah
+    // root-motion saat ayun, belakang menahan; recoil
+    // block kaki geser mundur menyerap.
     for (sgn, ph) in [(-1.0f32, swing), (1.0, -swing)] {
-        // shuffle menyamping strafe: kedua kaki bergeser
-        // lateral sefase walk ke arah strafe
         let shuffle = if pose.moving {
             pose.walk.sin() * 0.08
                 * pose.move_side.clamp(-1.0, 1.0)
         } else { 0.0 };
+        let stance = if pose.weapon == 0 { 0.19 } else { 0.13 };
         let hip = base + vec3(
-            side.x * (sgn * 0.13 + shuffle) * s,
-            0.82 * s - bob * s,
-            side.y * (sgn * 0.13 + shuffle) * s);
-        let foot = limb(bt, hip, side, d, ph + lean * 0.4,
-                        0.80 * s, 0.19 * s, TX_WALL_WHITE,
-                        a(style.bottom));
-        // sepatu
+            side.x * (sgn * stance + shuffle) * s
+                + d.x * souls.twist * sgn * 0.10 * s,
+            (0.82 + bob + pose.jump) * s,
+            side.y * (sgn * stance + shuffle) * s
+                + d.y * souls.twist * sgn * 0.10 * s);
+        // target kaki lokal (depan, tinggi): ayun jalan +
+        // langkah depan Souls (kaki kanan) / tahan belakang
+        let step_f = if sgn > 0.0 { souls.step }
+                     else { -souls.step * 0.55 };
+        let recoil_back = -pose.recoil.clamp(0.0, 1.0) * 0.16;
+        let fwd_off = ph.sin() * 0.62 + lean * 0.10
+            + step_f + recoil_back;
+        let foot_local = vec2(
+            pos.x + (side.x * (sgn * stance + shuffle)
+                     + d.x * fwd_off) * T * s,
+            pos.y + (side.y * (sgn * stance + shuffle)
+                     + d.y * fwd_off) * T * s);
+        let gy = (ground_y_smooth(foot_local)
+                  - ground_y(pos)).clamp(-0.45, 0.45);
+        let foot_y = if pose.jump > 0.05 {
+            (0.18 + pose.jump) * s
+        } else { gy * s }; // ground_off sudah di bt.y_off
+        let foot = vec3(
+            x + (side.x * (sgn * stance + shuffle)
+                 + d.x * fwd_off) * s,
+            foot_y,
+            z + (side.y * (sgn * stance + shuffle)
+                 + d.y * fwd_off) * s);
+        // lutut IK bidang sagital (depan, tinggi)
+        // clamp target kaki ke jangkauan paha+betis dari
+        // pinggul nyata (lean/step/jump ikut): betis tidak
+        // melar di turunan/tangga
+        let hip_fwd = lean * 0.18 + souls.step * 0.30;
+        let (mut ff, mut fy) = (fwd_off, foot.y / s);
+        let (dx, dy) = (ff - hip_fwd, fy - hip.y / s);
+        let dist = (dx * dx + dy * dy).sqrt();
+        if dist > 0.87 {
+            ff = hip_fwd + dx / dist * 0.87;
+            fy = hip.y / s + dy / dist * 0.87;
+        }
+        let foot = vec3(x + (side.x * (sgn * stance + shuffle)
+                              + d.x * ff) * s, fy * s,
+                        z + (side.y * (sgn * stance + shuffle)
+                             + d.y * ff) * s);
+        let knee2 = knee_ik((hip_fwd, hip.y / s),
+                            (ff, fy), 0.44, 0.44);
+        let knee = vec3(
+            x + (side.x * (sgn * stance + shuffle)
+                 + d.x * knee2.0) * s,
+            knee2.1 * s,
+            z + (side.y * (sgn * stance + shuffle)
+                 + d.y * knee2.0) * s);
+        limb_to(bt, hip, knee, side, d, 0.20 * s,
+                TX_WALL_WHITE, a(style.bottom));
+        limb_to(bt, knee, foot, side, d, 0.17 * s,
+                TX_WALL_WHITE, a(style.bottom));
         obox(bt, foot + vec3(d.x * 0.05 * s, 0.0, d.y * 0.05 * s),
              side, d, 0.11 * s, 0.16 * s, foot.y, foot.y + 0.10 * s,
              TX_WOOD, a(Color::new(0.30, 0.20, 0.16, 1.0)));
@@ -3416,9 +3505,11 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
              pose.combo, pose.move_dot))
     } else { None };
     for (sgn, ang) in [(-1.0f32, arm_l), (1.0, arm_r)] {
-        let sh = base + vec3(side.x * sgn * 0.34 * s,
-                             1.30 * s - bob * s,
-                             side.y * sgn * 0.34 * s);
+        let sh = base + vec3(side.x * sgn * 0.34 * s
+                                 + d.x * souls.twist * sgn * 0.22 * s,
+                             (1.30 + bob + pose.jump) * s,
+                             side.y * sgn * 0.34 * s
+                                 + d.y * souls.twist * sgn * 0.22 * s);
         let hand = if let Some((hr, hl)) = anchors {
             let h = if sgn > 0.0 { hr } else { hl };
             // TANPA offset base (lean/bob/jump): h.2 sudah
@@ -4874,14 +4965,15 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
             } else if atk >= 0.0 {
                 // arah + lebar ayun dari tabel langkah (putaran
                 // penuh Lv15 = sweep 2pi, jatuhan Lv20 sempit)
-                st.sign * (-st.sweep / 2.0 + st.sweep * atk)
+                st.sign * (-st.sweep / 2.0
+                    + st.sweep * souls_sword_pose(atk, st.sign).sweep)
             } else if guard { -0.45 }
             else { 0.55 + (time * 2.4).sin() * 0.05 };
             let bd = rot2(d, ang);
             let lift = if skill >= 0.0 { 0.48 }
                 else if atk >= 0.0 {
                     match st.shape {
-                        5 => 0.65 - 0.85 * atk, // Jatuh Bintang turun
+                        5 => 0.65 - 0.85 * souls_sword_pose(atk, st.sign).sweep,
                         6 => -0.18,             // Gelombang rendah
                         7 => 0.30,              // Mahkota tinggi
                         _ => 0.10,
@@ -4911,6 +5003,27 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
             beam_cubes(bt, mid1, mid2, 0.078, TX_BLADE, steel);
             beam_cubes(bt, mid2, tip, 0.062, TX_BLADE,
                        Color::new(1.6, 1.68, 1.85, 1.0));
+            // tameng fisik di tangan kiri (titik grip sama):
+            // bidang melengkung 3 panel + boss emas + rim;
+            // depan saat block/siaga, counter-balance ayun
+            let sc = hand_l + vec3(d.x * 0.10, 0.02, d.y * 0.10);
+            for (off, dep) in [(-0.24f32, -0.05f32), (0.0, 0.03),
+                               (0.24, -0.05)] {
+                let c = sc + vec3(side.x * off + d.x * dep, 0.0,
+                                  side.y * off + d.y * dep);
+                obox(bt, c, side, d, 0.13, 0.035,
+                     c.y - 0.34, c.y + 0.34, TX_WALL_WHITE,
+                     Color::new(0.42, 0.30, 0.62, 1.0));
+            }
+            obox(bt, sc, side, d, 0.40, 0.045,
+                 sc.y + 0.30, sc.y + 0.38, TX_GOLDTRIM, WHITE);
+            obox(bt, sc, side, d, 0.40, 0.045,
+                 sc.y - 0.38, sc.y - 0.30, TX_GOLDTRIM, WHITE);
+            cube_at(bt, sc + vec3(d.x * 0.08, 0.0, d.y * 0.08),
+                    0.18, TX_GOLDTRIM, WHITE);
+            cube_at(bt, sc + vec3(d.x * 0.06, 0.20, d.y * 0.06),
+                    0.10, TX_ACCENT_MAROON,
+                    Color::new(1.7, 0.45, 0.45, 1.0));
         }
         1 => { // tombak: pose per langkah combo (preview tombak.png)
             let st = spear_step_data(combo);
@@ -7770,6 +7883,14 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                          combo: combo_step,
                          atk, skill, guard, dash: dashing,
                          hurt: hurt_e.max(reel), work: 0,
+                         recoil: if is_leader && guard {
+                             souls_recoil(g.player.hurt_t[f],
+                                          g.guard.block_brute)
+                         } else { 0.0 },
+                         guard_blend: if is_leader {
+                             (g.guard.block_held_t / 0.08)
+                                 .clamp(0.0, 1.0)
+                         } else { 1.0 },
                          time: fr.time, talk: false,
                          bow_draw: if is_leader { g.guard.bow_draw_t }
                                    else { 0.0 },
@@ -8486,7 +8607,12 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                     else { g.player.jump_z[leader] };
                 for ghost in (0..4).rev() {
                     let gp = (1.0 - a - ghost as f32 * 0.13).max(0.0);
-                    let (gamt, genv) = swing_curve(gp);
+                    // ghost mengikuti kurva fase Souls bilah:
+                    // ancang nyaris diam, aksi menyapu cepat
+                    let gsw = souls_sword_pose(gp, sign).sweep;
+                    let gamt = gsw * 1.34 - 0.22;
+                    let genv = (gp * std::f32::consts::PI).sin()
+                        .clamp(0.0, 1.0);
                     if genv <= 0.05 { continue; }
                     let ga = 1.0 - ((gamt + 0.22) / 1.34).clamp(0.0, 1.0);
                     // segmen ghost diklamp di dalam kerucut
@@ -8536,7 +8662,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                         }
                     }
                 }
-                match st.shape {
+                if 1.0 - a >= 0.35 { match st.shape {
                     4 => ring_cubes(&mut bt, lpos, 0.95, rad / T * 0.92,
                                     0.13, TX_ACCENT_TEAL, glow),
                     5 => { // garis jatuhan vertikal di depan
@@ -8557,7 +8683,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                                    0.09, TX_GOLDTRIM, glow);
                     }
                     _ => {}
-                }
+                } }
             }
         }
         if g.guard.bow_draw_t > 0.0 {
@@ -9172,6 +9298,11 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
                                   jump: g.player.jump_z[f],
                                   speed: g.player.anim_speed[f],
                                   move_dot, move_side,
+                                  recoil: if f == leader && guard_i {
+                                      souls_recoil(
+                                          g.player.hurt_t[f],
+                                          g.guard.block_brute)
+                                  } else { 0.0 },
                                   ..Default::default() },
                      1.0, 1.0);
         let preview = preview_i;
