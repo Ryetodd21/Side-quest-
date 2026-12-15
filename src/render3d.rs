@@ -190,12 +190,6 @@ pub(crate) fn crosshair_ranged(mode: u8, aboard: bool,
         && aiming && weapon >= 2
 }
 // tempur TPS: badan menghadap crosshair (cam forward)
-pub(crate) fn tps_combat_facing(mode: u8, blocking: bool,
-                                parry: bool, bow_draw: bool,
-                                slash: bool, skill: bool) -> bool {
-    cam_is_tps(mode)
-        && (blocking || parry || bow_draw || slash || skill)
-}
 // shake kamera maks (trauma 1): offset lateral/vertikal
 // masing-masing <= nilai ini sesudah pull-in, jadi margin
 // vertikal sinar wajib di atasnya (0,35 lama: shake turun
@@ -8055,7 +8049,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                                              v.root_t))))),
                 g.player.hero_pos[f] - vec2(0.0, 14.0), dir,
                 380.0 * mage_step_data(step0).speed_mult,
-                560.0, -0.5,
+                560.0, 0.35,
                 cam_shoulder_off2(cam_yaw,
                                   g.settings.cam_mode))
         } else if is_leader && weapon == 2
@@ -8089,6 +8083,10 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
             combo_step_for(g.guard.combo_step, g.guard.combo_t,
                            g.progress.level)
         } else if is_leader { g.guard.swing_step } else { 0 };
+        let wdir = if is_leader {
+            attack_dir(wdir, g.player.hero_pos[f]
+                - vec2(0.0, 14.0), g.combat.lock_pos)
+        } else { wdir };
         let face_dir = if g.world.boat.aboard { dir } else { wdir };
         let (move_dot, move_side) = move_dot_side(
             if is_leader { g.player.vel }
@@ -8987,7 +8985,8 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                     BOW_AIM_RANGE, BOW_AIM_DOT,
                 cam_shoulder_off2(cam_yaw,
                                   g.settings.cam_mode));
-            let ldir = aim;
+            let ldir = attack_dir(aim, lpos - vec2(0.0, 14.0),
+                                  g.combat.lock_pos);
             let f = (g.guard.bow_draw_t / BOW_DRAW_FULL).clamp(0.0, 1.0);
             let ay = 1.10 + g.player.jump_z[leader];
             let from = vec3(lpos.x / T + ldir.x * 0.8, ay,

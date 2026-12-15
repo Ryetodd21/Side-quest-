@@ -263,7 +263,7 @@ struct Combat {
     lock_villager: Option<usize>,
     lock_pos: Option<Vec2>, // cache frame ini (framing/marker)
     lock_boss: bool,
-    lock_los_t: f32, // lama LOS tertutup (lepas >2,5 dtk)
+    lock_los_t: f32, // lama LOS tertutup (lepas >4 dtk)
     lock_flick: f32, // akumulasi seret ganti target
     melee_hit_t: f32, // damage melee mendarat awal action Souls
     melee_dir: Vec2,
@@ -4455,7 +4455,7 @@ impl Game {
         // non-mage disembunyikan: area itu dunia kosong)
         let in_visible_btn = |p: Vec2| (0..12).any(|i|
             !(i == 1 && labels[1].is_empty())
-            && !(i == 10 && self.progress.weapon != 3)
+            && !(i == 10 && self.progress.weapon != 3 && self.progress.weapon != 0)
             && in_btn(i, p));
         // area dunia kosong untuk mulai seret orbit: bukan
         // joystick/tombol/pojok/kompas/HUD atas (panel HP, chip
@@ -4470,12 +4470,12 @@ impl Game {
                 return false;
             }
             if p.y < oy + 58.0 * s { return false; }
-            // panel HP maks 460 + margin 28 = 488 dari tepi
+            // panel HP maks 360 + margin 28 = 388 dari tepi
             // sisi HP (hud_panel_layout): seret di panel
             // selebar apa pun bukan orbit, kedua cermin
             let hp_side = if mirror {
-                p.x > view_w * s - 488.0 * s
-            } else { p.x < 488.0 * s };
+                p.x > view_w * s - 388.0 * s
+            } else { p.x < 388.0 * s };
             if hp_side && p.y < oy + 114.0 * s { return false; }
             let chip_side = if mirror {
                 p.x < 372.0 * s
@@ -4633,14 +4633,23 @@ impl Game {
                     self.player.orbit_last = p;
                 }
             } else {
-                for i in 0..12 {
-                    // Heal hanya mage; skill kedua semua senjata
-                    if i == 10 && self.progress.weapon != 3
-                    && self.progress.weapon != 0 { continue; }
-                    if in_btn(i, p) {
-                        if t.phase == TouchPhase::Started { pressed[i] = true; }
-                        if !ended { held[i] = true; }
-                    }
+                // satu sentuhan = tombol terdekat saja
+                // (radius sentuh Besar tumpang tindih grid
+                // kompak: dulu Serang+Skill dobel)
+                let nearest = (0..12)
+                    .filter(|&i| !(i == 10
+                        && self.progress.weapon != 3
+                        && self.progress.weapon != 0)
+                        && in_btn(i, p))
+                    .min_by(|&a, &b| {
+                        let da = (p - vec2(btns[a].0, btns[a].1)).length();
+                        let db = (p - vec2(btns[b].0, btns[b].1)).length();
+                        da.partial_cmp(&db)
+                            .unwrap_or(std::cmp::Ordering::Equal)
+                    });
+                if let Some(i) = nearest {
+                    if t.phase == TouchPhase::Started { pressed[i] = true; }
+                    if !ended { held[i] = true; }
                 }
             }
         }
@@ -6317,7 +6326,7 @@ impl Game {
             {
                 let leader_pos =
                     self.player.hero_pos[self.player.leader];
-                let cands: Vec<((bool, u64), Vec2, bool)> =
+                let cands_all: Vec<((bool, u64), Vec2, bool)> =
                     join2(&self.entities.world.monster,
                           &self.entities.world.pos)
                     .filter(|(e, _, _)| self.entities.world
@@ -6331,21 +6340,41 @@ impl Game {
                         .map(|(i, v)| ((true, i as u64),
                                        v.pos, false)))
                     .collect();
+                // kandidat lock hanya yang terlihat (LOS):
+                // dulu musuh di balik dinding bisa ke-lock
+                // lalu langsung lepas = terasa bug tidak
+                // ngelock; target kini dipertahankan walau
+                // LOS sesaat tertutup (grace di bawah)
+                let lock_pressed = fr.pressed[11]
+                    || self.act_pressed(ACT_LOCK);
+                let cands: Vec<((bool, u64), Vec2, bool)> =
+                    if lock_pressed
+                        || self.combat.lock_monster.is_some()
+                        || self.combat.lock_villager.is_some() {
+                    cands_all.iter().copied().filter(|(_, pos, _)|
+                        (*pos - leader_pos).length()
+                            <= LOCK_RELEASE_R
+                        && !shot_blocked(leader_pos,
+                            *pos - vec2(0.0, 10.0)))
+                    .collect()
+                    } else { Vec::new() };
                 let locked = self.combat.lock_monster.is_some()
                     || self.combat.lock_villager.is_some();
-                if fr.pressed[11]
-                    || self.act_pressed(ACT_LOCK) {
+                if lock_pressed {
                     if locked {
                         self.combat.lock_monster = None;
                         self.combat.lock_villager = None;
                         self.combat.lock_pos = None;
-                    } else if cam_is_tps(
-                            self.settings.cam_mode)
-                        && !aboard
-                        && self.world.interior.is_none() {
+                    } else if aboard
+                        || self.world.interior.is_some() {
+                        self.show_banner(
+                            "Lock-on hanya di luar ruangan".into(),
+                            1.4, BANNER_NORMAL);
+                    } else {
                         if let Some((is_vil, id)) = lock_acquire(
                             cands.iter().copied(), leader_pos,
-                            cam_forward2(self.player.cam_yaw_s)) {
+                            self.player.hero_dir
+                                [self.player.leader]) {
                             if is_vil {
                                 self.combat.lock_villager =
                                     Some(id as usize);
@@ -6355,24 +6384,38 @@ impl Game {
                             }
                             self.combat.lock_los_t = 0.0;
                             self.play_sfx(SND_BLIP, 0.7);
+                            self.show_banner(
+                                "Lock-on aktif".into(), 1.0,
+                                BANNER_NORMAL);
+                        } else {
+                            // jangan diam: user tahu kenapa
+                            let any_near = cands_all.iter()
+                                .any(|(_, pos, _)| (*pos
+                                    - leader_pos).length()
+                                    <= LOCK_ACQUIRE_R);
+                            self.show_banner(if any_near {
+                                "Musuh tertutup dinding/pohon"
+                            } else {
+                                "Tidak ada musuh dalam 25 m"
+                            }.into(), 1.4, BANNER_NORMAL);
+                            self.play_sfx(SND_BLIP, 0.4);
                         }
                     }
                 }
                 // validasi + framing target kini
                 let cur: Option<((bool, u64), Vec2, bool)> =
                     if let Some(e) = self.combat.lock_monster {
-                        cands.iter().copied()
+                        cands_all.iter().copied()
                             .find(|(id, _, _)| *id == (false, e.0))
                     } else if let Some(i) =
                             self.combat.lock_villager {
-                        cands.iter().copied()
+                        cands_all.iter().copied()
                             .find(|(id, _, _)| {
                                 *id == (true, i as u64) })
                     } else { None };
                 match cur {
                     Some((cur_id, pos, boss))
-                        if cam_is_tps(self.settings.cam_mode)
-                            && !aboard
+                        if !aboard
                             && self.world.interior.is_none() => {
                         let dist = (pos - leader_pos).length();
                         if shot_blocked(leader_pos,
@@ -6424,11 +6467,14 @@ impl Game {
                             // bebas kembali saat unlock)
                             // target switch baru dipakai
                             // framing frame berikut
-                            let (fyaw, fpitch, _) =
-                                lock_framing(leader_pos, pos,
-                                             boss);
-                            self.player.cam_yaw = fyaw;
-                            self.player.cam_pitch = fpitch;
+                            if cam_is_tps(
+                                    self.settings.cam_mode) {
+                                let (fyaw, fpitch, _) =
+                                    lock_framing(leader_pos,
+                                                 pos, boss);
+                                self.player.cam_yaw = fyaw;
+                                self.player.cam_pitch = fpitch;
+                            }
                             self.combat.lock_pos = Some(pos);
                             self.combat.lock_boss = boss;
                         }
@@ -6694,16 +6740,6 @@ impl Game {
                         self.player.hero_pos[self.player.leader],
                         self.combat.lock_pos.unwrap(),
                         self.player.hero_dir[self.player.leader]);
-            } else if !aboard && tps_combat_facing(
-                    self.settings.cam_mode, self.guard.blocking,
-                    self.guard.parry_t > 0.0,
-                    self.guard.bow_draw_t > 0.0,
-                    self.combat.slash > 0.0,
-                    self.guard.skill_t > 0.0) {
-                // TPS tempur: badan = crosshair, gerak tetap
-                // strafe/backpedal relatif kamera
-                self.player.hero_dir[self.player.leader] =
-                    cam_forward2(cam_yaw_eff);
             } else if self.guard.blocking && input.length() > 0.15 {
                 // block berarah: joystick memutar hadap perlahan menghadapi
                 // ancaman (peringatan pendamping "Di belakangmu!" kini
@@ -7461,17 +7497,12 @@ impl Game {
                 let bonus = self.dmg_bonus()
                     + if self.guard.counter_swing {
                         counter_damage(0) } else { 0 };
-                let mut dir =
-                    self.player.hero_dir[self.player.leader];
-                if let Some(lp) = self.combat.lock_pos {
-                    dir = lock_facing(
-                        self.player.hero_pos[self.player.leader]
-                            - vec2(0.0, 14.0), lp, dir);
-                    self.player.hero_dir[self.player.leader] = dir;
-                } else if cam_is_tps(self.settings.cam_mode) {
-                    dir = cam_forward2(self.player.cam_yaw_s);
-                    self.player.hero_dir[self.player.leader] = dir;
-                }
+                let dir = attack_dir(
+                    self.player.hero_dir[self.player.leader],
+                    self.player.hero_pos[self.player.leader]
+                        - vec2(0.0, 14.0),
+                    self.combat.lock_pos);
+                self.player.hero_dir[self.player.leader] = dir;
                 self.combat.melee_hit_t = THRUST_DUR * THRUST_HIT_FRAC;
                 self.combat.melee_dir = dir;
                 self.combat.melee_bonus = bonus;
@@ -7494,13 +7525,8 @@ impl Game {
             // TPS: cast skill/buff/elemen/heal menghadap
             // crosshair sejak buffer ditekan (arah cast =
             // cam forward, bukan arah jalan terakhir)
-            if !aboard && cam_is_tps(self.settings.cam_mode)
-                && (self.guard.skill_buf > 0.0
-                    || self.guard.skill2_buf > 0.0
-                    || self.guard.heal_buf > 0.0) {
-                self.player.hero_dir[self.player.leader] =
-                    cam_forward2(self.player.cam_yaw_s);
-            }
+            // skill/buff menghadap hadap karakter/lock,
+            // bukan kamera (revisi user)
             // mage TANPA Rage: tombol Elemen/T siklus Api->Air->
             // Petir->Tanah->Cahaya, cooldown 10 dtk; ganti elemen
             // memutus combo (orb berikutnya elemen baru). Heal/H:
@@ -7755,20 +7781,8 @@ impl Game {
                         // (i-frame/tabrak/cooldown dash persis dash
                         // biasa; damage diterapkan per frame gerak
                         // di jalur dash, tiap target sekali)
-                        let ddir = if let Some(lp) =
-                                self.combat.lock_pos {
-                            lock_facing(c, lp, dir)
-                        } else if cam_is_tps(
-                                self.settings.cam_mode) {
-                            // Terjang TPS konvergen ke titik
-                            // crosshair pada jarak dash
-                            tps_converge_dir(c,
-                                cam_forward2(
-                                    self.player.cam_yaw_s),
-                                180.0,
-                                cam_shoulder_off2(
-                                    self.player.cam_yaw_s,
-                                    self.settings.cam_mode))
+                        let ddir = if self.combat.lock_pos.is_some() {
+                            attack_dir(dir, c, self.combat.lock_pos)
                         } else { dash_direction(input, dir) };
                         // Terjang = dash: stamina sama, pending
                         // melee tombak batal (bukan damage ganda)
@@ -7833,22 +7847,15 @@ impl Game {
                         let positions = if sk.targeted
                             && self.combat.lock_pos.is_some() {
                             vec![self.combat.lock_pos.unwrap()]
-                        } else if sk.targeted
-                            && cam_is_tps(
-                                self.settings.cam_mode) {
+                        } else if sk.targeted {
                             tps_cluster_filter(&positions, c,
-                                cam_forward2(
-                                    self.player.cam_yaw_s),
-                                cam_shoulder_off2(
-                                    self.player.cam_yaw_s,
-                                    self.settings.cam_mode))
+                                dir, Vec2::ZERO)
                         } else { positions };
                         let target = if sk.targeted {
                             lightning_target_r(&positions, c, 560.0,
                                                sk.radius, shot_blocked)
                         } else { c };
-                        if sk.targeted
-                            && !cam_is_tps(self.settings.cam_mode) {
+                        if sk.targeted {
                             self.player.hero_dir[self.player.leader] =
                                 (target - c).normalize_or_zero();
                             if self.player.hero_dir[self.player.leader]
@@ -8090,12 +8097,7 @@ impl Game {
             let atk_held = !aboard && (fr.held[2] || self.act_down(ACT_ATTACK));
             // TPS: serang/tarik panah menghadap crosshair
             // sebelum arah proyektil/ayunan dihitung frame ini
-            if !aboard && cam_is_tps(self.settings.cam_mode)
-                && (self.combat.atk_buf > 0.0 || atk_held
-                    || self.guard.bow_draw_t > 0.0) {
-                self.player.hero_dir[self.player.leader] =
-                    cam_forward2(self.player.cam_yaw_s);
-            }
+            // tarik panah menghadap hadap karakter/lock
             if self.progress.weapon == 2 {
                 let can_draw = !aboard && self.guard.bow_gap_t <= 0.0 && !self.guard.blocking
                     && self.guard.block_recover <= 0.0 && self.guard.dash_t <= 0.0
@@ -8474,15 +8476,12 @@ impl Game {
                             c, dir,
                             380.0 * mage_step_data(
                                 self.guard.swing_step).speed_mult,
-                            560.0, -0.5,
+                            560.0, 0.35,
                             cam_shoulder_off2(self.player.cam_yaw_s,
                                               self.settings.cam_mode));
                 }
-                if self.progress.weapon <= 1
-                    && cam_is_tps(self.settings.cam_mode) {
-                    // melee/tombak TPS: sudut crosshair dulu,
-                    // konvergen ke titik sinar bahu pada
-                    // reach+48 (Orbit: hadap lama persis)
+                if self.progress.weapon <= 1 {
+                    // melee/tombak: kerucut hadap karakter
                     let reach = if self.progress.weapon == 0 {
                         combo_step_data(
                             self.guard.swing_step).reach
@@ -8490,7 +8489,7 @@ impl Game {
                         spear_step_data(
                             self.guard.swing_step).reach
                     } + 48.0;
-                    dir = tps_aim_direction(
+                    dir = auto_aim_direction(
                         outdoor_candidates(
                             self.world.interior.is_some(),
                         join3(&self.entities.world.ai,
@@ -8509,10 +8508,7 @@ impl Game {
                                 .map(|v| (v.pos, v.dir * 60.0,
                                     aim_speed_factor(v.slow,
                                                      v.root_t))))),
-                        c, dir, 10000.0, reach,
-                        cam_shoulder_off2(
-                            self.player.cam_yaw_s,
-                            self.settings.cam_mode));
+                        c, dir, 10000.0, reach, 0.35);
                 }
                 // lock-on mengarahkan serangan melee/
                 // tombak/mage ke target terkunci
@@ -8520,9 +8516,7 @@ impl Game {
                     dir = lock_facing(c, lp, dir);
                 }
                 if self.progress.weapon == 3
-                    || (self.progress.weapon <= 1
-                        && cam_is_tps(
-                            self.settings.cam_mode))
+                    || self.progress.weapon <= 1
                     || self.combat.lock_pos.is_some() {
                     self.player.hero_dir[self.player.leader] = dir;
                 }
@@ -11092,22 +11086,22 @@ impl Game {
         let mw = |txt: &str, size: f32|
             measure_text(txt, None, (size * fr.s) as u16, 1.0).width;
         let (panel_w, hp_dx, xp_dx, xp_on_bar, name_scale) =
-            hud_panel_layout(fr.view_w, fr.s, mw(&name, 23.0),
-                             mw(&hud.hp, 22.0), mw(&hud.inv, 17.0),
-                             mw(&xp_text, 15.0));
+            hud_panel_layout(fr.view_w, fr.s, mw(&name, 18.0),
+                             mw(&hud.hp, 17.0), mw(&hud.inv, 13.5),
+                             mw(&xp_text, 12.0));
         let hx = if self.settings.mirror {
             fr.view_w * fr.s - SAFE_MARGIN * fr.s - panel_w
         } else { SAFE_MARGIN * fr.s };
-        ff_panel(hx, fr.oy + 10.0 * fr.s, panel_w, 100.0 * fr.s, fr.s);
-        draw_text(&name, hx + 16.0 * fr.s, fr.oy + 36.0 * fr.s,
-                  23.0 * fr.s * name_scale, WHITE);
-        draw_text(&hud.hp, hx + hp_dx, fr.oy + 36.0 * fr.s, 22.0 * fr.s,
+        ff_panel(hx, fr.oy + 8.0 * fr.s, panel_w, 78.0 * fr.s, fr.s);
+        draw_text(&name, hx + 12.0 * fr.s, fr.oy + 28.0 * fr.s,
+                  18.0 * fr.s * name_scale, WHITE);
+        draw_text(&hud.hp, hx + hp_dx, fr.oy + 28.0 * fr.s, 17.0 * fr.s,
             Color::new(1.0, 0.92, 0.55, 1.0));
         // bar HP bersegmen 10 sel + ikon hati: nilai terbaca
         // sekilas tanpa membaca angka (game-ui-ux: bukan warna saja)
-        draw_rectangle(hx + 16.0 * fr.s, fr.oy + 43.0 * fr.s, 9.0 * fr.s, 9.0 * fr.s,
+        draw_rectangle(hx + 12.0 * fr.s, fr.oy + 33.0 * fr.s, 7.0 * fr.s, 7.0 * fr.s,
             Color::new(0.88, 0.28, 0.34, 1.0));
-        draw_rectangle(hx + 19.0 * fr.s, fr.oy + 52.0 * fr.s, 3.0 * fr.s, 4.0 * fr.s,
+        draw_rectangle(hx + 14.0 * fr.s, fr.oy + 40.0 * fr.s, 3.0 * fr.s, 3.0 * fr.s,
             Color::new(0.88, 0.28, 0.34, 1.0));
         let hp_frac = self.progress.hp as f32
             / max_hp(self.progress.level) as f32;
@@ -11115,12 +11109,12 @@ impl Game {
             else if hp_frac > 0.25 { Color::new(0.98, 0.80, 0.30, 1.0) } else { RED };
         let hp_cells = (hp_frac.clamp(0.0, 1.0) * 10.0).ceil() as i32;
         for i in 0..10 {
-            let cx0 = hx + 32.0 * fr.s + i as f32 * 16.4 * fr.s;
-            draw_rectangle(cx0, fr.oy + 44.0 * fr.s, 14.0 * fr.s, 11.0 * fr.s,
+            let cx0 = hx + 24.0 * fr.s + i as f32 * 12.8 * fr.s;
+            draw_rectangle(cx0, fr.oy + 34.0 * fr.s, 11.0 * fr.s, 8.0 * fr.s,
                 if i < hp_cells { hp_c }
                 else { Color::new(0.10, 0.12, 0.26, 0.95) });
             if i < hp_cells {
-                draw_rectangle(cx0, fr.oy + 44.0 * fr.s, 14.0 * fr.s,
+                draw_rectangle(cx0, fr.oy + 34.0 * fr.s, 11.0 * fr.s,
                     3.0 * fr.s, Color::new(1.0, 1.0, 1.0, 0.35));
             }
         }
@@ -11136,45 +11130,45 @@ impl Game {
         let st_cells = ((self.guard.stamina / STAMINA_MAX)
             .clamp(0.0, 1.0) * 10.0).ceil() as i32;
         for i in 0..10 {
-            draw_rectangle(hx + 32.0 * fr.s + i as f32 * 16.4 * fr.s,
-                fr.oy + 59.0 * fr.s, 14.0 * fr.s, 8.0 * fr.s,
+            draw_rectangle(hx + 24.0 * fr.s + i as f32 * 12.8 * fr.s,
+                fr.oy + 45.0 * fr.s, 11.0 * fr.s, 6.0 * fr.s,
                 if i < st_cells { st_c }
                 else { Color::new(0.10, 0.12, 0.26, 0.95) });
         }
         // ST disembunyikan saat XP naik ke barisnya (panel
         // sempit XP mulai x202, menimpa label ini)
         if !xp_on_bar {
-            draw_text("ST", hx + 202.0 * fr.s,
-                fr.oy + 67.0 * fr.s, 15.0 * fr.s,
+            draw_text("ST", hx + 156.0 * fr.s,
+                fr.oy + 52.0 * fr.s, 12.0 * fr.s,
                 Color::new(0.75, 0.92, 1.0, 1.0));
         }
         // ikon senjata aktif + inventaris
-        pixel_icon(self.progress.weapon, hx + 26.0 * fr.s,
-                   fr.oy + 80.0 * fr.s, fr.s * 0.62,
+        pixel_icon(self.progress.weapon, hx + 20.0 * fr.s,
+                   fr.oy + 62.0 * fr.s, fr.s * 0.5,
                    Color::new(0.92, 0.95, 1.0, 1.0));
-        draw_text(&hud.inv, hx + 44.0 * fr.s, fr.oy + 86.0 * fr.s, 17.0 * fr.s, WHITE);
+        draw_text(&hud.inv, hx + 34.0 * fr.s, fr.oy + 67.0 * fr.s, 13.5 * fr.s * text_fit_scale(mw(&hud.inv, 13.5), panel_w - 44.0 * fr.s), WHITE);
         // bar XP ungu di kaki panel: progres ke level berikut
         let xp_frac = if self.progress.level >= LEVEL_MAX { 1.0 }
             else { self.progress.xp as f32
                 / xp_to_next(self.progress.level) as f32 };
-        draw_rectangle(hx + 16.0 * fr.s, fr.oy + 93.0 * fr.s,
-            panel_w - 32.0 * fr.s, 7.0 * fr.s,
+        draw_rectangle(hx + 12.0 * fr.s, fr.oy + 72.0 * fr.s,
+            panel_w - 24.0 * fr.s, 5.0 * fr.s,
             Color::new(0.10, 0.12, 0.26, 0.95));
-        draw_rectangle(hx + 16.0 * fr.s, fr.oy + 93.0 * fr.s,
-            (panel_w - 32.0 * fr.s) * xp_frac.clamp(0.0, 1.0),
-            7.0 * fr.s, Color::new(0.72, 0.45, 0.98, 1.0));
+        draw_rectangle(hx + 12.0 * fr.s, fr.oy + 72.0 * fr.s,
+            (panel_w - 24.0 * fr.s) * xp_frac.clamp(0.0, 1.0),
+            5.0 * fr.s, Color::new(0.72, 0.45, 0.98, 1.0));
         // XP rata kanan; inventaris panjang = XP baris atas
         // (73, glyph 62..73 di atas inventaris 74..86)
         // XP naik: mulai sesudah sel stamina (x202) dan
         // font menyusut bila panel sempit, tepi kanan tetap
         // di dalam panel
         let (xp_x, xp_font) = if xp_on_bar {
-            let x = xp_dx.max(202.0 * fr.s);
+            let x = xp_dx.max(156.0 * fr.s);
             let avail = (panel_w - 16.0 * fr.s - x).max(30.0 * fr.s);
-            (x, 15.0 * fr.s * (avail / mw(&xp_text, 15.0)).min(1.0))
-        } else { (xp_dx, 15.0 * fr.s) };
+            (x, 12.0 * fr.s * (avail / mw(&xp_text, 12.0)).min(1.0))
+        } else { (xp_dx, 12.0 * fr.s) };
         draw_text(&xp_text, hx + xp_x,
-            fr.oy + if xp_on_bar { 73.0 } else { 86.0 } * fr.s,
+            fr.oy + if xp_on_bar { 57.0 } else { 67.0 } * fr.s,
             xp_font, Color::new(0.85, 0.75, 1.0, 1.0));
         // chip senjata: tier combo + status dua skill pedang/
         // tombak. Tampil saat salah satunya terpasang ATAU buff
@@ -11408,35 +11402,35 @@ impl Game {
             let (cx, cw, fs) = hud_chip_layout(fr.view_w, fr.s,
                 self.settings.mirror, fr.compass, *lw,
                 16.0 * fr.s);
-            draw_rectangle(cx, fr.oy + 62.0 * fr.s,
-                cw, 22.0 * fr.s,
+            draw_rectangle(cx, fr.oy + 46.0 * fr.s,
+                cw, 18.0 * fr.s,
                 Color::new(0.05, 0.08, 0.3, 0.82));
-            draw_rectangle(cx, fr.oy + 62.0 * fr.s,
-                4.0 * fr.s, 22.0 * fr.s,
+            draw_rectangle(cx, fr.oy + 46.0 * fr.s,
+                3.0 * fr.s, 18.0 * fr.s,
                 Color::new(0.45, 0.90, 0.60, 1.0));
             draw_text(line, cx + 8.0 * fr.s,
-                fr.oy + 78.0 * fr.s, 15.0 * fr.s * fs,
+                fr.oy + 60.0 * fr.s, 12.5 * fr.s * fs,
                 Color::new(0.85, 0.95, 0.85, 0.95));
         }
         if let Some((obj, ow, ready)) = &hud.obj {
             let (cx, cw, fs) = hud_chip_layout(fr.view_w, fr.s,
                 self.settings.mirror, fr.compass, *ow,
                 30.0 * fr.s);
-            ff_panel(cx, fr.oy + 110.0 * fr.s,
-                cw, 34.0 * fr.s, fr.s);
+            ff_panel(cx, fr.oy + 68.0 * fr.s,
+                cw, 27.0 * fr.s, fr.s);
             draw_text(obj, cx + 15.0 * fr.s,
-                fr.oy + 133.0 * fr.s, 17.0 * fr.s * fs,
+                fr.oy + 87.0 * fr.s, 14.0 * fr.s * fs,
                 if *ready { Color::new(0.91, 0.71, 0.30, 1.0) }
                 else { Color::new(0.88, 0.82, 1.0, 1.0) });
         }
         if self.combat.banner_timer > 0.0 && self.progress.state == State::Play {
             let a = (self.combat.banner_timer / 0.6).clamp(0.0, 1.0);
             let bw = hud.bw;
-            draw_rectangle((fr.view_w * fr.s - bw) / 2.0 - 16.0 * fr.s, fr.oy + 148.0 * fr.s + banner_dy,
-                bw + 32.0 * fr.s, 42.0 * fr.s, Color::new(0.05, 0.08, 0.3, 0.90 * a));
+            draw_rectangle((fr.view_w * fr.s - bw) / 2.0 - 16.0 * fr.s, fr.oy + 116.0 * fr.s + banner_dy,
+                bw + 24.0 * fr.s, 34.0 * fr.s, Color::new(0.05, 0.08, 0.3, 0.90 * a));
             draw_rectangle_lines((fr.view_w * fr.s - bw) / 2.0 - 16.0 * fr.s, fr.oy + 148.0 * fr.s + banner_dy,
-                bw + 32.0 * fr.s, 42.0 * fr.s, 2.5 * fr.s, Color::new(1.0, 0.92, 0.55, a));
-            draw_text(&self.combat.banner, (fr.view_w * fr.s - bw) / 2.0, fr.oy + 176.0 * fr.s + banner_dy, 23.0 * fr.s,
+                bw + 24.0 * fr.s, 34.0 * fr.s, 2.0 * fr.s, Color::new(1.0, 0.92, 0.55, a));
+            draw_text(&self.combat.banner, (fr.view_w * fr.s - bw) / 2.0, fr.oy + 139.0 * fr.s + banner_dy, 18.0 * fr.s,
                 Color::new(1.0, 0.96, 0.75, a));
         }
         // popup drop/XP bertumpuk di bawah banner
@@ -11450,7 +11444,7 @@ impl Game {
             draw_text(text, (fr.view_w * fr.s - tw) / 2.0, y,
                 19.0 * fr.s, Color::new(1.0, 0.96, 0.75, a));
         }
-        if self.progress.state == State::Play
+        if false && self.progress.state == State::Play
             && crosshair_ranged(self.settings.cam_mode,
                                  self.world.boat.aboard,
                                  self.progress.weapon,
@@ -11487,11 +11481,11 @@ impl Game {
                 draw_rectangle(r.0, r.1, 5.0 * fr.s, 5.0 * fr.s,
                     Color::new(0.91, 0.71, 0.30, 1.0));
                 if i == 1 {
-                    pixel_icon(11, r.0 + 18.0 * fr.s,
-                               r.1 + r.3 / 2.0, fr.s * 0.72, WHITE);
+                    pixel_icon(11, r.0 + 14.0 * fr.s,
+                               r.1 + r.3 / 2.0, fr.s * 0.55, WHITE);
                 }
-                let tx = r.0 + if i == 1 { 34.0 } else { 14.0 } * fr.s;
-                draw_text(label, tx, r.1 + r.3 * 0.68, 18.0 * fr.s, WHITE);
+                let tx = r.0 + if i == 1 { 26.0 } else { 10.0 } * fr.s;
+                draw_text(label, tx, r.1 + r.3 * 0.68, 14.0 * fr.s, WHITE);
             }
             {
                 // kompas: ketuk = reset kamera ke utara; jarum
@@ -11673,7 +11667,7 @@ impl Game {
             let btn_icon = [10usize, 8, 0, 9, 7, 4, 5, 6, 12, 14, 18, 4];
             for i in 0..12 {
                 if i == 1 && fr.labels[1].is_empty() { continue; }
-                if i == 10 && self.progress.weapon != 3 { continue; }
+                if i == 10 && self.progress.weapon != 3 && self.progress.weapon != 0 { continue; }
                 let (bx, by) = fr.btns[i];
                 let r = fr.btn_r[i] * fr.s * if fr.held[i] { 0.92 } else { 1.0 };
                 // cast mage ditolak (perahu/mancing/udara, Heal
