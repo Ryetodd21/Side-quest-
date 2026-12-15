@@ -3201,7 +3201,7 @@ pub(crate) fn hand_anchors_ex(weapon: usize, atk: f32,
         return ((0.36, -0.30, y(0.92)), (-0.34, 0.28, y(0.95)));
     }
     match weapon {
-        0 => { // pedang+tameng Souls: fase ancang/aksi/pulih
+        0 => { // pedang+tameng Souls: combo 4-hit DS3 + ancang/aksi/pulih
             let st = combo_step_data(combo);
             let two = twohand.clamp(0.0, 1.0);
             let sp = if broken > 0.0 {
@@ -3210,7 +3210,7 @@ pub(crate) fn hand_anchors_ex(weapon: usize, atk: f32,
                         souls_thrust_pose(atk, two)
                      } else if guard && atk < 0.0 {
                         souls_guard_pose()
-                     } else { souls_sword_pose(atk, st.sign) };
+                     } else { souls_sword_combo_pose(atk, combo) };
             let yc = |h: f32| y(h - sp.crouch);
             // pose siaga untuk blend masuk/keluar tanpa pop
             let idle_r = (0.38, 0.02 + swing * 0.25, y(0.91));
@@ -3248,18 +3248,20 @@ pub(crate) fn hand_anchors_ex(weapon: usize, atk: f32,
             let r = if skill >= 0.0 {
                 (0.30, 0.34, y(1.30 + skill * 0.25))
             } else if atk >= 0.0 {
-                // busur ter-remap fase: ancang lambat di
-                // belakang, aksi cepat, pulih settle
+                // busur ter-remap fase DS3: H1 cleave naik, H2 cross turun, H3 waist sweep, H4 overhead slam
                 let a = st.sign * (-st.sweep / 2.0
                                    + st.sweep * sp.sweep) * 0.55;
                 let lift = match st.shape {
-                    5 => 0.45 - 0.55 * sp.sweep, 6 => -0.10,
-                    7 => 0.22, _ => 0.06 };
+                    0 => -0.14 + 0.36 * sp.sweep,
+                    1 | 3 => 0.28 - 0.38 * sp.sweep,
+                    2 | 4 | 6 => -0.06,
+                    _ => 0.46 - 0.62 * sp.sweep,
+                };
                 (a.sin() * 0.52 + 0.10,
                  a.cos() * 0.52 + sp.step * 0.35,
                  yc(1.08 + lift))
             } else if guard { (0.24, 0.18, yc(1.02)) }
-            // siaga asimetris: pedang sedikit belakang
+            // siaga asimetris: bahu/belakang sedikit
             else { (0.38, 0.02 + swing * 0.25, yc(0.98)) };
             // tameng: depan saat siaga/block, tertarik
             // belakang counter-balance saat pedang berayun
@@ -3348,14 +3350,10 @@ pub(crate) fn hand_anchors_ex(weapon: usize, atk: f32,
             };
             (mix(r1, r2), mix(l1, l2))
         }
-        2 => { // busur: kiri memegang grip, kanan di nock tali
-            // bow_draw menang atas atk: selama menarik main
-            // menyalakan slash (atk 0..0,7) bersamaan
+        2 => { // busur: kiri memegang grip, kanan di nock tali (+ crouch/power combo ER)
+            let bsp = souls_bow_combo_pose(combo, bow_draw, atk, bow_class);
+            let yb = |h: f32| y(h - bsp.crouch);
             if bow_draw > 0.0 {
-                // Nock Draw ease-out satu kurva tali/panah/
-                // tangan; kelas lebih besar tarikan lebih
-                // dalam + grip lebih jauh. Hold Aim penuh:
-                // breathing halus dua tangan segaris.
                 let bc = bow_class_data(bow_class);
                 let curve = bow_pull_curve_c(bow_draw, bow_class);
                 let pull = curve * (0.34 + bow_class as f32 * 0.04);
@@ -3365,31 +3363,24 @@ pub(crate) fn hand_anchors_ex(weapon: usize, atk: f32,
                 let hold = (time * 1.7).sin() * 0.012 * ramp;
                 let sway = (time * 1.3).sin() * 0.006 * ramp;
                 ((-0.10 + 0.06 * curve + sway,
-                  grip_f - 0.10 - pull, y(1.30 + hold)),
+                  grip_f - 0.10 - pull, yb(1.30 + hold)),
                  (-0.10 - 0.03 * curve + sway, grip_f,
-                  y(1.30 + hold)))
+                  yb(1.30 + hold)))
             } else if atk >= 0.0 {
-                // follow-through lepas tali: kiri tetap grip
-                // depan, kanan mundur melewati pipi + getar
-                // meluruh, blend ke idle di atk=1
                 let vib = (atk * 28.0).sin() * 0.02 * (1.0 - atk);
-                // atk=0 persis ujung tarikan penuh kurva
-                // (-0,04/-0,13) supaya tidak pop menyamping
-                // recoil snap: grip terdorong maju sesaat,
-                // tangan tali menyentak mundur lalu follow
                 let grip_f = 0.62 + bow_class as f32 * 0.015;
                 let nock_f = grip_f - 0.44
                     - bow_class as f32 * 0.04;
                 ((-0.04 + atk * 0.24,
                   nock_f - atk * 0.10 + vib
                       - (atk * std::f32::consts::PI).sin() * 0.05,
-                  y(1.30 - atk * 0.34)),
+                  yb(1.30 - atk * 0.34)),
                  (-0.13 - atk * 0.15,
                   grip_f - atk * 0.30
                       + (atk * std::f32::consts::PI).sin() * 0.04,
-                  y(1.30 - atk * 0.24)))
+                  yb(1.30 - atk * 0.24)))
             } else if guard {
-                ((0.20, 0.42, y(1.12)), (-0.22, 0.44, y(1.12)))
+                ((0.20, 0.42, yb(1.12)), (-0.22, 0.44, yb(1.12)))
             } else {
                 ((0.34, -swing, y(0.74)),
                  (-0.36, 0.22 + swing * 0.3, y(0.92)))
@@ -3422,7 +3413,8 @@ pub(crate) fn hand_anchors_mage(atk: f32, skill: f32,
         twohand: f32, broken: f32, mage_cast: f32,
         mage_kind: u8, mage_element: u8)
     -> ((f32, f32, f32), (f32, f32, f32)) {
-    if !dash && broken <= 0.0
+    let (sl_on, sl_ang, sl_alpha) = mage_slicer_phase(atk, mage_cast, combo);
+    let (mut r, mut l) = if !dash && broken <= 0.0
         && (mage_cast >= 0.0 || twohand > 0.0) {
         let bob = if moving {
             (walk * 2.0).sin().abs() * 0.055
@@ -3430,11 +3422,19 @@ pub(crate) fn hand_anchors_mage(atk: f32, skill: f32,
         let (r, l) = mage_cast_hands(mage_cast, mage_kind,
                                      mage_element, twohand);
         let y = |h: f32| h + bob + jump;
-        return ((r.0, r.1, y(r.2)), (l.0, l.1, y(l.2)));
+        ((r.0, r.1, y(r.2)), (l.0, l.1, y(l.2)))
+    } else {
+        hand_anchors_ex(3, atk, skill, guard, 0.0, time, jump,
+                        walk, moving, dash, combo, move_dot,
+                        twohand, false, broken, 0)
+    };
+    if !dash && broken <= 0.0 && sl_on {
+        r.0 += sl_ang.sin() * 0.24 * sl_alpha;
+        r.1 += 0.18 * sl_alpha;
+        r.2 += -sl_ang * 0.18 * sl_alpha;
+        l.1 = l.1.max(0.28);
     }
-    hand_anchors_ex(3, atk, skill, guard, 0.0, time, jump,
-                    walk, moving, dash, combo, move_dot,
-                    twohand, false, broken, 0)
+    (r, l)
 }
 // gambar satu orang voxel; pos unit game (kaki), dir hadap,
 // scale 1 = 1,7 m. alpha <1 untuk afterimage dash/kedip kebal.
@@ -3504,9 +3504,11 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
                 lean: i.lean + (g.lean - i.lean) * t,
                 twohand: pose.twohand, thrust: -1.0, broken: 0.0 }
         }
-        else { let mut sp = souls_sword_pose(pose.atk,
-                   combo_step_data(pose.combo).sign);
+        else { let mut sp = souls_sword_combo_pose(pose.atk, pose.combo);
                sp.twohand = pose.twohand; sp }
+    } else if pose.weapon == 2 && !pose.dash {
+        souls_bow_combo_pose(pose.combo, pose.bow_draw, pose.atk,
+                             pose.bow_class)
     } else if pose.weapon == 3 && !pose.dash
             && pose.mage_element <= 4 {
         if pose.broken > 0.0 {
@@ -5287,52 +5289,51 @@ fn bang_cubes(b: &mut B, x: f32, z: f32, base_y: f32, s: f32, tint: Color) {
            TX_WALL_WHITE, tint);
 }
 
-/// Kite / Heater Shield Dark Souls terpadu untuk Pedang (`weapon == 0`) & Tombak 1T (`weapon == 1`).
+/// Tameng Dark Souls terpadu tanpa tier: Weathered Kite Shield (Pedang) / Iron Heater Buckler (Tombak 1T).
 #[allow(clippy::too_many_arguments)]
 fn draw_kite_shield(bt: &mut B, sc: Vec3, side: Vec2, d: Vec2,
-                    tier: i32, gems: usize, rune_col: Color,
-                    shield_buff: bool) {
+                    buckler: bool, shield_buff: bool) {
+    let w_sc = if buckler { 0.72 } else { 1.0 };
+    let h_sc = if buckler { 0.68 } else { 1.0 };
     let shield_tint = if shield_buff {
-        Color::new(0.82, 0.98, 1.32, 1.0)
-    } else if tier >= 2 {
-        Color::new(0.72, 0.68, 0.92, 1.0)
+        Color::new(0.84, 0.96, 1.24, 1.0)
+    } else if buckler {
+        Color::new(0.56, 0.58, 0.68, 1.0)
     } else {
-        Color::new(0.84, 0.86, 1.05, 1.0)
+        Color::new(0.68, 0.72, 0.84, 1.0)
     };
     for (off, dep) in [(-0.22f32, -0.04f32), (0.0, 0.04), (0.22, -0.04)] {
-        let c = sc + vec3(side.x * off + d.x * dep, 0.0,
-                          side.y * off + d.y * dep);
-        obox(bt, c, side, d, 0.125, 0.036,
-             c.y - 0.10, c.y + 0.36, TX_SHIELD, shield_tint);
+        let c = sc + vec3(side.x * off * w_sc + d.x * dep, 0.0,
+                          side.y * off * w_sc + d.y * dep);
+        obox(bt, c, side, d, 0.125 * w_sc, 0.036,
+             c.y - 0.10 * h_sc, c.y + 0.36 * h_sc, TX_SHIELD, shield_tint);
     }
-    obox(bt, sc + vec3(d.x * 0.01, 0.0, d.y * 0.01), side, d, 0.22, 0.04,
-         sc.y - 0.30, sc.y - 0.09, TX_SHIELD, shield_tint);
-    obox(bt, sc, side, d, 0.11, 0.04,
-         sc.y - 0.42, sc.y - 0.29, TX_SHIELD, shield_tint);
-    let trim_tex = if tier >= 2 { TX_GOLDTRIM } else { TX_BLADE };
-    let trim_col = if tier >= 2 { WHITE }
-        else { Color::new(0.82, 0.84, 0.90, 1.0) };
-    obox(bt, sc + vec3(d.x * 0.045, 0.0, d.y * 0.045), side, d, 0.38, 0.035,
-         sc.y + 0.31, sc.y + 0.38, trim_tex, trim_col);
-    obox(bt, sc + vec3(d.x * 0.055, 0.0, d.y * 0.055), side, d, 0.06, 0.035,
-         sc.y - 0.36, sc.y + 0.33, trim_tex, trim_col);
-    obox(bt, sc + vec3(d.x * 0.055, 0.0, d.y * 0.055), side, d, 0.28, 0.035,
-         sc.y + 0.03, sc.y + 0.11, trim_tex, trim_col);
-    cube_at(bt, sc + vec3(d.x * 0.08, 0.07, d.y * 0.08),
-            0.16, trim_tex, trim_col);
-    if tier >= 1 {
-        cube_at(bt, sc + vec3(d.x * 0.07, 0.22, d.y * 0.07),
-                0.095, TX_ACCENT_MAROON,
-                Color::new(1.55, 0.40, 0.40, 1.0));
+    obox(bt, sc + vec3(d.x * 0.01, 0.0, d.y * 0.01), side, d,
+         0.22 * w_sc, 0.04, sc.y - 0.30 * h_sc, sc.y - 0.09 * h_sc,
+         TX_SHIELD, shield_tint);
+    obox(bt, sc, side, d, 0.11 * w_sc, 0.04,
+         sc.y - 0.42 * h_sc, sc.y - 0.29 * h_sc, TX_SHIELD, shield_tint);
+    let trim_tex = if buckler { TX_BLADE } else { TX_GOLDTRIM };
+    let trim_col = if buckler {
+        Color::new(0.82, 0.85, 0.92, 1.0)
+    } else {
+        Color::new(0.92, 0.82, 0.62, 1.0)
+    };
+    obox(bt, sc + vec3(d.x * 0.045, 0.0, d.y * 0.045), side, d,
+         0.38 * w_sc, 0.035, sc.y + 0.31 * h_sc, sc.y + 0.38 * h_sc,
+         trim_tex, trim_col);
+    if !buckler {
+        obox(bt, sc + vec3(d.x * 0.055, 0.0, d.y * 0.055), side, d,
+             0.06, 0.035, sc.y - 0.36, sc.y + 0.33, trim_tex, trim_col);
+        obox(bt, sc + vec3(d.x * 0.055, 0.0, d.y * 0.055), side, d,
+             0.28, 0.035, sc.y + 0.03, sc.y + 0.11, trim_tex, trim_col);
     }
-    for k in 0..gems {
-        cube_at(bt, sc + vec3(side.x * (k as f32 - 1.0) * 0.16
-            + d.x * 0.085, 0.24, side.y * (k as f32 - 1.0) * 0.16
-            + d.y * 0.085), 0.072, TX_GEM, rune_col);
-    }
+    cube_at(bt, sc + vec3(d.x * 0.08, 0.07 * h_sc, d.y * 0.08),
+            0.15 * w_sc.max(0.85), TX_GOLDTRIM,
+            Color::new(0.96, 0.84, 0.58, 1.0));
     if shield_buff {
         cube_at(bt, sc + vec3(d.x * 0.10, 0.07, d.y * 0.10),
-                0.12, TX_GEM, Color::new(0.65, 1.85, 2.35, 1.0));
+                0.11, TX_GEM, Color::new(0.75, 1.45, 1.85, 1.0));
     }
 }
 
@@ -5369,39 +5370,33 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
     let hand = to_world(hr);
     let hand_l = to_world(hl);
     let glow = weapon_tier_glow(tier);
-    let gems = weapon_tier_gems(tier);
-    let steel = Color::new(1.35 * glow, 1.42 * glow,
-                           1.55 * glow, 1.0);
-    let dark = Color::new(0.35, 0.24, 0.30, 1.0);
+    let _gems = weapon_tier_gems(tier);
+    let steel = Color::new(1.10 * glow, 1.16 * glow,
+                           1.28 * glow, 1.0);
+    let dark = Color::new(0.32, 0.28, 0.36, 1.0);
     match weapon {
-        0 => { // greatsword & kite shield Dark Souls: panjang/guard/rune naik per tier
-            let tier = tier.clamp(0, 3);
+        0 => { // Knight's Greatsword + Weathered Kite Shield Dark Souls (tanpa tier visual)
             let st = combo_step_data(combo);
             let tw = twohand.clamp(0.0, 1.0);
+            let swp = souls_sword_combo_pose(atk, combo);
             let (blade_rgb, rune_rgb, has_flame) =
                 sword_blade_palette(tier, sword_buff[0], sword_buff[1]);
             let blade_col = Color::new(blade_rgb.0 * glow, blade_rgb.1 * glow,
                                        blade_rgb.2 * glow, 1.0);
-            let edge_col = Color::new((blade_rgb.0 + 0.35) * glow,
-                                      (blade_rgb.1 + 0.35) * glow,
-                                      (blade_rgb.2 + 0.40) * glow, 1.0);
+            let edge_col = Color::new((blade_rgb.0 + 0.24) * glow,
+                                      (blade_rgb.1 + 0.24) * glow,
+                                      (blade_rgb.2 + 0.28) * glow, 1.0);
             let rune_col = Color::new(rune_rgb.0 * glow, rune_rgb.1 * glow,
                                       rune_rgb.2 * glow, 1.0);
-            // semua sudut/lift di-blend kontinu: twohand
-            // (bukan ambang 0,5), thrust (amplop), guard
-            // break (faktor terbuka) -- tanpa pop bilah
             let idle_ang = 0.55 + (time * 2.4).sin() * 0.05
                 + (0.25 - 0.55) * tw;
             let base_ang = if skill >= 0.0 {
-                -0.45 + skill * 0.5 // bilah terangkat saat cast
+                -0.45 + skill * 0.5
             } else if atk >= 0.0 && !thrust {
-                // arah + lebar ayun tabel; dua tangan sweep
-                // x1,18 lebih lebar, di-blend selama transisi
                 let sweep = (st.sweep
                     + (twohand_sweep(st.sweep) - st.sweep) * tw)
                     * variant_mods(variant).sweep;
-                st.sign * (-sweep / 2.0
-                    + sweep * souls_sword_pose(atk, st.sign).sweep)
+                st.sign * (-sweep / 2.0 + sweep * swp.sweep)
             } else if guard {
                 -0.45 + 0.30 * tw
             } else { idle_ang };
@@ -5414,91 +5409,61 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
             let bd = rot2(d, ang);
             let bside = vec2(-bd.y, bd.x);
             let lift = if thrust && atk >= 0.0 {
-                -0.30 + 0.34 * thrust_envelope(atk)
+                -0.28 + 0.34 * thrust_envelope(atk)
             } else if broken > 0.0 {
                 let o = souls_guard_break_pose(1.0 - broken).broken;
-                -0.30 - 0.25 * o
+                -0.28 - 0.25 * o
             } else if skill >= 0.0 { 0.48 }
                 else if atk >= 0.0 {
                     match st.shape {
-                        5 => 0.65 - 0.85 * souls_sword_pose(atk, st.sign).sweep,
-                        6 => -0.18,             // Gelombang rendah
-                        7 => 0.30,              // Mahkota tinggi
-                        _ => 0.10,
+                        0 => -0.30 + 0.70 * swp.sweep,
+                        1 | 3 => 0.48 - 0.74 * swp.sweep,
+                        2 | 4 | 6 => -0.04,
+                        _ => 0.78 - 1.08 * swp.sweep,
                     }
-                } else { -0.30 };
-            let len = 0.96 + tier as f32 * 0.06;
+                } else { -0.28 };
+            let len = 1.04;
             let tip = hand + vec3(bd.x * len, lift, bd.y * len);
-            // gagang obsidian gelap + lilitan crimson + pommel runcing
-            let grip_col = Color::new(0.24, 0.16, 0.22, 1.0);
+            let oxblood = Color::new(0.68, 0.24, 0.26, 1.0);
             beam_cubes(bt, hand - vec3(bd.x * 0.24, 0.0, bd.y * 0.24),
-                       hand, 0.092, TX_WOOD, grip_col);
-            for k in 1..4 {
-                let gp = hand - vec3(bd.x * 0.055 * k as f32, 0.0,
-                                     bd.y * 0.055 * k as f32);
-                cube_at(bt, gp, 0.072, TX_ACCENT_MAROON,
-                        Color::new(1.55, 0.40, 0.42, 1.0));
-            }
-            let pommel_tex = if tier >= 2 { TX_GOLDTRIM } else { TX_SHIELD };
+                       hand, 0.088, TX_ACCENT_MAROON, oxblood);
             cube_at(bt, hand - vec3(bd.x * 0.26, 0.0, bd.y * 0.26),
-                    0.125, pommel_tex, WHITE);
-            if tier >= 1 {
-                cube_at(bt, hand - vec3(bd.x * 0.31, 0.0, bd.y * 0.31),
-                        0.075, TX_GEM, rune_col);
-            }
-            // crossguard bersayap Dark Souls (sayap ganda mulai Tier 2)
-            let guard_tex = if tier >= 2 { TX_GOLDTRIM } else { TX_BLADE };
-            let guard_col = if tier >= 2 { WHITE } else { dark };
-            cube_at(bt, hand, 0.18, guard_tex, guard_col);
+                    0.115, TX_SHIELD, dark);
+            // Crossguard Gothic dark-iron dengan finial brass tua
+            cube_at(bt, hand, 0.165, TX_SHIELD, dark);
             for sgn in [-1.0f32, 1.0] {
-                let q1 = hand + vec3(bside.x * sgn * 0.15 + bd.x * 0.05,
+                let q1 = hand + vec3(bside.x * sgn * 0.14 + bd.x * 0.04,
                                      0.015,
-                                     bside.y * sgn * 0.15 + bd.y * 0.05);
-                cube_at(bt, q1, 0.105, guard_tex, guard_col);
-                if tier >= 2 {
-                    let horn = hand + vec3(bside.x * sgn * 0.23 + bd.x * 0.12,
-                                           0.035,
-                                           bside.y * sgn * 0.23 + bd.y * 0.12);
-                    cube_at(bt, horn, 0.082, TX_GOLDTRIM, WHITE);
-                }
+                                     bside.y * sgn * 0.14 + bd.y * 0.04);
+                cube_at(bt, q1, 0.095, TX_SHIELD, dark);
+                let q2 = hand + vec3(bside.x * sgn * 0.21 + bd.x * 0.07,
+                                     0.028,
+                                     bside.y * sgn * 0.21 + bd.y * 0.07);
+                cube_at(bt, q2, 0.07, TX_GOLDTRIM,
+                        Color::new(0.90, 0.80, 0.60, 1.0));
             }
-            // bilah greatsword 3 segmen lebar + alur fuller tengah + ujung tajam
+            // Bilah greatsword tapered + bevel tepi baja & fuller gelap
             let mid1 = hand + vec3(bd.x * len * 0.36, lift * 0.36 + 0.04,
                                    bd.y * len * 0.36);
             let mid2 = hand + vec3(bd.x * len * 0.72, lift * 0.74 + 0.05,
                                    bd.y * len * 0.72);
-            beam_cubes(bt, hand, mid1, 0.098, TX_BLADE, blade_col);
-            beam_cubes(bt, mid1, mid2, 0.088, TX_BLADE, blade_col);
-            beam_cubes(bt, mid2, tip, 0.064, TX_BLADE, edge_col);
-            beam_cubes(bt, hand + vec3(0.0, 0.03, 0.0),
-                       mid2 + vec3(0.0, 0.03, 0.0), 0.046, TX_BLADE, edge_col);
-            // ukiran rune & fuller emas/ember per tier
-            for k in 0..gems {
-                let f = 0.25 + k as f32 * 0.23;
-                let gp = hand + vec3(bd.x * len * f,
-                    lift * f + 0.08, bd.y * len * f);
-                cube_at(bt, gp, 0.078, TX_GEM, rune_col);
-                cube_at(bt, hand - vec3(bd.x * (0.06 + k as f32 * 0.05),
-                    0.05, bd.y * (0.06 + k as f32 * 0.05)),
-                    0.054, TX_GOLDTRIM, WHITE);
-            }
-            if has_flame { // bara Cinder / kabut Darkmoon di bilah
-                let flame_n = if tier >= 3 { 4 } else { 2 };
-                for k in 0..flame_n {
-                    let f = 0.38 + k as f32 * 0.16;
-                    let wisp = (time * 8.0 + k as f32 * 1.9).sin() * 0.05;
+            beam_cubes(bt, hand, mid1, 0.094, TX_BLADE, blade_col);
+            beam_cubes(bt, mid1, mid2, 0.084, TX_BLADE, blade_col);
+            beam_cubes(bt, mid2, tip, 0.058, TX_BLADE, edge_col);
+            beam_cubes(bt, hand + vec3(0.0, 0.025, 0.0),
+                       mid2 + vec3(0.0, 0.025, 0.0), 0.040, TX_SHIELD, dark);
+            if has_flame {
+                for k in 0..2 {
+                    let f = 0.40 + k as f32 * 0.24;
+                    let wisp = (time * 7.5 + k as f32 * 1.9).sin() * 0.04;
                     let fp = hand + vec3(bd.x * len * f + bside.x * wisp,
-                        lift * f + 0.09 + (time * 6.5 + k as f32).cos().abs() * 0.05,
+                        lift * f + 0.08,
                         bd.y * len * f + bside.y * wisp);
-                    cube_at(bt, fp, if tier >= 3 { 0.09 } else { 0.072 },
-                            if k % 2 == 0 { TX_FLAME } else { TX_EMBER }, rune_col);
+                    cube_at(bt, fp, 0.068,
+                            if k % 2 == 0 { TX_FLAME } else { TX_EMBER },
+                            rune_col);
                 }
             }
-            if tier >= 3 { // aura puncak Greatsword Lord of Cinder
-                cube_at(bt, tip + vec3(0.0, 0.09, 0.0), 0.135,
-                        TX_GEM, rune_col);
-            }
-            // Kite / Heater Shield Dark Souls di tangan kiri (runcing di bawah)
             let back_c = vec3(pos.x / T - d.x * 0.30,
                               1.05 + jump,
                               pos.y / T - d.y * 0.30);
@@ -5511,12 +5476,9 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
             } else {
                 front_c + (back_c - front_c) * tw
             };
-            draw_kite_shield(bt, sc, side, d, tier, gems, rune_col,
-                             sword_buff[0] > 0.0);
+            draw_kite_shield(bt, sc, side, d, false, sword_buff[0] > 0.0);
         }
-        1 => { // tombak Dragonslayer Souls: poros coil/thrust/retract + sayap/rune/tameng
-            let tier = tier.clamp(0, 3);
-            let st = spear_step_data(combo);
+        1 => { // Cross-Winged Partizan + Iron Heater Buckler Dark Souls (tanpa tier visual)
             let two = twohand.clamp(0.0, 1.0);
             let poke = guard && atk >= 0.0 && two < 0.5;
             let sp = souls_spear_pose(atk, combo, two, poke);
@@ -5524,108 +5486,74 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
             let (blade_rgb, aura_rgb, has_storm) = spear_tip_palette(tier, rage_t);
             let blade_col = Color::new(blade_rgb.0 * glow, blade_rgb.1 * glow,
                                        blade_rgb.2 * glow, 1.0);
-            let edge_col = Color::new((blade_rgb.0 + 0.35) * glow,
-                                      (blade_rgb.1 + 0.35) * glow,
-                                      (blade_rgb.2 + 0.38) * glow, 1.0);
+            let edge_col = Color::new((blade_rgb.0 + 0.24) * glow,
+                                      (blade_rgb.1 + 0.24) * glow,
+                                      (blade_rgb.2 + 0.28) * glow, 1.0);
             let aura_col = Color::new(aura_rgb.0 * glow, aura_rgb.1 * glow,
                                       aura_rgb.2 * glow, 1.0);
-            let lift = match st.shape {
-                6 => 0.30 - 0.42 * ext.max(0.0),
-                7 => -0.20, 8 => 0.12, _ => 0.04 };
+            let lift = souls_spear_combo_lift(combo, atk, ext);
             let shaft1 = vec3(d.x, lift, d.y).normalize();
             let shaft2 = (hand_l - hand).normalize_or_zero();
             let shaft2 = if shaft2 == Vec3::ZERO { shaft1 } else { shaft2 };
             let shaft = (shaft1 + (shaft2 - shaft1) * two).normalize_or_zero();
             let shaft = if shaft == Vec3::ZERO { shaft1 } else { shaft };
-            let back = hand - shaft * (0.84 + tier as f32 * 0.03);
-            let tip_len = if poke { 0.78 + ext.max(0.0) * 0.55 }
-                else { 1.10 + tier as f32 * 0.04 + ext.max(0.0) * 0.62 };
+            let back = hand - shaft * 0.88;
+            let tip_len = if poke { 0.82 + ext.max(0.0) * 0.54 }
+                else { 1.14 + ext.max(0.0) * 0.60 };
             let tip1 = hand + shaft * tip_len;
-            let tip2 = hand_l + shaft * (0.68 + ext.max(0.0) * 0.55);
+            let tip2 = hand_l + shaft * (0.72 + ext.max(0.0) * 0.54);
             let tip = tip1 + (tip2 - tip1) * two;
             let sd = vec2(shaft.x, shaft.z).normalize_or_zero();
             let sd = if sd == Vec2::ZERO { vec2(0.0, 1.0) } else { sd };
             let s_side = vec2(-sd.y, sd.x);
-            let shaft_col = if tier >= 2 { Color::new(0.34, 0.28, 0.40, 1.0) }
-                else { Color::new(0.84, 0.62, 0.40, 1.0) };
-            beam_cubes(bt, back, tip, 0.088, TX_WOOD, shaft_col);
-            // butt-spike penyeimbang bawah per tier
-            let butt_tex = if tier >= 2 { TX_GOLDTRIM } else { TX_BLADE };
-            let butt_col = if tier >= 2 { WHITE } else { edge_col };
-            cube_at(bt, back, 0.12, butt_tex, butt_col);
-            if tier >= 2 {
-                cube_at(bt, back - shaft * 0.14, 0.082, TX_BLADE, edge_col);
-            }
-            // mata tombak Dragonslayer lebar + puncak runcing + tanduk Naga Petir
-            let tip_s = if atk >= 0.0 && st.shape == 8 { 0.30 } else { 0.21 };
-            cube_at(bt, tip, tip_s, TX_BLADE,
-                    if atk >= 0.0 && st.shape == 8 {
-                        Color::new(2.15, 1.35, 0.52, 1.0)
-                    } else { blade_col });
-            if atk >= 0.0 && st.shape == 8 {
-                for sgn in [-1.0f32, 1.0] {
-                    beam_cubes(bt, tip,
-                        tip + vec3(-sd.x * 0.3 - sd.y * sgn * 0.22,
-                                   0.34, -sd.y * 0.3 + sd.x * sgn * 0.22),
-                        0.075, TX_GOLDTRIM, WHITE);
-                }
-            }
-            cube_at(bt, tip + shaft * 0.18, 0.14, TX_BLADE, edge_col);
-            cube_at(bt, tip + shaft * 0.34, 0.085, TX_WALL_WHITE,
-                    Color::new(1.95, 1.98, 2.1, 1.0));
-            // cross-lugs & sayap berkait Dragonslayer (berkembang Tier 2+)
+            let shaft_col = Color::new(0.58, 0.44, 0.31, 1.0);
+            beam_cubes(bt, back, tip, 0.082, TX_WOOD, shaft_col);
+            // Langet besi gelap + cincin penahan dekat pangkal bilah + butt-spike
             let base_p = tip - shaft * 0.22;
-            let lug_tex = if tier >= 2 { TX_GOLDTRIM } else { TX_BLADE };
-            let lug_col = if tier >= 2 { WHITE } else { steel };
-            cube_at(bt, base_p, 0.145, lug_tex, lug_col);
+            beam_cubes(bt, base_p - shaft * 0.34, base_p, 0.092, TX_SHIELD, dark);
+            cube_at(bt, base_p - shaft * 0.17, 0.105, TX_SHIELD, dark);
+            cube_at(bt, back, 0.115, TX_BLADE, edge_col);
+            cube_at(bt, back - shaft * 0.12, 0.080, TX_SHIELD, dark);
+            // Mata tombak Partizan bertulang tengah + ujung runcing
+            cube_at(bt, tip, 0.195, TX_BLADE, blade_col);
+            cube_at(bt, tip + shaft * 0.16, 0.135, TX_BLADE, edge_col);
+            cube_at(bt, tip + shaft * 0.31, 0.082, TX_BLADE, steel);
+            beam_cubes(bt, base_p, tip + shaft * 0.22, 0.052, TX_BLADE, edge_col);
+            // Cross-lugs besi + ujung brass tua + pennant crimson
+            cube_at(bt, base_p, 0.135, TX_SHIELD, dark);
             for sgn in [-1.0f32, 1.0] {
-                cube_at(bt, base_p + vec3(s_side.x * sgn * 0.15, 0.02, s_side.y * sgn * 0.15)
-                    + shaft * 0.04, 0.095, lug_tex, lug_col);
-                if tier >= 2 {
-                    cube_at(bt, base_p + vec3(s_side.x * sgn * 0.24, 0.05, s_side.y * sgn * 0.24)
-                        + shaft * 0.12, 0.082, TX_GOLDTRIM, WHITE);
-                }
+                cube_at(bt, base_p + vec3(s_side.x * sgn * 0.14, 0.015, s_side.y * sgn * 0.14)
+                    + shaft * 0.04, 0.09, TX_SHIELD, dark);
+                cube_at(bt, base_p + vec3(s_side.x * sgn * 0.20, 0.03, s_side.y * sgn * 0.20)
+                    + shaft * 0.08, 0.068, TX_GOLDTRIM,
+                    Color::new(0.90, 0.80, 0.60, 1.0));
             }
-            for k in -1..=1 { // rumbai crimson perang
+            for k in -1..=1 {
                 beam_cubes(bt, base_p,
-                           base_p + vec3(-sd.x * 0.16 - sd.y * 0.09 * k as f32,
-                                         -0.24, -sd.y * 0.16 + sd.x * 0.09 * k as f32),
-                           0.05, TX_ACCENT_MAROON, Color::new(1.8, 0.42, 0.42, 1.0));
+                           base_p + vec3(-sd.x * 0.18 - sd.y * 0.09 * k as f32,
+                                         -0.26, -sd.y * 0.18 + sd.x * 0.09 * k as f32),
+                           0.052, TX_ACCENT_MAROON, Color::new(0.86, 0.26, 0.28, 1.0));
             }
-            for k in 0..gems { // cincin ukiran + rune per tier
-                let gp = hand + shaft * (-0.34 + k as f32 * 0.30);
-                cube_at(bt, gp, 0.115, TX_GOLDTRIM, WHITE);
-                cube_at(bt, base_p + vec3(0.0, 0.10 + k as f32 * 0.07, 0.0),
-                        0.078, TX_GEM, aura_col);
-            }
-            if has_storm { // kilau petir / bara Rage di ujung tombak
-                let flame_n = if tier >= 3 { 4 } else { 2 };
-                for k in 0..flame_n {
-                    let f = 0.06 + k as f32 * 0.10;
-                    let wisp = (time * 8.5 + k as f32 * 2.1).sin() * 0.06;
-                    let fp = tip + shaft * f + vec3(s_side.x * wisp, 0.08, s_side.y * wisp);
-                    cube_at(bt, fp, if tier >= 3 { 0.09 } else { 0.072 },
+            if has_storm {
+                for k in 0..2 {
+                    let f = 0.08 + k as f32 * 0.14;
+                    let wisp = (time * 8.0 + k as f32 * 2.1).sin() * 0.045;
+                    let fp = tip + shaft * f + vec3(s_side.x * wisp, 0.07, s_side.y * wisp);
+                    cube_at(bt, fp, 0.068,
                             if k % 2 == 0 { TX_FLAME } else { TX_EMBER }, aura_col);
                 }
             }
-            if tier >= 3 {
-                cube_at(bt, tip + shaft * 0.44, 0.11, TX_GEM, aura_col);
-            }
-            // tameng fisik kiri 1T -> punggung 2T pakai Kite Shield terpadu
             let back_c = vec3(pos.x / T - d.x * 0.30, 1.05 + jump,
                               pos.y / T - d.y * 0.30);
             let front_c = hand_l + vec3(d.x * 0.10, 0.02, d.y * 0.10);
             let sc = front_c + (back_c - front_c) * two;
-            draw_kite_shield(bt, sc, side, d, tier, gems, aura_col, false);
+            draw_kite_shield(bt, sc, side, d, true, false);
         }
-        2 => { // busur vertikal + tali + anak panah saat menarik
-            // grip busur persis tangan kiri; pusat busur di
-            // belakangnya sejauh lengkung grip 0,24
+        2 => { // Blackhorn Recurve Warbow + Broadhead War-Arrows (tanpa tier visual)
             let bc = bow_class_data(bow_class);
             let flex = if bow_draw > 0.0 {
                 bow_pull_curve_c(bow_draw, bow_class)
             } else if atk >= 0.0 {
-                // limb snap balik + getar meluruh lepas tali
                 (atk * 30.0).sin() * 0.18 * (1.0 - atk)
             } else { 0.0 };
             let c = hand_l - vec3(d.x * 0.24, 0.0, d.y * 0.24);
@@ -5633,8 +5561,6 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
             let mut ends = [Vec3::ZERO; 2];
             for i in 0..=8 {
                 let a = -1.22 + 2.44 * i as f32 / 8.0;
-                // deformasi limb: ujung menekuk ke belakang
-                // sebanding flex*|sin| (grip tetap di tangan)
                 let bend = flex * 0.16 * a.sin().abs().powi(2);
                 let p = c + vec3(d.x * (a.cos() * 0.24 - bend),
                                  a.sin() * bc.limb_len,
@@ -5642,56 +5568,33 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
                 if i == 0 { ends[0] = p; }
                 if i == 8 { ends[1] = p; }
                 if let Some(q) = prev {
-                    beam_cubes(bt, q, p, 0.075, TX_WOOD,
-                               Color::new(0.80, 0.55, 0.32, 1.0));
+                    beam_cubes(bt, q, p, 0.072, TX_WOOD,
+                               Color::new(0.56, 0.40, 0.26, 1.0));
                 }
                 prev = Some(p);
             }
-            // ujung recurve + lilitan grip merah
+            // Ujung siyah tanduk/besi gelap + kerah brass + grip oxblood
             for e in ends {
                 cube_at(bt, e + vec3(d.x * 0.10, 0.0, d.y * 0.10),
-                        0.09, TX_WOOD, Color::new(1.05, 0.72, 0.42, 1.0));
+                        0.086, TX_SHIELD, dark);
+                cube_at(bt, e + vec3(d.x * 0.04, 0.0, d.y * 0.04),
+                        0.062, TX_GOLDTRIM, Color::new(0.88, 0.78, 0.58, 1.0));
             }
-            cube_at(bt, c + vec3(d.x * 0.24, 0.0, d.y * 0.24), 0.13,
-                    TX_ACCENT_MAROON, Color::new(1.6, 0.42, 0.42, 1.0));
-            // lilitan ukiran limb + permata grip/ujung tier
-            for k in 0..gems {
-                let yy = (k as f32 - 1.0) * 0.34;
-                cube_at(bt, c + vec3(d.x * 0.20, yy, d.y * 0.20),
-                        0.085, TX_GEM,
-                        Color::new(0.55 * glow, 1.9 * glow,
-                                   1.15 * glow, 1.0));
-                for e in ends {
-                    cube_at(bt, e + vec3(d.x * (0.16 + k as f32 * 0.05),
-                                         (k as f32 - 1.0) * 0.07,
-                                         d.y * (0.16 + k as f32 * 0.05)),
-                            0.065 + k as f32 * 0.018, TX_GOLDTRIM,
-                            WHITE);
-                }
-            }
-            // string IK child-of tangan tarik: nock persis
-            // tangan kanan selama draw; frame lepas tali
-            // snap ke rest + getar (bukan teleport)
+            cube_at(bt, c + vec3(d.x * 0.24, 0.0, d.y * 0.24), 0.12,
+                    TX_ACCENT_MAROON, Color::new(0.76, 0.26, 0.28, 1.0));
             let rest = c - vec3(d.x * 0.10, 0.0, d.y * 0.10);
             let nock = if bow_draw > 0.0 { hand }
                 else if atk >= 0.0 {
                     let k = (atk * 6.0).min(1.0);
-                    let vib = (atk * 34.0).sin() * 0.03
-                        * (1.0 - atk);
+                    let vib = (atk * 34.0).sin() * 0.03 * (1.0 - atk);
                     hand + (rest - hand) * k
                         + vec3(d.x * vib, 0.0, d.y * vib)
                 } else { rest };
-            beam_cubes(bt, ends[0], nock, 0.035, TX_WALL_WHITE, WHITE);
-            beam_cubes(bt, nock, ends[1], 0.035, TX_WALL_WHITE, WHITE);
+            let string_col = Color::new(0.84, 0.78, 0.68, 1.0);
+            beam_cubes(bt, ends[0], nock, 0.035, TX_WALL_WHITE, string_col);
+            beam_cubes(bt, nock, ends[1], 0.035, TX_WALL_WHITE, string_col);
             if bow_draw > 0.0 {
-                // kipas panah terpasang = jumlah/sudut langkah
-                // combo berikut (tabel sama dengan hitbox);
-                // Api = poros oranye berapi, tembus = ujung
-                // bercahaya warna tier
                 let bst = bow_step_data(combo);
-                // arah poros utama = garis nock->grip persis
-                // (kolinear, bukan hadap badan); kipas
-                // memutar arah itu per sudut langkah
                 let shaft = vec2(hand_l.x - hand.x,
                                  hand_l.z - hand.z)
                     .normalize_or_zero();
@@ -5703,144 +5606,127 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
                     let ad = vec2(a.cos(), a.sin());
                     let tip = hand_l + vec3(ad.x * 0.55, 0.0,
                                             ad.y * 0.55);
-                    beam_cubes(bt, nock, tip, 0.05, TX_WOOD,
+                    beam_cubes(bt, nock, tip, 0.048, TX_WOOD,
                                if bow_fire {
-                                   Color::new(2.0, 0.85, 0.30, 1.0)
+                                   Color::new(1.75, 0.78, 0.30, 1.0)
                                } else {
-                                   Color::new(1.1, 0.85, 0.55, 1.0)
+                                   Color::new(0.72, 0.54, 0.36, 1.0)
                                });
-                    cube_at(bt, tip, 0.11, TX_BLADE,
+                    cube_at(bt, tip, 0.105, TX_BLADE,
                             if bow_pierce_c(combo, bow_fire, bow_class) != 0 {
-                                Color::new(bst.col.0 * 1.9,
-                                           bst.col.1 * 1.9,
-                                           bst.col.2 * 1.9, 1.0)
+                                Color::new(bst.col.0 * 1.4,
+                                           bst.col.1 * 1.4,
+                                           bst.col.2 * 1.4, 1.0)
                             } else { steel });
                     if bow_fire {
                         cube_at(bt, nock + vec3(ad.x * 0.35, 0.10,
                                                 ad.y * 0.35),
-                                0.13, TX_ACCENT_MAROON,
-                                Color::new(2.2, 1.1, 0.35, 1.0));
+                                0.11, TX_ACCENT_MAROON,
+                                Color::new(1.85, 0.92, 0.35, 1.0));
                     }
                 }
-                // fletching sekali di nock, bukan per panah kipas
-                cube_at(bt, nock + vec3(0.0, 0.09, 0.0), 0.11,
-                        TX_ACCENT_MAROON,
-                        Color::new(1.7, 0.45, 0.45, 1.0));
-                cube_at(bt, nock - vec3(0.0, 0.09, 0.0), 0.11,
-                        TX_WALL_WHITE,
-                        Color::new(1.9, 1.9, 1.9, 1.0));
+                cube_at(bt, nock + vec3(0.0, 0.08, 0.0), 0.095,
+                        TX_ACCENT_MAROON, Color::new(0.86, 0.30, 0.32, 1.0));
+                cube_at(bt, nock - vec3(0.0, 0.08, 0.0), 0.095,
+                        TX_WALL_WHITE, string_col);
             }
         }
-        _ => { // tongkat + orb sihir berdenyut di ujung
-            // pose khas per langkah combo: (miring samping,
-            // angkat orb, skala orb) beda tiap langkah, bukan
-            // sekadar miring makin jauh
+        _ => { // Carian Gothic Catalyst + Carian Slicer (tanpa tier/cincin/lonceng)
             let (side_tilt, lift, orb_scale) = match combo {
-                0 => (0.0, 0.0, 1.0),      // Pembuka lurus
-                1 => (-0.34, 0.10, 0.92),  // Balik ke kiri
-                2 => (0.30, -0.16, 1.22),  // Penutup berat turun
-                3 => (-0.18, 0.22, 1.0),   // Kembar terangkat
-                4 => (0.0, 0.38, 1.08),    // Segitiga tinggi
-                5 => (0.42, 0.14, 1.0),    // Hujan miring kanan
-                6 => (0.0, 0.52, 1.38),    // Bintang di atas kepala
-                7 => (-0.42, -0.06, 1.12), // Gelombang rendah kiri
-                _ => (0.0, 0.66, 1.5),     // Mahkota tertinggi besar
+                0 => (0.0, 0.0, 1.0),
+                1 => (-0.34, 0.10, 0.95),
+                2 => (0.30, -0.14, 1.15),
+                3 => (-0.18, 0.22, 1.0),
+                4 => (0.0, 0.36, 1.08),
+                5 => (0.42, 0.14, 1.0),
+                6 => (0.0, 0.48, 1.24),
+                7 => (-0.42, -0.06, 1.10),
+                _ => (0.0, 0.56, 1.32),
             };
-            // cast Souls: charge anticipation->channel
-            // membesarkan orb, release melepasnya; heal
-            // catalyst di atas kepala dua tangan
             let charge = if mage_cast >= 0.0 {
                 souls_mage_pose(mage_cast, mage_kind,
                                 element, twohand).sweep
             } else { 0.0 };
+            let (sl_on, sl_ang, sl_alpha) = mage_slicer_phase(atk, mage_cast, combo);
             let swing = if mage_cast >= 0.0 { charge }
                 else if atk >= 0.0 {
                     (atk * std::f32::consts::PI).sin()
-                } else { 0.35 }; // idle: langkah berikut terbaca
+                } else { 0.30 };
             let top = if mage_kind == MAGE_CAST_HEAL
                     && mage_cast >= 0.0 {
                 (hand + hand_l) * 0.5 + vec3(0.0, 0.42, 0.0)
+            } else if sl_on {
+                hand + vec3(
+                    d.x * 0.46 + side.x * sl_ang.sin() * 0.48,
+                    0.34 - sl_ang * 0.42,
+                    d.y * 0.46 + side.y * sl_ang.sin() * 0.48)
             } else {
                 hand + vec3(
                     d.x * 0.10 + side.x * side_tilt * swing,
-                    0.68 + lift * swing,
+                    0.70 + lift * swing,
                     d.y * 0.10 + side.y * side_tilt * swing)
             };
-            beam_cubes(bt, hand - vec3(0.0, 0.72, 0.0), top, 0.085,
-                       TX_WOOD, Color::new(0.75, 0.52, 0.34, 1.0));
+            // Batang ironwood gelap + grip oxblood + kerah brass
+            beam_cubes(bt, hand - vec3(0.0, 0.72, 0.0), top, 0.080,
+                       TX_WOOD, Color::new(0.42, 0.30, 0.22, 1.0));
+            cube_at(bt, hand, 0.10, TX_ACCENT_MAROON,
+                    Color::new(0.72, 0.24, 0.26, 1.0));
+            cube_at(bt, top - vec3(0.0, 0.12, 0.0), 0.11, TX_GOLDTRIM,
+                    Color::new(0.88, 0.78, 0.58, 1.0));
             if twohand > 0.05 {
-                // shaft lewat grip tangan kiri juga (2T)
-                beam_cubes(bt, hand_l, top, 0.075,
-                           TX_WOOD, Color::new(0.85, 0.60, 0.38, 1.0));
+                beam_cubes(bt, hand_l, top, 0.072,
+                           TX_WOOD, Color::new(0.46, 0.33, 0.24, 1.0));
             }
-            let pulse = 1.0 + (time * 5.0).sin() * 0.14
-                + charge * 0.65
-                + if skill >= 0.0 { 0.55 } else if atk >= 0.0 { 0.30 } else { 0.0 };
-            // orb permata warna elemen aktif (pendamping ungu)
+            // Mahkota Gothic besi ber-tanduk mengapit kristal Glintstone berfaset
+            cube_at(bt, top, 0.135, TX_SHIELD, dark);
+            for sgn in [-1.0f32, 1.0] {
+                beam_cubes(bt,
+                           top + vec3(side.x * sgn * 0.11, 0.02, side.y * sgn * 0.11),
+                           top + vec3(side.x * sgn * 0.14 + d.x * 0.05, 0.24,
+                                      side.y * sgn * 0.14 + d.y * 0.05),
+                           0.056, TX_SHIELD, dark);
+            }
+            let pulse = 1.0 + (time * 4.5).sin() * 0.10
+                + charge * 0.45
+                + if skill >= 0.0 { 0.40 } else if atk >= 0.0 { 0.24 } else { 0.0 };
             let ec = if element <= 4 { element_col(element) }
-                else { (0.68, 0.53, 0.88) };
-            let ecol = Color::new(ec.0 * 1.7 * glow, ec.1 * 1.7 * glow,
-                                  ec.2 * 1.7 * glow, 1.0);
-            cube_at(bt, top + vec3(0.0, 0.18, 0.0),
-                    0.30 * pulse * orb_scale, TX_GEM, ecol);
-            // preview kipas orb langkah ini: jumlah + sudut
-            // sama tabel combo, orb utama lebih besar di tengah.
-            // Hanya idle + bisa cast (mage_preview_visible):
-            // selama cooldown/skill/block kipas tidak menjanjikan
-            // orb yang akan ditolak gerbang serangan.
+                else { (0.48, 0.68, 0.90) };
+            let ecol = Color::new(ec.0 * 1.35, ec.1 * 1.40,
+                                  ec.2 * 1.50, 1.0);
+            let gem_c = top + vec3(0.0, 0.17, 0.0);
+            cube_at(bt, gem_c, 0.24 * pulse * orb_scale, TX_GEM, ecol);
+            cube_at(bt, gem_c + vec3(-0.04, 0.06, 0.04), 0.095 * pulse,
+                    TX_WALL_WHITE, Color::new(1.55, 1.75, 1.95, 1.0));
             if element <= 4 && preview {
                 let mst = mage_step_data(combo);
                 let base_ang = d.y.atan2(d.x);
                 for i in 0..mst.orbs {
                     if mst.orbs > 1 && i == mage_main_orb(combo) {
-                        continue; // utama = orb tongkat sendiri
+                        continue;
                     }
                     let a = base_ang + mage_orb_angle(combo, i);
                     let ad = vec2(a.cos(), a.sin());
-                    cube_at(bt, top + vec3(ad.x * 0.62, 0.18,
-                                           ad.y * 0.62),
-                            0.17, TX_GEM, ecol);
+                    cube_at(bt, gem_c + vec3(ad.x * 0.54, 0.0,
+                                             ad.y * 0.54),
+                            0.14, TX_GEM, ecol);
                 }
             }
-            if element <= 4 { // satelit elemen mengorbit orb
-                for k in 0..3 {
-                    let oa = time * 4.0 + k as f32 * 2.1;
-                    cube_at(bt, top + vec3(oa.cos() * 0.34,
-                                           0.18 + oa.sin() * 0.16,
-                                           oa.sin() * 0.34),
-                            0.09, TX_GEM, ecol);
-                }
-            }
-            for k in 0..gems { // permata ukiran shaft tier
-                cube_at(bt, hand + vec3(0.0,
-                    -0.42 + k as f32 * 0.30, 0.0),
-                    0.085, TX_GEM, ecol);
-            }
-            cube_at(bt, top + vec3(-0.07, 0.27, 0.07), 0.11 * pulse,
-                    TX_WALL_WHITE, Color::new(2.0, 1.9, 2.2, 1.0));
-            ring_cubes(bt, pos + dir * (0.44 * T), top.y + 0.18, 0.24, 0.055,
-                       TX_GOLDTRIM, WHITE);
-            for sgn in [-1.0f32, 1.0] {
-                cube_at(bt, top + vec3(-d.y * sgn * 0.20, -0.02,
-                                       d.x * sgn * 0.20),
-                        0.11, TX_GOLDTRIM, WHITE); // lonceng
-                beam_cubes(bt,
-                           top + vec3(-d.y * sgn * 0.10, -0.04,
-                                      d.x * sgn * 0.10),
-                           top + vec3(-d.y * sgn * 0.24
-                                      - d.x * 0.10, -0.46,
-                                      d.x * sgn * 0.24
-                                      - d.y * 0.10),
-                           0.055, TX_WALL_WHITE,
-                           Color::new(1.85, 1.85, 1.85, 1.0));
+            // Bilah spektral Carian Slicer (H2 tebas turun / H3 tebas balik naik)
+            if sl_on {
+                let s_dir = (top - hand).normalize_or_zero();
+                let s_dir = if s_dir == Vec3::ZERO { vec3(d.x, 0.0, d.y) } else { s_dir };
+                let st_p = gem_c + s_dir * 0.14;
+                let en_p = st_p + s_dir * (0.95 * sl_alpha.max(0.35));
+                let sl_col = Color::new(ec.0 * 1.55, ec.1 * 1.65, ec.2 * 1.80, 1.0);
+                beam_cubes(bt, st_p, en_p, 0.085, TX_GEM, sl_col);
+                beam_cubes(bt, st_p, en_p, 0.045, TX_WALL_WHITE,
+                           Color::new(1.65, 1.85, 2.05, 1.0));
             }
             if skill >= 0.0 || (mage_cast >= 0.0
                     && mage_kind != MAGE_CAST_ORB) {
-                // cincin channel skill/heal/switch menyempit
-                // ikut charge menuju release
-                let rr = 1.85 - charge * 0.85;
-                ring_cubes(bt, pos, rr, 0.55, 0.08,
-                           TX_WALL_WHITE, ecol);
+                let rr = 1.80 - charge * 0.80;
+                ring_cubes(bt, pos, rr, 0.52, 0.065,
+                           TX_GEM, ecol);
             }
         }
     }
@@ -9180,44 +9066,43 @@ fn draw_world_combat_vfx(g: &mut Game, fr: &Frame, wc: &WorldCam,
                         * (0.35 + 0.65
                            * ((amt + 0.22) / 1.34).clamp(0.0, 1.0)) };
                 if env > 0.05 {
-                    let y = match st.shape {
-                        6 => 1.85 - 1.15 * p, // jatuhan menurun
-                        7 => 0.38,            // arus rendah
-                        8 => 1.25,            // naga tinggi
-                        _ => 1.05,
-                    } + g.player.jump_z[leader];
+                    let y = 1.02 + souls_spear_combo_lift(
+                        g.guard.swing_step, p,
+                        ((amt + 0.22) / 1.34).clamp(0.0, 1.0)) * 0.65
+                        + g.player.jump_z[leader];
                     let from = vec3(lpos.x / T + ldir.x * 0.7, y,
                                     lpos.y / T + ldir.y * 0.7);
                     let to = vec3(lpos.x / T + ldir.x * ext, y,
                                   lpos.y / T + ldir.y * ext);
-                    let thick = 0.16 + g.guard.swing_step as f32 * 0.02;
-                    if st.shape == 5 && !g.guard.spear_dash
-                        && g.combat.melee_spear_mode
-                            != SPEAR_MODE_POKE {
-                        // Putaran Lontar: cincin = radius hitbox
+                    let thick = 0.11 + (g.guard.swing_step as f32 * 0.012).min(0.08);
+                    if spear_partizan(g.guard.swing_step, g.combat.melee_spear_mode)
+                        && !g.guard.spear_dash {
+                        // Partizan 2H sweep: pita sabit ash-steel melengkung sesuai hitbox sapu
+                        arc_cubes(&mut bt, lpos, y, reach / T * 0.90,
+                                  base_ang + (0.5 - p) * 1.45 * st.sign,
+                                  0.78, 0.16, TX_WALL_WHITE, glow, 16);
+                        arc_cubes(&mut bt, lpos, y + 0.07, reach / T * 0.82,
+                                  base_ang + (0.5 - p) * 1.45 * st.sign,
+                                  0.52, 0.08, TX_WALL_WHITE,
+                                  Color::new(1.75, 1.82, 1.92, 1.0), 12);
+                    } else if st.shape == 5 && !g.guard.spear_dash
+                        && g.combat.melee_spear_mode != SPEAR_MODE_POKE {
                         ring_cubes(&mut bt, lpos, 1.0 + g.player.jump_z[leader],
-                                   reach / T, 0.16,
-                                   TX_WALL_WHITE, glow);
-                        ring_cubes(&mut bt, lpos, 0.45 + g.player.jump_z[leader],
-                                   reach / T * 0.80, 0.10,
-                                   TX_WALL_WHITE,
-                                   Color::new(1.9, 1.9, 1.9, 1.0));
-                        ring_cubes(&mut bt, lpos, 0.18 + g.player.jump_z[leader],
-                                   reach / T * 0.96, 0.08,
-                                   TX_EMBER, Color::new(2.2, 1.15, 0.35, 0.9));
+                                   reach / T, 0.14, TX_WALL_WHITE, glow);
                     } else {
+                        // Wind-wake ramping mengekor mata tombak
                         beam_cubes(&mut bt, from, to, thick,
                                    TX_WALL_WHITE, glow);
-                        beam_cubes(&mut bt, from, to, thick * 0.5,
+                        beam_cubes(&mut bt, from, to, thick * 0.48,
                                    TX_WALL_WHITE,
-                                   Color::new(2.0, 2.0, 2.0, 1.0));
+                                   Color::new(1.75, 1.82, 1.92, 1.0));
                         let tip_w = vec2(to.x * T, to.z * T);
-                        ring_cubes(&mut bt, tip_w, y, 0.38 + p * 0.20,
-                                   0.075, TX_GEM, glow);
+                        ring_cubes(&mut bt, tip_w, y, 0.30 + p * 0.16,
+                                   0.055, TX_GEM, glow);
                         if g.guard.spear_dash {
                             ring_cubes(&mut bt, vec2((from.x + to.x) * 0.5 * T,
                                                      (from.z + to.z) * 0.5 * T),
-                                       y, 0.46, 0.085, TX_GOLDTRIM, glow);
+                                       y, 0.40, 0.07, TX_GOLDTRIM, glow);
                             for k in 0..4 {
                                 let t = 0.2 + k as f32 * 0.22;
                                 let sa = p * 9.0 + k as f32 * 1.57;
@@ -9225,14 +9110,9 @@ fn draw_world_combat_vfx(g: &mut Game, fr: &Frame, wc: &WorldCam,
                                     -ldir.y * sa.cos() * 0.24,
                                     sa.sin() * 0.24,
                                     ldir.x * sa.cos() * 0.24);
-                                cube_at(&mut bt, sp, 0.09, TX_EMBER, glow);
+                                cube_at(&mut bt, sp, 0.08, TX_EMBER, glow);
                             }
-                            // garis tepi kapsul badan Terjang
-                            // (radius hitbox, sepanjang jalur
-                            // yang sudah dilalui + ke depan)
                             let bh = SPEAR_DASH_RADIUS / T;
-                            // belakang = jarak yang sudah dilalui
-                            // (~90 unit penuh) + radius kapsul
                             let back = ((1.0 - g.guard.dash_t
                                 / DASH_TIME).clamp(0.0, 1.0) * 90.0
                                 + SPEAR_DASH_RADIUS) / T;
@@ -9245,17 +9125,14 @@ fn draw_world_combat_vfx(g: &mut Game, fr: &Frame, wc: &WorldCam,
                                          0.30,
                                          lpos.y / T - ldir.y * back)
                                         + off,
-                                    // ujung depan kapsul badan =
-                                    // posisi + radius (bukan ujung tip)
                                     vec3(lpos.x / T + ldir.x * bh,
                                          0.30,
                                          lpos.y / T + ldir.y * bh)
-                                        + off, 0.05, TX_WALL_WHITE,
+                                        + off, 0.045, TX_WALL_WHITE,
                                     Color::new(glow.r, glow.g,
                                                glow.b, 0.55));
                             }
                         }
-                        // garis tepi selebar hitbox langkah ini
                         let half = if g.guard.spear_dash {
                             SPEAR_DASH_TIP_RADIUS
                         } else { spear_sweep_width(
@@ -9263,13 +9140,13 @@ fn draw_world_combat_vfx(g: &mut Game, fr: &Frame, wc: &WorldCam,
                             g.combat.melee_spear_mode) } / T;
                         for sgn in [-1.0f32, 1.0] {
                             let off = vec3(-ldir.y * sgn * half,
-                                           0.10 * sgn,
+                                           0.08 * sgn,
                                            ldir.x * sgn * half);
                             beam_cubes(&mut bt, from + off,
-                                       to + off, 0.05,
+                                       to + off, 0.04,
                                        TX_WALL_WHITE,
                                        Color::new(glow.r, glow.g,
-                                                  glow.b, 0.85));
+                                                  glow.b, 0.78));
                         }
                     }
                     match st.shape {
@@ -9363,10 +9240,10 @@ fn draw_world_combat_vfx(g: &mut Game, fr: &Frame, wc: &WorldCam,
                     (st.reach, twohand_sweep(st.sweep), st.sign)
                 } else { (st.reach, st.sweep, st.sign) };
                 let y_arc = match st.shape {
-                    5 => 1.55 - 1.1 * (1.0 - a), // jatuhan menurun
-                    6 => 0.42,                   // gelombang tanah
-                    7 => 1.30,                   // mahkota tinggi
-                    _ => 1.05,
+                    0 => 0.82 + 0.44 * (1.0 - a),
+                    1 | 3 => 1.38 - 0.56 * (1.0 - a),
+                    2 | 4 | 6 => 0.94,
+                    _ => 1.62 - 1.18 * (1.0 - a),
                 } + if st.shape == 6 { 0.0 }
                     else { g.player.jump_z[leader] };
                 if g.guard.thrust {
@@ -9418,66 +9295,61 @@ fn draw_world_combat_vfx(g: &mut Game, fr: &Frame, wc: &WorldCam,
                 for ghost in (0..4).rev() {
                     if g.guard.thrust { break; }
                     let gp = (1.0 - a - ghost as f32 * 0.13).max(0.0);
-                    // ghost mengikuti kurva fase Souls bilah:
-                    // ancang nyaris diam, aksi menyapu cepat
-                    let gsw = souls_sword_pose(gp, sign).sweep;
+                    let gsw = souls_sword_combo_pose(gp, g.guard.swing_step).sweep;
                     let gamt = gsw * 1.34 - 0.22;
                     let genv = (gp * std::f32::consts::PI).sin()
                         .clamp(0.0, 1.0);
                     if genv <= 0.05 { continue; }
                     let ga = 1.0 - ((gamt + 0.22) / 1.34).clamp(0.0, 1.0);
-                    // segmen ghost diklamp di dalam kerucut
-                    // hitbox +-sweep/2 (visual tidak bohong)
                     let off = (sign * (-sweep / 2.0
                         + (1.0 - ga) * sweep + sweep / 8.0))
                         .clamp(-(sweep / 2.0 - sweep / 7.0),
                                sweep / 2.0 - sweep / 7.0);
                     let mid = base_ang + off;
                     let fade = genv * (1.0 - ghost as f32 * 0.26);
-                    let thick = 0.20 + g.guard.swing_step as f32 * 0.018;
+                    let thick = 0.16 + (g.guard.swing_step as f32 * 0.014).min(0.08);
                     arc_cubes(&mut bt, lpos, y_arc, rad / T - thick / 2.0, mid,
                               sweep / 7.0, thick, TX_WALL_WHITE,
-                              Color::new(glow.r * fade, glow.g * fade,
-                                         glow.b * fade, 1.0), 12);
-                    arc_cubes(&mut bt, lpos, y_arc + 0.10,
+                              Color::new(glow.r * 0.78 * fade, glow.g * 0.80 * fade,
+                                         glow.b * 0.84 * fade, 1.0), 12);
+                    arc_cubes(&mut bt, lpos, y_arc + 0.08,
                               rad / T * 0.90, mid,
-                              sweep / 9.0, thick * 0.55, TX_WALL_WHITE,
-                              Color::new(2.1 * fade, 2.1 * fade,
-                                         2.1 * fade, 1.0), 10);
+                              sweep / 9.0, thick * 0.48, TX_WALL_WHITE,
+                              Color::new(1.65 * fade, 1.72 * fade,
+                                         1.82 * fade, 1.0), 10);
                     if g.guard.twohand || st.shape >= 5 {
-                        arc_cubes(&mut bt, lpos, y_arc - 0.12,
+                        arc_cubes(&mut bt, lpos, y_arc - 0.10,
                                   rad / T * 0.78, mid,
-                                  sweep / 7.5, thick * 0.42, TX_EMBER,
-                                  Color::new(glow.r * 0.75 * fade,
-                                             glow.g * 0.42 * fade,
-                                             glow.b * 0.28 * fade, 1.0), 8);
+                                  sweep / 7.5, thick * 0.36, TX_EMBER,
+                                  Color::new(glow.r * 0.55 * fade,
+                                             glow.g * 0.45 * fade,
+                                             glow.b * 0.35 * fade, 1.0), 8);
                     }
                     if st.shape == 3 && ghost == 0 {
-                        // Silang Cahaya: busur kedua cermin (X)
                         arc_cubes(&mut bt, lpos, y_arc + 0.42,
                                   rad / T * 0.94,
                                   base_ang + (-sign * (-sweep / 2.0
                                       + (1.0 - ga) * sweep))
                                       .clamp(-(sweep / 2.0 - sweep / 8.0),
                                              sweep / 2.0 - sweep / 8.0),
-                                  sweep / 8.0, thick * 0.8,
+                                  sweep / 8.0, thick * 0.72,
                                   TX_WALL_WHITE,
-                                  Color::new(glow.r, glow.g, glow.b, 1.0),
+                                  Color::new(glow.r * 0.85, glow.g * 0.85, glow.b * 0.85, 1.0),
                                   10);
                     }
-                    if ghost == 0 { // spark & bara api Cinder di ujung tebasan
-                        for k in 0..5 {
+                    if ghost == 0 {
+                        for k in 0..4 {
                             let sa = base_ang + (off + sweep / 8.0
-                                + k as f32 * 0.14)
+                                + k as f32 * 0.16)
                                 .clamp(-sweep / 2.0, sweep / 2.0);
                             cube_at(&mut bt,
                                     vec3(lpos.x / T
                                          + sa.cos() * rad / T * 0.94,
-                                         y_arc + k as f32 * 0.13,
+                                         y_arc + k as f32 * 0.11,
                                          lpos.y / T
                                          + sa.sin() * rad / T * 0.94),
-                                    0.105, if k % 2 == 0 { TX_EMBER } else { TX_GOLDTRIM },
-                                    Color::new(2.25, 1.55, 0.65, 1.0));
+                                    0.085, if k % 2 == 0 { TX_EMBER } else { TX_BLADE },
+                                    Color::new(1.65, 1.45, 1.05, 1.0));
                         }
                     }
                 }
@@ -9640,31 +9512,43 @@ fn draw_world_combat_vfx(g: &mut Game, fr: &Frame, wc: &WorldCam,
                            Color::new(2.2, 1.45, 0.55, 0.85));
             }
             if g.progress.weapon == 3 {
-                // aura elemen mage: cincin kaki + satelit orbit
+                // aura elemen mage & sabit Carian Slicer (H2 / H3)
                 let ec = element_col(g.guard.mage_element);
-                let ecol = Color::new(ec.0 * 1.8, ec.1 * 1.8,
-                                      ec.2 * 1.8, 0.95);
-                ring_cubes(&mut bt, lpos, 0.14, 0.92, 0.09,
+                let ecol = Color::new(ec.0 * 1.4, ec.1 * 1.45,
+                                      ec.2 * 1.55, 0.90);
+                ring_cubes(&mut bt, lpos, 0.14, 0.86, 0.065,
                            TX_GEM, ecol);
+                let atk_p = if g.combat.slash > 0.0 && g.combat.slash_dur > 0.0 {
+                    1.0 - (g.combat.slash / g.combat.slash_dur).min(1.0)
+                } else { -1.0 };
+                let (sl_on, sl_ang, sl_alpha) = mage_slicer_phase(
+                    atk_p, g.mage_cast_progress(), g.guard.swing_step);
+                if sl_on && sl_alpha > 0.05 {
+                    let y_sl = 1.02 + (-sl_ang * 0.35) + g.player.jump_z[leader];
+                    arc_cubes(&mut bt, lpos, y_sl, 1.45,
+                              base_ang + sl_ang * 0.65, 0.85, 0.14,
+                              TX_GEM, Color::new(ecol.r * sl_alpha,
+                                                 ecol.g * sl_alpha,
+                                                 ecol.b * sl_alpha, 1.0), 14);
+                }
                 if g.guard.mage_cast_kind != MAGE_CAST_NONE {
-                    // cincin channel menyempit ke release
                     let ch = souls_mage_pose(
                         g.mage_cast_progress(),
                         g.guard.mage_cast_kind,
                         g.guard.mage_cast_element,
                         g.guard.twohand_blend).sweep;
-                    ring_cubes(&mut bt, lpos, 0.55 + ch * 0.5,
-                               1.45 - ch * 0.85, 0.08,
-                               TX_WALL_WHITE, ecol);
+                    ring_cubes(&mut bt, lpos, 0.52 + ch * 0.45,
+                               1.32 - ch * 0.72, 0.06,
+                               TX_GEM, ecol);
                 }
-                for k in 0..5 {
-                    let a = fr.time * 2.6
-                        + k as f32 * std::f32::consts::TAU / 5.0;
+                for k in 0..3 {
+                    let a = fr.time * 2.4
+                        + k as f32 * std::f32::consts::TAU / 3.0;
                     cube_at(&mut bt,
-                            vec3(lpos.x / T + a.cos() * 0.92,
-                                 0.55 + (a * 2.0).sin() * 0.18,
-                                 lpos.y / T + a.sin() * 0.92),
-                            0.13, TX_GEM, ecol);
+                            vec3(lpos.x / T + a.cos() * 0.86,
+                                 0.55 + (a * 2.0).sin() * 0.15,
+                                 lpos.y / T + a.sin() * 0.86),
+                            0.085, TX_GEM, ecol);
                 }
             }
             draw_rage_aura(&mut bt, lpos, g.player.jump_z[leader],

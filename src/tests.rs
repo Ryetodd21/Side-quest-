@@ -12447,14 +12447,19 @@ fn senjata_cinematic_variatif_dan_tier() {
     // damage tidak berubah oleh varian (hierarki DPS utuh)
     for v in 0..=6 { assert!(variant_mods(v).cd > 0.8
         && variant_mods(v).cd < 1.1); }
-    // model tier: vertex/detail naik, glow naik, clamp aman
+    // tier visual diratakan sementara ke basis Dark Souls (0..3 sama, tetap valid/terbatas)
     for weapon in 0..4 {
-        let lo = weapon_mesh_tier(weapon, 0).vertices.len();
-        let hi = weapon_mesh_tier(weapon, 3).vertices.len();
-        assert!(hi > lo, "tier3 lebih detail senjata {weapon}: {hi}>{lo}");
-        assert_eq!(weapon_mesh_tier(weapon, 99).vertices.len(), hi);
+        let lo = weapon_mesh_tier(weapon, 0);
+        let hi = weapon_mesh_tier(weapon, 3);
+        let clamped = weapon_mesh_tier(weapon, 99);
+        assert!(lo.vertices.len() >= 100 && lo.dropped_quads == 0,
+            "senjata {weapon} basis Dark Souls utuh: {}", lo.vertices.len());
+        assert_eq!(hi.vertices.len(), lo.vertices.len());
+        assert_eq!(clamped.vertices.len(), lo.vertices.len());
     }
-    assert!(weapon_tier_glow(3) > weapon_tier_glow(0));
+    assert_eq!(weapon_tier_glow(0), 1.0);
+    assert_eq!(weapon_tier_glow(3), 1.0);
+    assert_eq!(weapon_tier_gems(3), 0);
     assert_eq!(weapon_tier_gems(-2), 0);
 }
 
@@ -12574,11 +12579,15 @@ fn pedang_darksouls_tier_skill_dan_vfx() {
     let p1 = sword_blade_palette(1, 0.0, 0.0);
     let p2 = sword_blade_palette(2, 0.0, 0.0);
     let p3 = sword_blade_palette(3, 0.0, 0.0);
+    let ps = sword_blade_palette(0, 5.0, 0.0);
     let pv = sword_blade_palette(1, 0.0, 5.0);
-    assert!(!p0.2 && !p1.2 && p2.2 && p3.2 && pv.2);
-    assert_ne!(p0.0, p3.0);
-    assert_ne!(p3.1, pv.1);
-    assert_eq!(sword_blade_palette(99, 0.0, 0.0), p3);
+    assert!(!p0.2 && !ps.2 && pv.2);
+    assert_eq!(p0, p1);
+    assert_eq!(p0, p2);
+    assert_eq!(p0, p3);
+    assert_ne!(p0.0, ps.0);
+    assert_ne!(p0.1, pv.1);
+    assert_eq!(sword_blade_palette(99, 0.0, 0.0), p0);
 
     assert_eq!(sword_enchant_bonus(0, 4.0), 1);
     assert_eq!(sword_enchant_bonus(0, 0.0), 0);
@@ -12609,8 +12618,7 @@ fn pedang_darksouls_tier_skill_dan_vfx() {
 
     let m0 = weapon_mesh_tier(0, 0).vertices.len();
     let m3 = weapon_mesh_tier(0, 3).vertices.len();
-    assert!(m3 > m0, "Greatsword tier 3 harus lebih detail ({m3} > {m0})");
-    assert_eq!(weapon_mesh_tier(0, 99).vertices.len(), m3);
+    assert!(m0 >= 100 && m3 == m0 && weapon_mesh_tier(0, 99).vertices.len() == m0);
 }
 
 #[test]
@@ -12620,11 +12628,13 @@ fn tombak_darksouls_tier_skill_dan_vfx() {
     let p2 = spear_tip_palette(2, 0.0);
     let p3 = spear_tip_palette(3, 0.0);
     let pr = spear_tip_palette(1, 5.0);
-    assert!(!p0.2 && !p1.2 && p2.2 && p3.2 && pr.2);
-    assert_ne!(p0.0, p3.0);
-    assert_ne!(p3.1, pr.1);
-    assert_eq!(spear_tip_palette(99, 0.0), p3);
-    assert_eq!(spear_tip_palette(1, f32::NAN), p1);
+    assert!(!p0.2 && pr.2);
+    assert_eq!(p0, p1);
+    assert_eq!(p0, p2);
+    assert_eq!(p0, p3);
+    assert_ne!(p0.0, pr.0);
+    assert_eq!(spear_tip_palette(99, 0.0), p0);
+    assert_eq!(spear_tip_palette(1, f32::NAN), p0);
 
     let c = vec2(200.0, 200.0);
     let dir = vec2(1.0, 0.0);
@@ -12666,8 +12676,49 @@ fn tombak_darksouls_tier_skill_dan_vfx() {
 
     let s0 = weapon_mesh_tier(1, 0).vertices.len();
     let s3 = weapon_mesh_tier(1, 3).vertices.len();
-    assert!(s3 > s0, "Tombak tier 3 harus lebih detail ({s3} > {s0})");
-    assert_eq!(weapon_mesh_tier(1, 99).vertices.len(), s3);
+    assert!(s0 >= 100 && s3 == s0 && weapon_mesh_tier(1, 99).vertices.len() == s0);
+}
+
+#[test]
+fn darksouls_combo_4hit_dan_senjata_tanpa_tier() {
+    // 1. Pedang 4-hit DS3: ujung mulus menyatu idle, H4 paling berkomitmen, NaN aman
+    let p_idle = souls_sword_combo_pose(-1.0, 0);
+    for step in [0u8, 1, 3, 6] {
+        let s0 = souls_sword_combo_pose(0.0, step);
+        let s1 = souls_sword_combo_pose(1.0, step);
+        assert!((s0.crouch - p_idle.crouch).abs() < 0.01);
+        assert!((s1.crouch - p_idle.crouch).abs() < 0.01);
+    }
+    let h1 = souls_sword_combo_pose(0.55, 0);
+    let h4 = souls_sword_combo_pose(0.55, 6);
+    assert!(h4.step > h1.step && h4.lean > h1.lean);
+    assert!(souls_sword_combo_pose(f32::NAN, 3).crouch.is_finite());
+
+    // 2. Tombak Partizan lift: H1 datar, H2 naik diagonal, H3 sapu, H4 tukik, NaN aman
+    assert!(souls_spear_combo_lift(0, 0.5, 1.0).abs() < 0.05);
+    assert!(souls_spear_combo_lift(1, 0.5, 1.0) > 0.20);
+    assert!(souls_spear_combo_lift(4, 0.5, 1.0) < 0.05);
+    assert!(souls_spear_combo_lift(6, 0.5, 1.0) < 0.0);
+    assert!(souls_spear_combo_lift(1, f32::NAN, f32::NAN).is_finite());
+
+    // 3. Panah 4-hit ER: idle nol, H2 crouch lebih dalam daripada H1 upright, NaN aman
+    let b_idle = souls_bow_combo_pose(0, 0.0, -1.0, 0);
+    assert_eq!(b_idle.crouch, 0.0);
+    let b_h1 = souls_bow_combo_pose(0, 0.55, -1.0, 0);
+    let b_h2 = souls_bow_combo_pose(1, 0.55, -1.0, 0);
+    assert!(b_h2.crouch > b_h1.crouch);
+    assert!(souls_bow_combo_pose(2, f32::NAN, -1.0, 0).crouch.is_finite());
+
+    // 4. Sihir Carian Slicer: nonaktif di idle / step 0, aktif & berlawanan arah di H2 (turun) vs H3 (naik)
+    assert!(!mage_slicer_phase(-1.0, -1.0, 1).0);
+    assert!(!mage_slicer_phase(0.5, -1.0, 0).0);
+    let (on_dn0, ang_dn0, _) = mage_slicer_phase(0.25, -1.0, 1);
+    let (on_dn1, ang_dn1, a_dn) = mage_slicer_phase(0.75, -1.0, 1);
+    let (on_up0, ang_up0, _) = mage_slicer_phase(0.25, -1.0, 2);
+    let (on_up1, ang_up1, a_up) = mage_slicer_phase(0.75, -1.0, 2);
+    assert!(on_dn0 && on_dn1 && on_up0 && on_up1 && a_dn > 0.5 && a_up > 0.5);
+    assert!(ang_dn1 > ang_dn0, "H2 Slicer harus menyapu turun");
+    assert!(ang_up1 < ang_up0, "H3 Slicer harus menyapu balik naik");
 }
 
 #[test]
