@@ -12562,6 +12562,7 @@ fn karakter_gorontalo_atlas_style_dan_identitas() {
     assert_eq!(hero_style(0, 0).hat, 4, "Muse pakai Paluwala");
     assert_eq!(hero_style(1, 0).hat, 5, "Hana pakai Bili'u");
     assert_eq!(hub_style(0).hat, 7, "Kakek Gen pakai Upia Karanji");
+    assert!(!hub_style(0).long_hair, "Kakek Gen berambut pendek");
     assert_eq!(hub_style(1).hat, 3, "Ibu Sari pakai Kerudung Karawo");
     assert_eq!(hub_style(2).hat, 6, "Pak Bimo pakai topi nipa");
     assert_eq!(npc_style_v(2, 3, 3).hat, 1, "Penjaga Masjid tetap peci");

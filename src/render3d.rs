@@ -3004,6 +3004,7 @@ pub(crate) fn hub_style(i: usize) -> PersonStyle {
     let mut st = npc_style(i + 1, [2usize, 1, 0][i % 3]);
     match i % 3 {
         0 => { st.beard = true; st.hat = 7; st.face = 2;
+               st.long_hair = false;
                st.hair = Color::new(0.78, 0.80, 0.84, 1.0);
                st.top = Color::new(0.18, 0.52, 0.32, 1.0);
                st.bottom = Color::new(0.18, 0.16, 0.26, 1.0);
@@ -3985,14 +3986,14 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
             cube_at(bt, knot + vec3(0.0, (1.68 + bob + pose.jump) * s, 0.0),
                     0.11 * s, TX_SARUNG, a(style.accent));
         }
-        6 => { // topi anyaman nipa lebar + pita Tilabataila
+        6 => { // topi anyaman nipa lebar + pita Tilabataila (bebas z-fighting)
             obox(bt, head_c, side, d, 0.42 * s, 0.40 * s,
                  1.68 * s + (bob + pose.jump) * s, 1.74 * s + (bob + pose.jump) * s,
                  TX_STRAW, a(WHITE));
-            obox(bt, head_c, side, d, 0.24 * s, 0.22 * s,
+            obox(bt, head_c, side, d, 0.265 * s, 0.245 * s,
                  1.74 * s + (bob + pose.jump) * s, 1.88 * s + (bob + pose.jump) * s,
                  TX_STRAW, a(Color::new(1.05, 1.0, 0.9, 1.0)));
-            obox(bt, head_c, side, d, 0.25 * s, 0.23 * s,
+            obox(bt, head_c, side, d, 0.275 * s, 0.255 * s,
                  1.74 * s + (bob + pose.jump) * s, 1.79 * s + (bob + pose.jump) * s,
                  TX_SARUNG, a(style.accent));
         }
