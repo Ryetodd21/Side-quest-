@@ -31,14 +31,17 @@ pub(crate) const ACT_SOUND: usize = 18;
 pub(crate) const ACT_OUTFIT: usize = 19;
 pub(crate) const ACT_CAMRESET: usize = 20;
 pub(crate) const ACT_TORCH: usize = 21;
-pub(crate) const ACT_N: usize = 22;
+pub(crate) const ACT_SHOULDER: usize = 22; // ganti bahu TPS
+pub(crate) const ACT_LOCK: usize = 23; // lock-on soulslike
+pub(crate) const ACT_N: usize = 24;
 
 pub(crate) const ACT_NAMES: [&str; ACT_N] = [
     "Gerak atas", "Gerak bawah", "Gerak kiri", "Gerak kanan",
     "Sprint", "Serang", "Skill", "Skill 2 / Elemen", "Heal mage",
     "Lompat", "Parry / Block", "Dash", "Konteks", "Bantu",
     "Ganti karakter", "Tas", "Peta", "Pengaturan", "Suara",
-    "Ganti pakaian", "Reset kamera", "Obor",
+    "Ganti pakaian", "Reset kamera", "Obor", "Ganti bahu TPS",
+    "Lock-on musuh",
 ];
 pub(crate) const ACT_DEFAULT: [KeyCode; ACT_N] = [
     KeyCode::W, KeyCode::S, KeyCode::A, KeyCode::D,
@@ -46,7 +49,7 @@ pub(crate) const ACT_DEFAULT: [KeyCode; ACT_N] = [
     KeyCode::H, KeyCode::Space, KeyCode::L, KeyCode::I,
     KeyCode::G, KeyCode::E, KeyCode::C, KeyCode::B,
     KeyCode::M, KeyCode::P, KeyCode::V, KeyCode::O,
-    KeyCode::Home, KeyCode::N,
+    KeyCode::Home, KeyCode::N, KeyCode::X, KeyCode::Z,
 ];
 // tombol cadangan tetap per aksi (None = tidak ada)
 pub(crate) fn act_alt(a: usize) -> Option<KeyCode> {
@@ -480,6 +483,10 @@ pub(crate) fn pad_button(a: usize) -> Option<u8> {
         ACT_SOUND => 13,   // virtual: Dpad kiri
         ACT_OUTFIT => 14,  // virtual: Dpad bawah
         ACT_CAMRESET => 9, // L3
+        // ACT_SHOULDER/ACT_TORCH/ACT_LOCK: tidak ada tombol
+        // pad bebas (R3 = ganti karakter, bukan lock-on)
+        // (semua bit Xbox+dpad virtual terpakai; Guide 8
+        // diabaikan) = None, label panel menyebutnya jujur.
         // ACT_SPRINT: stik mentok = sprint bertahap aturan
         // rim yang sama dengan joystick sentuh, bukan tombol
         _ => return None,

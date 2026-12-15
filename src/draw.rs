@@ -44,6 +44,8 @@ pub(crate) fn key_help(b: &Bindings)
         ("Y / N".into(), "Ya / tidak (quest/toko/peta)"),
         (k(ACT_CAMRESET), "Reset kamera ke utara"),
         (k(ACT_TORCH), "Obor (malam lebih jauh)"),
+        (k(ACT_SHOULDER), "Ganti bahu TPS (mode di Pengaturan)"),
+        (k(ACT_LOCK), "Lock-on musuh (seret: ganti target)"),
         ("F3 / F11".into(), "FPS / layar penuh"),
     ];
     (left, right)
@@ -64,12 +66,13 @@ pub(crate) fn desktop_hint_for(weapon: usize, b: &Bindings,
     };
     let heal = if weapon == 3 {
         format!(" - {} heal", k(ACT_HEAL)) } else { String::new() };
-    format!("{}/{}/{}/{} gerak - {}{} serang - {}{} {} - {} {}{} - {} parry - {} dash - {} tas - {} peta - seret: kamera - {} utara - F1",
+    format!("{}/{}/{}/{} gerak - {}{} serang - {}{} {} - {} {}{} - {} parry - {} dash - {} lock-on - {} tas - {} peta - seret: kamera - {} utara - F1",
         k(ACT_UP), k(ACT_LEFT), k(ACT_DOWN), k(ACT_RIGHT),
         k(ACT_ATTACK), alt_suffix(b, ACT_ATTACK),
         k(ACT_SKILL), alt_suffix(b, ACT_SKILL), skill,
         k(ACT_SKILL2), skill2,
-        heal, k(ACT_PARRY), k(ACT_DASH), k(ACT_BAG), k(ACT_MAP),
+        heal, k(ACT_PARRY), k(ACT_DASH), k(ACT_LOCK),
+        k(ACT_BAG), k(ACT_MAP),
         k(ACT_CAMRESET))
 }
 
@@ -935,7 +938,7 @@ pub(crate) fn draw_hero(atlas: &SpriteAtlas, kind: usize, cx: f32, feet_y: f32, 
 // geser tanpa cek perangkat). Kidal mencerminkan sumbu x.
 pub(crate) fn button_layout(view_w: f32, s: f32, oy: f32, btn_scale: f32,
                             mirror: bool)
-    -> ([(f32, f32); 11], [f32; 11], Vec2, f32) {
+    -> ([(f32, f32); 12], [f32; 12], Vec2, f32) {
     // Revisi HUD user: tiga kolom jempol aksi; Tas menggantikan
     // tombol Senjata (ganti senjata hanya dari Tas/equipment),
     // konteks (indeks 1) hanya tampil bila ada konteks/alat gali,
@@ -943,7 +946,8 @@ pub(crate) fn button_layout(view_w: f32, s: f32, oy: f32, btn_scale: f32,
     // panel HP cermin ke kanan, switch ikut di bawahnya).
     // Indeks tetap: 0 Tas 1 Konteks/Gali 2 Serang 3 Karakter
     // 4 Bantu 5 Parry 6 Skill/Tameng 7 Dash 8 Lompat
-    // 9 skill kedua (Anti-Sihir/Rage/Elemen mage), 10 Heal
+    // 9 skill kedua (Anti-Sihir/Rage/Elemen mage),
+    // 11 Lock-on di slot grid tengah yang kosong, 10 Heal
     // mage saja di kolom kiri bawah Karakter (baris atas grid
     // kanan nabrak panel HP/pojok/quest di aspek sempit;
     // kolom ini bebas ketiganya, dites semua aspek/kidal).
@@ -956,7 +960,7 @@ pub(crate) fn button_layout(view_w: f32, s: f32, oy: f32, btn_scale: f32,
     // (permintaan user): radius tetap 21 (diameter = tinggi
     // tombol pojok 42), tidak ikut btn_scale supaya tidak
     // menabrak Peta di ukuran Besar.
-    let mut btn_r = [21.0f32, 38.0, 50.0, 38.0, 36.0, 40.0, 40.0, 36.0, 36.0, 36.0, 36.0]
+    let mut btn_r = [21.0f32, 38.0, 50.0, 38.0, 36.0, 40.0, 40.0, 36.0, 36.0, 36.0, 36.0, 36.0]
         .map(|r| r * btn_scale);
     btn_r[0] = 21.0; // Tas kecil tetap di semua ukuran tombol
     btn_r[3] = 38.0; // switch karakter tetap: tidak menabrak panel HP
@@ -975,6 +979,7 @@ pub(crate) fn button_layout(view_w: f32, s: f32, oy: f32, btn_scale: f32,
         (b, oy + VIEW_H * s - 296.0 * s), // Lompat
         (c, oy + VIEW_H * s - 296.0 * s), // skill kedua
         (74.0 * s, oy + 248.0 * s),       // Heal (mage saja)
+        (b, oy + VIEW_H * s - 188.0 * s), // Lock-on tengah
     ];
     let mut joy_home = vec2(116.0 * s, oy + VIEW_H * s - 112.0 * s);
     if mirror { // layout kidal: joystick kanan, tombol kiri,
@@ -1110,11 +1115,15 @@ pub(crate) fn hud_chip_layout(view_w: f32, s: f32, mirror: bool,
 }
 
 // Panel Pengaturan (modal pause lembut): info grinding di kepala
-// panel + 10 baris Kidal/Tombol/FPS/Kualitas/kamera/Kontrol/
-// Suara/simpan/hapus. Murni, dites layout.
+// panel + 11 baris Kidal/Tombol/FPS/Kualitas/kamera/mode TPS/
+// Kontrol/Suara/simpan/hapus. Murni, dites layout.
 pub(crate) struct SettingsLayout {
     pub(crate) panel: (f32, f32, f32, f32),
-    pub(crate) rows: [(f32, f32, f32, f32); 10],
+    // kepala panel: judul/grinding/seed-koin, berakhir
+    // sebelum baris pertama (dulu baris seed y+80 menimpa
+    // baris 0 di y+78)
+    pub(crate) header: (f32, f32, f32, f32),
+    pub(crate) rows: [(f32, f32, f32, f32); 11],
     pub(crate) close: (f32, f32, f32, f32),
     // baris petunjuk orbit Android di bawah baris terakhir
     pub(crate) hint: (f32, f32, f32, f32),
@@ -1124,28 +1133,30 @@ pub(crate) fn settings_layout(view_w: f32, s: f32, oy: f32)
     let w = (560.0 * s).min(view_w * s - 24.0 * s);
     let x = (view_w * s - w) / 2.0;
     let y = oy + 8.0 * s;
-    // 10 baris (Kualitas Fase 2 baru) 33 tinggi langkah 35
-    // + kepala 82 + petunjuk 18: panel 464 tetap muat
-    // VIEW_H 480 di semua aspek, baris terakhir berakhir
-    // y+432, petunjuk y+436..454 di dalam panel
+    // kepala y..y+88 (seed/koin baseline y+80 di dalamnya),
+    // 11 baris mulai y+92: tinggi 28 langkah 29 (sentuh
+    // semaksimal mungkin dalam panel 464), baris terakhir
+    // berakhir y+410, petunjuk y+424..442 muat VIEW_H 480
     let h = 464.0 * s;
-    let mut rows = [(0.0, 0.0, 0.0, 0.0); 10];
-    for i in 0..10 {
-        rows[i] = (x + 16.0 * s, y + (82.0 + i as f32 * 35.0) * s,
-                   w - 32.0 * s, 33.0 * s);
+    let mut rows = [(0.0, 0.0, 0.0, 0.0); 11];
+    for i in 0..11 {
+        rows[i] = (x + 16.0 * s, y + (92.0 + i as f32 * 29.0) * s,
+                   w - 32.0 * s, 28.0 * s);
     }
-    SettingsLayout { panel: (x, y, w, h), rows,
+    SettingsLayout { panel: (x, y, w, h),
+        header: (x + 16.0 * s, y, w - 32.0 * s, 88.0 * s),
+        rows,
         close: (x + w - 52.0 * s, y, 52.0 * s, 52.0 * s),
-        hint: (x + 16.0 * s, y + 436.0 * s, w - 32.0 * s,
+        hint: (x + 16.0 * s, y + 424.0 * s, w - 32.0 * s,
                18.0 * s) }
 }
 
-// Subpanel Kontrol/Rebinding: 22 aksi dua kolom (11+11) +
+// Subpanel Kontrol/Rebinding: 24 aksi dua kolom (12+12) +
 // baris pesan + baris reset; murni, dites layout. Pesan
 // punya ruang sendiri di antara baris aksi dan reset,
 // tidak menimpa keduanya.
 pub(crate) fn bind_layout(view_w: f32, s: f32, oy: f32)
-    -> ((f32, f32, f32, f32), [(f32, f32, f32, f32); 23],
+    -> ((f32, f32, f32, f32), [(f32, f32, f32, f32); 25],
         (f32, f32, f32, f32), (f32, f32, f32, f32)) {
     // margin aman 28 dua sisi (notch/gestur)
     let w = (760.0 * s).min(view_w * s - 56.0 * s);
@@ -1153,17 +1164,17 @@ pub(crate) fn bind_layout(view_w: f32, s: f32, oy: f32)
     let y = oy + 8.0 * s;
     let h = 464.0 * s;
     let cw = (w - 48.0 * s) / 2.0;
-    let mut rows = [(0.0, 0.0, 0.0, 0.0); 23];
-    for i in 0..22 {
-        let (col, row) = (i / 11, i % 11);
+    let mut rows = [(0.0, 0.0, 0.0, 0.0); 25];
+    for i in 0..24 {
+        let (col, row) = (i / 12, i % 12);
         rows[i] = (x + 16.0 * s + col as f32 * (cw + 16.0 * s),
-                   y + (78.0 + row as f32 * 29.0) * s, cw, 27.0 * s);
+                   y + (72.0 + row as f32 * 26.0) * s, cw, 23.0 * s);
     }
-    // baris aksi terakhir berakhir y+395; pesan y+400..420;
-    // reset y+424..454, semua di dalam panel 464
-    let msg = (x + 16.0 * s, y + 400.0 * s, w - 32.0 * s,
-               20.0 * s);
-    rows[22] = (x + 16.0 * s, y + 424.0 * s, w - 32.0 * s, 30.0 * s);
+    // baris aksi terakhir berakhir y+381; pesan y+390..408;
+    // reset y+416..446, semua di dalam panel 464
+    let msg = (x + 16.0 * s, y + 390.0 * s, w - 32.0 * s,
+               18.0 * s);
+    rows[24] = (x + 16.0 * s, y + 416.0 * s, w - 32.0 * s, 30.0 * s);
     ((x, y, w, h), rows,
      (x + w - 52.0 * s, y, 52.0 * s, 52.0 * s), msg)
 }

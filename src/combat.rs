@@ -2077,6 +2077,93 @@ impl NpcFanSummary {
         self.summary.banner()
     }
 }
+// arah konvergen crosshair TPS tanpa target: dari hero
+// ke titik sinar crosshair (asal hero+bahu) pada jarak
+// range, jadi proyektil/tebasan melintasi titik tengah
+// layar pada jarak itu, bukan sejajar bahu meleset
+// 0,85 m selamanya.
+pub(crate) fn tps_converge_dir(from: Vec2, facing: Vec2,
+                               range: f32,
+                               shoulder_off: Vec2) -> Vec2 {
+    let f = facing.normalize_or_zero();
+    if f == Vec2::ZERO { return facing; }
+    let point = from + shoulder_off
+        + f * range.max(1.0);
+    let d = (point - from).normalize_or_zero();
+    if d == Vec2::ZERO { f } else { d }
+}
+// aim TPS: skor sudut dari sinar crosshair dulu (dot
+// terbesar = paling tengah layar), jarak kedua. Musuh
+// jauh tepat di crosshair mengalahkan musuh dekat di
+// tepi kerucut (auto_aim_direction orbit memilih
+// terdekat). Kerucut dot >= TPS_AIM_DOT dari asal sinar
+// hero+bahu. Tanpa target: tps_converge_dir.
+pub(crate) fn tps_aim_direction(
+        slimes: impl Iterator<Item = (Vec2, Vec2, f32)>,
+        from: Vec2, facing: Vec2, speed: f32,
+        range: f32, shoulder_off: Vec2) -> Vec2 {
+    let f = facing.normalize_or_zero();
+    if f == Vec2::ZERO { return facing; }
+    let ray = from + shoulder_off;
+    // (dot, dist, dir)
+    let mut best: Option<(f32, f32, Vec2)> = None;
+    for (pos, vel, factor) in slimes {
+        let center = pos - vec2(0.0, 10.0);
+        let to = center - ray;
+        let dist = to.length();
+        if dist < 1.0 || dist > range { continue; }
+        let dot = (to / dist).dot(f);
+        if dot < TPS_AIM_DOT { continue; }
+        // sudut lebih buruk tidak mungkin menang; seri
+        // sudut yang lebih jauh juga tidak: lewati raycast
+        if best.map_or(false, |(bd, bdist, _)| {
+            dot < bd - 1e-6
+                || ((dot - bd).abs() <= 1e-6
+                    && dist >= bdist)
+        }) { continue; }
+        if shot_blocked(from, center) { continue; }
+        best = Some((dot, dist,
+            aim_direction(from, center, vel * factor,
+                          speed)));
+    }
+    match best {
+        Some((_, _, dir)) if dir != Vec2::ZERO => dir,
+        _ => tps_converge_dir(from, f, range, shoulder_off),
+    }
+}
+// satu pintu aim per mode: TPS = tps_aim_direction,
+// Orbit Lama = auto_aim_direction persis lama.
+pub(crate) fn aim_direction_mode(
+        mode: u8,
+        slimes: impl Iterator<Item = (Vec2, Vec2, f32)>,
+        from: Vec2, facing: Vec2, speed: f32,
+        range: f32, orbit_dot: f32,
+        shoulder_off: Vec2) -> Vec2 {
+    if cam_is_tps(mode) {
+        tps_aim_direction(slimes, from, facing, speed,
+                          range, shoulder_off)
+    } else {
+        auto_aim_direction(slimes, from, facing, speed,
+                           range, orbit_dot)
+    }
+}
+// kandidat klaster skill mage targeted TPS: hanya yang
+// di kerucut crosshair dot >= TPS_AIM_DOT dari asal
+// sinar hero+bahu (skill tidak menyambar klaster di
+// belakang/samping yang tidak dibidik).
+pub(crate) fn tps_cluster_filter(positions: &[Vec2],
+                                 from: Vec2, facing: Vec2,
+                                 shoulder_off: Vec2)
+    -> Vec<Vec2> {
+    let f = facing.normalize_or_zero();
+    if f == Vec2::ZERO { return Vec::new(); }
+    let ray = from + shoulder_off;
+    positions.iter().copied().filter(|&p| {
+        let to = p - vec2(0.0, 10.0) - ray;
+        let d = to.length();
+        d >= 1.0 && (to / d).dot(f) >= TPS_AIM_DOT
+    }).collect()
+}
 pub(crate) fn auto_aim_direction(slimes: impl Iterator<Item = (Vec2, Vec2, f32)>,
                       from: Vec2, facing: Vec2, speed: f32,
                       range: f32, min_dot: f32) -> Vec2 {
@@ -2648,6 +2735,118 @@ pub(crate) fn companion_avoid_lunges(point: Vec2,
 }
 // pendamping sudah di pita tembak aman: tahan posisi
 // (anti-jitter mengejar titik dukung tiap frame).
+// offset belakang pendamping TPS terhalus (hysteresis
+// yaw/bahu): target berbalik 76 unit saat ganti bahu /
+// yaw berputar, offset nyata menyusul eksponensial
+// rate 2,5 lewat nol, bukan target pendamping melompat
+// seketika menyeberangi garis kamera-crosshair.
+// ---------- lock-on soulslike (angka agent) ----------
+// Acquire maks 25 m di belahan depan kamera/hadap, skor
+// sudut dulu lalu jarak (boss bonus kecil); lepas >30 m,
+// LOS tertutup >2,5 dtk, atau target mati.
+pub(crate) const LOCK_ACQUIRE_R: f32 = 800.0; // 25 m
+pub(crate) const LOCK_RELEASE_R: f32 = 960.0; // 30 m
+pub(crate) const LOCK_LOS_TIMEOUT: f32 = 2.5;
+pub(crate) fn lock_acquire<T: Copy>(
+    cands: impl Iterator<Item = (T, Vec2, bool)>,
+    from: Vec2, facing: Vec2) -> Option<T> {
+    let facing = facing.normalize_or_zero();
+    if facing == Vec2::ZERO { return None; }
+    let mut best: Option<(T, f32)> = None;
+    for (id, pos, boss) in cands {
+        let rel = pos - from;
+        let dist = rel.length();
+        if !(1.0..=LOCK_ACQUIRE_R).contains(&dist) { continue; }
+        let dot = rel / dist;
+        let dot = dot.dot(facing);
+        if dot < 0.0 { continue; } // belahan depan saja
+        let score = dot - dist / LOCK_ACQUIRE_R * 0.35
+            + if boss { 0.08 } else { 0.0 };
+        if best.map_or(true, |(_, b)| score > b) {
+            best = Some((id, score));
+        }
+    }
+    best.map(|(id, _)| id)
+}
+// Ganti target flick/seret: kandidat sudut bertanda
+// terdekat dari arah target kini ke sisi flick (+1 kanan
+// layar relatif arah kini, -1 kiri), maks 25 m.
+pub(crate) fn lock_switch<T: Copy + PartialEq>(
+    cands: impl Iterator<Item = (T, Vec2, bool)>,
+    from: Vec2, current: T, current_pos: Vec2,
+    side: f32) -> Option<T> {
+    let cur = (current_pos - from).normalize_or_zero();
+    if cur == Vec2::ZERO || side == 0.0 { return None; }
+    let mut best: Option<(T, f32)> = None;
+    for (id, pos, _) in cands {
+        if id == current { continue; }
+        let rel = pos - from;
+        let dist = rel.length();
+        if !(1.0..=LOCK_ACQUIRE_R).contains(&dist) { continue; }
+        let dir = rel / dist;
+        // sudut bertanda: cross cur x dir (y selatan)
+        let cross = cur.x * dir.y - cur.y * dir.x;
+        let ang = cross.atan2(cur.dot(dir));
+        // hadap utara, musuh timur (kanan layar): cross
+        // positif; side +1 = flick kanan
+        if ang * side <= 0.05 { continue; }
+        let score = ang.abs() + dist / LOCK_ACQUIRE_R * 0.1;
+        if best.map_or(true, |(_, b)| score < b) {
+            best = Some((id, score));
+        }
+    }
+    best.map(|(id, _)| id)
+}
+pub(crate) fn lock_should_release(dist: f32, los_t: f32,
+                                  alive: bool) -> bool {
+    !alive || !dist.is_finite() || dist > LOCK_RELEASE_R
+        || los_t > LOCK_LOS_TIMEOUT
+}
+// Framing lock: yaw menghadap musuh (pemain+musuh seframe),
+// pitch/jarak adaptif jarak pisah; boss lebih lebar/jauh.
+pub(crate) fn lock_framing(player: Vec2, enemy: Vec2,
+                           boss: bool) -> (f32, f32, f32) {
+    let rel = enemy - player;
+    let sep_m = (rel.length() / T).clamp(0.0, 30.0);
+    let yaw = (-rel.x).atan2(-rel.y);
+    let pitch = (0.30 - sep_m * 0.012
+        + if boss { 0.05 } else { 0.0 })
+        .clamp(0.10, 0.34);
+    let dist = (5.6 + sep_m * 0.16
+        + if boss { 1.3 } else { 0.0 })
+        .clamp(if boss { 7.0 } else { 5.8 },
+               if boss { 9.4 } else { 8.2 });
+    (yaw, pitch, dist)
+}
+// Hadap strafe lock: badan ke musuh, gerak bebas relatif
+// kamera (dash tetap arah input, bukan ke musuh).
+pub(crate) fn lock_facing(player: Vec2, enemy: Vec2,
+                          fallback: Vec2) -> Vec2 {
+    let d = (enemy - player).normalize_or_zero();
+    if d == Vec2::ZERO { fallback } else { d }
+}
+pub(crate) fn companion_behind_step(cur: Vec2,
+                                    target: Vec2,
+                                    dt: f32) -> Vec2 {
+    if !cur.is_finite() { return target; }
+    if !target.is_finite() || !dt.is_finite() || dt <= 0.0 {
+        return cur;
+    }
+    cur + (target - cur)
+        * (1.0 - (-dt * 2.5).exp())
+}
+// kandidat titik stance pendamping berurutan: sisi
+// pilihan + offset bahu berlawanan, sisi pilihan polos,
+// cermin + offset, cermin polos. Pemanggil memilih
+// pertama yang tidak terhalang + garis tembak bebas;
+// semua terhalang = fallback belakang pemimpin.
+pub(crate) fn companion_stance_candidates(
+        leader: Vec2, enemy: Vec2, side: f32,
+        behind_off: Vec2) -> [Vec2; 4] {
+    let p1 = companion_stance_point(leader, enemy, side);
+    let p2 = companion_stance_point(leader, enemy, -side);
+    [p1 + behind_off, p1, p2 + behind_off, p2]
+}
 pub(crate) fn companion_in_band(comp: Vec2, enemy: Vec2,
         leader: Vec2) -> bool {
     let d = (comp - enemy).length();
