@@ -48,10 +48,12 @@ muncul di mangrove/hutan jati/bambu/dekat masjid.
 | Shift | Sprint |
 | F / J | Serang (tahan: tarik panah) |
 | R / U | Skill 1 (Pedang Tameng, Tombak Terjang) |
-| T | Skill 2 (Pedang Anti-Sihir, Tombak Rage) |
+| T | Skill 2 (Pedang Tusuk koridor, Tombak Rage) |
+| Y | Dua tangan pedang (tameng ke punggung; rebindable) |
+| H | Anti-Sihir pedang / Heal mage |
 | Space | Lompat (lewati pagar/sumur rendah) |
-| L | Parry (tahan: block) |
-| I | Dash |
+| L | Parry startup 0,06 (tahan: block/guard) |
+| I | Dash/roll pendek (stamina 16) |
 | E / K | Bantu (volley pendamping) |
 | G | Konteks: bicara/masuk/pancing/naik-turun perahu/gali |
 | C | Ganti karakter |
@@ -78,18 +80,28 @@ ganti seed, ketik angka untuk seed.
 
 ## Pedang
 
-Combo tumbuh tiap 5 level: basis 3 tebasan (2/2/3), Lv5
+Combo tumbuh tiap 5 level: basis 3 tebasan (3/3/5 dmg), Lv5
 Tebasan Bayu, Lv10 Silang Cahaya, Lv15 Putaran Daun, Lv20
 Jatuh Bintang, Lv25 Gelombang Danau, Lv30 Mahkota Fajar
 (total 9 tebasan, animasi/warna beda per langkah). Dua skill
 buff: **Tameng** (R/U) damage fisik -50% dan **Anti-Sihir**
-(T) damage sihir -60% (ludah racun, cambuk + jeritan Ponggo),
+(H) damage sihir -60% (ludah racun, cambuk + jeritan Ponggo),
 aktif 10 detik, cooldown 25 detik. Buff tetap jalan saat
 ganti senjata, hilang saat tumbang, tidak disimpan di save.
+Role Souls: ayunan berbiaya stamina per langkah, **Tusuk**
+(T) koridor sempit panjang 4 dmg (dua tangan 5), **dua
+tangan** (Y) damage +25% sweep lebih lebar tetapi block
+tanpa tameng jauh lebih rapuh, guard regen stamina sangat
+lambat, guard break 1,4 detik. Stance dua tangan **tidak
+disimpan di save**: mulai satu tangan saat muat save, dan
+reset ke satu tangan saat ganti senjata / tumbang. Sentuh:
+ketuk tombol Anti/2T sekali = Anti-Sihir (ditunda 0,40
+detik menunggu ketuk kedua), ketuk dua kali = dua tangan
+tanpa Anti ikut cast.
 
 ## Tombak
 
-Combo tusuk tumbuh tiap 5 level: basis 3 tusukan (3/3/4,
+Combo tusuk tumbuh tiap 5 level: basis 3 tusukan (4/4/6 dmg,
 lebih sakit per tusukan dari pedang), Lv5 Angin Timur, Lv10
 Silang Bambu, Lv15 Putaran Lontar, Lv20 Jatuh Langit, Lv25
 Arus Danau, Lv30 Naga Petir (total 9, animasi/warna beda).
@@ -118,7 +130,9 @@ kamera, X serang, RB skill, RT skill 2, LB parry/block,
 B dash, A lompat/konfirmasi menu, Y konteks, LT Bantu,
 Back Tas, Start Pengaturan, Dpad kanan Peta, Dpad atas
 Heal, Dpad kiri Suara, Dpad bawah pakaian, R3 ganti
-karakter, L3 reset kamera. Menu: dpad/stik kiri navigasi
+karakter, L3 reset kamera. Pedang: **Dpad Atas dua kali**
+= dua tangan (ketuk sekali = Anti-Sihir sesudah jendela
+0,40 detik). Menu: dpad/stik kiri navigasi
 (tahan = repeat), A konfirmasi, B kembali. Bila gamepad
 tidak terbaca karena izin `/dev/input/js*`, panel Kontrol
 menyebutnya: tambahkan user ke grup `input`
@@ -130,5 +144,7 @@ keyboard-nya; B = dash di gameplay dan kembali di menu,
 Back Android = kembali/batal capture. Dpad Android =
 navigasi menu. Stik analog Android belum didukung, jadi
 gerak/sprint stik dan Dpad Heal/Peta/Suara/pakaian tidak
-dijanjikan di Android (sentuh tetap penuh).
+dijanjikan di Android (sentuh tetap penuh, termasuk dua
+tangan lewat ketuk dua kali Anti/2T; gamepad Android tidak
+punya jalur dua tangan).
 Tombol C/Z/Mode gamepad Android tidak dipakai.

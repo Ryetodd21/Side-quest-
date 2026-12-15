@@ -339,7 +339,10 @@ fn block_semua_kombinasi_stamina_arah_dan_combo() {
     // regen: hanya setelah jeda dan saat tidak block; guard break
     // mengisi penuh selama stagger; tidak melewati maksimum
     assert_eq!(stamina_step(50.0, 1.0, 0.0, false, false), 50.0);
-    assert_eq!(stamina_step(50.0, 1.0, STAMINA_DELAY, true, false), 50.0);
+    // guard naik: regen drastis lambat 8/dtk, bukan nol
+    assert_eq!(stamina_step(50.0, 1.0, STAMINA_DELAY, true, false),
+               50.0 + GUARD_REGEN);
+    assert_eq!(stamina_step(50.0, 1.0, 0.0, true, false), 50.0);
     assert_eq!(stamina_step(50.0, 0.5, STAMINA_DELAY, false, false), 70.0);
     assert_eq!(stamina_step(95.0, 1.0, STAMINA_DELAY, false, false), STAMINA_MAX);
     assert_eq!(stamina_step(0.0, GUARD_BREAK_T, 0.0, false, true), STAMINA_MAX);
@@ -651,16 +654,16 @@ fn combo_tombak_tier_terjang_dan_rage() {
     assert!(!spear_dash_hits(old, new, dir, vec2(234.01, 0.0)));
     // gerbang Terjang: dash_cd belum siap = tidak bisa rantai
     assert!(spear_terjang_ready(1, 0.3, 0.0, 0.0, false, 0.0, 0.0,
-                                0.0, false, false));
+                                0.0, false, false, 100.0));
     assert!(!spear_terjang_ready(1, 0.3, 0.0, 0.5, false, 0.0, 0.0,
-                                 0.0, false, false),
+                                 0.0, false, false, 100.0),
             "rantai dash ditolak");
     assert!(!spear_terjang_ready(0, 0.3, 0.0, 0.0, false, 0.0, 0.0,
-                                 0.0, false, false));
+                                 0.0, false, false, 100.0));
     assert!(!spear_terjang_ready(1, 0.3, 0.0, 0.0, false, 0.0, 0.0,
-                                 0.0, true, false), "perahu menolak");
+                                 0.0, true, false, 100.0), "perahu menolak");
     assert!(!spear_terjang_ready(1, 0.3, 0.0, 0.0, false, 0.0, 0.0,
-                                 0.0, false, true), "udara menolak");
+                                 0.0, false, true, 100.0), "udara menolak");
     // i-frame Terjang = dash biasa: 0,18 pertama kebal,
     // 0,04 terakhir rentan (batas persis)
     assert!(dash_invulnerable(DASH_TIME));
@@ -2210,7 +2213,8 @@ fn dash_beruntun_tiga_kali_tidak_hilang() {
     }
     assert_eq!(dashes, 3, "3x tekan dash harus jadi 3 dash");
     assert_eq!(dash_queue(0.0), DASH_BUFFER);
-    assert_eq!(dash_queue(0.9), 0.9);
+    assert_eq!(dash_queue(0.5), 0.5);
+    assert_eq!(dash_queue(0.9), DASH_COOLDOWN);
     assert_eq!(dash_queue(99.0), DASH_COOLDOWN);
 }
 #[test]
@@ -6441,7 +6445,7 @@ fn mage_review_round9_lod_counter_aoe_tombol_upgrade_suara_bantuan() {
     assert!(help_l.iter().any(|(k, v)| k == "R / U"
         && *v == "Skill (mage: skill elemen)"));
     assert!(help_l.iter().any(|(k, v)| k == "T"
-        && *v == "Skill 2 (mage: ganti elemen)"));
+        && *v == "Skill 2 (pedang: tusuk; mage: elemen)"));
     assert!(help_r.iter().any(|(k, v)| k == "H"
         && *v == "Heal mage"));
     assert!(help_r.iter()
@@ -10397,9 +10401,9 @@ fn review17_input_batas_semua_temuan() {
     for view_w in [640.0f32, 853.0, 1067.0] {
         let (panel, rows, _close, msg) =
             bind_layout(view_w, 1.0, 0.0);
-        assert!(msg.1 >= rows[23].1 + rows[23].3,
+        assert!(msg.1 >= rows[12].1 + rows[12].3,
                 "pesan sesudah baris {view_w}");
-        assert!(msg.1 + msg.3 <= rows[24].1,
+        assert!(msg.1 + msg.3 <= rows[ACT_N].1,
                 "pesan sebelum reset {view_w}");
         assert!(msg.0 >= panel.0
                 && msg.0 + msg.2 <= panel.0 + panel.2
@@ -11038,7 +11042,8 @@ fn tps_mode_bahu_aim_save_bindings_layout() {
                CAM_MODE_TPS_R);
     // bindings: X bawaan bahu, Z lock-on, save lama 22
     // token = X+Z, pad bahu/lock tidak ada (jujur)
-    assert_eq!(ACT_N, 24);
+    assert_eq!(ACT_N, 25);
+    assert_eq!(ACT_DEFAULT[ACT_TWOHAND], KeyCode::Y);
     assert_eq!(ACT_DEFAULT[ACT_LOCK], KeyCode::Z);
     assert_eq!(pad_button(ACT_LOCK), None);
     assert_eq!(ACT_DEFAULT[ACT_SHOULDER], KeyCode::X);
@@ -11065,7 +11070,7 @@ fn tps_mode_bahu_aim_save_bindings_layout() {
         assert_eq!(rows.len(), ACT_N + 1);
         assert!(rows[ACT_SHOULDER].1 + rows[ACT_SHOULDER].3
                 <= panel.1 + panel.3);
-        assert!(msg.1 >= rows[23].1 + rows[23].3
+        assert!(msg.1 >= rows[12].1 + rows[12].3
                 && msg.1 + msg.3 <= rows[ACT_N].1);
     }
     // on-screen TPS: depan terlihat, belakang tidak
@@ -11454,4 +11459,279 @@ fn animasi_souls_fase_stance_hitstop_ik_dan_dps() {
                                     0.0, 0.0, 0.0, 0.0, false, false, 0);
     assert!(l_guard.1 > l_swing.1 + 0.2,
             "tameng {l_guard:?} vs {l_swing:?}");
+}
+
+#[test]
+fn role_pedang_souls_stamina_tusuk_dua_tangan_guard() {
+    // biaya ayunan per langkah + finisher + dua tangan
+    assert_eq!(sword_stamina_cost(0, false, false), 13.0);
+    assert_eq!(sword_stamina_cost(2, true, false), 21.0);
+    assert!((sword_stamina_cost(0, false, true) - 17.55).abs() < 0.01);
+    assert!(sword_stamina_cost(8, true, true)
+            > sword_stamina_cost(8, true, false));
+    // boleh ayun stamina >0, clamp 0 = exhausted
+    assert_eq!(stamina_spend(5.0, 13.0), (0.0, true));
+    assert_eq!(stamina_spend(20.0, 13.0), (7.0, false));
+    assert_eq!(stamina_spend(0.0, 13.0), (0.0, false));
+    assert!(EXHAUSTED_RECOVERY_MULT > 1.0);
+    // dash lebih pendek: integral jarak < lama ~148, cd pendek
+    let mut dist = 0.0f32;
+    let mut t = DASH_TIME;
+    while t > 0.0 {
+        let dt = 0.001f32.min(t);
+        dist += dash_speed(t) * dt;
+        t -= dt;
+    }
+    assert!((80.0..100.0).contains(&dist), "dash {dist}");
+    assert_eq!((DASH_TIME, DASH_COOLDOWN, DASH_IFRAMES),
+               (0.18, 0.85, 0.14));
+    assert_eq!(DASH_STAMINA, 16.0);
+    // tusuk koridor sempit panjang vs busur lebar ayunan
+    let dir = vec2(1.0, 0.0);
+    assert!(thrust_hits(dir, vec2(110.0, 10.0)));
+    assert!(!thrust_hits(dir, vec2(60.0, 40.0)), "koridor sempit");
+    assert!(combo_hits(0, dir, vec2(50.0, 35.0)), "busur lebar");
+    assert!(!thrust_hits(dir, vec2(THRUST_REACH + 1.0, 0.0)));
+    assert!(!thrust_hits(dir, vec2(-30.0, 0.0)));
+    assert!(thrust_hits(dir, vec2(THRUST_REACH, 0.0)));
+    // sudut koridor di luar lingkaran reach + samping/
+    // belakang dekat tanpa lingkaran samping: tidak kena
+    assert!(!thrust_hits(dir, vec2(THRUST_REACH, THRUST_HALF_W)));
+    assert!(!thrust_hits(dir, vec2(0.0, 20.0)));
+    assert!(!thrust_hits(dir, vec2(-10.0, 10.0)));
+    assert!((0.58..=0.62).contains(&THRUST_HIT_FRAC));
+    assert_eq!(thrust_damage(false), 4);
+    assert_eq!(thrust_damage(true), 5);
+    // dua tangan: damage +25% bulat, sweep lebar, block rapuh
+    assert_eq!(twohand_damage(3), 4);
+    assert_eq!(twohand_damage(5), 6);
+    assert_eq!(twohand_damage(7), 9);
+    assert!(twohand_sweep(2.6) > 2.6);
+    // titik dalam reach di antara ambang dot 1T/2T:
+    // sudut 1,45 rad, jarak 50 < reach 62
+    let edge = vec2(1.45f32.cos(), 1.45f32.sin()) * 50.0;
+    assert!(edge.length() < combo_reach(0));
+    assert!(!combo_hits(0, dir, edge), "1T tidak kena {edge:?}");
+    assert!(combo_hits2(0, dir, edge, true),
+            "2T sweep lebar kena {edge:?}");
+    assert_eq!(block_drain2(false, true), 37.5);
+    assert_eq!(block_drain2(true, true), 75.0);
+    assert!(stamina_block_hit2(70.0, true, true).1);
+    assert!(!stamina_block_hit2(70.0, true, false).1);
+    let (lock1, knock1) = block_stun(false, false);
+    let (lock2, knock2) = block_stun(true, true);
+    assert!(lock2 > lock1 && knock2 > knock1);
+    assert!(block_stun(false, true).0 > lock1);
+    // guard regen drastis + gerak lambat + break lama
+    assert_eq!(GUARD_REGEN, 8.0);
+    assert!(GUARD_REGEN < STAMINA_REGEN / 4.0);
+    assert_eq!(GUARD_MOVE_SCALE, 0.45);
+    assert_eq!(GUARD_BREAK_T, 1.4);
+    // parry startup: tekan mepet belum aktif, jendela aktif
+    assert!(!parry_catches_frame(true,
+        PARRY_STARTUP + PARRY_WINDOW, vec2(0.0, 0.0),
+        vec2(10.0, 0.0), vec2(20.0, 0.0), 0.0));
+    assert!(parry_catches_frame(true, PARRY_WINDOW,
+        vec2(0.0, 0.0), vec2(10.0, 0.0), vec2(20.0, 0.0), 0.0));
+    // cancel recovery pendek ke shield/roll
+    assert!(!recovery_cancel_ready(0.30, 0.42));
+    assert!(recovery_cancel_ready(0.42 * 0.38, 0.42));
+    assert!(recovery_cancel_ready(0.0, 0.42));
+    // pose tusuk/guard-break/twohand anchors
+    let tp = souls_thrust_pose(0.62, 1.0);
+    assert!(tp.step > 0.3 && tp.lean > 0.2 && tp.twohand == 1.0);
+    let bp = souls_guard_break_pose(0.5);
+    assert!(bp.broken > 0.5 && bp.shield_back > 0.4
+            && bp.lean < 0.0);
+    assert_eq!(souls_guard_break_pose(0.0).broken, 0.0);
+    let (r1, l1) = hand_anchors_ex(0, -1.0, -1.0, false, 0.0,
+        0.0, 0.0, 0.0, false, false, 0, 1.0, 0.0, false, 0.0);
+    let (r2, l2) = hand_anchors_ex(0, -1.0, -1.0, false, 0.0,
+        0.0, 0.0, 0.0, false, false, 0, 1.0, 1.0, false, 0.0);
+    assert!((l2.0 - r2.0).abs() < (l1.0 - r1.0).abs(),
+            "kiri ke gagang {l2:?} {r2:?}");
+    let (rt, _) = hand_anchors_ex(0, 0.62, -1.0, false, 0.0,
+        0.0, 0.0, 0.0, false, false, 0, 1.0, 0.0, true, 0.0);
+    assert!(rt.1 > 0.55, "tusuk tangan jauh depan {rt:?}");
+    // save lama 24 token ASLI (format serialize lama,
+    // ShiftL bukan "ShiftKiri"): dua tangan dapat Y bawaan,
+    // semua token lama pulang persis
+    let b = Bindings::parse(
+        "W,S,A,D,ShiftL,F,R,T,H,Space,L,I,G,E,C,B,M,P,V,O,Home,N,X,Z");
+    assert_eq!(b.0[ACT_TWOHAND], KeyCode::Y);
+    assert_eq!(b.0[ACT_SPRINT], KeyCode::LeftShift);
+    assert_eq!(b.0[ACT_LOCK], KeyCode::Z);
+    assert_eq!(b, Bindings::default());
+    assert_eq!(Bindings::parse(&Bindings::default().serialize()),
+               Bindings::default());
+}
+
+#[test]
+fn animasi_lokomosi_prosedural_kontinu_dan_siku() {
+    // batas + kontinuitas siklus jalan penuh
+    let mut prev = loco_pose(0.0, 1.0, 1.0, 0.0, 0.0, true,
+                             0.0, 0.0, 0.0);
+    for i in 1..=128 {
+        let w = i as f32 / 128.0 * std::f32::consts::TAU;
+        let p = loco_pose(w, 1.0, 1.0, 0.0, w, true,
+                          0.0, 0.0, 0.0);
+        for (a, b) in [(p.bob, prev.bob), (p.sway, prev.sway),
+                       (p.hip_yaw, prev.hip_yaw),
+                       (p.chest_yaw, prev.chest_yaw),
+                       (p.cloth, prev.cloth), (p.hair, prev.hair)] {
+            assert!(a.is_finite() && (a - b).abs() < 0.05,
+                    "pop {a} vs {b}");
+        }
+        assert!(p.hip_yaw * p.chest_yaw <= 0.001,
+                "dada counter pinggul");
+        prev = p;
+    }
+    // strafe lean samping, backpedal lean mundur, belok lean
+    let strafe = loco_pose(1.0, 0.8, 0.0, 1.0, 0.0, true,
+                           0.0, 0.0, 0.0);
+    assert!(strafe.lean_side > 0.08);
+    let back = loco_pose(1.0, 0.8, -1.0, 0.0, 0.0, true,
+                         0.0, 0.0, 0.0);
+    assert!(back.lean < 0.0);
+    assert!(loco_pose(0.0, 0.5, 1.0, 0.0, 0.0, true, 0.0, 0.0, 1.0)
+            .lean_side > 0.15);
+    // settle mendarat crouch, idle napas terbatas, NaN aman
+    assert!(loco_pose(0.0, 0.0, 1.0, 0.0, 0.0, false, 0.0, 0.5, 0.0)
+            .crouch > 0.08);
+    let idle = loco_pose(f32::NAN, f32::NAN, f32::NAN, f32::NAN,
+                         f32::NAN, false, f32::NAN, f32::NAN,
+                         f32::NAN);
+    for v in [idle.bob, idle.sway, idle.hip_yaw, idle.chest_yaw,
+              idle.head_yaw, idle.lean, idle.lean_side,
+              idle.crouch, idle.arm_amp, idle.elbow, idle.cloth,
+              idle.hair, idle.foot_lift] {
+        assert!(v.is_finite(), "loco NaN bocor {v}");
+    }
+    // footwork: satu kaki terangkat, lawan menapak
+    let a = foot_lift_at(0.0, 1.0, 0.10);
+    let b = foot_lift_at(0.0, -1.0, 0.10);
+    assert!(a > 0.09 && b == 0.0);
+    // siku: panjang segmen terjaga, menekuk keluar-bawah
+    let sh = vec3(0.34, 1.30, 0.0);
+    for hand in [vec3(0.38, 0.98, 0.02), vec3(0.10, 1.10, 0.55),
+                 vec3(-0.16, 1.08, 0.50), vec3(0.36, 0.92, -0.30)] {
+        let e = elbow_point(sh, hand, vec3(1.0, -0.85, -0.55));
+        assert!(((e - sh).length() - 0.34).abs() < 0.01,
+                "lengan atas {e:?}");
+        assert!(e.y < sh.y, "siku di bawah bahu");
+    }
+}
+
+#[test]
+fn review_role_pedang_16_temuan() {
+    // 1) layout 25 aksi + reset, kolom 13+12 tidak tumpang
+    let (panel, rows, _, msg) = bind_layout(853.0, 1.0, 0.0);
+    assert_eq!(rows.len(), ACT_N + 1);
+    assert_eq!(ACT_N, 25);
+    for i in 0..ACT_N {
+        assert!(rows[i].1 + rows[i].3 <= msg.1, "baris {i}");
+        assert!(rows[i].0 >= panel.0
+                && rows[i].0 + rows[i].2 <= panel.0 + panel.2);
+    }
+    assert!(rows[12].0 < rows[13].0, "kolom kiri 13 baris");
+    assert!(rows[ACT_LOCK].1 < rows[ACT_N].1
+            && rows[ACT_TWOHAND].1 < rows[ACT_N].1);
+    // 2) parry startup belum aktif, jendela aktif (NPC sama)
+    assert!(!parry_active(PARRY_STARTUP + PARRY_WINDOW));
+    assert!(!parry_active(PARRY_WINDOW + 0.001));
+    assert!(parry_active(PARRY_WINDOW));
+    assert!(parry_active(0.01));
+    assert!(!parry_active(0.0));
+    // 4) Terjang butuh stamina
+    assert!(!spear_terjang_ready(1, 0.3, 0.0, 0.0, false, 0.0,
+                                  0.0, 0.0, false, false, 0.0));
+    assert!(spear_terjang_ready(1, 0.3, 0.0, 0.0, false, 0.0,
+                                 0.0, 0.0, false, false, 1.0));
+    // 5) blocked_hit satu helper: dua tangan drain/stun/
+    // knock lebih besar, guard-break lebih cepat
+    let h1 = blocked_hit(100.0, false, false);
+    let h2 = blocked_hit(100.0, false, true);
+    assert!(h2.stamina < h1.stamina && h2.stun > h1.stun
+            && h2.knock > h1.knock);
+    assert!(blocked_hit(70.0, true, true).broken);
+    assert!(!blocked_hit(70.0, true, false).broken);
+    assert_eq!(h1.stamina, 75.0);
+    // 6/7/8/11) tabel komitmen bersama
+    let anc = commit_locks(0, 0.40, 0.42, 0.0, 0.0, 0.0, 0.0);
+    assert!(anc.melee && anc.block() && anc.jump()
+            && anc.parry() && anc.buff() && anc.bag()
+            && anc.char_switch() && anc.attack());
+    // recovery sesudah 62%: guard/roll/ganti karakter bebas
+    let rec = commit_locks(0, 0.42 * 0.30, 0.42, 0.0, 0.0, 0.0, 0.0);
+    assert!(!rec.melee && !rec.block() && !rec.char_switch());
+    // block-stun: parry/lompat/buff/Tas/ganti karakter kunci
+    let stun = commit_locks(0, 0.0, 0.42, 0.0, 0.18, 0.0, 0.0);
+    assert!(stun.parry() && stun.jump() && stun.buff()
+            && stun.bag() && stun.char_switch());
+    // guard-break + transisi dua tangan sama
+    for l in [commit_locks(0, 0.0, 0.42, 0.0, 0.0, 1.0, 0.0),
+              commit_locks(0, 0.0, 0.42, 0.0, 0.0, 0.0, 0.2)] {
+        assert!(l.char_switch() && l.jump() && l.bag());
+    }
+    // parry whiff: aksi kunci, guard tetap boleh naik
+    let whiff = commit_locks(0, 0.0, 0.42, 0.20, 0.0, 0.0, 0.0);
+    assert!(whiff.attack() && whiff.buff() && whiff.jump()
+            && !whiff.block() && !whiff.char_switch());
+    // tombak melee juga komitmen; mage slash bukan melee
+    assert!(commit_locks(1, 0.5, 0.66, 0.0, 0.0, 0.0, 0.0).melee);
+    assert!(!commit_locks(3, 0.1, 0.16, 0.0, 0.0, 0.0, 0.0).melee);
+    // 9) pose tusuk puncak ekstensi dekat damage 60%
+    assert!(souls_thrust_pose(0.60, 0.0).sweep > 0.9);
+    assert!(souls_thrust_pose(0.10, 0.0).sweep < 0.0,
+            "ancang tarik mundur");
+    // 12) turn lean dt-normalized: laju sudut sama, dt beda
+    let a = vec2(1.0, 0.0);
+    let b1 = vec2(0.05f32.cos(), 0.05f32.sin());
+    let b2 = vec2(0.10f32.cos(), 0.10f32.sin());
+    let t1 = turn_lean_target(a, b1, 1.0 / 60.0);
+    let t2 = turn_lean_target(a, b2, 1.0 / 30.0);
+    assert!((t1 - t2).abs() < 0.01, "dt lean {t1} vs {t2}");
+    assert_eq!(turn_lean_target(a, b1, 0.0), 0.0);
+    assert_eq!(turn_lean_target(a, a, 0.016), 0.0);
+    // amplitudo lokomosi memudar ikut kecepatan
+    let slow = loco_pose(1.0, 0.05, 1.0, 0.0, 0.0, true,
+                         0.0, 0.0, 0.0);
+    let fast = loco_pose(1.0, 1.0, 1.0, 0.0, 0.0, true,
+                         0.0, 0.0, 0.0);
+    assert!(slow.arm_amp < 0.05 && fast.arm_amp > 0.95);
+    assert!(strafe_swing(1.0, 0.0, 1.0).abs() < 0.01);
+    assert!(strafe_swing(1.0, 1.0, 1.0).abs() > 0.5);
+    // 13) blend pose: ujung tusuk/guard-break = siaga
+    assert_eq!(thrust_envelope(0.0), 0.0);
+    assert_eq!(thrust_envelope(1.0), 0.0);
+    assert!(thrust_envelope(0.5) > 0.99);
+    let (ri, li) = hand_anchors_ex(0, -1.0, -1.0, false, 0.0,
+        0.0, 0.0, 0.0, false, false, 0, 1.0, 0.0, false, 0.0);
+    for atk in [0.0, 1.0] {
+        let (r, l) = hand_anchors_ex(0, atk, -1.0, false, 0.0,
+            0.0, 0.0, 0.0, false, false, 0, 1.0, 0.0, true, 0.0);
+        assert!((r.1 - ri.1).abs() < 0.02
+                && (l.1 - li.1).abs() < 0.02,
+                "pop tusuk atk {atk}: {r:?} vs {ri:?}");
+    }
+    for broken in [1.0, 0.001] {
+        let (r, l) = hand_anchors_ex(0, -1.0, -1.0, false, 0.0,
+            0.0, 0.0, 0.0, false, false, 0, 1.0, 0.0, false,
+            broken);
+        assert!((r.0 - ri.0).abs() < 0.05
+                && (l.0 - li.0).abs() < 0.05,
+                "pop guard-break {broken}: {r:?} {l:?}");
+    }
+    // kontinuitas tangan sepanjang tusuk + transisi 2T
+    let mut prev = hand_anchors_ex(0, 0.0, -1.0, false, 0.0,
+        0.0, 0.0, 0.0, false, false, 0, 1.0, 0.0, true, 0.0);
+    for i in 1..=60 {
+        let cur = hand_anchors_ex(0, i as f32 / 60.0, -1.0,
+            false, 0.0, 0.0, 0.0, 0.0, false, false, 0, 1.0,
+            i as f32 / 60.0, true, 0.0);
+        assert!((cur.0.1 - prev.0.1).abs() < 0.08
+                && (cur.1.0 - prev.1.0).abs() < 0.08,
+                "lompat tangan tusuk {i}");
+        prev = cur;
+    }
 }

@@ -186,12 +186,15 @@ pub(crate) fn move_velocity(vel: Vec2, input: Vec2, dt: f32) -> Vec2 {
     let v = vel + (target - vel) * (1.0 - (-dt * rate).exp());
     if input == vec2(0.0, 0.0) && v.length() < 5.0 { vec2(0.0, 0.0) } else { v }
 }
-// dash/dodge (Dead Cells + Expedition 33): ledakan gerak singkat dengan
-// i-frame di inti dash; cooldown saja, stamina tetap identitas block
-// supaya dodge selalu jadi jalan keluar aman tanpa hadiah counter.
-pub(crate) const DASH_TIME: f32 = 0.22;
-pub(crate) const DASH_IFRAMES: f32 = 0.18;
-pub(crate) const DASH_COOLDOWN: f32 = 1.20;
+// dash/roll Souls (retune role pedang, angka agent): lebih
+// pendek dari dash lama (0,22 dtk/620/~148 unit -> 0,18/460/
+// ~90 unit integral), cooldown ikut pendek 0,85, i-frame inti
+// 0,14, dan kini berbiaya stamina 16 (boleh saat stamina >0,
+// terkuras clamp 0) -- roll bukan jalan keluar gratis lagi.
+pub(crate) const DASH_TIME: f32 = 0.18;
+pub(crate) const DASH_IFRAMES: f32 = 0.14;
+pub(crate) const DASH_COOLDOWN: f32 = 0.85;
+pub(crate) const DASH_STAMINA: f32 = 16.0;
 pub(crate) const DASH_BUFFER: f32 = 0.15;
 pub(crate) fn dash_direction(input: Vec2, facing: Vec2) -> Vec2 {
     if input.length() > 0.15 {
@@ -225,7 +228,7 @@ pub(crate) fn dash_invulnerable(dash_t: f32) -> bool {
 }
 pub(crate) fn dash_speed(dash_t: f32) -> f32 {
     let p = (1.0 - dash_t / DASH_TIME).clamp(0.0, 1.0);
-    620.0 * (0.78 + 0.48 * (p * std::f32::consts::PI).sin())
+    460.0 * (0.78 + 0.48 * (p * std::f32::consts::PI).sin())
 }
 // gerak dash per sumbu dengan substep: musuh boleh ditembus saat i-frame,
 // rumah/pohon/air/pagar tetap menghentikan; substep mencegah tunneling
@@ -311,6 +314,11 @@ pub(crate) fn turn_toward(dir: Vec2, want: Vec2, dt: f32) -> Vec2 {
 // damage batal + musuh stagger + serangan berikutnya jadi counter berbonus.
 // Meleset kena recovery, jadi spam tombol dihukum.
 pub(crate) const PARRY_WINDOW: f32 = 0.22;
+// startup parry (angka agent): 0,06 dtk ancang sebelum jendela
+// aktif -- tekan terlalu mepet = kena, whiff tetap recovery
+// penuh 0,55 dari tekan. parry_t dihitung mundur dari
+// STARTUP+WINDOW; aktif hanya saat parry_t <= WINDOW.
+pub(crate) const PARRY_STARTUP: f32 = 0.06;
 pub(crate) const PARRY_RECOVERY: f32 = 0.55; // total dari tekan sampai bisa parry lagi
 pub(crate) const COUNTER_WINDOW: f32 = 1.6;
 // parry per frame gerak musuh: hanya terjangan yang benar-benar
@@ -323,10 +331,16 @@ pub(crate) const COUNTER_WINDOW: f32 = 1.6;
 // jadi tekanan parry yang timing-nya benar tetap kena damage penuh
 // (input-systems: tekanan yang benar tidak boleh hilang oleh frame
 // kasar; jendela 0,22 dtk + denting 0,32 dtk tidak berubah).
+// jendela parry AKTIF saja (startup 0,06 belum aktif):
+// satu definisi untuk monster + pukulan NPC/bandit
+pub(crate) fn parry_active(parry_t: f32) -> bool {
+    parry_t > 0.0 && parry_t <= PARRY_WINDOW
+}
 pub(crate) fn parry_catches_frame(was_lunge: bool, parry_t: f32,
                                   from: Vec2, to: Vec2, player: Vec2,
                                   invuln: f32) -> bool {
-    was_lunge && parry_t > 0.0 && invuln <= 0.0
+    was_lunge && parry_active(parry_t)
+        && invuln <= 0.0
         && segment_circle_t(from, to, player, 40.0).is_some()
 }
 // parry berhasil kini langsung melukai penyerang; bonus counter
@@ -351,13 +365,69 @@ pub(crate) const BLOCK_RECOVERY: f32 = 0.20; // lepas guard: jeda sebelum bisa a
 pub(crate) const STAMINA_MAX: f32 = 100.0;
 pub(crate) const STAMINA_REGEN: f32 = 40.0;
 pub(crate) const STAMINA_DELAY: f32 = 0.8;
-pub(crate) const GUARD_BREAK_T: f32 = 0.9; // stagger rentan setelah guard pecah
-pub(crate) fn block_drain(brute: bool) -> f32 { if brute { 50.0 } else { 25.0 } }
+pub(crate) const GUARD_BREAK_T: f32 = 1.4; // stagger rentan (angka agent, dulu 0,9)
+// regen saat guard naik: drastis lebih lambat, bukan nol
+// (8/dtk lawan 40 bebas, sesudah jeda yang sama) -- menahan
+// tameng selamanya tetap kalah stamina, tapi mundur pelan
+// sambil guard memberi napas kecil. Gerak guard 0,45x.
+pub(crate) const GUARD_REGEN: f32 = 8.0;
+pub(crate) const GUARD_MOVE_SCALE: f32 = 0.45;
+// stability: tameng satu tangan 25/50; dua tangan tanpa tameng
+// (bilah saja) drain x1,5 = 37,5/75, guard jauh lebih rapuh.
+#[cfg(test)]
+pub(crate) fn block_drain(brute: bool) -> f32 { block_drain2(brute, false) }
+pub(crate) fn block_drain2(brute: bool, twohand: bool) -> f32 {
+    (if brute { 50.0 } else { 25.0 }) * if twohand { 1.5 } else { 1.0 }
+}
+// block stun: (kunci aksi dtk, knockback unit/dtk) diskala
+// brute + stability; dua tangan terpental + terkunci lebih lama.
+pub(crate) fn block_stun(brute: bool, twohand: bool) -> (f32, f32) {
+    let (lock, knock) = if brute { (0.30, 240.0) } else { (0.18, 150.0) };
+    if twohand { (lock * 1.5, knock * 1.4) } else { (lock, knock) }
+}
 // hantaman ter-block: stamina baru + guard pecah? Hantaman pemecah tetap
 // ter-block (chip), sesudahnya guard jatuh dan pemain stagger.
+#[cfg(test)]
 pub(crate) fn stamina_block_hit(stamina: f32, brute: bool) -> (f32, bool) {
-    let left = stamina - block_drain(brute);
+    stamina_block_hit2(stamina, brute, false)
+}
+pub(crate) fn stamina_block_hit2(stamina: f32, brute: bool,
+                                 twohand: bool) -> (f32, bool) {
+    let left = stamina - block_drain2(brute, twohand);
     if left <= 0.0 { (0.0, true) } else { (left, false) }
+}
+// SATU hasil hantaman ter-block untuk monster/proyektil/
+// pukulan NPC: drain + stun + knockback stability yang sama,
+// dua tangan selalu lebih rapuh di semua sumber.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct BlockHit {
+    pub(crate) stamina: f32,
+    pub(crate) broken: bool,
+    pub(crate) stun: f32,
+    pub(crate) knock: f32,
+}
+pub(crate) fn blocked_hit(stamina: f32, brute: bool,
+                          twohand: bool) -> BlockHit {
+    let (left, broken) = stamina_block_hit2(stamina, brute, twohand);
+    let (stun, knock) = block_stun(brute, twohand);
+    BlockHit { stamina: left, broken, stun, knock }
+}
+// biaya stamina ayunan pedang per langkah (angka agent):
+// 13+langkah, finisher +6, dua tangan x1,35. Boleh ayun
+// selama stamina >0; terkuras clamp 0 dan menyentuh 0 =
+// exhausted: recovery ayunan itu x1,45 (hukuman Souls).
+pub(crate) fn sword_stamina_cost(step: u8, finisher: bool,
+                                 twohand: bool) -> f32 {
+    let base = 13.0 + step.min(8) as f32
+        + if finisher { 6.0 } else { 0.0 };
+    base * if twohand { 1.35 } else { 1.0 }
+}
+pub(crate) const THRUST_STAMINA: f32 = 18.0;
+pub(crate) const EXHAUSTED_RECOVERY_MULT: f32 = 1.45;
+// kuras stamina aksi: (sisa clamp 0, menyentuh 0 persis)
+pub(crate) fn stamina_spend(stamina: f32, cost: f32) -> (f32, bool) {
+    let left = stamina - cost.max(0.0);
+    if left <= 0.0 { (0.0, stamina > 0.0) } else { (left, false) }
 }
 pub(crate) fn stamina_step(stamina: f32, dt: f32, since_drain: f32, blocking: bool,
                 broken: bool) -> f32 {
@@ -365,8 +435,9 @@ pub(crate) fn stamina_step(stamina: f32, dt: f32, since_drain: f32, blocking: bo
         // selama stagger stamina terisi penuh lagi: hukuman selesai,
         // pemain kembali dengan guard utuh, bukan lingkaran pecah
         (stamina + STAMINA_MAX / GUARD_BREAK_T * dt).min(STAMINA_MAX)
-    } else if !blocking && since_drain >= STAMINA_DELAY {
-        (stamina + STAMINA_REGEN * dt).min(STAMINA_MAX)
+    } else if since_drain >= STAMINA_DELAY {
+        let rate = if blocking { GUARD_REGEN } else { STAMINA_REGEN };
+        (stamina + rate * dt).min(STAMINA_MAX)
     } else {
         stamina
     }
@@ -491,6 +562,105 @@ pub(crate) fn combo_hits(step: u8, dir: Vec2, to: Vec2) -> bool {
         && (dist < 30.0
             || to.normalize_or_zero().dot(dir) > combo_hit_dot(step))
 }
+// ---- role pedang Souls: dua tangan + tusuk koridor ----
+// transisi ganti pegangan (angka agent): 0,28 dtk terkunci
+// aksi (tameng ke punggung / kembali ke tangan), damage
+// +25% bulat (3->4, 5->6, 7->9), sweep ayunan x1,18 lebih
+// lebar overhead, biaya stamina x1,35 (sword_stamina_cost),
+// block tanpa stability tameng (block_drain2/block_stun).
+pub(crate) const TWOHAND_TRANSITION: f32 = 0.28;
+pub(crate) fn twohand_damage(base: i32) -> i32 {
+    if base <= 0 { base } else { ((base * 5 + 2) / 4).max(base + 1) }
+}
+pub(crate) fn twohand_sweep(sweep: f32) -> f32 {
+    (sweep * 1.18).min(std::f32::consts::TAU)
+}
+pub(crate) fn combo_hits2(step: u8, dir: Vec2, to: Vec2,
+                          twohand: bool) -> bool {
+    if !twohand { return combo_hits(step, dir, to); }
+    let dist = to.length();
+    let sweep = twohand_sweep(combo_step_data(step).sweep);
+    let dot = if sweep >= 6.28 { -2.0 } else { (sweep / 2.0).cos() };
+    dist < combo_reach(step)
+        && (dist < 30.0 || to.normalize_or_zero().dot(dir) > dot)
+}
+// tusuk (Skill2/T pedang): koridor sempit panjang lawan busur
+// lebar ayunan biasa -- reach 112, setengah lebar 16 unit,
+// damage 4 (dua tangan 5), cooldown 0,62, pose 0,46 dtk,
+// stamina 18 (x1,35 dua tangan). Tidak memajukan/memutus
+// langkah combo: alat menyela di antara tebasan.
+pub(crate) const THRUST_REACH: f32 = 112.0;
+pub(crate) const THRUST_HALF_W: f32 = 16.0;
+pub(crate) const THRUST_CD: f32 = 0.62;
+pub(crate) const THRUST_DUR: f32 = 0.46;
+pub(crate) fn thrust_damage(twohand: bool) -> i32 {
+    if twohand { twohand_damage(4) } else { 4 }
+}
+// damage tusuk mendarat 60% pose (puncak ekstensi 62%):
+// bilah + hitbox sinkron, bukan ancang 42%
+pub(crate) const THRUST_HIT_FRAC: f32 = 0.60;
+pub(crate) fn thrust_hits(dir: Vec2, to: Vec2) -> bool {
+    let d = dir.normalize_or_zero();
+    if d == Vec2::ZERO { return false; }
+    let along = to.dot(d);
+    let perp = (to - d * along).length();
+    // koridor murni: tanpa lingkaran samping/belakang dekat;
+    // sudut koridor dibatasi lingkaran reach (ujung membulat)
+    (0.0..=THRUST_REACH).contains(&along)
+        && perp <= THRUST_HALF_W
+        && to.length() <= THRUST_REACH
+}
+// cancel recovery pendek: sesudah 62% pose ayun, sisa
+// recovery boleh dibatalkan ke shield/roll (sebelumnya
+// komitmen penuh ancang+aksi). slash = sisa pose.
+pub(crate) const RECOVERY_CANCEL_FRAC: f32 = 0.62;
+pub(crate) fn recovery_cancel_ready(slash: f32, slash_dur: f32)
+    -> bool {
+    slash <= 0.0 || (slash_dur > 0.0
+        && 1.0 - slash / slash_dur >= RECOVERY_CANCEL_FRAC)
+}
+// ---- tabel kunci komitmen bersama (satu sumber) ----
+// melee pedang/tombak: ancang+aksi terkunci penuh, recovery
+// sesudah 62% boleh cancel ke guard/roll. Parry whiff
+// (startup+jendela aktif tanpa kena) mengunci aksi sampai
+// jendela lewat; parry sukses parry_t=0 jadi counter bebas.
+// Block-stun/guard-break/transisi dua tangan mengunci aksi
+// yang sama di semua situs (parry/lompat/buff/Tas/ganti
+// karakter), bukan daftar ad-hoc per tombol.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct CommitLocks {
+    pub(crate) melee: bool, // ancang/aksi melee (<62% pose)
+    pub(crate) parry_whiff: bool,
+    pub(crate) stun: bool, // block-stun / guard-break / transisi
+}
+impl CommitLocks {
+    pub(crate) fn any(self) -> bool {
+        self.melee || self.parry_whiff || self.stun
+    }
+    // guard hanya naik sesudah 62% recovery (cancel) atau
+    // tanpa melee; tidak pernah di ancang/aksi
+    pub(crate) fn block(self) -> bool { self.melee || self.stun }
+    pub(crate) fn jump(self) -> bool { self.any() }
+    pub(crate) fn parry(self) -> bool { self.melee || self.stun }
+    pub(crate) fn buff(self) -> bool { self.any() }
+    pub(crate) fn bag(self) -> bool { self.any() }
+    pub(crate) fn char_switch(self) -> bool {
+        self.melee || self.stun
+    }
+    pub(crate) fn attack(self) -> bool { self.any() }
+}
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn commit_locks(weapon: usize, slash: f32,
+        slash_dur: f32, parry_t: f32, block_stun_t: f32,
+        guard_break_t: f32, twohand_t: f32) -> CommitLocks {
+    CommitLocks {
+        melee: weapon <= 1 && slash > 0.0
+            && !recovery_cancel_ready(slash, slash_dur),
+        parry_whiff: parry_t > 0.0,
+        stun: block_stun_t > 0.0 || guard_break_t > 0.0
+            || twohand_t > 0.0,
+    }
+}
 // label chip HUD ringkas (muat panel sempit): nama pendek =
 // kata terakhir nama langkah ("Bayu", "Fajar")
 #[cfg(test)]
@@ -551,8 +721,11 @@ pub(crate) struct SoulsPose {
     pub(crate) step: f32,    // langkah kaki depan root-motion (m)
     pub(crate) shield_back: f32, // tameng counter-balance ke belakang (m)
     pub(crate) lean: f32,    // condong badan depan(+)/belakang(-)
+    pub(crate) twohand: f32, // blend pegangan dua tangan 0..1
+    pub(crate) thrust: f32,  // progres tusuk koridor 0..1 (-1 mati)
+    pub(crate) broken: f32,  // guard break: tameng terlempar 0..1
 }
-fn smooth01(x: f32) -> f32 {
+pub(crate) fn smooth01(x: f32) -> f32 {
     let x = x.clamp(0.0, 1.0); x * x * (3.0 - 2.0 * x)
 }
 // atk 0..1 pose ayun. Fase: 0..0,35 anticipation (busur baru
@@ -564,7 +737,7 @@ pub(crate) fn souls_sword_pose(atk: f32, sign: f32) -> SoulsPose {
         // pedang sedikit belakang (asimetris)
         return SoulsPose { sweep: 0.0, crouch: 0.07,
             twist: -0.10 * sign, step: 0.0, shield_back: 0.0,
-            lean: 0.04 };
+            lean: 0.04, twohand: 0.0, thrust: -1.0, broken: 0.0 };
     }
     let a = atk.clamp(0.0, 1.0);
     let sweep = if a < 0.35 {
@@ -589,12 +762,61 @@ pub(crate) fn souls_sword_pose(atk: f32, sign: f32) -> SoulsPose {
         step: 0.34 * smooth01((a - 0.30) / 0.35) * (1.0 - rec),
         shield_back: 0.42 * act,
         lean: 0.04 - 0.10 * anc + 0.22 * act,
+        twohand: 0.0, thrust: -1.0, broken: 0.0,
     }
+}
+// pose tusuk: ancang tarik bilah ke pinggang, lunge lurus
+// sempit, pulih menarik kembali; dua tangan = kedua tangan
+// di gagang, badan lebih condong + twist kecil.
+pub(crate) fn souls_thrust_pose(atk: f32, twohand: f32) -> SoulsPose {
+    let a = if atk.is_finite() { atk.clamp(0.0, 1.0) } else { 0.0 };
+    let ext = if a < 0.35 { -0.35 * smooth01(a / 0.35) }
+        else if a < 0.62 { -0.35 + 1.35 * smooth01((a - 0.35) / 0.27) }
+        else { 1.0 - smooth01((a - 0.62) / 0.38) };
+    // sweep tusuk bertanda: negatif = ancang tarik mundur
+    SoulsPose { sweep: ext,
+        crouch: 0.09 + 0.05 * (1.0 - ext.abs().min(1.0)),
+        twist: -0.22 + 0.30 * ext.max(0.0),
+        step: 0.42 * ext.max(0.0), shield_back: 0.30 * ext.max(0.0),
+        lean: 0.02 + 0.30 * ext.max(0.0) - 0.08 * (-ext).max(0.0),
+        twohand: twohand.clamp(0.0, 1.0), thrust: a, broken: 0.0 }
+}
+// pose guard break (frac = sisa/GUARD_BREAK_T): awal tameng
+// terlempar terbuka + badan terpental belakang, akhir
+// merangkak bangkit ke stance -- bukan diam kaku 1,4 dtk.
+pub(crate) fn souls_guard_break_pose(frac: f32) -> SoulsPose {
+    let f = if frac.is_finite() { frac.clamp(0.0, 1.0) } else { 0.0 };
+    let open = smooth01((1.0 - f) / 0.18) * smooth01(f / 0.30);
+    SoulsPose { sweep: 0.0, crouch: 0.07 + 0.17 * open,
+        twist: 0.45 * open, step: -0.18 * open,
+        shield_back: 0.85 * open, lean: 0.04 - 0.42 * open,
+        twohand: 0.0, thrust: -1.0, broken: open }
+}
+// amplop pose tusuk: 0 di ujung (idle), 1 di tengah --
+// tangan/bilah/badan blend masuk-keluar tanpa pop
+pub(crate) fn thrust_envelope(atk: f32) -> f32 {
+    if !atk.is_finite() { return 0.0; }
+    let a = atk.clamp(0.0, 1.0);
+    smooth01(a / 0.18) * (1.0 - smooth01((a - 0.82) / 0.18))
+}
+// blend dua pose Souls per field (t 0=a, 1=b)
+pub(crate) fn souls_pose_blend(a: SoulsPose, b: SoulsPose,
+                               t: f32) -> SoulsPose {
+    let t = if t.is_finite() { t.clamp(0.0, 1.0) } else { 0.0 };
+    let l = |x: f32, y: f32| x + (y - x) * t;
+    SoulsPose { sweep: l(a.sweep, b.sweep),
+        crouch: l(a.crouch, b.crouch), twist: l(a.twist, b.twist),
+        step: l(a.step, b.step),
+        shield_back: l(a.shield_back, b.shield_back),
+        lean: l(a.lean, b.lean), twohand: l(a.twohand, b.twohand),
+        thrust: if t <= 0.0 { a.thrust } else { b.thrust },
+        broken: l(a.broken, b.broken) }
 }
 // stance block: lebih rendah dari idle, tameng depan penuh
 pub(crate) fn souls_guard_pose() -> SoulsPose {
     SoulsPose { sweep: 0.0, crouch: 0.13, twist: -0.16,
-        step: 0.10, shield_back: -0.06, lean: 0.10 }
+        step: 0.10, shield_back: -0.06, lean: 0.10,
+        twohand: 0.0, thrust: -1.0, broken: 0.0 }
 }
 // hitstop 2-5 frame @60fps: block biasa 2, block brute 3,
 // pedang kena 3, finisher/counter 5. (Parry 0,14 lama =
@@ -628,6 +850,94 @@ pub(crate) fn knee_ik(hip: (f32, f32), foot: (f32, f32),
     let (px, py) = (-uy, ux);
     let s = if px >= 0.0 { 1.0 } else { -1.0 };
     (hip.0 + ux * a + px * h * s, hip.1 + uy * a + py * h * s)
+}
+
+// target lean belokan dari laju sudut (rad/dtk), bukan
+// delta per frame: hasil sama di FPS berapa pun untuk
+// kecepatan belok yang sama. Jenuh di ~3 rad/dtk.
+pub(crate) fn turn_lean_target(prev: Vec2, dir: Vec2,
+                               dt: f32) -> f32 {
+    if !dt.is_finite() || dt <= 0.0 { return 0.0; }
+    let cross = (prev.x * dir.y - prev.y * dir.x)
+        .clamp(-1.0, 1.0);
+    (cross.asin() / dt / 3.0).clamp(-1.0, 1.0)
+}
+// ---- lokomosi prosedural out-of-box (animasi gerakan) ----
+// Satu kurva murni untuk pemimpin + pendamping (+ NPC jalan):
+// pinggul berayun/yaw, dada counter-yaw, kepala menstabilkan,
+// lean ikut arah gerak vs hadap (maju/strafe/backpedal) +
+// belokan, napas idle, antisipasi lompat + settle mendarat,
+// ayun kain/rambut sekunder tertinggal fase. Semua sin/cos
+// terbatas + kontinu: tidak ada pop antar frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct LocoPose {
+    pub(crate) bob: f32,       // naik-turun pusat massa (m)
+    pub(crate) sway: f32,      // geser pinggul menyamping (m)
+    pub(crate) hip_yaw: f32,   // putar pinggul (rad)
+    pub(crate) chest_yaw: f32, // counter-rotation dada
+    pub(crate) head_yaw: f32,  // kepala menstabilkan pandangan
+    pub(crate) lean: f32,      // condong depan(+)/belakang(-)
+    pub(crate) lean_side: f32, // condong menyamping (strafe/belok)
+    pub(crate) crouch: f32,    // jongkok antisipasi/settle (m)
+    pub(crate) arm_amp: f32,   // amplitudo ayun lengan bebas
+    pub(crate) elbow: f32,     // tekuk siku dasar (rad-ish 0..1)
+    pub(crate) cloth: f32,     // ayun kain/obi tertinggal fase
+    pub(crate) hair: f32,      // ayun rambut/pita tertinggal fase
+    pub(crate) foot_lift: f32, // angkat kaki fase ayun (m)
+}
+// walk fase langkah, speed 0..1, dot/side gerak vs hadap,
+// air 0..1 (naik = antisipasi, turun = siap mendarat),
+// land 0..1 settle, turn -1..1 laju belok bertanda.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn loco_pose(walk: f32, speed: f32, dot: f32,
+                        side: f32, time: f32, moving: bool,
+                        air: f32, land: f32, turn: f32)
+    -> LocoPose {
+    let sp = if speed.is_finite() { speed.clamp(0.0, 1.0) } else { 0.0 };
+    let dot = if dot.is_finite() { dot.clamp(-1.0, 1.0) } else { 1.0 };
+    let side = if side.is_finite() { side.clamp(-1.0, 1.0) } else { 0.0 };
+    let air = if air.is_finite() { air.clamp(0.0, 1.0) } else { 0.0 };
+    let land = if land.is_finite() { land.clamp(0.0, 1.0) } else { 0.0 };
+    let turn = if turn.is_finite() { turn.clamp(-1.0, 1.0) } else { 0.0 };
+    let w = if walk.is_finite() { walk } else { 0.0 };
+    let t = if time.is_finite() { time } else { 0.0 };
+    // amplitudo memudar ikut kecepatan (smooth), bukan
+    // lompat 0 -> 0,35 saat moving menyala di kecepatan rendah
+    let amp = smooth01(sp);
+    // bob dua kali per siklus langkah; idle = napas pelan
+    let bob = if moving {
+        (w * 2.0).sin().abs() * 0.055 * amp - 0.02 * amp
+    } else { (t * 2.4).sin() * 0.018 + 0.018 };
+    // settle mendarat: crouch memuncak lalu meluruh (land
+    // 1->0), antisipasi udara: badan memanjang naik
+    let settle = (land * std::f32::consts::PI).sin() * 0.13;
+    LocoPose {
+        bob: bob - settle * 0.6 + air * 0.03,
+        sway: w.sin() * 0.045 * amp + side * 0.03 * amp,
+        hip_yaw: w.sin() * 0.16 * amp * dot,
+        chest_yaw: -w.sin() * 0.13 * amp * dot
+            + side * 0.10 * amp,
+        head_yaw: w.sin() * 0.05 * amp * dot - side * 0.06 * amp,
+        lean: (0.14 * sp * dot + air * 0.18) * if moving || air > 0.0 { 1.0 } else { 0.0 }
+            + settle * 0.8,
+        lean_side: side * 0.16 * amp + turn * 0.22,
+        crouch: settle + if moving { 0.02 * amp } else { 0.0 },
+        arm_amp: amp,
+        elbow: 0.35 + 0.35 * sp + air * 0.3,
+        // sekunder tertinggal ~0,6 rad fase dari pinggul
+        cloth: (w - 0.6).sin() * 0.10 * amp
+            + (t * 1.7).sin() * 0.02 + turn * 0.12,
+        hair: (w - 0.9).sin() * 0.08 * amp
+            + (t * 2.1).sin() * 0.015 - turn * 0.10,
+        foot_lift: 0.10 * amp,
+    }
+}
+// angkat kaki per fase: hanya kaki ayun yang terangkat,
+// kaki tumpu tetap menapak (footwork, bukan melayang dua kaki)
+pub(crate) fn foot_lift_at(walk: f32, sgn: f32, amp: f32) -> f32 {
+    let ph = if sgn > 0.0 { walk } else { walk + std::f32::consts::PI };
+    // jendela ayun = setengah siklus saat kaki bergerak maju
+    (ph.cos().max(0.0)).powf(1.5) * amp.max(0.0)
 }
 
 // ---- dua skill pedang (spek user): Tameng + Anti-Sihir.
@@ -800,10 +1110,12 @@ pub(crate) const RAGE_MOVE_FACTOR: f32 = 1.12;
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn spear_terjang_ready(weapon: usize, buf: f32, cd: f32,
         dash_cd: f32, blocking: bool, recover: f32, dash_t: f32,
-        guard_break_t: f32, aboard: bool, airborne: bool) -> bool {
+        guard_break_t: f32, aboard: bool, airborne: bool,
+        stamina: f32) -> bool {
     weapon == 1 && buf > 0.0 && cd <= 0.0 && dash_cd <= 0.0
         && !blocking && recover <= 0.0 && dash_t <= 0.0
         && guard_break_t <= 0.0 && !aboard && !airborne
+        && stamina > 0.0 // Terjang = dash: biaya stamina sama
 }
 pub(crate) fn rage_damage_bonus(rage_t: f32) -> i32 {
     if rage_t > 0.0 { RAGE_DAMAGE_BONUS } else { 0 }
