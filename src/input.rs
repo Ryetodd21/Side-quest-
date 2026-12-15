@@ -33,7 +33,8 @@ pub(crate) const ACT_CAMRESET: usize = 20;
 pub(crate) const ACT_TORCH: usize = 21;
 pub(crate) const ACT_SHOULDER: usize = 22; // ganti bahu TPS
 pub(crate) const ACT_LOCK: usize = 23; // lock-on soulslike
-pub(crate) const ACT_N: usize = 24;
+pub(crate) const ACT_TWOHAND: usize = 24; // dua tangan pedang
+pub(crate) const ACT_N: usize = 25;
 
 pub(crate) const ACT_NAMES: [&str; ACT_N] = [
     "Gerak atas", "Gerak bawah", "Gerak kiri", "Gerak kanan",
@@ -41,7 +42,7 @@ pub(crate) const ACT_NAMES: [&str; ACT_N] = [
     "Lompat", "Parry / Block", "Dash", "Konteks", "Bantu",
     "Ganti karakter", "Tas", "Peta", "Pengaturan", "Suara",
     "Ganti pakaian", "Reset kamera", "Obor", "Ganti bahu TPS",
-    "Lock-on musuh",
+    "Lock-on musuh", "Dua tangan pedang",
 ];
 pub(crate) const ACT_DEFAULT: [KeyCode; ACT_N] = [
     KeyCode::W, KeyCode::S, KeyCode::A, KeyCode::D,
@@ -50,6 +51,7 @@ pub(crate) const ACT_DEFAULT: [KeyCode; ACT_N] = [
     KeyCode::G, KeyCode::E, KeyCode::C, KeyCode::B,
     KeyCode::M, KeyCode::P, KeyCode::V, KeyCode::O,
     KeyCode::Home, KeyCode::N, KeyCode::X, KeyCode::Z,
+    KeyCode::Y,
 ];
 // tombol cadangan tetap per aksi (None = tidak ada)
 pub(crate) fn act_alt(a: usize) -> Option<KeyCode> {

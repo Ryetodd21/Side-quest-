@@ -22,7 +22,8 @@ pub(crate) fn key_help(b: &Bindings)
         (k(ACT_SPRINT), "Sprint"),
         (k(ACT_ATTACK), "Serang (tahan: tarik panah)"),
         (k(ACT_SKILL), "Skill (mage: skill elemen)"),
-        (k(ACT_SKILL2), "Skill 2 (mage: ganti elemen)"),
+        (k(ACT_SKILL2), "Skill 2 (pedang: tusuk; mage: elemen)"),
+        (k(ACT_TWOHAND), "Dua tangan pedang (tameng ke punggung)"),
         (k(ACT_JUMP), "Lompat (lewati pagar rendah)"),
         (format!("{} / {}", key_name(b.0[ACT_PARRY]),
                  key_name(b.0[ACT_DASH])), "Parry/block / Dash"),
@@ -57,15 +58,19 @@ pub(crate) fn key_help(b: &Bindings)
 pub(crate) fn desktop_hint_for(weapon: usize, b: &Bindings,
                                pad: bool) -> String {
     if pad {
-        return "Stik kiri gerak (mentok sprint) - X serang - RB skill - RT skill 2 - LB parry - B dash - A lompat - Y konteks - Back tas - Dpad kanan peta - Start pengaturan - stik kanan kamera".into();
+        return "Stik kiri gerak (mentok sprint) - X serang - RB skill - RT skill 2 - LB parry - B dash - A lompat - Y konteks - Back tas - Dpad kanan peta - Dpad atas Anti/2T (2x dua tangan) - Start pengaturan - stik kanan kamera".into();
     }
     let k = |a: usize| key_name_short(b.0[a]);
     let (skill, skill2) = match weapon {
-        0 => ("Tameng", "Anti-Sihir"), 1 => ("Terjang", "Rage"),
+        0 => ("Tameng", "Tusuk"), 1 => ("Terjang", "Rage"),
         2 => ("Api", "Rage"), _ => ("skill elemen", "ganti elemen"),
     };
     let heal = if weapon == 3 {
-        format!(" - {} heal", k(ACT_HEAL)) } else { String::new() };
+        format!(" - {} heal", k(ACT_HEAL))
+    } else if weapon == 0 {
+        format!(" - {} Anti-Sihir - {} dua tangan",
+                k(ACT_HEAL), k(ACT_TWOHAND))
+    } else { String::new() };
     format!("{}/{}/{}/{} gerak - {}{} serang - {}{} {} - {} {}{} - {} parry - {} dash - {} lock-on - {} tas - {} peta - seret: kamera - {} utara - F1",
         k(ACT_UP), k(ACT_LEFT), k(ACT_DOWN), k(ACT_RIGHT),
         k(ACT_ATTACK), alt_suffix(b, ACT_ATTACK),
@@ -1151,12 +1156,12 @@ pub(crate) fn settings_layout(view_w: f32, s: f32, oy: f32)
                18.0 * s) }
 }
 
-// Subpanel Kontrol/Rebinding: 24 aksi dua kolom (12+12) +
+// Subpanel Kontrol/Rebinding: 25 aksi dua kolom (13+12) +
 // baris pesan + baris reset; murni, dites layout. Pesan
 // punya ruang sendiri di antara baris aksi dan reset,
 // tidak menimpa keduanya.
 pub(crate) fn bind_layout(view_w: f32, s: f32, oy: f32)
-    -> ((f32, f32, f32, f32), [(f32, f32, f32, f32); 25],
+    -> ((f32, f32, f32, f32), [(f32, f32, f32, f32); 26],
         (f32, f32, f32, f32), (f32, f32, f32, f32)) {
     // margin aman 28 dua sisi (notch/gestur)
     let w = (760.0 * s).min(view_w * s - 56.0 * s);
@@ -1164,17 +1169,17 @@ pub(crate) fn bind_layout(view_w: f32, s: f32, oy: f32)
     let y = oy + 8.0 * s;
     let h = 464.0 * s;
     let cw = (w - 48.0 * s) / 2.0;
-    let mut rows = [(0.0, 0.0, 0.0, 0.0); 25];
-    for i in 0..24 {
-        let (col, row) = (i / 12, i % 12);
+    let mut rows = [(0.0, 0.0, 0.0, 0.0); 26];
+    for i in 0..25 {
+        let (col, row) = (i / 13, i % 13);
         rows[i] = (x + 16.0 * s + col as f32 * (cw + 16.0 * s),
-                   y + (72.0 + row as f32 * 26.0) * s, cw, 23.0 * s);
+                   y + (66.0 + row as f32 * 24.0) * s, cw, 21.0 * s);
     }
-    // baris aksi terakhir berakhir y+381; pesan y+390..408;
-    // reset y+416..446, semua di dalam panel 464
-    let msg = (x + 16.0 * s, y + 390.0 * s, w - 32.0 * s,
+    // baris aksi terakhir berakhir y+375; pesan y+384..402;
+    // reset y+410..440, semua di dalam panel 464
+    let msg = (x + 16.0 * s, y + 384.0 * s, w - 32.0 * s,
                18.0 * s);
-    rows[24] = (x + 16.0 * s, y + 416.0 * s, w - 32.0 * s, 30.0 * s);
+    rows[25] = (x + 16.0 * s, y + 410.0 * s, w - 32.0 * s, 30.0 * s);
     ((x, y, w, h), rows,
      (x + w - 52.0 * s, y, 52.0 * s, 52.0 * s), msg)
 }
