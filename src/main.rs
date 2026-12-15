@@ -4450,7 +4450,11 @@ impl Game {
                 && self.settings.social_open.is_none()
                 && rect_hit(top_btns[i], p))
         };
-        let in_btn = |i: usize, p: Vec2| (p - vec2(btns[i].0, btns[i].1)).length() < btn_r[i] * s * 1.15;
+        // radius sentuh minimum 20 unit: ikon kecil (Bantu/Tas)
+        // tetap gampang kena jempol walau visualnya mungil;
+        // satu sentuhan tetap tombol terdekat saja
+        let in_btn = |i: usize, p: Vec2| (p - vec2(btns[i].0, btns[i].1)).length()
+            < (btn_r[i] * 1.15).max(20.0) * s;
         // tombol yang benar-benar tampil (konteks kosong + Heal
         // non-mage disembunyikan: area itu dunia kosong)
         let in_visible_btn = |p: Vec2| (0..12).any(|i|
@@ -4469,18 +4473,31 @@ impl Game {
                 || (!DESKTOP && in_visible_btn(p)) {
                 return false;
             }
-            if p.y < oy + 58.0 * s { return false; }
-            // panel HP maks 360 + margin 28 = 388 dari tepi
+            if p.y < oy + 40.0 * s { return false; }
+            // panel HP maks 300 + margin 28 = 328 dari tepi
             // sisi HP (hud_panel_layout): seret di panel
             // selebar apa pun bukan orbit, kedua cermin
             let hp_side = if mirror {
-                p.x > view_w * s - 388.0 * s
-            } else { p.x < 388.0 * s };
-            if hp_side && p.y < oy + 114.0 * s { return false; }
+                p.x > view_w * s - 328.0 * s
+            } else { p.x < 328.0 * s };
+            if hp_side && p.y < oy + 76.0 * s { return false; }
+            // chip jam/quest sisi pojok lebar maks 184;
+            // chip senjata y92..126 di sisi panel HP
             let chip_side = if mirror {
-                p.x < 372.0 * s
-            } else { p.x > view_w * s - 372.0 * s };
-            if chip_side && p.y < oy + 150.0 * s { return false; }
+                p.x < 184.0 * s
+            } else { p.x > view_w * s - 184.0 * s };
+            if chip_side && p.y < oy + 92.0 * s { return false; }
+            let chip_w = ((view_w / 2.0 - 104.0) * s)
+                .max(132.0 * s);
+            let sword_chip = p.y >= oy + 92.0 * s
+                && p.y < oy + 126.0 * s
+                && if mirror {
+                    p.x > view_w * s - 82.0 * s - chip_w
+                        && p.x < view_w * s - 82.0 * s
+                } else {
+                    p.x >= 82.0 * s && p.x < 82.0 * s + chip_w
+                };
+            if sword_chip { return false; }
             if !DESKTOP && (p - joy_home).length() < joy_r * 1.2 {
                 return false;
             }
@@ -4637,7 +4654,9 @@ impl Game {
                 // (radius sentuh Besar tumpang tindih grid
                 // kompak: dulu Serang+Skill dobel)
                 let nearest = (0..12)
-                    .filter(|&i| !(i == 10
+                    .filter(|&i| !(i == 1
+                        && labels[1].is_empty())
+                        && !(i == 10
                         && self.progress.weapon != 3
                         && self.progress.weapon != 0)
                         && in_btn(i, p))
@@ -11070,7 +11089,7 @@ impl Game {
             || hud.bs != (fr.s * 1000.0) as i32 {
             hud.bs = (fr.s * 1000.0) as i32;
             hud.banner = self.combat.banner.clone();
-            hud.bw = measure_text(&hud.banner, None, (23.0 * fr.s) as u16, 1.0).width;
+            hud.bw = measure_text(&hud.banner, None, (16.0 * fr.s) as u16, 1.0).width;
         }
         // HUD panel FF: HP + senjata; kidal panel cermin ke kanan
         // (switch Karakter di bawahnya, revisi user)
@@ -11086,22 +11105,22 @@ impl Game {
         let mw = |txt: &str, size: f32|
             measure_text(txt, None, (size * fr.s) as u16, 1.0).width;
         let (panel_w, hp_dx, xp_dx, xp_on_bar, name_scale) =
-            hud_panel_layout(fr.view_w, fr.s, mw(&name, 18.0),
-                             mw(&hud.hp, 17.0), mw(&hud.inv, 13.5),
-                             mw(&xp_text, 12.0));
+            hud_panel_layout(fr.view_w, fr.s, mw(&name, 15.5),
+                             mw(&hud.hp, 15.0), mw(&hud.inv, 11.5),
+                             mw(&xp_text, 10.5));
         let hx = if self.settings.mirror {
             fr.view_w * fr.s - SAFE_MARGIN * fr.s - panel_w
         } else { SAFE_MARGIN * fr.s };
-        ff_panel(hx, fr.oy + 8.0 * fr.s, panel_w, 78.0 * fr.s, fr.s);
-        draw_text(&name, hx + 12.0 * fr.s, fr.oy + 28.0 * fr.s,
-                  18.0 * fr.s * name_scale, WHITE);
-        draw_text(&hud.hp, hx + hp_dx, fr.oy + 28.0 * fr.s, 17.0 * fr.s,
+        ff_panel(hx, fr.oy + 8.0 * fr.s, panel_w, 64.0 * fr.s, fr.s);
+        draw_text(&name, hx + 10.0 * fr.s, fr.oy + 24.0 * fr.s,
+                  15.5 * fr.s * name_scale, WHITE);
+        draw_text(&hud.hp, hx + hp_dx, fr.oy + 24.0 * fr.s, 15.0 * fr.s,
             Color::new(1.0, 0.92, 0.55, 1.0));
         // bar HP bersegmen 10 sel + ikon hati: nilai terbaca
         // sekilas tanpa membaca angka (game-ui-ux: bukan warna saja)
-        draw_rectangle(hx + 12.0 * fr.s, fr.oy + 33.0 * fr.s, 7.0 * fr.s, 7.0 * fr.s,
+        draw_rectangle(hx + 10.0 * fr.s, fr.oy + 28.0 * fr.s, 6.0 * fr.s, 6.0 * fr.s,
             Color::new(0.88, 0.28, 0.34, 1.0));
-        draw_rectangle(hx + 14.0 * fr.s, fr.oy + 40.0 * fr.s, 3.0 * fr.s, 3.0 * fr.s,
+        draw_rectangle(hx + 12.0 * fr.s, fr.oy + 34.0 * fr.s, 2.5 * fr.s, 2.5 * fr.s,
             Color::new(0.88, 0.28, 0.34, 1.0));
         let hp_frac = self.progress.hp as f32
             / max_hp(self.progress.level) as f32;
@@ -11109,13 +11128,13 @@ impl Game {
             else if hp_frac > 0.25 { Color::new(0.98, 0.80, 0.30, 1.0) } else { RED };
         let hp_cells = (hp_frac.clamp(0.0, 1.0) * 10.0).ceil() as i32;
         for i in 0..10 {
-            let cx0 = hx + 24.0 * fr.s + i as f32 * 12.8 * fr.s;
-            draw_rectangle(cx0, fr.oy + 34.0 * fr.s, 11.0 * fr.s, 8.0 * fr.s,
+            let cx0 = hx + 20.0 * fr.s + i as f32 * 11.0 * fr.s;
+            draw_rectangle(cx0, fr.oy + 29.0 * fr.s, 9.5 * fr.s, 7.0 * fr.s,
                 if i < hp_cells { hp_c }
                 else { Color::new(0.10, 0.12, 0.26, 0.95) });
             if i < hp_cells {
-                draw_rectangle(cx0, fr.oy + 34.0 * fr.s, 11.0 * fr.s,
-                    3.0 * fr.s, Color::new(1.0, 1.0, 1.0, 0.35));
+                draw_rectangle(cx0, fr.oy + 29.0 * fr.s, 9.5 * fr.s,
+                    2.5 * fr.s, Color::new(1.0, 1.0, 1.0, 0.35));
             }
         }
         // bar self.guard.stamina di bawah HP (panel sama, layout terverifikasi utuh):
@@ -11130,45 +11149,45 @@ impl Game {
         let st_cells = ((self.guard.stamina / STAMINA_MAX)
             .clamp(0.0, 1.0) * 10.0).ceil() as i32;
         for i in 0..10 {
-            draw_rectangle(hx + 24.0 * fr.s + i as f32 * 12.8 * fr.s,
-                fr.oy + 45.0 * fr.s, 11.0 * fr.s, 6.0 * fr.s,
+            draw_rectangle(hx + 20.0 * fr.s + i as f32 * 11.0 * fr.s,
+                fr.oy + 39.0 * fr.s, 9.5 * fr.s, 5.0 * fr.s,
                 if i < st_cells { st_c }
                 else { Color::new(0.10, 0.12, 0.26, 0.95) });
         }
         // ST disembunyikan saat XP naik ke barisnya (panel
         // sempit XP mulai x202, menimpa label ini)
         if !xp_on_bar {
-            draw_text("ST", hx + 156.0 * fr.s,
-                fr.oy + 52.0 * fr.s, 12.0 * fr.s,
+            draw_text("ST", hx + 132.0 * fr.s,
+                fr.oy + 45.0 * fr.s, 10.5 * fr.s,
                 Color::new(0.75, 0.92, 1.0, 1.0));
         }
         // ikon senjata aktif + inventaris
-        pixel_icon(self.progress.weapon, hx + 20.0 * fr.s,
-                   fr.oy + 62.0 * fr.s, fr.s * 0.5,
+        pixel_icon(self.progress.weapon, hx + 17.0 * fr.s,
+                   fr.oy + 54.0 * fr.s, fr.s * 0.42,
                    Color::new(0.92, 0.95, 1.0, 1.0));
-        draw_text(&hud.inv, hx + 34.0 * fr.s, fr.oy + 67.0 * fr.s, 13.5 * fr.s * text_fit_scale(mw(&hud.inv, 13.5), panel_w - 44.0 * fr.s), WHITE);
+        draw_text(&hud.inv, hx + 30.0 * fr.s, fr.oy + 58.0 * fr.s, 11.5 * fr.s * text_fit_scale(mw(&hud.inv, 11.5), panel_w - 38.0 * fr.s), WHITE);
         // bar XP ungu di kaki panel: progres ke level berikut
         let xp_frac = if self.progress.level >= LEVEL_MAX { 1.0 }
             else { self.progress.xp as f32
                 / xp_to_next(self.progress.level) as f32 };
-        draw_rectangle(hx + 12.0 * fr.s, fr.oy + 72.0 * fr.s,
-            panel_w - 24.0 * fr.s, 5.0 * fr.s,
+        draw_rectangle(hx + 10.0 * fr.s, fr.oy + 62.0 * fr.s,
+            panel_w - 20.0 * fr.s, 4.0 * fr.s,
             Color::new(0.10, 0.12, 0.26, 0.95));
-        draw_rectangle(hx + 12.0 * fr.s, fr.oy + 72.0 * fr.s,
-            (panel_w - 24.0 * fr.s) * xp_frac.clamp(0.0, 1.0),
-            5.0 * fr.s, Color::new(0.72, 0.45, 0.98, 1.0));
+        draw_rectangle(hx + 10.0 * fr.s, fr.oy + 62.0 * fr.s,
+            (panel_w - 20.0 * fr.s) * xp_frac.clamp(0.0, 1.0),
+            4.0 * fr.s, Color::new(0.72, 0.45, 0.98, 1.0));
         // XP rata kanan; inventaris panjang = XP baris atas
         // (73, glyph 62..73 di atas inventaris 74..86)
         // XP naik: mulai sesudah sel stamina (x202) dan
         // font menyusut bila panel sempit, tepi kanan tetap
         // di dalam panel
         let (xp_x, xp_font) = if xp_on_bar {
-            let x = xp_dx.max(156.0 * fr.s);
-            let avail = (panel_w - 16.0 * fr.s - x).max(30.0 * fr.s);
-            (x, 12.0 * fr.s * (avail / mw(&xp_text, 12.0)).min(1.0))
-        } else { (xp_dx, 12.0 * fr.s) };
+            let x = xp_dx.max(132.0 * fr.s);
+            let avail = (panel_w - 12.0 * fr.s - x).max(26.0 * fr.s);
+            (x, 10.5 * fr.s * (avail / mw(&xp_text, 10.5)).min(1.0))
+        } else { (xp_dx, 10.5 * fr.s) };
         draw_text(&xp_text, hx + xp_x,
-            fr.oy + if xp_on_bar { 57.0 } else { 67.0 } * fr.s,
+            fr.oy + if xp_on_bar { 48.0 } else { 58.0 } * fr.s,
             xp_font, Color::new(0.85, 0.75, 1.0, 1.0));
         // chip senjata: tier combo + status dua skill pedang/
         // tombak. Tampil saat salah satunya terpasang ATAU buff
@@ -11347,9 +11366,9 @@ impl Game {
                     }
                     parts.join(" | ")
                 };
-                let need = mw(&line1, 16.0)
-                    .max(mw(&line2, 15.0) + 30.0 * fr.s)
-                    + 24.0 * fr.s;
+                let need = mw(&line1, 14.0)
+                    .max(mw(&line2, 13.0) + 26.0 * fr.s)
+                    + 20.0 * fr.s;
                 self.settings.chip_cache =
                     Some((key, line1, line2, need));
             }
@@ -11367,28 +11386,27 @@ impl Game {
                         || self.guard.bow_fire_t > 0.0 {
                         Color::new(1.0, 0.55, 0.35, 0.9)
                     } else { Color::new(0.55, 0.90, 1.0, 0.85) });
-                let f1 = 16.0 * fr.s * text_fit_scale(
-                    mw(&line1, 16.0), cw - 24.0 * fr.s);
-                draw_text(&line1, cx0 + 12.0 * fr.s, cy0 + 20.0 * fr.s,
-                          f1, Color::new(1.0, 0.92, 0.55, 1.0));
+                draw_text_fit(&line1, cx0 + 10.0 * fr.s,
+                          cy0 + 17.0 * fr.s, 14.0 * fr.s,
+                          cw - 20.0 * fr.s,
+                          Color::new(1.0, 0.92, 0.55, 1.0));
                 pixel_icon(if self.progress.weapon == 3 { 19 }
                            else if self.progress.weapon == 2
                            || self.guard.bow_fire_t > 0.0 { 17 }
                            else if self.progress.weapon == 1
                            || self.guard.rage_t > 0.0 { 16 }
                            else { 13 },
-                           cx0 + 16.0 * fr.s, cy0 + 35.0 * fr.s,
-                           fr.s * 0.45,
+                           cx0 + 14.0 * fr.s, cy0 + 28.0 * fr.s,
+                           fr.s * 0.38,
                            if self.guard.rage_t > 0.0
                                || self.guard.bow_fire_t > 0.0 {
                                Color::new(1.0, 0.55, 0.35, 1.0)
                            } else if self.guard.sword_buff_t[0] > 0.0 {
                                Color::new(0.55, 0.90, 1.0, 1.0)
                            } else { Color::new(0.6, 0.65, 0.75, 1.0) });
-                let f2 = 15.0 * fr.s * text_fit_scale(
-                    mw(&line2, 15.0), cw - 42.0 * fr.s);
-                draw_text(&line2, cx0 + 30.0 * fr.s, cy0 + 40.0 * fr.s,
-                          f2, WHITE);
+                draw_text_fit(&line2, cx0 + 26.0 * fr.s,
+                          cy0 + 32.0 * fr.s, 13.0 * fr.s,
+                          cw - 36.0 * fr.s, WHITE);
             }
         }
         // seed/jam/objektif di bawah tombol pojok,
@@ -11402,36 +11420,36 @@ impl Game {
             let (cx, cw, fs) = hud_chip_layout(fr.view_w, fr.s,
                 self.settings.mirror, fr.compass, *lw,
                 16.0 * fr.s);
-            draw_rectangle(cx, fr.oy + 46.0 * fr.s,
-                cw, 18.0 * fr.s,
+            draw_rectangle(cx, fr.oy + 42.0 * fr.s,
+                cw, 16.0 * fr.s,
                 Color::new(0.05, 0.08, 0.3, 0.82));
-            draw_rectangle(cx, fr.oy + 46.0 * fr.s,
-                3.0 * fr.s, 18.0 * fr.s,
+            draw_rectangle(cx, fr.oy + 42.0 * fr.s,
+                3.0 * fr.s, 16.0 * fr.s,
                 Color::new(0.45, 0.90, 0.60, 1.0));
-            draw_text(line, cx + 8.0 * fr.s,
-                fr.oy + 60.0 * fr.s, 12.5 * fr.s * fs,
+            draw_text(line, cx + 7.0 * fr.s,
+                fr.oy + 54.0 * fr.s, 11.0 * fr.s * fs,
                 Color::new(0.85, 0.95, 0.85, 0.95));
         }
         if let Some((obj, ow, ready)) = &hud.obj {
             let (cx, cw, fs) = hud_chip_layout(fr.view_w, fr.s,
                 self.settings.mirror, fr.compass, *ow,
                 30.0 * fr.s);
-            ff_panel(cx, fr.oy + 68.0 * fr.s,
-                cw, 27.0 * fr.s, fr.s);
-            draw_text(obj, cx + 15.0 * fr.s,
-                fr.oy + 87.0 * fr.s, 14.0 * fr.s * fs,
+            ff_panel(cx, fr.oy + 62.0 * fr.s,
+                cw, 24.0 * fr.s, fr.s);
+            draw_text(obj, cx + 13.0 * fr.s,
+                fr.oy + 78.0 * fr.s, 12.5 * fr.s * fs,
                 if *ready { Color::new(0.91, 0.71, 0.30, 1.0) }
                 else { Color::new(0.88, 0.82, 1.0, 1.0) });
         }
         if self.combat.banner_timer > 0.0 && self.progress.state == State::Play {
             let a = (self.combat.banner_timer / 0.6).clamp(0.0, 1.0);
-            let bw = hud.bw;
-            draw_rectangle((fr.view_w * fr.s - bw) / 2.0 - 16.0 * fr.s, fr.oy + 116.0 * fr.s + banner_dy,
+            let bw = hud.bw.min((fr.view_w - 80.0) * fr.s);
+            draw_rectangle((fr.view_w * fr.s - bw) / 2.0 - 12.0 * fr.s, fr.oy + 98.0 * fr.s + banner_dy,
                 bw + 24.0 * fr.s, 34.0 * fr.s, Color::new(0.05, 0.08, 0.3, 0.90 * a));
-            draw_rectangle_lines((fr.view_w * fr.s - bw) / 2.0 - 16.0 * fr.s, fr.oy + 148.0 * fr.s + banner_dy,
+            draw_rectangle_lines((fr.view_w * fr.s - bw) / 2.0 - 12.0 * fr.s, fr.oy + 98.0 * fr.s + banner_dy,
                 bw + 24.0 * fr.s, 34.0 * fr.s, 2.0 * fr.s, Color::new(1.0, 0.92, 0.55, a));
-            draw_text(&self.combat.banner, (fr.view_w * fr.s - bw) / 2.0, fr.oy + 139.0 * fr.s + banner_dy, 18.0 * fr.s,
-                Color::new(1.0, 0.96, 0.75, a));
+            draw_text_fit(&self.combat.banner, (fr.view_w * fr.s - bw) / 2.0, fr.oy + 120.0 * fr.s + banner_dy, 16.0 * fr.s,
+                bw, Color::new(1.0, 0.96, 0.75, a));
         }
         // popup drop/XP bertumpuk di bawah banner
         for (i, (text, t)) in self.progress.popups.iter().enumerate() {
@@ -11481,11 +11499,11 @@ impl Game {
                 draw_rectangle(r.0, r.1, 5.0 * fr.s, 5.0 * fr.s,
                     Color::new(0.91, 0.71, 0.30, 1.0));
                 if i == 1 {
-                    pixel_icon(11, r.0 + 14.0 * fr.s,
-                               r.1 + r.3 / 2.0, fr.s * 0.55, WHITE);
+                    pixel_icon(11, r.0 + 12.0 * fr.s,
+                               r.1 + r.3 / 2.0, fr.s * 0.48, WHITE);
                 }
-                let tx = r.0 + if i == 1 { 26.0 } else { 10.0 } * fr.s;
-                draw_text(label, tx, r.1 + r.3 * 0.68, 14.0 * fr.s, WHITE);
+                let tx = r.0 + if i == 1 { 22.0 } else { 8.0 } * fr.s;
+                draw_text(label, tx, r.1 + r.3 * 0.68, 12.5 * fr.s, WHITE);
             }
             {
                 // kompas: ketuk = reset kamera ke utara; jarum
@@ -11514,8 +11532,8 @@ impl Game {
                 draw_circle(c.x, c.y, 3.5 * fr.s,
                     Color::new(0.91, 0.71, 0.30, 1.0));
                 let ul = compass_u_pos(r, n);
-                draw_text("U", ul.x - 5.0 * fr.s,
-                          ul.y + 5.0 * fr.s, 15.0 * fr.s,
+                draw_text("U", ul.x - 4.0 * fr.s,
+                          ul.y + 4.0 * fr.s, 13.0 * fr.s,
                           Color::new(1.0, 0.92, 0.55, 1.0));
             }
             if self.settings.perf_on {
@@ -11539,11 +11557,11 @@ impl Game {
                                    fps, self.settings.perf_ms,
                                    quality_name(
                                        self.settings.quality)),
-                          px + 10.0 * fr.s, py + 18.0 * fr.s,
-                          16.0 * fr.s, Color::new(0.75, 1.0, 0.82, 1.0));
+                          px + 8.0 * fr.s, py + 15.0 * fr.s,
+                          13.0 * fr.s, Color::new(0.75, 1.0, 0.82, 1.0));
                 draw_text(&format!("worst {:.1} ms/1dtk", worst),
-                          px + 10.0 * fr.s, py + 36.0 * fr.s,
-                          15.0 * fr.s, Color::new(1.0, 0.92, 0.65, 1.0));
+                          px + 8.0 * fr.s, py + 28.0 * fr.s,
+                          12.0 * fr.s, Color::new(1.0, 0.92, 0.65, 1.0));
                 draw_text(&format!("chunk{} v{}k d~{} w{} q{} u{}",
                                    self.settings.render3d.last_chunks,
                                    self.settings.render3d.last_verts / 1000,
@@ -11551,14 +11569,27 @@ impl Game {
                                    self.settings.render3d.job_workers,
                                    self.settings.render3d.job_inflight,
                                    self.settings.render3d.job_pending),
-                          px + 10.0 * fr.s, py + 54.0 * fr.s,
-                          14.0 * fr.s, Color::new(0.85, 0.93, 1.0, 1.0));
+                          px + 8.0 * fr.s, py + 41.0 * fr.s,
+                          11.5 * fr.s, Color::new(0.85, 0.93, 1.0, 1.0));
                 // budget subsystem Fase 2: ms/budget, merah
                 // bila lewat (AI subset upd, chunk subset
                 // render: tidak dijumlahkan)
                 for (row, idxs) in [(0usize, [0usize, 1, 2]),
                                     (1, [3, 4, usize::MAX])] {
-                    let mut x = px + 10.0 * fr.s;
+                    // font menyusut: baris subsystem tidak
+                    // meluber rect 150 (kidal safe area)
+                    let row_w: f32 = idxs.iter()
+                        .filter(|&&i| i != usize::MAX)
+                        .map(|&i| measure_text(
+                            &format!("{} {:.1}/{:.0} ",
+                                PERF_LABELS[i],
+                                self.settings.perf_sub[i].min(99.9),
+                                PERF_BUDGET_MS[i]),
+                            None, (11.0 * fr.s) as u16, 1.0).width)
+                        .sum();
+                    let pfs = 11.0 * fr.s
+                        * text_fit_scale(row_w, pw - 16.0 * fr.s);
+                    let mut x = px + 8.0 * fr.s;
                     for i in idxs {
                         if i == usize::MAX { break; }
                         let shown = self.settings.perf_sub[i]
@@ -11569,16 +11600,16 @@ impl Game {
                             PERF_LABELS[i], shown,
                             PERF_BUDGET_MS[i]);
                         draw_text(&txt, x,
-                            py + (72.0 + row as f32 * 16.0)
+                            py + (54.0 + row as f32 * 12.0)
                                 * fr.s,
-                            13.0 * fr.s,
+                            pfs,
                             if over {
                                 Color::new(1.0, 0.45, 0.40, 1.0)
                             } else {
                                 Color::new(0.80, 0.95, 0.85, 1.0)
                             });
                         x += measure_text(&txt, None,
-                            (13.0 * fr.s) as u16, 1.0).width;
+                            pfs.max(1.0).ceil() as u16, 1.0).width;
                     }
                 }
             }
@@ -11640,13 +11671,13 @@ impl Game {
             let knob = if self.player.joy_id.is_some() {
                 base + (self.player.joy_pos - self.player.joy_origin).clamp_length_max(fr.joy_r)
             } else { base };
-            draw_circle(knob.x, knob.y, 34.0 * fr.s * self.settings.btn_scale, Color::new(0.16, 0.28, 0.70, 0.62));
-            draw_circle_lines(knob.x, knob.y, 34.0 * fr.s * self.settings.btn_scale, 3.0 * fr.s,
+            draw_circle(knob.x, knob.y, 26.0 * fr.s * self.settings.btn_scale, Color::new(0.16, 0.28, 0.70, 0.62));
+            draw_circle_lines(knob.x, knob.y, 26.0 * fr.s * self.settings.btn_scale, 2.5 * fr.s,
                 Color::new(1.0, 1.0, 1.0, 0.80));
             draw_circle_lines(knob.x, knob.y,
-                25.0 * fr.s * self.settings.btn_scale, 2.0 * fr.s,
+                19.0 * fr.s * self.settings.btn_scale, 2.0 * fr.s,
                 Color::new(0.55, 0.85, 1.0, 0.55));
-            draw_circle(knob.x - 10.0 * fr.s, knob.y - 12.0 * fr.s, 9.0 * fr.s, Color::new(1.0, 1.0, 1.0, 0.35));
+            draw_circle(knob.x - 8.0 * fr.s, knob.y - 9.0 * fr.s, 7.0 * fr.s, Color::new(1.0, 1.0, 1.0, 0.35));
             // warna cincin per fungsi + ikon pixel di atas label:
             // Serang merah, Skill ungu, Parry cyan, Dash langit,
             // Bantu hijau, Tas emas, Gali cokelat, Karakter pink
@@ -11699,7 +11730,7 @@ impl Game {
                     else if i == 9 && self.progress.weapon == 3 { 19 }
                     else { btn_icon[i] };
                 pixel_icon(icon_kind, bx, by - r * 0.30,
-                           fr.s * (r / fr.s) / 52.0,
+                           fr.s * (r / fr.s) / 58.0,
                            Color::new(0.95, 0.97, 1.0,
                                if cast_blocked { 0.40 }
                                else { 0.95 }));
@@ -11826,7 +11857,15 @@ impl Game {
                             Color::new(0.02, 0.03, 0.10, 0.55));
                     }
                 }
-                let fs = fr.btn_r[i] * fr.s * 0.34;
+                // label terbaca tapi selalu muat diameter:
+                // font dasar dibatasi, label panjang (Konteks
+                // "Naik Perahu") menyusut secukupnya
+                let fs0 = (fr.btn_r[i] * 0.36).clamp(9.5, 13.0) * fr.s;
+                let lw0 = measure_text(fr.labels[i], None,
+                    fs0 as u16, 1.0).width;
+                let fs = if lw0 > r * 1.88 {
+                    (fs0 * r * 1.88 / lw0).max(7.5 * fr.s)
+                } else { fs0 };
                 let lw = measure_text(fr.labels[i], None, fs as u16, 1.0).width;
                 draw_text(fr.labels[i], bx - lw / 2.0,
                           by + r * 0.52 + fs * 0.36, fs,
