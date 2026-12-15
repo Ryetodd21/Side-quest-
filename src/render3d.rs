@@ -5108,10 +5108,10 @@ fn mbox(b: &mut B, c: Vec3, size: Vec3, cell: usize, tint: Color) {
 fn bang_cubes(b: &mut B, x: f32, z: f32, base_y: f32, s: f32, tint: Color) {
     b.cube(x - 0.09 * s, base_y + 0.27 * s, z - 0.09 * s,
            x + 0.09 * s, base_y + 0.87 * s, z + 0.09 * s,
-           TX_ACCENT_MAROON, tint);
+           TX_WALL_WHITE, tint);
     b.cube(x - 0.09 * s, base_y, z - 0.09 * s,
            x + 0.09 * s, base_y + 0.18 * s, z + 0.09 * s,
-           TX_ACCENT_MAROON, tint);
+           TX_WALL_WHITE, tint);
 }
 
 // senjata terlihat di tangan orang voxel: katana 0,85 m, tombak
@@ -5456,7 +5456,7 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
                            Color::new(1.85, 1.85, 1.85, 1.0));
             }
             if skill >= 0.0 { // cincin orb saat skill elemen
-                ring_cubes(bt, pos, 1.85, 0.55, 0.08, TX_ACCENT_TEAL,
+                ring_cubes(bt, pos, 1.85, 0.55, 0.08, TX_WALL_WHITE,
                            ecol);
             }
         }
@@ -5485,7 +5485,7 @@ fn orb3d(bt: &mut B, pos: Vec2, vel: Vec2, elem_b: u8,
         match el {
             Some(0) => { // Api: lidah naik
                 cube_at(bt, vec3(x, 1.48, z), 0.20,
-                        TX_ACCENT_MAROON,
+                        TX_WALL_WHITE,
                         Color::new(2.2, 1.0, 0.35, 1.0));
                 cube_at(bt, vec3(x, 1.72, z), 0.12,
                         TX_GOLDTRIM,
@@ -5525,7 +5525,7 @@ fn orb3d(bt: &mut B, pos: Vec2, vel: Vec2, elem_b: u8,
             _ => {}
         }
         beam_cubes(bt, vec3(x - d.x * 0.85, 1.16, z - d.y * 0.85),
-                   vec3(x, 1.16, z), 0.10, TX_ACCENT_TEAL,
+                   vec3(x, 1.16, z), 0.10, TX_WALL_WHITE,
                    Color::new(ec.0 * 1.5, ec.1 * 1.5,
                               ec.2 * 1.5, 0.85));
         for k in 0..3 { // sparkle emas mengorbit orb
@@ -6024,15 +6024,15 @@ fn animal(b: &mut B, kind: u8, x: f32, z: f32, t: f32, h: u32,
     match kind {
         AN_CHICKEN => {
             bx(b, 0.0, 0.16 + bob, 0.0, 0.42, 0.34, 0.34,
-               TX_WALL_WHITE, WHITE);
+               TX_FEATHER, WHITE);
             bx(b, 0.26, 0.42 - peck * 0.18, 0.0, 0.2, 0.2, 0.2,
-               TX_WALL_WHITE, WHITE);
+               TX_FEATHER, WHITE);
             bx(b, 0.4, 0.46 - peck * 0.18, 0.0, 0.14, 0.08, 0.1,
                TX_FIELD_GOLD, Color::new(1.6, 1.1, 0.4, 1.0));
             bx(b, 0.26, 0.62 - peck * 0.18, 0.0, 0.16, 0.1, 0.12,
                TX_ROOF_RED, WHITE);
             bx(b, -0.26, 0.4, 0.0, 0.18, 0.26, 0.1,
-               TX_WALL_WHITE, shade(WHITE, 0.9));
+               TX_FEATHER, shade(WHITE, 0.9));
             eye(b, 0.30, 0.52 - peck * 0.18, 0.11);
             eye(b, 0.30, 0.52 - peck * 0.18, -0.11);
             for lx in [-0.1f32, 0.12] { // kaki oranye melangkah
@@ -6043,7 +6043,7 @@ fn animal(b: &mut B, kind: u8, x: f32, z: f32, t: f32, h: u32,
         }
         AN_DUCK => {
             bx(b, 0.0, -0.05 + bob, 0.0, 0.5, 0.3, 0.36,
-               TX_WALL_WHITE, WHITE);
+               TX_FEATHER, WHITE);
             bx(b, 0.3, 0.22, 0.0, 0.22, 0.24, 0.22,
                TX_GRASS_DARK, Color::new(0.7, 1.5, 0.8, 1.0));
             bx(b, 0.47, 0.28, 0.0, 0.16, 0.08, 0.16,
@@ -6051,26 +6051,26 @@ fn animal(b: &mut B, kind: u8, x: f32, z: f32, t: f32, h: u32,
             eye(b, 0.36, 0.38, 0.12);
             eye(b, 0.36, 0.38, -0.12);
             bx(b, -0.3, 0.18, 0.0, 0.16, 0.14, 0.2,
-               TX_WALL_WHITE, shade(WHITE, 0.92)); // ekor
+               TX_FEATHER, shade(WHITE, 0.92)); // ekor
         }
         AN_GOAT => {
             let graze = ((t * 0.5 + h as f32).sin() > 0.2) as i32
                 as f32;
-            bx(b, 0.0, 0.42, 0.0, 0.85, 0.5, 0.42, TX_WOOD,
+            bx(b, 0.0, 0.42, 0.0, 0.85, 0.5, 0.42, TX_FUR,
                Color::new(1.25, 1.05, 0.85, 1.0));
             bx(b, 0.55, 0.72 - graze * 0.42, 0.0, 0.3, 0.3, 0.26,
-               TX_WOOD, Color::new(1.35, 1.15, 0.9, 1.0));
+               TX_FUR, Color::new(1.35, 1.15, 0.9, 1.0));
             bx(b, 0.48, 1.02 - graze * 0.42, 0.14, 0.08, 0.3, 0.08,
                TX_STONE, WHITE);
             bx(b, 0.48, 1.02 - graze * 0.42, -0.14, 0.08, 0.3,
                0.08, TX_STONE, WHITE);
             eye(b, 0.62, 0.86 - graze * 0.42, 0.14);
             eye(b, 0.62, 0.86 - graze * 0.42, -0.14);
-            bx(b, -0.5, 0.78, 0.0, 0.1, 0.3, 0.1, TX_WOOD,
+            bx(b, -0.5, 0.78, 0.0, 0.1, 0.3, 0.1, TX_FUR,
                shade(WHITE, 0.9)); // ekor kambing naik
             for (lx, lz) in [(-0.32, 0.14), (-0.32, -0.14),
                              (0.32, 0.14), (0.32, -0.14)] {
-                bx(b, lx, 0.0, lz, 0.11, 0.42, 0.11, TX_WOOD,
+                bx(b, lx, 0.0, lz, 0.11, 0.42, 0.11, TX_FUR,
                    shade(WHITE, 0.85));
             }
         }
@@ -6080,17 +6080,17 @@ fn animal(b: &mut B, kind: u8, x: f32, z: f32, t: f32, h: u32,
                 else { (0.5, 0.26, 0.2) };
             let tint = if dog { Color::new(1.3, 1.0, 0.7, 1.0) }
                 else { Color::new(1.45, 1.1, 0.8, 1.0) };
-            bx(b, 0.0, leg + bob, 0.0, bw, bh, 0.3, TX_WOOD, tint);
+            bx(b, 0.0, leg + bob, 0.0, bw, bh, 0.3, TX_FUR, tint);
             bx(b, bw / 2.0 + 0.1, leg + bh - 0.05, 0.0, 0.26, 0.26,
-               0.26, TX_WOOD, tint);
+               0.26, TX_FUR, tint);
             bx(b, bw / 2.0 + 0.06, leg + bh + 0.2, 0.09, 0.09, 0.16,
-               0.09, TX_WOOD, shade(tint, 0.9));
+               0.09, TX_FUR, shade(tint, 0.9));
             bx(b, bw / 2.0 + 0.06, leg + bh + 0.2, -0.09, 0.09,
-               0.16, 0.09, TX_WOOD, shade(tint, 0.9));
+               0.16, 0.09, TX_FUR, shade(tint, 0.9));
             // ekor naik melengkung (kucing) / kibas (anjing)
             let wag = (t * 5.0 + h as f32).sin() * 0.1;
             bx(b, -bw / 2.0 - 0.08, leg + bh, wag, 0.09,
-               if dog { 0.3 } else { 0.42 }, 0.09, TX_WOOD,
+               if dog { 0.3 } else { 0.42 }, 0.09, TX_FUR,
                shade(tint, 0.95));
             eye(b, bw / 2.0 + 0.2, leg + bh + 0.08, 0.14);
             eye(b, bw / 2.0 + 0.2, leg + bh + 0.08, -0.14);
@@ -6101,7 +6101,7 @@ fn animal(b: &mut B, kind: u8, x: f32, z: f32, t: f32, h: u32,
             for (lx, lz) in [(-bw / 3.0, 0.1), (-bw / 3.0, -0.1),
                              (bw / 3.0, 0.1), (bw / 3.0, -0.1)] {
                 bx(b, lx + if lz > 0.0 { step } else { -step },
-                   0.0, lz, 0.09, leg, 0.09, TX_WOOD,
+                   0.0, lz, 0.09, leg, 0.09, TX_FUR,
                    shade(tint, 0.85));
             }
         }
@@ -7215,7 +7215,7 @@ fn draw_fx_rings_particles(bt: &mut B, w: &World) {
         let col = Color::new(tint.r * 1.9, tint.g * 1.9,
                              tint.b * 1.9, 1.0);
         ring_cubes(bt, *pos, 0.24, rad,
-                   0.15 * (1.0 - f) + 0.05, TX_ACCENT_TEAL, col);
+                   0.15 * (1.0 - f) + 0.05, TX_WALL_WHITE, col);
         ring_cubes(bt, *pos, 0.30, rad * 0.72, 0.08,
                    TX_WALL_WHITE,
                    Color::new(1.9, 1.9, 1.9, 1.0));
@@ -7871,7 +7871,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                 cube_at(&mut bt,
                     vec3(v.pos.x / T + a.cos() * 0.22, 2.05,
                          v.pos.y / T + a.sin() * 0.22),
-                    0.11, TX_ACCENT_TEAL,
+                    0.11, TX_WALL_WHITE,
                     Color::new(0.9, 1.7, 2.2, 1.0));
             }
             cube_at(&mut bt, vec3(v.pos.x / T, 2.05, v.pos.y / T),
@@ -7886,7 +7886,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                     vec3(v.pos.x / T + (k as f32 - 1.5) * 0.16,
                          1.15 + ph.sin().abs() * 0.22,
                          v.pos.y / T),
-                    0.16, TX_ACCENT_MAROON,
+                    0.16, TX_WALL_WHITE,
                     if k % 2 == 0 {
                         Color::new(2.2, 1.05, 0.30, 1.0)
                     } else {
@@ -8267,30 +8267,30 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                 for (lx, lz, ph) in [(-0.22, 0.30, 1.0), (0.22, 0.30, -1.0),
                                      (-0.22, -0.32, -1.0), (0.22, -0.32, 1.0)] {
                     bx(&mut bt, lx, 0.20, lz + leg_swing * ph,
-                       0.16, 0.42, 0.16, TX_WALL_WHITE, body_c(belly));
+                       0.16, 0.42, 0.16, TX_FUR, body_c(belly));
                 }
                 bx(&mut bt, 0.0, 0.58 + bob, -0.02, 0.62, 0.52, 0.95,
-                   TX_WALL_WHITE, body_c(c));
+                   TX_FUR, body_c(c));
                 bx(&mut bt, 0.0, 0.40 + bob, -0.02, 0.54, 0.20, 0.85,
-                   TX_WALL_WHITE, body_c(belly));
+                   TX_FUR, body_c(belly));
                 if mon.kind == MON_HYENA { // totol + punggung miring
                     for (lx, lz) in [(-0.18, 0.1), (0.15, -0.2),
                                      (-0.1, -0.38)] {
                         bx(&mut bt, lx, 0.86 + bob, lz, 0.16, 0.06,
-                           0.16, TX_WALL_WHITE, body_c(belly));
+                           0.16, TX_FUR, body_c(belly));
                     }
                 }
                 if mon.kind == MON_BOAR { // surai kasar
                     bx(&mut bt, 0.0, 0.90 + bob, 0.05, 0.20, 0.18, 0.70,
-                       TX_WALL_WHITE, body_c(dark));
+                       TX_FUR, body_c(dark));
                 }
                 bx(&mut bt, 0.0, 0.72 + bob, 0.58, 0.46, 0.44, 0.42,
-                   TX_WALL_WHITE, body_c(c));
+                   TX_FUR, body_c(c));
                 bx(&mut bt, 0.0, 0.62 + bob, 0.86, 0.30, 0.26, 0.24,
-                   TX_WALL_WHITE, body_c(snout));
+                   TX_FUR, body_c(snout));
                 for sgn in [-1.0f32, 1.0] {
                     bx(&mut bt, sgn * 0.16, 1.02 + bob, 0.50,
-                       0.14, 0.22, 0.10, TX_WALL_WHITE, body_c(c));
+                       0.14, 0.22, 0.10, TX_FUR, body_c(c));
                     bx(&mut bt, sgn * 0.14, 0.78 + bob, 0.80,
                        0.09, 0.09, 0.05, TX_ROCK, eye);
                     if mon.kind == MON_BOAR { // taring putih
@@ -8300,7 +8300,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                     }
                 }
                 bx(&mut bt, 0.0, 0.78 + bob, -0.58, 0.12, 0.12, 0.34,
-                   TX_WALL_WHITE, body_c(belly));
+                   TX_FUR, body_c(belly));
             }
             MON_SNAKE | MON_LEECH => {
                 // segmen rendah bergelombang; ular hijau, lintah ungu
@@ -8315,11 +8315,13 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                         * 0.10;
                     let wdt = 0.42 - k as f32 * 0.045;
                     bx(&mut bt, sway, 0.20, lz, wdt, 0.36, 0.30,
-                       TX_WALL_WHITE,
+                       if mon.kind == MON_SNAKE { TX_SCALE }
+                       else { TX_SLIME },
                        body_c(if k % 2 == 0 { c } else { c2 }));
                 }
                 bx(&mut bt, 0.0, 0.42, 0.78, 0.40, 0.34, 0.36,
-                   TX_WALL_WHITE, body_c(c));
+                   if mon.kind == MON_SNAKE { TX_SCALE }
+                   else { TX_SLIME }, body_c(c));
                 for sgn in [-1.0f32, 1.0] {
                     bx(&mut bt, sgn * 0.12, 0.50, 0.97, 0.09, 0.09,
                        0.05, TX_ROCK,
@@ -8372,25 +8374,25 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                     for k in 0..3 { // kaki samping
                         bx(&mut bt, sgn * 0.62, 0.14,
                            -0.30 + k as f32 * 0.30, 0.34, 0.12, 0.12,
-                           TX_WALL_WHITE, body_c(c2));
+                           TX_SCALE, body_c(c2));
                     }
                     // capit besar depan (pinch telegraph)
                     let raise = if state == SlimeState::Windup {
                         0.30 } else { 0.0 };
                     bx(&mut bt, sgn * 0.52, 0.42 + raise, 0.52,
-                       0.36, 0.34, 0.40, TX_WALL_WHITE, body_c(c));
+                       0.36, 0.34, 0.40, TX_SCALE, body_c(c));
                     bx(&mut bt, sgn * 0.52, 0.62 + raise, 0.72,
-                       0.16, 0.24, 0.24, TX_WALL_WHITE, body_c(c2));
+                       0.16, 0.24, 0.24, TX_SCALE, body_c(c2));
                     // tangkai mata
                     bx(&mut bt, sgn * 0.16, 0.72, 0.30, 0.09, 0.34,
-                       0.09, TX_WALL_WHITE, body_c(c2));
+                       0.09, TX_SCALE, body_c(c2));
                     bx(&mut bt, sgn * 0.16, 0.94, 0.30, 0.14, 0.14,
                        0.14, TX_ROCK, eye);
                 }
                 bx(&mut bt, 0.0, 0.40 + bob, 0.0, 1.05, 0.48, 0.78,
-                   TX_WALL_WHITE, body_c(c));
+                   TX_SCALE, body_c(c));
                 bx(&mut bt, 0.0, 0.68 + bob, -0.05, 0.80, 0.14, 0.55,
-                   TX_WALL_WHITE, body_c(c2));
+                   TX_SCALE, body_c(c2));
             }
             MON_BAT => {
                 // terbang: badan + sayap mengepak, melayang
@@ -8400,26 +8402,26 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                 let wing = Color::new(0.52, 0.40, 0.72, 1.0);
                 for sgn in [-1.0f32, 1.0] {
                     bx(&mut bt, sgn * 0.48, hover + flap, -0.05,
-                       0.62, 0.08, 0.42, TX_WALL_WHITE, body_c(wing));
+                       0.62, 0.08, 0.42, TX_FUR, body_c(wing));
                     bx(&mut bt, sgn * 0.85, hover + flap * 1.5, -0.12,
-                       0.34, 0.07, 0.30, TX_WALL_WHITE, body_c(wing));
+                       0.34, 0.07, 0.30, TX_FUR, body_c(wing));
                     bx(&mut bt, sgn * 0.14, hover + 0.34, 0.05,
-                       0.12, 0.28, 0.08, TX_WALL_WHITE, body_c(c));
+                       0.12, 0.28, 0.08, TX_FUR, body_c(c));
                     bx(&mut bt, sgn * 0.11, hover + 0.08, 0.26,
                        0.09, 0.09, 0.05, TX_WALL_WHITE,
                        Color::new(1.9, 0.4, 0.4, 1.0));
                 }
                 bx(&mut bt, 0.0, hover, 0.0, 0.44, 0.50, 0.52,
-                   TX_WALL_WHITE, body_c(c));
+                   TX_FUR, body_c(c));
                 bx(&mut bt, 0.0, hover - 0.12, 0.28, 0.26, 0.20, 0.14,
-                   TX_WALL_WHITE, body_c(Color::new(0.85, 0.65, 0.70, 1.0)));
+                   TX_FUR, body_c(Color::new(0.85, 0.65, 0.70, 1.0)));
             }
             MON_JELLY => {
                 // kubah tembus cahaya + tentakel bergoyang
                 let hover = 0.72 + (fr.time * 4.0 + x).sin() * 0.10;
                 let c = Color::new(0.55, 0.80, 1.15, 0.82);
                 bx(&mut bt, 0.0, hover, 0.0, 0.72, 0.55, 0.72,
-                   TX_WALL_WHITE, body_c(c));
+                   TX_SLIME, body_c(c));
                 bx(&mut bt, 0.0, hover + 0.34, 0.0, 0.50, 0.24, 0.50,
                    TX_WALL_WHITE,
                    body_c(Color::new(0.75, 0.92, 1.25, 0.85)));
@@ -8543,13 +8545,13 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
             // tanah + busur arah ke pemain (bahasa sama seperti 2D)
             let pulse = 1.0 + (fr.time * 10.0).sin() * 0.12;
             ring_cubes(&mut bt, pos, 0.10, 1.05 * sc * pulse, 0.13,
-                       TX_ACCENT_MAROON,
+                       TX_WALL_WHITE,
                        Color::new(2.0, 1.05, 0.35, 1.0));
             let to_p = (g.player.hero_pos[leader] - pos)
                 .normalize_or_zero();
             arc_cubes(&mut bt, pos, 0.16, 1.45 * sc,
                       to_p.y.atan2(to_p.x), 0.55, 0.15,
-                      TX_ACCENT_MAROON,
+                      TX_WALL_WHITE,
                       Color::new(2.2, 1.25, 0.4, 1.0), 8);
         }
         if burn_t > 0.0 {
@@ -8561,7 +8563,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                     vec3(x + (k as f32 - 2.0) * 0.16 * sc,
                          hgt * 0.75 + ph.sin().abs() * 0.22,
                          z + ((k * 37) % 3) as f32 * 0.12 - 0.12),
-                    0.17, TX_ACCENT_MAROON,
+                    0.17, TX_WALL_WHITE,
                     if k % 2 == 0 {
                         Color::new(2.2, 1.05, 0.30, 1.0)
                     } else {
@@ -8575,7 +8577,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
             let f = 1.0 - (cue_mark_t / PARRY_CUE_LEAD).clamp(0.0, 1.0);
             let rad = (64.0 - 30.0 * f) * sc / T;
             ring_cubes(&mut bt, pos, 0.95, rad, 0.15,
-                       TX_ACCENT_MAROON,
+                       TX_WALL_WHITE,
                        Color::new(2.1, 1.75, 0.65, 1.0));
             ring_cubes(&mut bt, pos, 0.95, rad * 0.78, 0.09,
                        TX_WALL_WHITE, Color::new(2.0, 2.0, 2.0, 1.0));
@@ -8609,7 +8611,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                 cube_at(&mut bt,
                         vec3(x + a2.cos() * 0.22, hgt + 0.42,
                              z + a2.sin() * 0.22),
-                        0.11, TX_ACCENT_TEAL,
+                        0.11, TX_WALL_WHITE,
                         Color::new(0.9, 1.7, 2.2, 1.0));
             }
             cube_at(&mut bt, vec3(x, hgt + 0.42, z), 0.14,
@@ -8645,7 +8647,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                 beam_cubes(&mut bt,
                            vec3(x - d.x * 1.5, 1.16, z - d.y * 1.5),
                            vec3(x - d.x * len, 1.16, z - d.y * len),
-                           0.06, TX_ACCENT_MAROON,
+                           0.06, TX_WALL_WHITE,
                            Color::new(2.0, 1.6, 0.5, 0.8));
             }
         }
@@ -8701,14 +8703,14 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                         // Putaran Lontar: cincin = radius hitbox
                         ring_cubes(&mut bt, lpos, 1.0,
                                    st.reach / T, 0.16,
-                                   TX_ACCENT_TEAL, glow);
+                                   TX_WALL_WHITE, glow);
                         ring_cubes(&mut bt, lpos, 0.45,
                                    st.reach / T * 0.80, 0.10,
                                    TX_WALL_WHITE,
                                    Color::new(1.9, 1.9, 1.9, 1.0));
                     } else {
                         beam_cubes(&mut bt, from, to, thick,
-                                   TX_ACCENT_TEAL, glow);
+                                   TX_WALL_WHITE, glow);
                         beam_cubes(&mut bt, from, to, thick * 0.5,
                                    TX_WALL_WHITE,
                                    Color::new(2.0, 2.0, 2.0, 1.0));
@@ -8765,7 +8767,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                                                ldir.x * sgn * 0.55);
                                 beam_cubes(&mut bt, from + off,
                                            to + off, 0.09,
-                                           TX_ACCENT_TEAL, glow);
+                                           TX_WALL_WHITE, glow);
                             }
                         }
                         4 if !g.guard.spear_dash => {
@@ -8792,7 +8794,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                                 0.15, TX_WALL_WHITE, glow);
                             ring_cubes(&mut bt,
                                 lpos + ldir * ext * T, 0.22,
-                                0.85, 0.10, TX_ACCENT_TEAL, glow);
+                                0.85, 0.10, TX_WALL_WHITE, glow);
                         }
                         7 if !g.guard.spear_dash => {
                             // Arus Danau: busur gelombang tanah
@@ -8800,7 +8802,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                             // supaya ujung busur = tepi hitbox
                             arc_cubes(&mut bt, lpos, 0.18,
                                       st.reach / T - 0.08, base_ang,
-                                      0.26, 0.12, TX_ACCENT_TEAL,
+                                      0.26, 0.12, TX_WALL_WHITE,
                                       glow, 20);
                         }
                         8 if !g.guard.spear_dash => {
@@ -8811,10 +8813,10 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                                                ldir.x * sgn * 0.5);
                                 beam_cubes(&mut bt, from + off,
                                            to + off * 0.4, 0.10,
-                                           TX_ACCENT_MAROON, glow);
+                                           TX_WALL_WHITE, glow);
                             }
                             cube_at(&mut bt, to, 0.42,
-                                    TX_ACCENT_MAROON, glow);
+                                    TX_WALL_WHITE, glow);
                             cube_at(&mut bt,
                                     to + vec3(ldir.x * 0.3, 0.05,
                                               ldir.y * 0.3),
@@ -8860,7 +8862,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                                   from.y,
                                   lpos.y / T + ldir.y * ext);
                     beam_cubes(&mut bt, from, to, 0.13,
-                               TX_ACCENT_TEAL, glow);
+                               TX_WALL_WHITE, glow);
                     beam_cubes(&mut bt, from, to, 0.06,
                                TX_WALL_WHITE,
                                Color::new(2.0, 2.0, 2.0, 1.0));
@@ -8871,7 +8873,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                                        ldir.x * sgn
                                            * THRUST_HALF_W / T);
                         beam_cubes(&mut bt, from + off, to + off,
-                                   0.045, TX_ACCENT_TEAL,
+                                   0.045, TX_WALL_WHITE,
                                    Color::new(glow.r * 0.6,
                                               glow.g * 0.6,
                                               glow.b * 0.6, 1.0));
@@ -8898,7 +8900,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                     let fade = genv * (1.0 - ghost as f32 * 0.26);
                     let thick = 0.20 + g.guard.swing_step as f32 * 0.018;
                     arc_cubes(&mut bt, lpos, y_arc, rad / T - thick / 2.0, mid,
-                              sweep / 7.0, thick, TX_ACCENT_TEAL,
+                              sweep / 7.0, thick, TX_WALL_WHITE,
                               Color::new(glow.r * fade, glow.g * fade,
                                          glow.b * fade, 1.0), 12);
                     arc_cubes(&mut bt, lpos, y_arc + 0.10,
@@ -8937,7 +8939,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                 }
                 if 1.0 - a >= 0.35 { match st.shape {
                     4 => ring_cubes(&mut bt, lpos, 0.95, rad / T * 0.92,
-                                    0.13, TX_ACCENT_TEAL, glow),
+                                    0.13, TX_WALL_WHITE, glow),
                     5 => { // garis jatuhan vertikal di depan
                         let p0 = vec3(lpos.x / T + ldir.x * (rad / T - 0.07),
                                       2.3, lpos.y / T + ldir.y * (rad / T - 0.07));
@@ -8947,7 +8949,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                     }
                     6 => arc_cubes(&mut bt, lpos, 0.22, rad / T - 0.05,
                                    base_ang, sweep / 2.0, 0.10,
-                                   TX_ACCENT_TEAL, glow, 20),
+                                   TX_WALL_WHITE, glow, 20),
                     7 => { // mahkota: busur tanah = hitbox + cincin kepala
                         arc_cubes(&mut bt, lpos, 0.20, rad / T - 0.07,
                                   base_ang, sweep / 2.0, 0.14,
@@ -9033,7 +9035,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
             if proj_wall_t(lpos, lpos + ldir * (80.0 + 140.0 * f))
                 .is_none() {
                 ring_cubes(&mut bt, lpos + ldir * (80.0 + 140.0 * f),
-                           0.35, 0.30, 0.07, TX_ACCENT_MAROON,
+                           0.35, 0.30, 0.07, TX_WALL_WHITE,
                            Color::new(2.0, 1.7, 0.6, 1.0));
             }
         }
@@ -9052,14 +9054,14 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                       half * 0.92, 0.09, TX_GOLDTRIM,
                       Color::new(col.r, col.g, col.b, 1.0), 14);
             arc_cubes(&mut bt, lpos, 0.45 + g.player.jump_z[leader], rad * 0.94, base_ang,
-                      half, 0.09, TX_ACCENT_TEAL,
+                      half, 0.09, TX_WALL_WHITE,
                       Color::new(col.r * 0.75, col.g * 0.75,
                                  col.b * 0.75, 1.0), 14);
             if g.progress.weapon == 3 || leader == 1 {
                 for (yy, rr) in [(0.35 + g.player.jump_z[leader], 0.80),
                              (1.55 + g.player.jump_z[leader], 0.80)] {
                     ring_cubes(&mut bt, lpos, yy, rr, 0.08,
-                               TX_ACCENT_TEAL,
+                               TX_WALL_WHITE,
                                Color::new(1.0, 1.6, 2.1, 0.85));
                 }
             }
@@ -9085,23 +9087,23 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                 ring_cubes(&mut bt, lpos, 0.85, 0.78, 0.09,
                            TX_SHIELD, Color::new(0.9, 1.6, 2.1, 0.95));
                 ring_cubes(&mut bt, lpos, 0.30, 0.92, 0.07,
-                           TX_ACCENT_TEAL,
+                           TX_WALL_WHITE,
                            Color::new(0.7, 1.4, 1.9, 0.9));
             }
             if g.guard.sword_buff_t[1] > 0.0 {
                 ring_cubes(&mut bt, lpos, 1.92, 0.58, 0.09,
                            TX_GEM, Color::new(1.5, 1.0, 2.1, 0.95));
                 ring_cubes(&mut bt, lpos, 1.45, 0.72, 0.06,
-                           TX_ACCENT_TEAL,
+                           TX_WALL_WHITE,
                            Color::new(1.3, 0.9, 1.9, 0.85));
             }
             if g.guard.bow_fire_t > 0.0 {
                 // aura Api: cincin oranye selama buff aktif
                 ring_cubes(&mut bt, lpos, 0.18, 1.05, 0.10,
-                           TX_ACCENT_MAROON,
+                           TX_WALL_WHITE,
                            Color::new(2.2, 1.05, 0.35, 0.9));
                 ring_cubes(&mut bt, lpos, 0.95, 0.85, 0.07,
-                           TX_ACCENT_MAROON,
+                           TX_WALL_WHITE,
                            Color::new(2.2, 1.45, 0.55, 0.85));
             }
             if g.progress.weapon == 3 {
@@ -9129,10 +9131,10 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                 // tetap terbaca di chip
                 let dim = 1.0;
                 ring_cubes(&mut bt, lpos, 0.22, 0.95, 0.12,
-                           TX_ACCENT_MAROON,
+                           TX_WALL_WHITE,
                            Color::new(2.1 * dim, 0.75 * dim, 0.35 * dim, 0.95));
                 ring_cubes(&mut bt, lpos, 0.85, 0.80, 0.08,
-                           TX_ACCENT_MAROON,
+                           TX_WALL_WHITE,
                            Color::new(2.1 * dim, 1.15 * dim, 0.45 * dim, 0.9));
                 for i in 0..10 {
                     let a = fr.time * 3.2
@@ -9632,10 +9634,10 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
         if f == leader && g.guard.bow_fire_t > 0.0 {
             let lpos = g.player.hero_pos[f];
             ring_cubes(&mut bt, lpos, 0.18, 1.05, 0.10,
-                       TX_ACCENT_MAROON,
+                       TX_WALL_WHITE,
                        Color::new(2.2, 1.05, 0.35, 0.9));
             ring_cubes(&mut bt, lpos, 0.95, 0.85, 0.07,
-                       TX_ACCENT_MAROON,
+                       TX_WALL_WHITE,
                        Color::new(2.2, 1.45, 0.55, 0.85));
         }
         if f == leader && g.progress.weapon == 3 {
@@ -9652,11 +9654,11 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
             let lpos = g.player.hero_pos[f];
             let dim = 1.0;
             ring_cubes(&mut bt, lpos, 0.22, 0.95, 0.12,
-                       TX_ACCENT_MAROON,
+                       TX_WALL_WHITE,
                        Color::new(2.1 * dim, 0.75 * dim,
                                   0.35 * dim, 0.95));
             ring_cubes(&mut bt, lpos, 0.85, 0.80, 0.08,
-                       TX_ACCENT_MAROON,
+                       TX_WALL_WHITE,
                        Color::new(2.1 * dim, 1.15 * dim,
                                   0.45 * dim, 0.9));
         }
@@ -9668,7 +9670,7 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
             arc_cubes(&mut bt, lpos,
                       1.05 + g.player.jump_z[f], st.reach / T,
                       dir.y.atan2(dir.x), st.sweep / 2.0, 0.16,
-                      TX_ACCENT_TEAL,
+                      TX_WALL_WHITE,
                       Color::new(st.col.0 * 1.9, st.col.1 * 1.9,
                                  st.col.2 * 1.9, 1.0), 14);
         }
@@ -9700,7 +9702,7 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
             if st.shape == 5 {
                 ring_cubes(&mut bt, lpos, 1.0 + g.player.jump_z[f],
                            st.reach / T, 0.16,
-                           TX_ACCENT_TEAL, glow);
+                           TX_WALL_WHITE, glow);
             } else {
                 beam_cubes(&mut bt,
                            vec3(lpos.x / T + dir.x * 0.7, 1.05 + g.player.jump_z[f],
@@ -9708,7 +9710,7 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
                            vec3(lpos.x / T + dir.x * st.reach / T,
                                 1.05 + g.player.jump_z[f],
                                 lpos.y / T + dir.y * st.reach / T),
-                           0.16, TX_ACCENT_TEAL, glow);
+                           0.16, TX_WALL_WHITE, glow);
             }
         }
         if f == leader && g.guard.spear_dash {
@@ -9720,7 +9722,7 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
                             lpos.y / T + dir.y * 0.7),
                        vec3(lpos.x / T + dir.x * ext, 1.05 + g.player.jump_z[f],
                             lpos.y / T + dir.y * ext),
-                       0.16, TX_ACCENT_TEAL,
+                       0.16, TX_WALL_WHITE,
                        Color::new(2.1, 0.85, 0.45, 1.0));
         }
     }

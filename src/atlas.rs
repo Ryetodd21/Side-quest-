@@ -4,12 +4,13 @@
 // create-game-assets: palet terbatas, cluster disengaja, bentuk
 // bersih terbaca di zoom HP, nearest-neighbor, tanpa gradien
 // halus/speckle acak yang terbaca AI slop):
-// - Satu tekstur 512x704, 82 sel 64x64 px. Pola digambar di
-//   grid logis 16x16, lapisan dense 32x32, cluster 2x2 px
-//   fisik: texel chunky konsisten di semua permukaan.
+// - Satu tekstur 512x704, 85 sel 64x64 px. Pola digambar di
+//   grid logis 16x16, lapisan detail penuh 64x64 per sel
+//   (remake 2026-12-15), cluster 2-5 px fisik.
 // - Palet ramp terbatas per bahan (hijau 6, tanah 5, air 4,
 //   batu 4, kayu 4, genting 4, krem 3 + aksen): tiap sel <= 16
-//   warna (dites), total <= 96. Warna dipilih dari
+//   warna (dites), total <= 220, seam tileable wrap (dites).
+//   Warna dipilih dari
 //   ramp, bukan shade() kontinu -- tidak ada gradien.
 // - Variasi permukaan = cluster bentuk (helai rumput, baris
 //   genting, ruas bambu, gelombang air) + dither checker 2
@@ -21,7 +22,7 @@
 //   mesh (render3d) memakai faktor tetap per arah muka.
 use crate::*;
 
-pub(crate) const CELL: usize = 64; // pixel padat: grid logis 32x32, cluster 2x2 fisik
+pub(crate) const CELL: usize = 64; // pixel padat: pola logis 16x16 + detail penuh 64
 pub(crate) const ATLAS_COLS: usize = 8;
 pub(crate) const ATLAS_ROWS: usize = 11;
 pub(crate) const ATLAS_W: usize = CELL * ATLAS_COLS; // 512
@@ -120,7 +121,13 @@ pub(crate) const TX_SIGN: usize = 79;
 // sel perahu v2 Codixel: lambung teal berplank + layar lateen
 pub(crate) const TX_BOAT_HULL: usize = 80;
 pub(crate) const TX_SAIL: usize = 81;
-pub(crate) const TX_CELLS: usize = 82;
+// sel audit tekstur lain: badan hewan/monster dulu memakai
+// dinding putih/kayu ditint (detail bahan hilang); basis
+// krem terang supaya tint warna spesies tetap bekerja
+pub(crate) const TX_FUR: usize = 82;     // helai bulu hewan
+pub(crate) const TX_FEATHER: usize = 83; // sisik bulu unggas
+pub(crate) const TX_SCALE: usize = 84;   // sisik ular/kepiting
+pub(crate) const TX_CELLS: usize = 85;
 
 // sel ber-alpha (sprite bidang silang); sisanya opak penuh
 pub(crate) fn cell_has_alpha(cell: usize) -> bool {
@@ -1388,6 +1395,30 @@ fn cell_pixel(cell: usize, x: usize, y: usize) -> [u8; 4] {
             else if x % 5 == 2 && (6..10).contains(&y) { [255, 226, 150] }
             else { GOLD }
         }
+        // bulu: helai vertikal miring cluster + ujung terang
+        TX_FUR => {
+            if (x + (y / 4) * 2) % 4 == 0 && y % 4 < 3 { ROCK[3] }
+            else if (x + (y / 4) * 2) % 4 == 2 && y % 4 == 3
+                { [255, 252, 244] }
+            else { CREAM[2] }
+        }
+        // bulu unggas: scallop baris bergeser + garis bayangan
+        TX_FEATHER => {
+            let row = y / 4;
+            let xx = x + (row % 2) * 2;
+            if y % 4 == 3 && xx % 4 < 3 { ROCK[3] }
+            else if xx % 4 == 0 && y % 4 < 3 { CREAM[0] }
+            else { CREAM[2] }
+        }
+        // sisik: busur baris bergeser, tepi bawah gelap
+        TX_SCALE => {
+            let row = y / 3;
+            let xx = x + (row % 2) * 2;
+            if y % 3 == 2 && xx % 4 != 3 { ROCK[3] }
+            else if xx % 4 == 3 { CREAM[0] }
+            else if y % 3 == 0 && xx % 4 == 1 { [255, 252, 244] }
+            else { CREAM[2] }
+        }
         _ => GRN[3],
     };
     rgba(c)
@@ -1427,7 +1458,7 @@ fn detail_dir(cell: usize, lx: usize, ly: usize) -> Option<i32> {
         | TX_FIELD_GOLD | TX_TUFT | TX_CROP | TX_BUSH | TX_FLOWER
         | TX_BAMBOO | TX_BAMBOO_LEAF | TX_TEAK_BARK | TX_WOOD
         | TX_WALL_PLANK | TX_THATCH | TX_HAIR_DARK | TX_HAIR_BROWN
-        | TX_BEARD | TX_DOOR | TX_SIGN | TX_BOAT_HULL => {
+        | TX_BEARD | TX_DOOR | TX_SIGN | TX_BOAT_HULL | TX_FUR => {
             let col = (lx + (h % 5) as usize) % 9;
             if col == 0 && ly % 11 < 6 { Some(1) }
             else if col == 4 && ly % 13 < 5 { Some(-1) }
@@ -1438,7 +1469,8 @@ fn detail_dir(cell: usize, lx: usize, ly: usize) -> Option<i32> {
         TX_WATER | TX_FALLS | TX_ROOF_RED | TX_ROOF_BLUE
         | TX_ROOF_TEAL | TX_ROOF_BROWN | TX_ROOF_CORRUGATED
         | TX_DOME | TX_AWNING | TX_BANNER | TX_LAUNDRY | TX_SAIL
-        | TX_GOLDTRIM | TX_CLIFF | TX_CLIFF_VEG | TX_PEAK => {
+        | TX_GOLDTRIM | TX_CLIFF | TX_CLIFF_VEG | TX_PEAK
+        | TX_FEATHER | TX_SCALE => {
             if ly % 9 == 0 && lx % 13 < 7 { Some(1) }
             else if ly % 9 == 5 && lx % 17 < 6 { Some(-1) }
             else { None }

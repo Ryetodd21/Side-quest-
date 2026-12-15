@@ -106,11 +106,53 @@ pub(crate) fn ff_panel(x: f32, y: f32, w: f32, h: f32, s: f32) {
             Color::new(0.91, 0.71, 0.30, 1.0));
     }
 }
+// penanda peta belah ketupat pixel (cluster rect, bukan
+// lingkaran halus): outline gelap + isi + titik terang
+pub(crate) fn pixel_marker(cx: f32, cy: f32, r: f32, col: Color) {
+    for (rr, c) in [(r, Color::new(0.05, 0.05, 0.12, 1.0)),
+                    (r * 0.72, col)] {
+        let steps = 4;
+        for i in 0..steps {
+            let f = i as f32 / steps as f32;
+            let hw = rr * (0.28 + f * 0.72);
+            let y = cy - rr + f * rr;
+            draw_rectangle(cx - hw, y, hw * 2.0, rr / steps as f32 + 1.0, c);
+            draw_rectangle(cx - hw, cy + rr - (f + 1.0 / steps as f32) * rr,
+                           hw * 2.0, rr / steps as f32 + 1.0, c);
+        }
+    }
+    draw_rectangle(cx - r * 0.18, cy - r * 0.42, r * 0.36, r * 0.36,
+                   Color::new(1.0, 1.0, 1.0, 0.85));
+}
+// cincin pilihan pixel: 4 sudut siku, bukan lingkaran halus
+pub(crate) fn pixel_ring(cx: f32, cy: f32, r: f32, col: Color) {
+    let t = (r * 0.22).max(2.0);
+    for (dx, dy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+        draw_rectangle(cx + dx * r - if dx < 0.0 { 0.0 } else { r * 0.55 },
+                       cy + dy * r - if dy < 0.0 { 0.0 } else { t },
+                       r * 0.55, t, col);
+        draw_rectangle(cx + dx * r - if dx < 0.0 { 0.0 } else { t },
+                       cy + dy * r - if dy < 0.0 { 0.0 } else { r * 0.55 },
+                       t, r * 0.55, col);
+    }
+}
+// cakram pixel berundak (matahari/kepala siluet splash)
+fn pixel_disc(cx: f32, cy: f32, r: f32, col: Color) {
+    let rows = 7;
+    for i in 0..rows {
+        let f = (i as f32 + 0.5) / rows as f32 * 2.0 - 1.0;
+        let hw = r * (1.0 - f * f).max(0.0).sqrt();
+        let hw = (hw / (r * 0.22)).round() * r * 0.22;
+        draw_rectangle(cx - hw, cy - r + i as f32 * 2.0 * r / rows as f32,
+                       hw * 2.0, 2.0 * r / rows as f32 + 1.0, col);
+    }
+}
 // ikon pixel kecil untuk tombol/HUD (rect cluster, satu bahasa
 // dengan preview Codixel): 0 katana 1 tombak 2 busur 3 tongkat
 // 4 parry 5 skill 6 dash 7 bantu 8 gali 9 karakter 10 tas 11 gigi
 // 12 lompat 13 tameng 14 anti-sihir 15 Terjang 16 Rage 17 Api
 // panah 18 heal (salib hijau) 19 ganti elemen (5 titik siklus)
+// 20 lock-on (reticle emas) 21 tusuk pedang 22 anti/2T
 pub(crate) fn pixel_icon(kind: usize, cx: f32, cy: f32, s: f32,
                          col: Color) {
     let r = |dx: f32, dy: f32, w: f32, h: f32, c: Color| {
@@ -221,6 +263,31 @@ pub(crate) fn pixel_icon(kind: usize, cx: f32, cy: f32, s: f32,
                     r(a.cos() * 10.0 - 3.5, a.sin() * 10.0 - 3.5,
                       7.0, 7.0, Color::new(c.0, c.1, c.2, 1.0)); }
                 r(-2.5, -2.5, 5.0, 5.0, WHITE); }
+        20 => { // lock-on: reticle sudut + titik tengah emas
+                for (dx, dy) in [(-13.0, -13.0), (6.0, -13.0),
+                                 (-13.0, 6.0), (6.0, 6.0)] {
+                    r(dx, dy, 7.0, 3.4, gold);
+                    r(if dx < 0.0 { dx } else { dx + 3.6 },
+                      dy, 3.4, 7.0, gold);
+                }
+                r(-3.0, -3.0, 6.0, 6.0, col); }
+        21 => { // tusuk: bilah horizontal lurus + garis koridor
+                r(-14.0, -8.0, 10.0, 3.0, col);
+                r(-14.0, 5.0, 10.0, 3.0, col);
+                r(-12.0, -2.0, 17.0, 4.0, WHITE);
+                r(5.0, -5.0, 6.0, 10.0, WHITE);
+                r(11.0, -2.5, 5.0, 5.0, gold);
+                r(-15.0, -5.0, 4.0, 10.0, gold); }
+        22 => { // anti/2T: dua tangan menggenggam + orb dicoret
+                r(-3.0, -13.0, 6.0, 20.0,
+                  Color::new(0.72, 0.52, 0.32, 1.0));
+                r(-8.0, -6.0, 16.0, 6.0, col);
+                r(-8.0, 1.0, 16.0, 6.0, gold);
+                r(6.0, -13.0, 8.0, 8.0,
+                  Color::new(0.62, 0.40, 0.98, 1.0));
+                for i in 0..3 { r(5.0 + i as f32 * 3.4,
+                                  -4.0 - i as f32 * 3.4, 3.6, 3.6,
+                                  WHITE); } }
         _ => { for k in 0..8 { let a = k as f32
                     * std::f32::consts::FRAC_PI_4;
                     r(a.cos() * 10.0 - 3.0, a.sin() * 10.0 - 3.0,
@@ -1520,7 +1587,8 @@ fn draw_splash_scene(atlas: &SpriteAtlas, s: f32, t: f32,
     // bukan fasenya saja, supaya frame hasil clamp identik final
     let t = if skip_hint { t } else { homescreen_scene_t(t) };
     let ph = t;
-    let dawn = splash_ease((ph - 0.35) / 0.9);
+    let dawn_raw = splash_ease((ph - 0.35) / 0.9);
+    let dawn = (dawn_raw * 8.0).round() / 8.0; // 8 langkah palet
     // langit band datar: navy malam -> biru judul (hue-shift)
     for i in 0..10 {
         let f = i as f32 / 10.0;
@@ -1543,22 +1611,26 @@ fn draw_splash_scene(atlas: &SpriteAtlas, s: f32, t: f32,
                                   0.9 * (1.0 - dawn * 0.8)));
     }
     // matahari terbit kanan
-    let sun_y = h * (0.68 - 0.40 * dawn);
-    draw_circle(w * 0.86, sun_y, 40.0 * s,
-                Color::new(1.0, 0.85, 0.5, 0.35));
-    draw_circle(w * 0.86, sun_y, 27.0 * s,
-                Color::new(1.0, 0.90, 0.62, 1.0));
+    let sun_y = h * (0.68 - 0.40 * dawn_raw); // posisi halus, warna berlangkah
+    pixel_disc(w * 0.86, sun_y, 40.0 * s,
+               Color::new(1.0, 0.85, 0.5, 0.35));
+    pixel_disc(w * 0.86, sun_y, 27.0 * s,
+               Color::new(1.0, 0.90, 0.62, 1.0));
     // gunung naik bertahap + salju (siluet judul, lebih rendah)
     let rise = splash_ease((ph - 0.3) / 0.8);
     for i in 0..4 {
         let hx = w * (i as f32 / 3.0);
         let peak = h * 0.82 - 165.0 * s * rise;
-        draw_triangle(vec2(hx - 230.0 * s, h * 0.82),
-            vec2(hx + 230.0 * s, h * 0.82), vec2(hx, peak),
-            Color::new(0.32, 0.42, 0.62, 0.8));
-        draw_triangle(vec2(hx - 34.0 * s, peak + 44.0 * s * rise),
-            vec2(hx + 34.0 * s, peak + 44.0 * s * rise),
-            vec2(hx, peak), WHITE);
+        // gunung berundak pixel: baris rect menyempit ke puncak
+        for row in 0..9 {
+            let f = row as f32 / 9.0;
+            let hw = 230.0 * s * (1.0 - f);
+            let y = h * 0.82 - (h * 0.82 - peak) * f;
+            let rh = (h * 0.82 - peak) / 9.0 + 1.0;
+            draw_rectangle(hx - hw, y - rh, hw * 2.0, rh,
+                if row >= 7 { WHITE }
+                else { Color::new(0.32, 0.42, 0.62, 0.8) });
+        }
     }
     // laut selatan + busa bergerak, strip rumput desa
     draw_rectangle(0.0, h * 0.88, w, h * 0.12,
@@ -1662,8 +1734,8 @@ fn draw_splash_scene(atlas: &SpriteAtlas, s: f32, t: f32,
     let pa = splash_ease((ph - 2.0) / 0.4);
     if pa > 0.0 {
         let (cx, cy) = (w * 0.09, h * 0.16);
-        draw_circle(cx, cy, 30.0 * s,
-                    Color::new(0.10, 0.08, 0.17, 0.92 * pa));
+        pixel_disc(cx, cy, 30.0 * s,
+                   Color::new(0.10, 0.08, 0.17, 0.92 * pa));
         for i in 0..5 {
             let sx = cx + (i as f32 - 2.0) * 9.0 * s;
             let sway = (t * 6.0 + i as f32).sin() * 4.0 * s;

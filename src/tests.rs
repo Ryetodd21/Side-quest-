@@ -2433,6 +2433,12 @@ fn minimap_raster_terbaca() {
     assert_eq!(pixel(137, 134), [52, 128, 205], "kolam hub air darat");
     assert_eq!(w.water_dist(3, 475), 55, "cap jarak laut dalam");
     assert_eq!(pixel(125, 243), [26, 72, 160], "laut dalam");
+    // palet minimap terbatas (audit tekstur: faktor elevasi
+    // terkuantisasi 3 langkah, bukan gradien kontinu)
+    let colors: std::collections::HashSet<[u8; 3]> =
+        px.chunks(4).map(|c| [c[0], c[1], c[2]]).collect();
+    eprintln!("minimap {} warna", colors.len());
+    assert!(colors.len() <= 160, "palet minimap {}", colors.len());
 }
 #[test]
 fn toko_ekonomi_tanpa_arbitrase_dan_cap() {
@@ -3991,7 +3997,7 @@ fn environment_codixel_angin_air_daun_malam_dan_cap() {
             "senja lebih jingga");
     // cap partikel environment + sel atlas efek ada
     assert!(ENV_PARTICLE_CAP <= 500);
-    assert_eq!(TX_CELLS, 82);
+    assert_eq!(TX_CELLS, 85);
     assert!(cell_has_alpha(TX_FLAME) && cell_has_alpha(TX_LEAF)
             && cell_has_alpha(TX_SMOKE) && cell_has_alpha(TX_EMBER));
     assert!(!cell_has_alpha(TX_BANNER) && !cell_has_alpha(TX_WORN));
