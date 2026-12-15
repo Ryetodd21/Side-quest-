@@ -1165,7 +1165,7 @@ pub(crate) fn spear_dash_hits(old: Vec2, new: Vec2, dir: Vec2,
 pub(crate) const BOW_DRAW_FULL: f32 = 0.55;
 pub(crate) const BOW_GAP: f32 = 1.0;
 pub(crate) const BOW_AIM_RANGE: f32 = 620.0;
-pub(crate) const BOW_AIM_DOT: f32 = -0.5;
+pub(crate) const BOW_AIM_DOT: f32 = 0.35;
 pub(crate) const BOW_RAGE_GAP: f32 = 0.6;
 pub(crate) const BOW_COMBO_WINDOW: f32 = 2.4; // > jeda+tarik penuh
 pub(crate) const BOW_FIRE_TIME: f32 = 6.0;
@@ -2486,75 +2486,18 @@ impl NpcFanSummary {
         self.summary.banner()
     }
 }
-// arah konvergen crosshair TPS tanpa target: dari hero
-// ke titik sinar crosshair (asal hero+bahu) pada jarak
-// range, jadi proyektil/tebasan melintasi titik tengah
-// layar pada jarak itu, bukan sejajar bahu meleset
-// 0,85 m selamanya.
-pub(crate) fn tps_converge_dir(from: Vec2, facing: Vec2,
-                               range: f32,
-                               shoulder_off: Vec2) -> Vec2 {
-    let f = facing.normalize_or_zero();
-    if f == Vec2::ZERO { return facing; }
-    let point = from + shoulder_off
-        + f * range.max(1.0);
-    let d = (point - from).normalize_or_zero();
-    if d == Vec2::ZERO { f } else { d }
-}
-// aim TPS: skor sudut dari sinar crosshair dulu (dot
-// terbesar = paling tengah layar), jarak kedua. Musuh
-// jauh tepat di crosshair mengalahkan musuh dekat di
-// tepi kerucut (auto_aim_direction orbit memilih
-// terdekat). Kerucut dot >= TPS_AIM_DOT dari asal sinar
-// hero+bahu. Tanpa target: tps_converge_dir.
-pub(crate) fn tps_aim_direction(
-        slimes: impl Iterator<Item = (Vec2, Vec2, f32)>,
-        from: Vec2, facing: Vec2, speed: f32,
-        range: f32, shoulder_off: Vec2) -> Vec2 {
-    let f = facing.normalize_or_zero();
-    if f == Vec2::ZERO { return facing; }
-    let ray = from + shoulder_off;
-    // (dot, dist, dir)
-    let mut best: Option<(f32, f32, Vec2)> = None;
-    for (pos, vel, factor) in slimes {
-        let center = pos - vec2(0.0, 10.0);
-        let to = center - ray;
-        let dist = to.length();
-        if dist < 1.0 || dist > range { continue; }
-        let dot = (to / dist).dot(f);
-        if dot < TPS_AIM_DOT { continue; }
-        // sudut lebih buruk tidak mungkin menang; seri
-        // sudut yang lebih jauh juga tidak: lewati raycast
-        if best.map_or(false, |(bd, bdist, _)| {
-            dot < bd - 1e-6
-                || ((dot - bd).abs() <= 1e-6
-                    && dist >= bdist)
-        }) { continue; }
-        if shot_blocked(from, center) { continue; }
-        best = Some((dot, dist,
-            aim_direction(from, center, vel * factor,
-                          speed)));
-    }
-    match best {
-        Some((_, _, dir)) if dir != Vec2::ZERO => dir,
-        _ => tps_converge_dir(from, f, range, shoulder_off),
-    }
-}
-// satu pintu aim per mode: TPS = tps_aim_direction,
-// Orbit Lama = auto_aim_direction persis lama.
+// satu pintu aim: kerucut hadap KARAKTER di semua mode
+// (revisi user: hit bukan menghadap kamera); bahu/
+// crosshair tidak lagi menggeser arah proyektil.
 pub(crate) fn aim_direction_mode(
         mode: u8,
         slimes: impl Iterator<Item = (Vec2, Vec2, f32)>,
         from: Vec2, facing: Vec2, speed: f32,
         range: f32, orbit_dot: f32,
         shoulder_off: Vec2) -> Vec2 {
-    if cam_is_tps(mode) {
-        tps_aim_direction(slimes, from, facing, speed,
-                          range, shoulder_off)
-    } else {
-        auto_aim_direction(slimes, from, facing, speed,
-                           range, orbit_dot)
-    }
+    let _ = (mode, shoulder_off);
+    auto_aim_direction(slimes, from, facing, speed,
+                       range, orbit_dot)
 }
 // kandidat klaster skill mage targeted TPS: hanya yang
 // di kerucut crosshair dot >= TPS_AIM_DOT dari asal
@@ -3150,12 +3093,14 @@ pub(crate) fn companion_avoid_lunges(point: Vec2,
 // rate 2,5 lewat nol, bukan target pendamping melompat
 // seketika menyeberangi garis kamera-crosshair.
 // ---------- lock-on soulslike (angka agent) ----------
-// Acquire maks 25 m di belahan depan kamera/hadap, skor
-// sudut dulu lalu jarak (boss bonus kecil); lepas >30 m,
-// LOS tertutup >2,5 dtk, atau target mati.
+// Acquire maks 25 m SEGALA arah (revisi user: lock kadang
+// tidak ngelock karena musuh di samping/belakang kamera
+// ditolak belahan depan); skor sudut dulu lalu jarak
+// (boss bonus kecil), pemanggil menyaring LOS. Lepas
+// >30 m, LOS tertutup >4 dtk, atau target mati.
 pub(crate) const LOCK_ACQUIRE_R: f32 = 800.0; // 25 m
 pub(crate) const LOCK_RELEASE_R: f32 = 960.0; // 30 m
-pub(crate) const LOCK_LOS_TIMEOUT: f32 = 2.5;
+pub(crate) const LOCK_LOS_TIMEOUT: f32 = 4.0;
 pub(crate) fn lock_acquire<T: Copy>(
     cands: impl Iterator<Item = (T, Vec2, bool)>,
     from: Vec2, facing: Vec2) -> Option<T> {
@@ -3168,8 +3113,9 @@ pub(crate) fn lock_acquire<T: Copy>(
         if !(1.0..=LOCK_ACQUIRE_R).contains(&dist) { continue; }
         let dot = rel / dist;
         let dot = dot.dot(facing);
-        if dot < 0.0 { continue; } // belahan depan saja
-        let score = dot - dist / LOCK_ACQUIRE_R * 0.35
+        // segala arah boleh; depan tetap menang skor,
+        // belakang hanya bila itu satu-satunya kandidat
+        let score = dot * 0.8 - dist / LOCK_ACQUIRE_R * 0.55
             + if boss { 0.08 } else { 0.0 };
         if best.map_or(true, |(_, b)| score > b) {
             best = Some((id, score));
@@ -3198,7 +3144,7 @@ pub(crate) fn lock_switch<T: Copy + PartialEq>(
         let ang = cross.atan2(cur.dot(dir));
         // hadap utara, musuh timur (kanan layar): cross
         // positif; side +1 = flick kanan
-        if ang * side <= 0.05 { continue; }
+        if ang * side <= 0.05 || ang.abs() > 2.6 { continue; }
         let score = ang.abs() + dist / LOCK_ACQUIRE_R * 0.1;
         if best.map_or(true, |(_, b)| score < b) {
             best = Some((id, score));
@@ -3233,6 +3179,16 @@ pub(crate) fn lock_facing(player: Vec2, enemy: Vec2,
                           fallback: Vec2) -> Vec2 {
     let d = (enemy - player).normalize_or_zero();
     if d == Vec2::ZERO { fallback } else { d }
+}
+// Arah hit revisi user: hadap KARAKTER (atau target
+// lock), tidak pernah yaw kamera. Kamera boleh orbit
+// bebas; ayunan/proyektil mengikuti badan.
+pub(crate) fn attack_dir(hero_dir: Vec2, from: Vec2,
+                         lock_pos: Option<Vec2>) -> Vec2 {
+    match lock_pos {
+        Some(lp) => lock_facing(from, lp, hero_dir),
+        None => hero_dir.normalize_or_zero(),
+    }
 }
 pub(crate) fn companion_behind_step(cur: Vec2,
                                     target: Vec2,
