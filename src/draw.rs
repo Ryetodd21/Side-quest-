@@ -953,7 +953,7 @@ pub(crate) fn button_layout(view_w: f32, s: f32, oy: f32, btn_scale: f32,
     // Lompat) supaya baris bawah bebas; Bantu ikon kecil di
     // bawah tengah antar UI kiri/kanan (revisi user);
     // Konteks hanya tampil saat ada konteks, di atas skill
-    // kedua; Heal/Anti ikon kecil bawah Karakter.
+    // kedua; Anti/2T (slot Heal mage) persis di atas Dash.
     // Indeks tetap: 0 Tas 1 Konteks/Gali 2 Serang 3 Karakter
     // 4 Bantu 5 Parry 6 Skill/Tameng 7 Dash 8 Lompat
     // 9 skill kedua 10 Heal/Anti 11 Lock-on.
@@ -963,7 +963,7 @@ pub(crate) fn button_layout(view_w: f32, s: f32, oy: f32, btn_scale: f32,
     let mut btn_r = [14.0f32, 24.0, 34.0, 23.0, 17.0, 26.0,
                      26.0, 24.0, 26.0, 23.0, 21.0, 23.0]
         .map(|r| r * btn_scale);
-    // Tas/Karakter/Heal ikut skala sebagian (Besar tetap
+    // Tas/Karakter/Anti ikut skala sebagian (Besar tetap
     // membantu sentuh, HUD tidak membengkak penuh)
     let fixed = 0.65 + 0.35 * btn_scale;
     btn_r[0] = 14.0 * fixed;
@@ -993,7 +993,7 @@ pub(crate) fn button_layout(view_w: f32, s: f32, oy: f32, btn_scale: f32,
         at(2, 1),  // Dash baris atas busur
         at(1, 1),  // Lompat diagonal dekat Serang
         at(3, 1),  // skill kedua
-        ((SAFE_MARGIN + btn_r[10]).max(52.0) * s, oy + 154.0 * s),
+        at(2, 2),  // Anti/2T persis di atas Dash
         at(0, 2), // Lock-on di atas Parry
     ];
     let joy_r = 44.0 * s * btn_scale;

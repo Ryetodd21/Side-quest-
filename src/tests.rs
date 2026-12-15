@@ -1153,8 +1153,8 @@ fn hud_panel_teks_tidak_tumpang_tindih_dan_ombak_bergerak() {
 fn layout_tombol_remake_tidak_tumpang_tindih_dan_kidal_cermin() {
     // remake layout HP: busur jempol rapat safe-edge, Serang
     // terbesar di sudut, Lompat diagonal dekat Serang, Lock
-    // di atas Parry, Dash baris atas busur, Bantu ikon kecil
-    // bawah tengah antar UI; Karakter + Heal bawah panel
+    // di atas Parry, Dash baris atas busur, Anti di atas
+    // Dash, Bantu ikon kecil bawah tengah antar UI
     let (btns, btn_r, joy, joy_r) = button_layout(900.0, 2.0, 10.0, 1.0, false);
     // Serang mentok safe margin 28 kanan+bawah (s=2: 56 px)
     assert_eq!(btns[2], (900.0 * 2.0 - 56.0 - 68.0,
@@ -1180,7 +1180,8 @@ fn layout_tombol_remake_tidak_tumpang_tindih_dan_kidal_cermin() {
     assert_eq!(btn_r[7], 24.0);
     assert_eq!(btns[3], (52.0 * 2.0, 10.0 + 100.0 * 2.0));
     assert_eq!(btn_r[3], 23.0);
-    assert_eq!(btns[10], (52.0 * 2.0, 10.0 + 154.0 * 2.0));
+    assert_eq!(btns[10], (btns[7].0, btns[7].1 - 152.0),
+        "Anti/2T persis di atas Dash");
     assert_eq!(btn_r[10], 21.0);
     // Tas kecil radius tetap 14 di baris pojok, kiri Peta
     assert_eq!(btn_r[0], 14.0);
@@ -1224,7 +1225,7 @@ fn layout_tombol_remake_tidak_tumpang_tindih_dan_kidal_cermin() {
                     // Tas kecil di baris pojok (atas 12),
                     // Karakter bawah HP, sisanya bawah info
                     let top_min = match i { 0 => 8.0, 3 => 72.0,
-                                            10 => 126.0, _ => 150.0 };
+                                            _ => 150.0 };
                     assert!(b[i].1 - r[i] >= top_min - 0.01
                             && b[i].1 + r[i] <= VIEW_H,
                             "tombol {i} menyentuh HUD/bawah {view_w}");
@@ -3660,21 +3661,17 @@ fn pixel_art_spesies_gunung_air_dan_kepadatan() {
                           bytes[i + 3]];
                 colors.insert(px);
                 if px[3] == 255 { total.insert(px); }
-                // cluster 2x2: piksel fisik = piksel logisnya
-                let j = ((cy + y / 2 * 2) * ATLAS_W
-                    + cx + x / 2 * 2) * 4;
-                assert_eq!(&bytes[i..i + 4], &bytes[j..j + 4],
-                    "cluster 2x2 sel {cell} di {x},{y}");
             }
         }
-        assert!(colors.len() <= 8,
-            "sel {cell} {} warna > 8 (palet pixel padat terbatas)",
+        assert!(colors.len() <= 16,
+            "sel {cell} {} warna > 16 (palet detail terbatas)",
             colors.len());
+        assert!(colors.len() >= 2, "sel {cell} polos satu warna");
     }
     eprintln!("atlas pixel: {} sel, {} warna opak total",
               TX_CELLS, total.len());
-    assert!(total.len() <= 96, "palet total {} > 96", total.len());
-    assert_eq!(CELL, 64, "pixel padat: sel 64px grid logis 32");
+    assert!(total.len() <= 220, "palet total {} > 220", total.len());
+    assert_eq!(CELL, 64, "detail padat: sel 64px grid detail 64");
 
     // aset alam: spesies pohon bervariasi + aturan geografi,
     // danau/tebing/air terjun hadir, kepadatan naik
@@ -3736,6 +3733,52 @@ fn pixel_art_spesies_gunung_air_dan_kepadatan() {
             "lapisan alam {i} digenerasi tertunda");
     }
     assert_eq!(AMB_LAYERS, SND_AMB_FALLS - SND_AMB_DAY + 1);
+}
+
+#[test]
+fn tekstur_tanah_rumput_semua_biome_berbeda_bercluster() {
+    // seluruh tanah/rumput: tiap sel pola sendiri (bukan
+    // salinan), >=3 warna ramp, motif cluster bukan polos
+    let bytes = build_atlas_bytes();
+    let cells = [TX_GRASS, TX_GRASS_DARK, TX_FOREST,
+        TX_FIELD_GREEN, TX_FIELD_GOLD, TX_ASPHALT, TX_DIRT,
+        TX_PLAZA, TX_SAND, TX_ROCK, TX_CLIFF, TX_TUFT,
+        TX_CROP, TX_WORN, TX_STONEPATH, TX_CLIFF_VEG,
+        TX_SCREE, TX_PEAK];
+    let mut seen = std::collections::HashSet::new();
+    for cell in cells {
+        let (cx, cy) = ((cell % ATLAS_COLS) * CELL,
+                        (cell / ATLAS_COLS) * CELL);
+        let mut colors = std::collections::HashSet::new();
+        let mut hash = 0u64;
+        for y in 0..CELL { for x in 0..CELL {
+            let i = ((cy + y) * ATLAS_W + cx + x) * 4;
+            colors.insert([bytes[i], bytes[i+1], bytes[i+2]]);
+            hash = hash.wrapping_mul(1099511628211)
+                ^ bytes[i] as u64 ^ (bytes[i+1] as u64) << 8
+                ^ (bytes[i+2] as u64) << 16;
+        }}
+        assert!((3..=16).contains(&colors.len()),
+            "sel tanah {cell} {} warna di luar ramp", colors.len());
+        assert!(seen.insert(hash), "sel tanah {cell} salinan pola lain");
+        // seam tileable: beda warna rata-rata melintasi tepi
+        // sebanding beda internal (bukan garis keras berulang)
+        let px = |x: usize, y: usize| {
+            let i = ((cy + y) * ATLAS_W + cx + x) * 4;
+            [bytes[i] as i32, bytes[i+1] as i32, bytes[i+2] as i32]
+        };
+        let diff = |a: [i32;3], b: [i32;3]|
+            (0..3).map(|k| (a[k]-b[k]).abs()).sum::<i32>() as f32;
+        let (mut seam, mut inner) = (0.0f32, 0.0f32);
+        for t in 0..CELL {
+            seam += diff(px(0, t), px(CELL-1, t));
+            seam += diff(px(t, 0), px(t, CELL-1));
+            inner += diff(px(CELL/2, t), px(CELL/2-1, t));
+            inner += diff(px(t, CELL/2), px(t, CELL/2-1));
+        }
+        assert!(seam <= inner * 2.2 + 4000.0,
+            "seam sel {cell} keras: {seam} vs internal {inner}");
+    }
 }
 
 // preview atlas untuk inspeksi visual host (abaikan bawaan):
