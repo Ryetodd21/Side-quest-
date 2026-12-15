@@ -12669,3 +12669,42 @@ fn tombak_darksouls_tier_skill_dan_vfx() {
     assert!(s3 > s0, "Tombak tier 3 harus lebih detail ({s3} > {s0})");
     assert_eq!(weapon_mesh_tier(1, 99).vertices.len(), s3);
 }
+
+#[test]
+fn ecs_particle_cap_dan_binary_search() {
+    let mut s = Storage::new();
+    s.insert(Entity(10), 100);
+    s.insert(Entity(3), 30);
+    s.insert(Entity(7), 70);
+    assert_eq!(s.ids(), &[Entity(3), Entity(7), Entity(10)]);
+    assert!(s.contains(Entity(7)));
+    assert_eq!(s.get(Entity(3)), Some(&30));
+    if let Some(v) = s.get_mut(Entity(7)) { *v = 77; }
+    assert_eq!(s.get(Entity(7)), Some(&77));
+    assert_eq!(s.remove(Entity(7)), Some(77));
+    assert!(!s.contains(Entity(7)));
+    assert_eq!(s.ids(), &[Entity(3), Entity(10)]);
+
+    let mut w = World::new();
+    let ring = w.spawn_ring(vec2(10.0, 10.0), WHITE);
+    let mut parts = Vec::new();
+    for i in 0..(ECS_PARTICLE_CAP + 40) {
+        parts.push(w.spawn_particle(
+            vec2(i as f32, 0.0), vec2(1.0, 0.0), 1.0, WHITE));
+    }
+    let active = w.tint.ids().iter()
+        .filter(|e| w.life.contains(**e)).count();
+    assert_eq!(active, ECS_PARTICLE_CAP);
+    assert!(w.age.contains(ring), "cincin tidak boleh tergusur cap partikel");
+    assert!(!w.life.contains(parts[0]), "partikel tertua harus tergusur");
+    assert!(w.life.contains(*parts.last().unwrap()));
+}
+
+#[test]
+fn autosave_ditolak_saat_splash_dan_title() {
+    let mut g = Game::new();
+    assert!(g.progress.state == State::Splash);
+    assert!(!g.autosave(), "autosave tidak boleh menimpa save di Splash");
+    g.progress.state = State::Title;
+    assert!(!g.autosave(), "autosave tidak boleh menimpa save di Title");
+}

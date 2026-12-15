@@ -60,6 +60,7 @@ cat > "$OUT/AndroidManifest.xml" <<EOF
     <uses-feature android:name="android.hardware.vulkan.version" android:version="4194304" android:required="false" />
     <uses-feature android:glEsVersion="0x00030000" android:required="false" />
     <application android:hasCode="true" android:label="Muse N One"
+            android:extractNativeLibs="false"
             android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
         <activity
                 android:name=".MainActivity"
@@ -88,8 +89,8 @@ find "$OUT/obj" -name '*.class' -print0 | xargs -0 \
 # 4. Gabung + align + sign (debug keystore sama seperti sebelumnya)
 (cd "$OUT/apk" && unzip -o -q ../base.apk AndroidManifest.xml resources.arsc 2>/dev/null \
     || unzip -o -q ../base.apk AndroidManifest.xml)
-(cd "$OUT/apk" && zip -q -r ../unsigned.apk .)
-"$BT/zipalign" -f 4 "$OUT/unsigned.apk" "$OUT/aligned.apk"
+(cd "$OUT/apk" && zip -q -r ../unsigned.apk . -x 'lib/*' && zip -q -0 -r ../unsigned.apk lib)
+"$BT/zipalign" -f -P 16 4 "$OUT/unsigned.apk" "$OUT/aligned.apk"
 # signing debug untuk build pribadi; rilis isi KEYSTORE +
 # KEYSTORE_PASS eksplisit (jangan andalkan default debug)
 KS="${KEYSTORE:-${DEBUG_KEYSTORE:-$HOME/.android/debug.keystore}}"
@@ -99,4 +100,5 @@ export APKSIGNER_KEY_PASS="${KEY_PASS:-$APKSIGNER_KS_PASS}"
 "$BT/apksigner" sign --ks "$KS" --ks-pass env:APKSIGNER_KS_PASS \
     --key-pass env:APKSIGNER_KEY_PASS \
     --out "$OUT/pixel.apk" "$OUT/aligned.apk"
+"$BT/zipalign" -c -P 16 4 "$OUT/pixel.apk"
 echo "APK: $OUT/pixel.apk ($(stat -c%s "$OUT/pixel.apk") byte, versionName $VER code $VCODE, minSdk 24)"

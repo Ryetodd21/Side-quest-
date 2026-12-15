@@ -108,26 +108,32 @@ struct App {
     config: Option<wgpu::SurfaceConfiguration>,
     game: Option<crate::Game>,
     audio: Option<crate::audio_backend::AudioStream>,
-    audio_retry: Instant,
+    audio_retry: Option<Instant>,
     last_frame: Instant,
 }
 impl App {
     fn new() -> App {
         App { window: None, instance: None, surface: None,
               renderer: None, config: None, game: None,
-              audio: None, audio_retry: Instant::now(),
+              audio: None, audio_retry: None,
               last_frame: Instant::now() }
     }
     fn start_audio(&mut self) {
         if crate::audio_backend::AUDIO_ERROR
             .swap(false, std::sync::atomic::Ordering::Relaxed) {
             self.audio = None; // stream mati: coba lagi
+            self.audio_retry = None;
         }
         if self.audio.is_some() { return; }
-        if self.audio_retry.elapsed().as_secs_f32() < 1.0 { return; }
-        self.audio_retry = Instant::now();
+        if self.audio_retry.is_some_and(|t| t.elapsed().as_secs_f32() < 1.0) {
+            return;
+        }
+        self.audio_retry = Some(Instant::now());
         match crate::audio_backend::start_audio() {
-            Ok(stream) => self.audio = Some(stream),
+            Ok(stream) => {
+                self.audio = Some(stream);
+                self.audio_retry = None;
+            }
             Err(e) => eprintln!("Muse N One audio gagal: {e}"),
         }
     }
@@ -262,6 +268,7 @@ impl winit::application::ApplicationHandler for App {
     fn suspended(&mut self, _el: &winit::event_loop::ActiveEventLoop) {
         self.save_and_clear();
         self.audio = None;
+        self.audio_retry = None;
         self.surface = None;
         self.instance = None;
         self.window = None;
@@ -421,6 +428,7 @@ pub(crate) fn run_windowed() {
 #[cfg(target_os = "android")]
 pub(crate) fn run_android(app: android_activity::AndroidApp) {
     use winit::platform::android::EventLoopBuilderExtAndroid;
+    crate::panic::set_android_data_dir(app.internal_data_path());
     crate::install_panic_hook();
     let el = winit::event_loop::EventLoop::builder()
         .with_android_app(app).build().expect("event loop");

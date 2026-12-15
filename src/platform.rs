@@ -544,26 +544,24 @@ struct FontState {
     dirty: Option<(u32, u32, u32, u32)>,
     atlas_full: bool, // x,y,w,h
 }
-fn b64_decode(s: &str) -> Vec<u8> {
-    let val = |c: u8| -> u32 {
-        match c {
-            b'A'..=b'Z' => (c - b'A') as u32,
-            b'a'..=b'z' => (c - b'a' + 26) as u32,
-            b'0'..=b'9' => (c - b'0' + 52) as u32,
-            b'+' => 62, b'/' => 63, _ => 0,
+pub(crate) fn b64_decode(s: &str) -> Vec<u8> {
+    let mut out = Vec::with_capacity(s.len() * 3 / 4);
+    let (mut acc, mut nbits) = (0u32, 0u32);
+    for &c in s.as_bytes() {
+        let v = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => continue, // padding '=' dan whitespace
+        } as u32;
+        acc = (acc << 6) | v;
+        nbits += 6;
+        if nbits >= 8 {
+            nbits -= 8;
+            out.push((acc >> nbits) as u8);
         }
-    };
-    let bytes: Vec<u8> = s.bytes().filter(|c| !c.is_ascii_whitespace()).collect();
-    let mut out = Vec::with_capacity(bytes.len() * 3 / 4);
-    for ch in bytes.chunks(4) {
-        if ch.len() < 2 { break; }
-        let mut n = 0u32;
-        for i in 0..4 {
-            n = (n << 6) | if i < ch.len() && ch[i] != b'=' { val(ch[i]) } else { 0 };
-        }
-        out.push((n >> 16) as u8);
-        if ch.len() > 2 && ch[2] != b'=' { out.push((n >> 8) as u8); }
-        if ch.len() > 3 && ch[3] != b'=' { out.push(n as u8); }
     }
     out
 }
@@ -632,9 +630,12 @@ pub(crate) fn measure_text(text: &str, _font: Option<&Font>, size: u16,
         let mut st = s.borrow_mut();
         let size = size.max(1);
         let (mut width, mut min_y, mut max_y) = (0.0f32, f32::MAX, f32::MIN);
+        let mut prev: Option<char> = None;
         for ch in text.chars() {
+            let kern = prev.map(|p| st.font.kern(p, ch, size)).unwrap_or(0.0);
+            prev = Some(ch);
             let g = st.font.glyph(ch, size);
-            width += g.advance * scale;
+            width += (g.advance + kern) * scale;
             min_y = min_y.min(g.ymin as f32 * scale);
             max_y = max_y.max((g.h as f32 + g.ymin as f32) * scale);
         }
@@ -749,8 +750,20 @@ pub(crate) fn platform_end_frame() {
         let mut st = s.borrow_mut();
         st.keys_pressed.clear();
         st.mouse_pressed.clear();
-        st.touches.retain(|t| !matches!(t.phase,
-            TouchPhase::Ended | TouchPhase::Cancelled));
+        let mut i = 0;
+        while i < st.touches.len() {
+            let id = st.touches[i].id;
+            let dead = st.touches.iter().any(|t|
+                t.id == id && matches!(t.phase,
+                    TouchPhase::Ended | TouchPhase::Cancelled));
+            let superseded = st.touches[i].phase == TouchPhase::Started
+                && st.touches[i + 1..].iter().any(|t| t.id == id);
+            if dead || superseded {
+                st.touches.remove(i);
+            } else {
+                i += 1;
+            }
+        }
         for t in &mut st.touches {
             if t.phase == TouchPhase::Started {
                 t.phase = TouchPhase::Stationary;
@@ -808,14 +821,19 @@ pub(crate) fn platform_mouse_button(b: MouseButton, pressed: bool) {
     });
 }
 pub(crate) fn platform_touch(id: u64, phase: TouchPhase, x: f32, y: f32) {
-    // Peta sentuhan aktif seperti macroquad lama: touches()
-    // mengembalikan semua jari yang masih menempel tiap frame
-    // (Started frame pertama, lalu Stationary/Moved), Ended/
-    // Cancelled sekali. Tanpa ini tombol tahan (tarik panah,
-    // block) putus saat jari diam.
+    // Peta sentuhan aktif: Started dalam frame dipertahankan meski
+    // Ended/Moved menyusul sebelum frame tergambar, jadi ketuk cepat tak hilang.
     STATE.with(|s| {
         let mut st = s.borrow_mut();
-        st.touches.retain(|t| t.id != id);
+        let keep_started = phase != TouchPhase::Started
+            && st.touches.iter().any(|t|
+                t.id == id && t.phase == TouchPhase::Started);
+        if keep_started {
+            st.touches.retain(|t|
+                !(t.id == id && t.phase != TouchPhase::Started));
+        } else {
+            st.touches.retain(|t| t.id != id);
+        }
         st.touches.push(Touch { id, position: vec2(x, y), phase });
     });
 }
@@ -930,5 +948,29 @@ mod tests {
         assert_eq!(touches()[0].phase, TouchPhase::Ended);
         platform_end_frame();
         assert!(touches().is_empty());
+    }
+    #[test]
+    fn sentuhan_cepat_satu_frame_tetap_terbaca() {
+        platform_clear_input();
+        platform_touch(11, TouchPhase::Started, 20.0, 30.0);
+        platform_touch(11, TouchPhase::Ended, 21.0, 31.0);
+        let t1 = touches();
+        assert!(t1.iter().any(|t| t.id == 11 && t.phase == TouchPhase::Started));
+        assert!(t1.iter().any(|t| t.id == 11 && t.phase == TouchPhase::Ended));
+        platform_end_frame();
+        assert!(touches().is_empty());
+
+        platform_touch(12, TouchPhase::Started, 40.0, 50.0);
+        platform_touch(12, TouchPhase::Moved, 45.0, 55.0);
+        let t2 = touches();
+        assert!(t2.iter().any(|t| t.id == 12 && t.phase == TouchPhase::Started));
+        assert!(t2.iter().any(|t| t.id == 12 && t.phase == TouchPhase::Moved));
+        platform_end_frame();
+        let t3 = touches();
+        assert_eq!(t3.len(), 1);
+        assert_eq!(t3[0].id, 12);
+        assert_eq!(t3[0].phase, TouchPhase::Moved);
+        platform_clear_input();
+        platform_end_frame();
     }
 }

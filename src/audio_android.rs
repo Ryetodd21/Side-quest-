@@ -75,7 +75,7 @@ struct AAudioLib {
     builder_set_rate: unsafe extern "C" fn(*mut c_void, i32),
     builder_set_sharing: unsafe extern "C" fn(*mut c_void, i32),
     builder_set_perf: unsafe extern "C" fn(*mut c_void, i32),
-    builder_set_usage: unsafe extern "C" fn(*mut c_void, i32),
+    builder_set_usage: Option<unsafe extern "C" fn(*mut c_void, i32)>,
     builder_set_data_cb: unsafe extern "C" fn(
         *mut c_void, DataCb, *mut c_void),
     builder_set_error_cb: unsafe extern "C" fn(
@@ -120,6 +120,14 @@ impl AAudioLib {
                 unsafe { std::mem::transmute(p) }
             }};
         }
+        macro_rules! opt_sym {
+            ($n:literal) => {{
+                let c = CStr::from_bytes_with_nul(
+                    concat!($n, "\0").as_bytes()).unwrap();
+                let p = unsafe { dlsym(handle, c.as_ptr()) };
+                if p.is_null() { None } else { Some(unsafe { std::mem::transmute(p) }) }
+            }};
+        }
         Ok(AAudioLib {
             handle,
             create_builder: sym!("AAudio_createStreamBuilder"),
@@ -130,7 +138,8 @@ impl AAudioLib {
             builder_set_sharing: sym!("AAudioStreamBuilder_setSharingMode"),
             builder_set_perf:
                 sym!("AAudioStreamBuilder_setPerformanceMode"),
-            builder_set_usage: sym!("AAudioStreamBuilder_setUsage"),
+            // API 28+: opsional agar API 26-27 (Android 8) tetap memakai AAudio.
+            builder_set_usage: opt_sym!("AAudioStreamBuilder_setUsage"),
             builder_set_data_cb:
                 sym!("AAudioStreamBuilder_setDataCallback"),
             builder_set_error_cb:
@@ -184,7 +193,9 @@ impl AAudioStream {
             (lib.builder_set_rate)(builder, 0);
             (lib.builder_set_sharing)(builder, 1); // SHARED
             (lib.builder_set_perf)(builder, 12); // LOW_LATENCY
-            (lib.builder_set_usage)(builder, 14); // USAGE_GAME
+            if let Some(set_usage) = lib.builder_set_usage {
+                set_usage(builder, 14); // USAGE_GAME
+            }
             (lib.builder_set_data_cb)(builder, aaudio_data_cb, user);
             (lib.builder_set_error_cb)(builder, aaudio_error_cb, user);
         }
@@ -237,8 +248,26 @@ impl Drop for AAudioStream {
 // Vtable dipanggil lewat indeks sesuai header NDK
 // SLES/OpenSLES.h + OpenSLES_Android.h.
 type SlResult = u32;
+type SlBoolean = u32;
 type SlObject = *const *const usize;
 const SL_OK: SlResult = 0;
+const SL_BOOL_FALSE: SlBoolean = 0;
+const SL_BOOL_TRUE: SlBoolean = 1;
+// Indeks vtable dari header NDK SLES/OpenSLES.h & OpenSLES_Android.h.
+const SL_OBJ_REALIZE: usize = 0;
+const SL_OBJ_GET_INTERFACE: usize = 3;
+const SL_OBJ_DESTROY: usize = 6;
+const SL_ENG_CREATE_PLAYER: usize = 2;
+const SL_ENG_CREATE_MIX: usize = 7;
+const SL_PLAY_SET_STATE: usize = 0;
+const SL_BQ_ENQUEUE: usize = 0;
+const SL_BQ_REGISTER_CB: usize = 3;
+const _: () = {
+    assert!(std::mem::size_of::<SlBoolean>() == 4);
+    assert!(SL_OBJ_REALIZE == 0 && SL_OBJ_GET_INTERFACE == 3 && SL_OBJ_DESTROY == 6);
+    assert!(SL_ENG_CREATE_PLAYER == 2 && SL_ENG_CREATE_MIX == 7);
+    assert!(SL_PLAY_SET_STATE == 0 && SL_BQ_ENQUEUE == 0 && SL_BQ_REGISTER_CB == 3);
+};
 
 #[link(name = "OpenSLES")]
 unsafe extern "C" {
@@ -246,7 +275,7 @@ unsafe extern "C" {
         engine: *mut SlObject, num_options: u32,
         options: *const c_void, num_interfaces: u32,
         ids: *const *const c_void,
-        required: *const u8) -> SlResult;
+        required: *const SlBoolean) -> SlResult;
     static SL_IID_ENGINE: *const c_void;
     static SL_IID_PLAY: *const c_void;
     static SL_IID_ANDROIDSIMPLEBUFFERQUEUE: *const c_void;
@@ -257,20 +286,20 @@ unsafe fn sl_fn<T>(obj: SlObject, idx: usize) -> T {
     unsafe { std::mem::transmute_copy(&*vtable.add(idx)) }
 }
 unsafe fn sl_realize(obj: SlObject) -> SlResult {
-    let f: unsafe extern "C" fn(SlObject, u8) -> SlResult =
-        unsafe { sl_fn(obj, 0) };
-    unsafe { f(obj, 0) }
+    let f: unsafe extern "C" fn(SlObject, SlBoolean) -> SlResult =
+        unsafe { sl_fn(obj, SL_OBJ_REALIZE) };
+    unsafe { f(obj, SL_BOOL_FALSE) }
 }
 unsafe fn sl_destroy(obj: SlObject) {
     if obj.is_null() { return; }
-    let f: unsafe extern "C" fn(SlObject) = unsafe { sl_fn(obj, 5) };
+    let f: unsafe extern "C" fn(SlObject) = unsafe { sl_fn(obj, SL_OBJ_DESTROY) };
     unsafe { f(obj) }
 }
 unsafe fn sl_get_interface(
     obj: SlObject, iid: *const c_void, out: *mut SlObject) -> SlResult {
     let f: unsafe extern "C" fn(
         SlObject, *const c_void, *mut c_void) -> SlResult =
-        unsafe { sl_fn(obj, 6) };
+        unsafe { sl_fn(obj, SL_OBJ_GET_INTERFACE) };
     unsafe { f(obj, iid, out as *mut c_void) }
 }
 
@@ -297,7 +326,7 @@ impl SlCtx {
         }
         let enqueue: unsafe extern "C" fn(
             SlObject, *const c_void, u32) -> SlResult =
-            unsafe { sl_fn(self.queue, 0) };
+            unsafe { sl_fn(self.queue, SL_BQ_ENQUEUE) };
         let r = unsafe {
             enqueue(self.queue,
                     self.buffers[idx].as_ptr() as *const c_void,
@@ -340,7 +369,7 @@ impl OpenSlStream {
         unsafe {
             let mut engine: SlObject = std::ptr::null();
             let ids = [SL_IID_ENGINE];
-            let req = [1u8];
+            let req = [SL_BOOL_TRUE];
             let r = slCreateEngine(&mut engine, 0, std::ptr::null(),
                                    1, ids.as_ptr(), req.as_ptr());
             if r != SL_OK || engine.is_null() {
@@ -358,11 +387,10 @@ impl OpenSlStream {
                                 &mut engine_itf) != SL_OK {
                 return Err("OpenSL engine interface gagal".into());
             }
-            // CreateOutputMix = vtable engine indeks 7
             let create_mix: unsafe extern "C" fn(
                 SlObject, *mut SlObject, u32,
-                *const *const c_void, *const u8) -> SlResult =
-                sl_fn(engine_itf, 7);
+                *const *const c_void, *const SlBoolean) -> SlResult =
+                sl_fn(engine_itf, SL_ENG_CREATE_MIX);
             let mut mix: SlObject = std::ptr::null();
             if create_mix(engine_itf, &mut mix, 0,
                           std::ptr::null(), std::ptr::null()) != SL_OK {
@@ -387,13 +415,12 @@ impl OpenSlStream {
                 locator: &mut locator_mix as *mut _ as *mut c_void,
                 format: std::ptr::null_mut() };
             let pids = [SL_IID_PLAY, SL_IID_ANDROIDSIMPLEBUFFERQUEUE];
-            let preq = [1u8, 1u8];
-            // CreateAudioPlayer = vtable engine indeks 2
+            let preq = [SL_BOOL_TRUE, SL_BOOL_TRUE];
             let create_player: unsafe extern "C" fn(
                 SlObject, *mut SlObject, *mut SlDataSource,
                 *mut SlDataSource, u32,
-                *const *const c_void, *const u8) -> SlResult =
-                sl_fn(engine_itf, 2);
+                *const *const c_void, *const SlBoolean) -> SlResult =
+                sl_fn(engine_itf, SL_ENG_CREATE_PLAYER);
             let mut player: SlObject = std::ptr::null();
             let r = create_player(engine_itf, &mut player,
                                   &mut src, &mut sink, 2,
@@ -422,20 +449,18 @@ impl OpenSlStream {
                 scratch: vec![0.0f32; SL_FRAMES * 2],
                 next: 0,
             });
-            // RegisterCallback = vtable queue indeks 3
             let register: unsafe extern "C" fn(
                 SlObject,
                 unsafe extern "C" fn(SlObject, *mut c_void),
-                *mut c_void) -> SlResult = sl_fn(queue, 3);
+                *mut c_void) -> SlResult = sl_fn(queue, SL_BQ_REGISTER_CB);
             if register(queue, sl_buffer_cb,
                         &mut *ctx as *mut SlCtx as *mut c_void) != SL_OK {
                 return Err("OpenSL register callback gagal".into());
             }
             for _ in 0..SL_BUFFERS { ctx.fill_enqueue(); }
             guard.ctx = Some(ctx);
-            // SetPlayState PLAYING = vtable play indeks 0
             let set_state: unsafe extern "C" fn(
-                SlObject, u32) -> SlResult = sl_fn(play, 0);
+                SlObject, u32) -> SlResult = sl_fn(play, SL_PLAY_SET_STATE);
             if set_state(play, 3) != SL_OK {
                 return Err("OpenSL play gagal".into());
             }
@@ -448,7 +473,7 @@ impl Drop for OpenSlStream {
         unsafe {
             if !self.play.is_null() {
                 let set_state: unsafe extern "C" fn(
-                    SlObject, u32) -> SlResult = sl_fn(self.play, 0);
+                    SlObject, u32) -> SlResult = sl_fn(self.play, SL_PLAY_SET_STATE);
                 set_state(self.play, 1); // STOPPED
             }
             // Destroy player dulu: callback buffer tidak lagi

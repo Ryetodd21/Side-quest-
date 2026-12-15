@@ -56,7 +56,36 @@ struct Vs {
 "#;
 const UNIFORM_SIZE: usize = 112;
 const UNIFORM_STRIDE: usize = 256;
-const MAX_UNIFORMS: usize = 64;
+const INIT_UNIFORMS: usize = 64;
+
+fn next_uniform_cap(cur: usize, need: usize) -> usize {
+    let mut cap = cur.max(INIT_UNIFORMS);
+    while cap < need { cap *= 2; }
+    cap
+}
+fn push_uniform(uniforms: &mut Vec<[u8; UNIFORM_SIZE]>,
+                bytes: [u8; UNIFORM_SIZE]) -> u32 {
+    if let Some(idx) = uniforms.iter().position(|u| *u == bytes) {
+        return idx as u32;
+    }
+    uniforms.push(bytes);
+    (uniforms.len() - 1) as u32
+}
+fn make_bind_group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout,
+                   uniform: &wgpu::Buffer, view: &wgpu::TextureView,
+                   sampler: &wgpu::Sampler) -> wgpu::BindGroup {
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: None, layout, entries: &[
+            wgpu::BindGroupEntry { binding: 0, resource:
+                wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: uniform, offset: 0,
+                    size: wgpu::BufferSize::new(UNIFORM_SIZE as u64) }) },
+            wgpu::BindGroupEntry { binding: 1, resource:
+                wgpu::BindingResource::TextureView(view) },
+            wgpu::BindGroupEntry { binding: 2, resource:
+                wgpu::BindingResource::Sampler(sampler) },
+        ]})
+}
 
 #[derive(Clone, Copy, PartialEq)]
 enum TexKey { White, Font, Id(u32) }
@@ -102,10 +131,13 @@ pub(crate) struct Renderer {
     sampler_nearest: wgpu::Sampler,
     sampler_linear: wgpu::Sampler,
     uniform: wgpu::Buffer,
+    uniform_cap: usize,
+    white_view: wgpu::TextureView,
     white_bind: wgpu::BindGroup,
     font_tex: wgpu::Texture,
+    font_view: wgpu::TextureView,
     font_bind: wgpu::BindGroup,
-    tex_cache: HashMap<u32, wgpu::BindGroup>,
+    tex_cache: HashMap<u32, (wgpu::TextureView, bool, wgpu::BindGroup)>,
     mesh_cache: HashMap<u64, GpuMesh>,
     seen_mesh: HashMap<u64, u64>,
     dyn_v: DynBuf, dyn_i: DynBuf,
@@ -183,8 +215,9 @@ impl Renderer {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None },
             ]});
+        let uniform_cap = INIT_UNIFORMS;
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
-            label: None, size: (UNIFORM_STRIDE * MAX_UNIFORMS) as u64,
+            label: None, size: (UNIFORM_STRIDE * uniform_cap) as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false });
         let sampler_nearest = device.create_sampler(&wgpu::SamplerDescriptor {
@@ -212,24 +245,13 @@ impl Renderer {
             wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4),
                                           rows_per_image: Some(1) },
             wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 });
-        let bind_of = |view: &wgpu::TextureView, sampler: &wgpu::Sampler| {
-            device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: None, layout: &layout, entries: &[
-                    wgpu::BindGroupEntry { binding: 0, resource:
-                        wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                            buffer: &uniform, offset: 0,
-                            size: wgpu::BufferSize::new(UNIFORM_SIZE as u64) }) },
-                    wgpu::BindGroupEntry { binding: 1, resource:
-                        wgpu::BindingResource::TextureView(view) },
-                    wgpu::BindGroupEntry { binding: 2, resource:
-                        wgpu::BindingResource::Sampler(sampler) },
-                ]})
-        };
-        let white_bind = bind_of(&white.create_view(&Default::default()),
-                                 &sampler_nearest);
+        let white_view = white.create_view(&Default::default());
+        let white_bind = make_bind_group(
+            &device, &layout, &uniform, &white_view, &sampler_nearest);
         let font_tex = mk_tex(FONT_ATLAS, FONT_ATLAS);
-        let font_bind = bind_of(&font_tex.create_view(&Default::default()),
-                                &sampler_linear);
+        let font_view = font_tex.create_view(&Default::default());
+        let font_bind = make_bind_group(
+            &device, &layout, &uniform, &font_view, &sampler_linear);
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: None, source: wgpu::ShaderSource::Wgsl(SHADER.into()) });
         let pl_layout = device.create_pipeline_layout(
@@ -267,10 +289,29 @@ impl Renderer {
         let dyn_v = DynBuf::new(&device, wgpu::BufferUsages::VERTEX);
         let dyn_i = DynBuf::new(&device, wgpu::BufferUsages::INDEX);
         Renderer { device, queue, backend, format, pipe2d, pipe3d, layout,
-                   sampler_nearest, sampler_linear, uniform, white_bind,
-                   font_tex, font_bind, tex_cache: HashMap::new(),
-                   mesh_cache: HashMap::new(), seen_mesh: HashMap::new(),
-                   dyn_v, dyn_i, depth: None, frame: 0 }
+                   sampler_nearest, sampler_linear, uniform, uniform_cap,
+                   white_view, white_bind, font_tex, font_view, font_bind,
+                   tex_cache: HashMap::new(), mesh_cache: HashMap::new(),
+                   seen_mesh: HashMap::new(), dyn_v, dyn_i,
+                   depth: None, frame: 0 }
+    }
+    fn ensure_uniform_cap(&mut self, need: usize) {
+        if need <= self.uniform_cap { return; }
+        self.uniform_cap = next_uniform_cap(self.uniform_cap, need);
+        self.uniform = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: None, size: (UNIFORM_STRIDE * self.uniform_cap) as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false });
+        self.white_bind = make_bind_group(&self.device, &self.layout,
+            &self.uniform, &self.white_view, &self.sampler_nearest);
+        self.font_bind = make_bind_group(&self.device, &self.layout,
+            &self.uniform, &self.font_view, &self.sampler_linear);
+        for (_, (view, linear, bind)) in &mut self.tex_cache {
+            let samp = if *linear { &self.sampler_linear }
+                       else { &self.sampler_nearest };
+            *bind = make_bind_group(
+                &self.device, &self.layout, &self.uniform, view, samp);
+        }
     }
     fn srgb(&self) -> bool {
         matches!(self.format, wgpu::TextureFormat::Bgra8UnormSrgb
@@ -299,22 +340,14 @@ impl Renderer {
                 rows_per_image: Some(data.height) },
             wgpu::Extent3d { width: data.width, height: data.height,
                              depth_or_array_layers: 1 });
-        let sampler = if data.filter == FilterMode::Linear {
+        let linear = data.filter == FilterMode::Linear;
+        let sampler = if linear {
             &self.sampler_linear
         } else { &self.sampler_nearest };
-        let bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: None, layout: &self.layout, entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource:
-                    wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                        buffer: &self.uniform, offset: 0,
-                        size: wgpu::BufferSize::new(UNIFORM_SIZE as u64) }) },
-                wgpu::BindGroupEntry { binding: 1, resource:
-                    wgpu::BindingResource::TextureView(
-                        &tex.create_view(&Default::default())) },
-                wgpu::BindGroupEntry { binding: 2, resource:
-                    wgpu::BindingResource::Sampler(sampler) },
-            ]});
-        self.tex_cache.insert(id, bind);
+        let view = tex.create_view(&Default::default());
+        let bind = make_bind_group(
+            &self.device, &self.layout, &self.uniform, &view, sampler);
+        self.tex_cache.insert(id, (view, linear, bind));
         TexKey::Id(id)
     }
     fn uniform_bytes(&self, w: u32, h: u32, mode: f32,
@@ -364,17 +397,6 @@ impl Renderer {
         let mut dyn_idx: Vec<u32> = Vec::new();
         let mut uniforms: Vec<[u8; UNIFORM_SIZE]> = Vec::new();
         let mut prepared: Vec<Prepared> = Vec::new();
-        let uniform_of = |bytes: [u8; UNIFORM_SIZE],
-                              uniforms: &mut Vec<[u8; UNIFORM_SIZE]>| -> u32 {
-            if let Some(idx) = uniforms.iter().position(|u| *u == bytes) {
-                return idx as u32;
-            }
-            if uniforms.len() >= MAX_UNIFORMS {
-                return (MAX_UNIFORMS - 1) as u32;
-            }
-            uniforms.push(bytes);
-            (uniforms.len() - 1) as u32
-        };
         for cmd in draws {
             match cmd {
                 DrawCmd::Tri2 { tex, verts, indices } => {
@@ -388,7 +410,7 @@ impl Renderer {
                     dyn_verts.extend_from_slice(&verts);
                     dyn_idx.extend(indices.iter().map(|i| i + base));
                     let ub = self.uniform_bytes(w, h, 0.0, None);
-                    let uniform = uniform_of(ub, &mut uniforms);
+                    let uniform = push_uniform(&mut uniforms, ub);
                     // gabung dengan draw 2D sebelumnya se-tekstur
                     if let Some(last) = prepared.last_mut() {
                         if last.mesh.is_none() && last.tex == key
@@ -409,7 +431,7 @@ impl Renderer {
                     };
                     let ub = self.uniform_bytes(w, h, 1.0,
                                                  Some((&camera, &material)));
-                    let uniform = uniform_of(ub, &mut uniforms);
+                    let uniform = push_uniform(&mut uniforms, ub);
                     if let Some(gm) = self.mesh_cache.get_mut(&mesh.id) {
                         gm.last_frame = self.frame;
                         prepared.push(Prepared { tex: key, uniform,
@@ -468,6 +490,7 @@ impl Renderer {
         self.dyn_i.write(&self.device, &self.queue, ibytes,
                          wgpu::BufferUsages::INDEX);
         if !uniforms.is_empty() {
+            self.ensure_uniform_cap(uniforms.len());
             let mut packed = vec![0u8; uniforms.len() * UNIFORM_STRIDE];
             for (i, u) in uniforms.iter().enumerate() {
                 packed[i * UNIFORM_STRIDE..i * UNIFORM_STRIDE + UNIFORM_SIZE]
@@ -521,7 +544,7 @@ impl Renderer {
                     TexKey::White => &self.white_bind,
                     TexKey::Font => &self.font_bind,
                     TexKey::Id(id) => self.tex_cache.get(&id)
-                        .unwrap_or(&self.white_bind),
+                        .map_or(&self.white_bind, |t| &t.2),
                 };
                 pass.set_bind_group(0, bind,
                     &[p.uniform * UNIFORM_STRIDE as u32]);
@@ -652,5 +675,15 @@ mod tests {
         font_atlas_invalidate();
         assert!(font_atlas_dirty().is_some());
         platform_end_frame();
+    }
+    #[test]
+    fn uniform_tumbuh_melewati_kapasitas_awal() {
+        let mut uniforms = Vec::new();
+        for i in 0..80u32 {
+            let mut b = [0u8; UNIFORM_SIZE];
+            b[..4].copy_from_slice(&i.to_le_bytes());
+            assert_eq!(push_uniform(&mut uniforms, b), i);
+        }
+        assert_eq!(next_uniform_cap(INIT_UNIFORMS, uniforms.len()), 128);
     }
 }

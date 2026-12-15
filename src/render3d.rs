@@ -7691,7 +7691,31 @@ fn mage_preview_hidden(g: &Game) -> bool {
         || g.settings.sound_open || g.settings.settings_open
         || g.settings.bag_open || g.settings.help_open
 }
+struct WorldCam {
+    focus_u: Vec2,
+    focus: Vec3,
+    focus_h: f32,
+    cam_yaw: f32,
+    cam_pitch_eff: f32,
+    cam_pos: Vec3,
+    cam_target: Vec3,
+    wi: f32,
+    fog_far: f32,
+    cr: i32,
+    mat: Option<Material>,
+}
+
 pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
+    let wc = draw_world_sky(g, fr);
+    let mut bt = std::mem::replace(&mut g.settings.render3d.scratch_bt, B::new());
+    bt.clear();
+    bt = draw_world_chunks(g, fr, &wc, bt);
+    bt = draw_world_entities(g, fr, &wc, bt);
+    draw_world_combat_vfx(g, fr, &wc, bt);
+    draw_world_overlays(g, fr, &wc);
+}
+
+fn draw_world_sky(g: &mut Game, fr: &Frame) -> WorldCam {
     let leader = g.player.leader;
     let cam_mode = cam_mode_clamp(g.settings.cam_mode);
     let tps = cam_is_tps(cam_mode);
@@ -7932,6 +7956,16 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
         m.set_uniform("fog_range", [fog_near, fog_far]);
         gl_use_material(m);
     }
+    WorldCam {
+        focus_u, focus, focus_h, cam_yaw, cam_pitch_eff, cam_pos, cam_target,
+        wi, fog_far, cr: preset.chunk_radius, mat,
+    }
+}
+
+fn draw_world_chunks(g: &mut Game, fr: &Frame, wc: &WorldCam,
+                     mut bt: B) -> B {
+    let (focus, focus_h, cam_yaw, cam_pos, fog_far, cr) =
+        (wc.focus, wc.focus_h, wc.cam_yaw, wc.cam_pos, wc.fog_far, wc.cr);
     // cache/build chunk radius preset di sekitar fokus;
     // gambarnya di-cull frustum/fog di bawah)
     if g.settings.render3d.seed != g.world.seed {
@@ -7951,8 +7985,6 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
     // barat + horizon sampai melewati fog, langit tidak pernah
     // terlihat sebagai pita di tanah. Grid 12 m supaya fog
     // per-vertex berinterpolasi halus; snap ke grid anti-renang.
-    let mut bt = std::mem::replace(&mut g.settings.render3d.scratch_bt, B::new());
-    bt.clear();
     {
         // sel/tint per quad dari posisi dunianya sendiri: dulu
         // dari biome fokus, jadi seluruh skirt horizon berganti
@@ -8010,7 +8042,6 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
     let (mut n_chunks, mut n_verts) = (0usize, 0usize);
     let build_total_ms: f32;
     // fingerprint galian sekali per frame untuk semua chunk
-    let cr = preset.chunk_radius;
     let mut fps = std::mem::take(
         &mut g.settings.render3d.chunk_fps_buf);
     chunk_fps_into(&g.world.edits, &g.progress.loot_claimed,
@@ -8221,6 +8252,15 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
     g.settings.render3d.build_ms = build_total_ms;
     g.settings.render3d.last_chunks = n_chunks;
     g.settings.render3d.last_verts = n_verts;
+    bt
+}
+
+fn draw_world_entities(g: &mut Game, fr: &Frame, wc: &WorldCam,
+                       mut bt: B) -> B {
+    let leader = g.player.leader;
+    let cam_mode = cam_mode_clamp(g.settings.cam_mode);
+    let (focus_u, cam_yaw, cam_pitch_eff, cam_pos, cam_target) =
+        (wc.focus_u, wc.cam_yaw, wc.cam_pitch_eff, wc.cam_pos, wc.cam_target);
 
     // pre-cull entitas (perf): di luar layar kamera mode
     // ini tidak dibangun voxel-nya sama sekali
@@ -9093,6 +9133,14 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
             }
         }
     }
+    bt
+}
+
+fn draw_world_combat_vfx(g: &mut Game, fr: &Frame, wc: &WorldCam,
+                         mut bt: B) {
+    let leader = g.player.leader;
+    let (focus, cam_yaw) = (wc.focus, wc.cam_yaw);
+    let tex = g.settings.tex.texture();
     // ---- Fase 4: efek tempur voxel (slash/tombak/panah/sihir/
     // parry/block/dash/partikel/cincin/petir), timing dari state
     // yang sama dengan 2D: slash, skill_t, bow_draw_t, parry_t,
@@ -9632,6 +9680,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
                         Color::new(2.1, 1.75, 0.6, 1.0));
             }
         }
+        let w = &g.entities.world;
         draw_fx_rings_particles(&mut bt, w);
         if g.progress.fish_state != FishState::Idle
             && g.progress.state == State::Play {
@@ -9671,8 +9720,13 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
         (bt.v, bt.i) = mesh.into_buffers();
     }
     g.settings.render3d.scratch_bt = bt;
-    if mat.is_some() { gl_use_default_material(); }
+    if wc.mat.is_some() { gl_use_default_material(); }
     set_default_camera();
+}
+
+fn draw_world_overlays(g: &mut Game, fr: &Frame, wc: &WorldCam) {
+    let leader = g.player.leader;
+    let (wi, cam_pos, cam_target) = (wc.wi, wc.cam_pos, wc.cam_target);
     // tint malam koheren jam dunia (label/HUD sesudahnya tetap
     // terbaca; pijar lampu/api menembus gelap)
     let na = night_alpha(clock_hour(g.world.clock));

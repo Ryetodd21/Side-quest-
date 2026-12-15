@@ -1,8 +1,21 @@
 // Folder data aplikasi bersama: log panic + save progres
 // (save.rs). Android folder privat paket, Linux XDG.
+#[cfg(target_os = "android")]
+static ANDROID_DATA_DIR: std::sync::OnceLock<std::path::PathBuf> =
+    std::sync::OnceLock::new();
+#[cfg(target_os = "android")]
+pub(crate) fn set_android_data_dir(path: Option<std::path::PathBuf>) {
+    if let Some(p) = path.filter(|p| !p.as_os_str().is_empty()) {
+        let _ = ANDROID_DATA_DIR.set(p);
+    }
+}
+
 pub(crate) fn data_dir() -> Option<std::path::PathBuf> {
     #[cfg(target_os = "android")]
-    { Some("/data/data/rust.pixel/files".into()) }
+    {
+        Some(ANDROID_DATA_DIR.get().cloned()
+            .unwrap_or_else(|| "/data/data/rust.pixel/files".into()))
+    }
     #[cfg(not(target_os = "android"))]
     {
         if let Ok(x) = std::env::var("XDG_DATA_HOME") {

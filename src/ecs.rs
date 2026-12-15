@@ -23,8 +23,10 @@
 // di tengah iterasi tetap aman.
 use crate::*;
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub(crate) struct Entity(pub(crate) u64);
+
+pub(crate) const ECS_PARTICLE_CAP: usize = 256;
 
 // ---- komponen (data saja, tanpa logika) ----
 #[derive(Clone, Copy, Default)]
@@ -131,7 +133,7 @@ pub(crate) struct Storage<T> {
 impl<T> Storage<T> {
     pub(crate) fn new() -> Storage<T> { Storage { ids: Vec::new(), data: Vec::new() } }
     pub(crate) fn len(&self) -> usize { self.data.len() }
-    pub(crate) fn contains(&self, e: Entity) -> bool { self.ids.contains(&e) }
+    pub(crate) fn contains(&self, e: Entity) -> bool { self.ids.binary_search(&e).is_ok() }
     pub(crate) fn ids(&self) -> &[Entity] { &self.ids }
     // entitas pada indeks iterasi (urutan spawn): indeks target dari
     // fungsi murni combat.rs berarti sama seperti era Vec
@@ -141,10 +143,10 @@ impl<T> Storage<T> {
         self.ids.get(i).copied().unwrap_or(Entity(u64::MAX))
     }
     pub(crate) fn get(&self, e: Entity) -> Option<&T> {
-        self.ids.iter().position(|&id| id == e).map(|i| &self.data[i])
+        self.ids.binary_search(&e).ok().map(|i| &self.data[i])
     }
     pub(crate) fn get_mut(&mut self, e: Entity) -> Option<&mut T> {
-        self.ids.iter().position(|&id| id == e).map(move |i| &mut self.data[i])
+        self.ids.binary_search(&e).ok().map(move |i| &mut self.data[i])
     }
     // akses aman id basi/komponen hilang: default, tidak pernah panic
     pub(crate) fn get_or_default(&self, e: Entity) -> T
@@ -153,16 +155,21 @@ impl<T> Storage<T> {
     pub(crate) fn with_mut(&mut self, e: Entity, f: impl FnOnce(&mut T)) {
         if let Some(v) = self.get_mut(e) { f(v); }
     }
-    // pasang komponen ke entitas; komponen lama (kalau ada) diganti
+    // pasang komponen ke entitas; ids dijaga terurut agar lookup O(log n)
     pub(crate) fn insert(&mut self, e: Entity, v: T) -> Option<T> {
-        match self.ids.iter().position(|&id| id == e) {
-            Some(i) => Some(std::mem::replace(&mut self.data[i], v)),
-            None => { self.ids.push(e); self.data.push(v); None }
+        match self.ids.binary_search(&e) {
+            Ok(i) => Some(std::mem::replace(&mut self.data[i], v)),
+            Err(i) if i == self.ids.len() => {
+                self.ids.push(e); self.data.push(v); None
+            }
+            Err(i) => {
+                self.ids.insert(i, e); self.data.insert(i, v); None
+            }
         }
     }
     // lepas komponen, urutan entitas lain dipertahankan (bukan swap_remove)
     pub(crate) fn remove(&mut self, e: Entity) -> Option<T> {
-        let i = self.ids.iter().position(|&id| id == e)?;
+        let i = self.ids.binary_search(&e).ok()?;
         self.ids.remove(i);
         Some(self.data.remove(i))
     }
@@ -313,6 +320,14 @@ impl World {
     pub(crate) fn spawn_particle_fx(&mut self, pos: Vec2,
             vel: Vec2, life: f32, color: Color, fx: u8,
             anchor: Vec2) -> Entity {
+        let mut active = self.tint.ids().iter()
+            .filter(|e| self.life.contains(**e)).count();
+        while active >= ECS_PARTICLE_CAP {
+            let Some(old) = self.tint.ids().iter().copied()
+                .find(|e| self.life.contains(*e)) else { break };
+            self.despawn(old);
+            active -= 1;
+        }
         let e = self.spawn();
         self.pos.insert(e, Position(pos));
         self.vel.insert(e, Velocity(vel));
@@ -377,11 +392,11 @@ impl World {
 pub(crate) fn particle_system(world: &mut World, dt: f32) {
     let World { pos, vel, life, tint, .. } = world;
     join3_mut(pos, vel, life, |e, p, v, l| {
-        if tint.contains(e) {
+        if let Some(t) = tint.get(e) {
             p.0 += v.0 * dt;
             // gravitasi per jenis: gather/trail melayang mengikuti
             // bilah, daun/debu jatuh pelan, spark/impact fisik.
-            let g = match tint.get_or_default(e).fx {
+            let g = match t.fx {
                 FX_GATHER => 0.0,
                 FX_TRAIL => 0.12,
                 FX_LEAF_DUST => 0.16,

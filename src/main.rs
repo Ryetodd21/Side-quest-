@@ -1851,7 +1851,9 @@ impl Game {
     }
     // autosave atomik; gagal tulis = banner jujur, game jalan terus
     fn autosave(&mut self) -> bool {
-        if self.progress.state == State::Title { return false; }
+        if matches!(self.progress.state, State::Splash | State::Title) {
+            return false;
+        }
         let data = self.capture_save();
         let ok = save_path().map_or(false, |p| save_write(&p, &data));
         // timer reset juga saat gagal: coba lagi 15 dtk lagi,
@@ -5864,8 +5866,7 @@ impl Game {
         }
     }
 
-    // update: dialog, gerak, pendamping, tempur, AI monster,
-    // memancing/gali, partikel, kamera. Tanpa menggambar.
+    // update: koordinator dialog, warga/quest, gerak/pendamping, tempur, AI, konteks, kamera.
     fn update(&mut self, fr: &Frame) {
         // normalisasi indeks state sekali per frame: leader/
         // senjata/pakaian/NPC/alat dari save/input/state basi
@@ -5882,6 +5883,38 @@ impl Game {
             self.progress.state == State::Play, fr.dt));
         let was_play = self.progress.state == State::Play;
         if self.progress.state == State::Talk {
+            self.update_talk(fr);
+        }
+        if was_play {
+            if self.update_villagers_and_quests(fr) { return; }
+            let input = self.update_movement_and_companion(fr);
+            self.update_combat_and_skills(fr, input);
+            let died = self.update_projectiles_and_enemies(fr);
+            self.update_context_and_doors(fr, died);
+        }
+        if self.progress.state != State::Title {
+            // kamera: smoothing eksponensial (bebas frame-rate) + look-ahead
+            let lead = if self.progress.state == State::Play {
+                let l = self.player.vel * 0.16;
+                if l.length() > 60.0 { l.normalize() * 60.0 } else { l }
+            } else { vec2(0.0, 0.0) };
+            let mut target_cam = if let Some(i) = &self.world.interior {
+                // ruangan kecil: kamera diam di tengah ruangan
+                vec2(i.w as f32 * T / 2.0 - fr.view_w / 2.0,
+                     i.h as f32 * T / 2.0 - VIEW_H / 2.0)
+            } else {
+                self.player.hero_pos[self.player.leader] + lead - vec2(fr.view_w, VIEW_H) / 2.0
+            };
+            if self.world.interior.is_none() {
+                target_cam.x = target_cam.x.clamp(-WORLD_HALF as f32 * T, WORLD_HALF as f32 * T - fr.view_w);
+                target_cam.y = target_cam.y.clamp(-WORLD_HALF as f32 * T, WORLD_HALF as f32 * T - VIEW_H);
+            }
+            self.player.cam += (target_cam - self.player.cam) * (1.0 - (-fr.dt * 6.0).exp());
+        }
+    }
+
+    fn update_talk(&mut self, fr: &Frame) {
+        {
             let total = if self.progress.talk_text.is_empty() {
                 npc_lines(self.progress.talk_npc).len()
             } else { self.progress.talk_text.len() };
@@ -5944,8 +5977,10 @@ impl Game {
                 }
             }
         }
+    }
 
-        if was_play {
+    fn update_villagers_and_quests(&mut self, fr: &Frame) -> bool {
+        {
             // discovery node desa (fast travel): masuk radius node
             // membuka tujuan; banner + simpan sekali per node
             if self.world.interior.is_none() {
@@ -6875,7 +6910,7 @@ impl Game {
                     self.settings.bag_msg.clear();
                     self.player.joy_id = None;
                     self.play_sfx(SND_BLIP, 0.6);
-                    return; // aksi frame pembuka tidak bocor
+                    return true; // aksi frame pembuka tidak bocor
                 } else {
                     self.show_banner( "Tidak bisa membuka Tas di tengah aksi!".into(), 1.4, BANNER_NORMAL);
                 }
@@ -6924,6 +6959,13 @@ impl Game {
                                      &mut self.guard.counter_swing);
                 self.show_banner(format!("Sekarang bermain sebagai {}", HEROES[self.player.leader]), 1.8, BANNER_NORMAL);
             }
+        }
+        false
+    }
+
+    fn update_movement_and_companion(&mut self, fr: &Frame) -> Vec2 {
+        let move_input;
+        {
             // parry + block: KETUK membuka jendela tangkis singkat (ala
             // Expedition 33); MENAHAN tombol sesudahnya mengangkat guard
             // (block ala Dead Cells) untuk semua karakter/senjata. Tekan
@@ -7217,6 +7259,7 @@ impl Game {
                 self.world.interior.is_some(),
                 self.settings.cam_mode).0;
             let input = cam_move_input(input, cam_yaw_eff);
+            move_input = input;
             self.combat.input_dir = input;
             // dash/dodge: buffer singkat, arah joystick atau hadap;
             // membatalkan recovery serangan/skill, tidak bisa saat block
@@ -8079,7 +8122,13 @@ impl Game {
                 self.companion.callout_cd = 4.5;
             }
             if self.progress.hp > 5 { self.companion.low_hp_warned = false; }
+        }
+        move_input
+    }
 
+    fn update_combat_and_skills(&mut self, fr: &Frame, input: Vec2) {
+        let aboard = self.world.boat.aboard;
+        {
             // (trigger parry/block ada sebelum gerak: block memperlambat
             // gerak, jadi statusnya harus tahu sebelum velocity dihitung)
             // dua skill pedang (spek user): Tameng (tombol 6/R/U)
@@ -9813,6 +9862,12 @@ impl Game {
                 }
                 }
             }
+        }
+    }
+
+    fn update_projectiles_and_enemies(&mut self, fr: &Frame) -> bool {
+        let aboard = self.world.boat.aboard;
+        {
             let mut died = false; // kematian frame ini: konteks basi tak menembus respawn
             // sistem proyektil: query join Shot+Position+Velocity+Life
             // x slime (Ai+Position+...), spawn partikel jejak di tengah
@@ -11294,6 +11349,12 @@ impl Game {
                 })
                 .map(|(e, _, _)| e).collect();
             for e in far_slimes { self.entities.world.despawn(e); }
+            died
+        }
+    }
+
+    fn update_context_and_doors(&mut self, fr: &Frame, died: bool) {
+        {
             // tombol konteks: Bicara/Pancing-Tarik/Masuk/Sapa;
             // Gali hanya bila pacul/sekop terpasang, selain itu
             // tombol tersembunyi (revisi user).
@@ -11733,26 +11794,6 @@ impl Game {
                 }
             }
         }
-        if self.progress.state != State::Title {
-            // kamera: smoothing eksponensial (bebas frame-rate) + look-ahead
-            let lead = if self.progress.state == State::Play {
-                let l = self.player.vel * 0.16;
-                if l.length() > 60.0 { l.normalize() * 60.0 } else { l }
-            } else { vec2(0.0, 0.0) };
-            let mut target_cam = if let Some(i) = &self.world.interior {
-                // ruangan kecil: kamera diam di tengah ruangan
-                vec2(i.w as f32 * T / 2.0 - fr.view_w / 2.0,
-                     i.h as f32 * T / 2.0 - VIEW_H / 2.0)
-            } else {
-                self.player.hero_pos[self.player.leader] + lead - vec2(fr.view_w, VIEW_H) / 2.0
-            };
-            if self.world.interior.is_none() {
-                target_cam.x = target_cam.x.clamp(-WORLD_HALF as f32 * T, WORLD_HALF as f32 * T - fr.view_w);
-                target_cam.y = target_cam.y.clamp(-WORLD_HALF as f32 * T, WORLD_HALF as f32 * T - VIEW_H);
-            }
-            self.player.cam += (target_cam - self.player.cam) * (1.0 - (-fr.dt * 6.0).exp());
-        }
-
     }
 
     // draw: dunia, entitas y-sort, efek, HUD, dialog. Tanpa mengubah

@@ -1831,31 +1831,10 @@ pub(crate) fn sfx_bytes(i: usize) -> Vec<u8> {
 // via tools/gen-sfx-data.py). Indeks tanpa rekaman asli
 // (musik, cue parry pitch presisi, suara warga forman,
 // masjid) tetap sintesis sfx_bytes sebagai fallback.
-fn b64_decode(s: &str) -> Vec<u8> {
-    let mut out = Vec::with_capacity(s.len() * 3 / 4);
-    let (mut acc, mut nbits) = (0u32, 0u32);
-    for &c in s.as_bytes() {
-        let v = match c {
-            b'A'..=b'Z' => c - b'A',
-            b'a'..=b'z' => c - b'a' + 26,
-            b'0'..=b'9' => c - b'0' + 52,
-            b'+' => 62,
-            b'/' => 63,
-            _ => continue, // padding '=' dan whitespace
-        } as u32;
-        acc = (acc << 6) | v;
-        nbits += 6;
-        if nbits >= 8 {
-            nbits -= 8;
-            out.push((acc >> nbits) as u8);
-        }
-    }
-    out
-}
 pub(crate) fn real_sfx(i: usize) -> Option<Vec<u8>> {
     crate::sfx_data::SFX_B64.iter()
         .find(|(idx, _, _)| *idx == i)
-        .map(|(_, _, b64)| b64_decode(b64))
+        .map(|(_, _, b64)| crate::platform::b64_decode(b64))
 }
 // byte yang benar-benar dimuat: rekaman asli bila ada,
 // selain itu WAV sintesis (termasuk indeks tak dikenal senyap)
