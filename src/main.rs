@@ -8384,18 +8384,74 @@ impl Game {
                             0.85);
                         let c = self.player.hero_pos[self.player.leader]
                             - vec2(0.0, 14.0);
+                        let fdir = self.player.hero_dir[self.player.leader];
+                        spawn_sword_fx(&mut self.entities.world,
+                            sword_skill_fx_plan(i, c, self.settings.quality),
+                            self.settings.quality);
                         let col = if i == 0 {
-                            Color::new(0.55, 0.85, 1.0, 1.0)
-                        } else { Color::new(0.75, 0.55, 1.0, 1.0) };
+                            Color::new(0.55, 0.90, 1.0, 1.0)
+                        } else { Color::new(0.76, 0.56, 1.0, 1.0) };
                         self.entities.world.spawn_ring(c, col);
-                        for k in 0..14 {
-                            let a = k as f32 * std::f32::consts::TAU / 14.0;
-                            self.entities.world.spawn_particle(c,
-                                vec2(a.cos(), a.sin()) * 130.0
-                                    + vec2(0.0, -60.0), 0.45, col);
+                        if i == 0 {
+                            // Perseverance Souls: gelombang kejut tolak + stagger musuh dekat
+                            for idx in 0..self.entities.world.ai.len() {
+                                let e = self.entities.world.ai.entity_at(idx);
+                                if self.entities.world.health.get_or_default(e).hp <= 0 {
+                                    continue;
+                                }
+                                let epos = self.entities.world.pos_of(e);
+                                if sword_perseverance_hits(c, epos)
+                                    && !shot_blocked(c, epos - vec2(0.0, 10.0)) {
+                                    let pdir = (epos - c).normalize_or_zero();
+                                    let pdir = if pdir == Vec2::ZERO { fdir } else { pdir };
+                                    hit_enemy(&mut self.entities.world, e, 1, pdir,
+                                              (240.0, 75.0), false);
+                                }
+                            }
+                            for vi in 0..self.world.villagers.len() {
+                                let v = &self.world.villagers[vi];
+                                if v.state < 5 { continue; }
+                                let vp = v.pos;
+                                if sword_perseverance_hits(c, vp)
+                                    && !shot_blocked(c, vp - vec2(0.0, 10.0)) {
+                                    let pdir = (vp - c).normalize_or_zero();
+                                    let pdir = if pdir == Vec2::ZERO { fdir } else { pdir };
+                                    self.hurt_npc(vi, 1, pdir, true);
+                                }
+                            }
+                            self.combat.trauma = (self.combat.trauma + 0.12).min(1.0);
+                            self.combat.fov_kick_t = SWORD_FOV_KICK_T;
+                            self.combat.fov_kick_deg = self.combat.fov_kick_deg.max(1.6);
+                            self.popup(format!("{} aktif 10 dtk ({})",
+                                SWORD_SKILLS[i].0, SWORD_SKILLS[i].1));
+                        } else {
+                            // Darkmoon Vow: bersihkan proyektil musuh di sekitar caster
+                            let cleared_list: Vec<(Entity, Vec2)> = join2(
+                                    &self.entities.world.shot,
+                                    &self.entities.world.pos)
+                                .filter(|(_, s, p)| !s.ally && sword_vow_clears_proj(c, p.0))
+                                .map(|(e, _, p)| (e, p.0))
+                                .collect();
+                            let cleared_n = cleared_list.len();
+                            for (pe, ppos) in cleared_list {
+                                self.entities.world.despawn(pe);
+                                for k in 0..4 {
+                                    let a = k as f32 * std::f32::consts::FRAC_PI_2;
+                                    self.entities.world.spawn_particle(
+                                        ppos, vec2(a.cos(), a.sin()) * 90.0 + vec2(0.0, -55.0),
+                                        0.35, col);
+                                }
+                            }
+                            self.combat.trauma = (self.combat.trauma + 0.10).min(1.0);
+                            self.combat.fov_kick_t = SWORD_FOV_KICK_T;
+                            self.combat.fov_kick_deg = self.combat.fov_kick_deg.max(1.4);
+                            self.popup(if cleared_n > 0 {
+                                format!("Anti-Sihir aktif: {cleared_n} proyektil hancur + bilah +1")
+                            } else {
+                                format!("{} aktif 10 dtk ({})",
+                                    SWORD_SKILLS[i].0, SWORD_SKILLS[i].1)
+                            });
                         }
-                        self.popup(format!("{} aktif 10 dtk ({})",
-                            SWORD_SKILLS[i].0, SWORD_SKILLS[i].1));
                     }
                 }
             }
@@ -9110,7 +9166,7 @@ impl Game {
                     let vm = variant_mods(
                         self.combat.melee_variant);
                     self.player.vel += dir * (if self.combat.melee_thrust {
-                        150.0 // lunge tusuk koridor
+                        185.0 // lunge Piercing Fang
                     } else if weapon == 0 {
                         combo_step_data(step).step_in
                     } else { spear_step_in(step,
@@ -9171,14 +9227,18 @@ impl Game {
                         self.entities.world.spawn_particle(pos,
                             dir * 90.0 + vec2(0.0, -30.0), 0.32, col);
                     }
+                    let sword_bonus = if weapon == 0 {
+                        sword_enchant_bonus(0, self.guard.sword_buff_t[1])
+                    } else { 0 };
                     let dmg = if self.combat.melee_thrust {
                         thrust_damage(self.combat.melee_twohand)
-                            + bonus
+                            + bonus + sword_bonus
                     } else if weapon == 0
                         && self.combat.melee_twohand {
-                        twohand_damage(combo_damage(step)) + bonus
+                        twohand_damage(combo_damage(step))
+                            + bonus + sword_bonus
                     } else if weapon == 0 {
-                        combo_damage(step) + bonus
+                        combo_damage(step) + bonus + sword_bonus
                     } else { spear_damage(step,
                         self.combat.melee_spear_mode) + bonus };
                     let origin = if weapon == 1 {
@@ -9275,7 +9335,15 @@ impl Game {
                             self.combat.fov_kick_t = SWORD_FOV_KICK_T;
                             self.combat.fov_kick_deg =
                                 self.combat.fov_kick_deg.max(
-                                    if fin { 3.0 } else { 1.8 });
+                                    if self.guard.counter_swing || fin { 3.0 } else { 1.8 });
+                            if self.guard.counter_swing && hit_n > 0 {
+                                spawn_sword_fx(&mut self.entities.world,
+                                    sword_skill_fx_plan(2, hit_pos[0],
+                                        self.settings.quality),
+                                    self.settings.quality);
+                                self.entities.world.spawn_ring(
+                                    hit_pos[0], Color::new(1.0, 0.78, 0.25, 1.0));
+                            }
                         }
                         self.combat.hit_stop = self.combat.hit_stop.max(
                             if self.guard.counter_swing || fin {

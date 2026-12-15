@@ -1,6 +1,6 @@
 // Konten grinding: senjata, dialog warga, ekonomi warung, quest.
 pub(crate) const WEAPONS: [(&str, &str); 4] = [
-    ("Pedang", "combo arah variatif; Tameng + Anti-Sihir"),
+    ("Pedang", "greatsword & tameng Souls; Tusuk + Tameng (kejut) + Anti-Sihir (+1 bilah)"),
     ("Tombak", "coil-thrust-retract 4-8 dmg; 1T shield-poke, 2T Partizan; Terjang + Rage"),
     ("Panah", "combo kipas + varian arah; Api + Rage"),
     ("Sihir", "5 elemen, cast varian arah, heal; tanpa Rage"),

@@ -576,3 +576,12 @@ gen_world_revisi.js (pixel.js), diinspeksi 2 ronde.
   pulau dangkal, sisi dermaga/jembatan tidak dangkal palsu) +
   buih hanya sisi darat alami; air darat tepi terang. Semua
   dibakar ke mesh chunk/minimap, tanpa alokasi per frame.
+
+## Karakter & NPC Khas Gorontalo + Upgrade Pedang Dark Souls (2026-12-16)
+- **Karakter & NPC Gorontalo** (`art-preview/karakter-gorontalo.png`, `src/atlas.rs`, `src/sprites.rs`, `src/render3d.rs`):
+  - Palet Tilabataila 4 warna (*hulawa* kuning-emas, *yidu* hijau, *moyitomo* ungu-indigo, *delomo* merah tua) + 3 sel kain baru (`TX_KARAWO`, `TX_UPPIA`, `TX_SARUNG`, total `88` sel di atlas `8×11`).
+  - Hero: **Muse Hulontalo** (Takowa, Paluwala, Alumbu) dan **Hana Bili'u** (mahkota Bili'u + bunga Mela, Selendang Sampir, rok lipit emas); nama panggilan akrab tetap.
+  - Hub & warga: **Kakek Gen** (`Upia Karanji` berlis emas), **Ibu Sari** (Kerudung berlis Karawo tanpa menutup `TX_FACE_F`), **Pak Bimo** (anyaman nipa lebar + pita Tilabataila), petani/pedagang/guru/nelayan/lansia mengenakan kerudung/upia/sarung; Penjaga Masjid tetap peci hitam-emas (`hat = 1`).
+- **Pedang Dark Souls Tier 0..3 & Skill** (`art-preview/pedang-darksouls.png`, `src/combat.rs`, `src/render3d.rs`, `src/main.rs`):
+  - **Model Tier (`weapon == 0`)**: Greatsword Souls (`0.96 + tier * 0.06` m) dengan gagang obsidian, pommel runcing, crossguard bersayap ganda (Tier 2+), fuller tengah, rune `TX_GEM`, serta nyala bara Cinder (`TX_FLAME`/`TX_EMBER`, Tier 2/3 & buff aktif); tangan kiri memakai Kite/Heater Shield runcing (`TX_SHIELD`) + emblem & paku per tier.
+  - **Skill & VFX**: `Tameng` (*Perseverance*): buff fisik -50% + gelombang kejut tolak radius `96` + cincin/rune mengorbit; `Anti-Sihir` (*Darkmoon Vow*): buff sihir -60% + hapus proyektil musuh radius `116` + bonus damage bilah `+1` + kabut violet; `Tusuk` (*Piercing Fang*): lunge `185` + cincin kejut spiral + ember koridor; Finisher & Parry Riposte: busur Cinder 3 lapis, retak tanah slam, FOV kick, serta semburan riposte emas.

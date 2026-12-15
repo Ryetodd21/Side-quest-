@@ -12539,3 +12539,70 @@ fn ui_friendly_peta_muat_layar_dan_nav_spasial() {
     assert_eq!(bag_nav(7, 1), 8);
     assert_eq!(bag_nav(8, 0), 5);
 }
+
+#[test]
+fn karakter_gorontalo_atlas_style_dan_identitas() {
+    let bytes = build_atlas_bytes();
+    for cell in [TX_KARAWO, TX_UPPIA, TX_SARUNG] {
+        let (cx, cy) = ((cell % ATLAS_COLS) * CELL,
+                        (cell / ATLAS_COLS) * CELL);
+        let mut uniq = std::collections::HashSet::new();
+        for py in 0..CELL {
+            for px in 0..CELL {
+                let idx = ((cy + py) * ATLAS_W + cx + px) * 4;
+                let c = [bytes[idx], bytes[idx + 1], bytes[idx + 2], bytes[idx + 3]];
+                assert_eq!(c[3], 255, "sel Gorontalo {cell} harus opak");
+                uniq.insert(c);
+            }
+        }
+        assert!(uniq.len() >= 2 && uniq.len() <= 16,
+                "sel Gorontalo {cell} warna {}", uniq.len());
+    }
+    assert!(HEROES[0].contains("Hulontalo") && HEROES[1].contains("Bili'u"));
+    assert_eq!(hero_style(0, 0).hat, 4, "Muse pakai Paluwala");
+    assert_eq!(hero_style(1, 0).hat, 5, "Hana pakai Bili'u");
+    assert_eq!(hub_style(0).hat, 7, "Kakek Gen pakai Upia Karanji");
+    assert_eq!(hub_style(1).hat, 3, "Ibu Sari pakai Kerudung Karawo");
+    assert_eq!(hub_style(2).hat, 6, "Pak Bimo pakai topi nipa");
+    assert_eq!(npc_style_v(2, 3, 3).hat, 1, "Penjaga Masjid tetap peci");
+}
+
+#[test]
+fn pedang_darksouls_tier_skill_dan_vfx() {
+    let p0 = sword_blade_palette(0, 0.0, 0.0);
+    let p1 = sword_blade_palette(1, 0.0, 0.0);
+    let p2 = sword_blade_palette(2, 0.0, 0.0);
+    let p3 = sword_blade_palette(3, 0.0, 0.0);
+    let pv = sword_blade_palette(1, 0.0, 5.0);
+    assert!(!p0.2 && !p1.2 && p2.2 && p3.2 && pv.2);
+    assert_ne!(p0.0, p3.0);
+    assert_ne!(p3.1, pv.1);
+    assert_eq!(sword_blade_palette(99, 0.0, 0.0), p3);
+
+    assert_eq!(sword_enchant_bonus(0, 4.0), 1);
+    assert_eq!(sword_enchant_bonus(0, 0.0), 0);
+    assert_eq!(sword_enchant_bonus(0, f32::NAN), 0);
+    assert_eq!(sword_enchant_bonus(1, 4.0), 0);
+
+    let c = vec2(100.0, 100.0);
+    assert!(sword_perseverance_hits(c, c + vec2(PERSEVERANCE_RADIUS - 1.0, 0.0)));
+    assert!(!sword_perseverance_hits(c, c + vec2(PERSEVERANCE_RADIUS + 4.0, 0.0)));
+    assert!(!sword_perseverance_hits(c, vec2(f32::NAN, 0.0)));
+    assert!(sword_vow_clears_proj(c, c + vec2(VOW_CLEAR_RADIUS - 1.0, 0.0)));
+    assert!(!sword_vow_clears_proj(c, c + vec2(VOW_CLEAR_RADIUS + 4.0, 0.0)));
+
+    for idx in 0..3 {
+        let q0 = sword_skill_fx_plan(idx, c, 0);
+        let q1 = sword_skill_fx_plan(idx, c, 1);
+        let q2 = sword_skill_fx_plan(idx, c, 2);
+        assert!(q0.len() < q1.len() && q1.len() < q2.len());
+        assert!(q2.len() <= sword_fx_cap(2));
+        assert!(q2.iter().all(|p| p.pos.is_finite() && p.vel.is_finite() && p.life > 0.0));
+    }
+    assert!(sword_skill_fx_plan(9, c, 2).is_empty());
+
+    let m0 = weapon_mesh_tier(0, 0).vertices.len();
+    let m3 = weapon_mesh_tier(0, 3).vertices.len();
+    assert!(m3 > m0, "Greatsword tier 3 harus lebih detail ({m3} > {m0})");
+    assert_eq!(weapon_mesh_tier(0, 99).vertices.len(), m3);
+}
