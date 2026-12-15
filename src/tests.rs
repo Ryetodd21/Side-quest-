@@ -529,14 +529,14 @@ fn pedang_hitbox_sweep_layout_chip_dan_buffer() {
             assert!(chip.0 >= 0.0 && chip.0 + chip.2 <= view_w);
             // banner terlebar di tengah, digeser dy
             let bw = (view_w - 64.0).min(560.0);
-            let banner = ((view_w - bw) / 2.0 - 16.0, 148.0 + dy,
+            let banner = ((view_w - bw) / 2.0 - 16.0, 116.0 + dy,
                           bw + 32.0, 42.0);
             assert!(!overlap(chip, banner), "chip/banner {view_w} {mirror}");
             // quest sisi berlawanan, lebar terburuk 350
             let qw = 412.0f32.min(view_w - 32.0);
             let qx = if mirror { SAFE_MARGIN }
                      else { view_w - qw - SAFE_MARGIN };
-            assert!(!overlap(chip, (qx, 110.0, qw, 34.0)),
+            assert!(!overlap(chip, (qx, 62.0, qw, 24.0)),
                     "chip/quest {view_w} {mirror}");
             // switch Karakter bbox + panel perf
             let (btns, btn_r, _, _) =
@@ -1105,32 +1105,34 @@ fn hud_panel_teks_tidak_tumpang_tindih_dan_ombak_bergerak() {
     let w = |txt: &str, size: f32| txt.len() as f32 * size * 0.52;
     for view_w in [640.0f32, 853.0, 960.0, 1160.0] {
         for s in [1.0f32, 1.76] {
-            let name_w = w("Muse si Samurai  Lv30", 23.0) * s;
-            let hp_w = w("HP 29/29", 22.0) * s;
-            let inv_w = w("Tombak+3 Bahan 999 Ikan 99 Koin 9999 Inti 99 Sekop", 17.0) * s;
-            let xp_w = w("XP 2931/2932 -1", 15.0) * s;
+            let name_w = w("Muse si Samurai  Lv30", 15.5) * s;
+            let hp_w = w("HP 29/29", 15.0) * s;
+            let inv_w = w("Tombak+3 Bahan 999 Ikan 99 Koin 9999 Inti 99 Sekop", 11.5) * s;
+            let xp_w = w("XP 2931/2932 -1", 10.5) * s;
             let (panel, hp_dx, xp_dx, xp_bar, name_scale) =
                 hud_panel_layout(view_w, s, name_w, hp_w, inv_w, xp_w);
             assert!(panel <= view_w * s - 24.0 * s + 0.01);
             // tidak menabrak tombol Peta/Pengaturan seberang
-            assert!(12.0 * s + panel <= view_w * s - 240.0 * s + 0.01
-                || panel <= 300.0 * s + 0.01);
+            assert!(panel <= 300.0 * s + 0.01,
+                "panel remake maks 300 {view_w}");
+            assert!(28.0 * s + panel <= view_w * s - 208.0 * s + 0.01,
+                "panel vs Tas/pojok {view_w}");
             // nama (tersusut bila perlu) berakhir sebelum HP
-            assert!(16.0 * s + name_w * name_scale <= hp_dx - 8.0 * s,
+            assert!(10.0 * s + name_w * name_scale <= hp_dx - 6.0 * s,
                 "nama vs HP {view_w} s={s}");
-            assert!(hp_dx + hp_w <= panel - 15.0 * s);
+            assert!(hp_dx + hp_w <= panel - 11.0 * s);
             // XP tidak menabrak inventaris: rata kanan bebas
             // atau turun ke bar
-            assert!(xp_bar || 44.0 * s + inv_w + 12.0 * s <= xp_dx,
+            assert!(xp_bar || 30.0 * s + inv_w + 8.0 * s <= xp_dx,
                 "inv vs XP {view_w} s={s}");
-            assert!(xp_dx + xp_w <= panel - 15.0 * s);
-            // XP naik mulai x202 (sesudah sel stamina,
+            assert!(xp_dx + xp_w <= panel - 11.0 * s);
+            // XP naik mulai x132 (sesudah sel stamina,
             // ST disembunyikan) dan muat panel sesudah
             // font menyusut
             if xp_bar {
-                let x = xp_dx.max(202.0 * s);
-                assert!(x >= 202.0 * s
-                    && panel - 16.0 * s - x >= 30.0 * s,
+                let x = xp_dx.max(132.0 * s);
+                assert!(x >= 132.0 * s
+                    && panel - 12.0 * s - x >= 26.0 * s,
                     "XP naik vs stamina {view_w} s={s}");
             }
         }
@@ -1149,31 +1151,47 @@ fn hud_panel_teks_tidak_tumpang_tindih_dan_ombak_bergerak() {
 
 #[test]
 fn layout_tombol_remake_tidak_tumpang_tindih_dan_kidal_cermin() {
-    // remake Codixel + revisi HUD: tiga kolom jempol aksi,
-    // Serang terbesar di sudut, switch Karakter di bawah
-    // panel HP (kiri; kidal cermin ke kanan di bawah HP)
-    // grid 3 kolom jarak tetap 124x108 (layout diperbagus):
-    // Serang sudut, Parry di atasnya, Dash kolom ketiga tengah
+    // remake layout HP: busur jempol rapat safe-edge, Serang
+    // terbesar di sudut, Lompat diagonal dekat Serang, Lock
+    // di atas Parry, Dash baris atas busur, Bantu ikon kecil
+    // bawah tengah antar UI; Karakter + Heal bawah panel
     let (btns, btn_r, joy, joy_r) = button_layout(900.0, 2.0, 10.0, 1.0, false);
-    assert_eq!(btns[2], (900.0 * 2.0 - 88.0 * 2.0, 10.0 + VIEW_H * 2.0 - 80.0 * 2.0)); // Serang
-    assert_eq!(btns[5], (900.0 * 2.0 - 88.0 * 2.0, 10.0 + VIEW_H * 2.0 - 188.0 * 2.0)); // Parry
-    assert_eq!(joy, vec2(116.0 * 2.0, 10.0 + VIEW_H * 2.0 - 112.0 * 2.0));
-    assert_eq!((btn_r[2], joy_r), (50.0, 132.0));
-    assert_eq!(btns[7], (900.0 * 2.0 - 336.0 * 2.0, 10.0 + VIEW_H * 2.0 - 188.0 * 2.0)); // Dash
-    assert_eq!(btn_r[7], 36.0);
-    assert_eq!(btns[3], (66.0 * 2.0, 10.0 + 148.0 * 2.0)); // Karakter bawah HP
-    assert_eq!(btn_r[3], 38.0);
-    // Tas kecil radius tetap 21 di baris pojok, kiri Peta,
-    // dekat Pengaturan; kidal cermin ke kanan Peta/Pengaturan
-    assert_eq!(btn_r[0], 21.0);
-    assert_eq!(btns[0].1, 10.0 + 33.0 * 2.0);
+    // Serang mentok safe margin 28 kanan+bawah (s=2: 56 px)
+    assert_eq!(btns[2], (900.0 * 2.0 - 56.0 - 68.0,
+                         10.0 + VIEW_H * 2.0 - 56.0 - 68.0));
+    assert_eq!(btns[2].0 + btn_r[2] * 2.0, 900.0 * 2.0 - 56.0);
+    assert_eq!(btns[2].1 + btn_r[2] * 2.0, 10.0 + VIEW_H * 2.0 - 56.0);
+    assert_eq!(btns[5].0, btns[2].0); // Parry di atas Serang
+    assert_eq!(btns[5].1, btns[2].1 - 152.0);
+    // Lompat diagonal kiri-atas Serang
+    assert_eq!(btns[8], (btns[2].0 - 152.0, btns[2].1 - 152.0));
+    assert_eq!(btn_r[8], 26.0);
+    // Lock persis di atas Parry (kolom Serang, baris 2)
+    assert_eq!(btns[11], (btns[5].0, btns[5].1 - 152.0));
+    // Bantu kecil bawah tengah antar UI: x tengah layar,
+    // bawah mentok safe margin
+    assert_eq!(btns[4].0, 900.0);
+    assert_eq!(btns[4].1 + btn_r[4] * 2.0, 10.0 + VIEW_H * 2.0 - 56.0);
+    assert_eq!(btn_r[4], 17.0, "Bantu ikon kecil tambahan");
+    assert_eq!(btns[1], (btns[9].0, btns[9].1 - 152.0)); // Konteks di atas skill2
+    assert_eq!(joy, vec2(76.0 * 2.0, 10.0 + VIEW_H * 2.0 - 76.0 * 2.0));
+    assert_eq!((btn_r[2], joy_r), (34.0, 88.0));
+    assert_eq!(btns[7], (btns[2].0 - 292.0, btns[2].1 - 152.0)); // Dash baris atas
+    assert_eq!(btn_r[7], 24.0);
+    assert_eq!(btns[3], (52.0 * 2.0, 10.0 + 100.0 * 2.0));
+    assert_eq!(btn_r[3], 23.0);
+    assert_eq!(btns[10], (52.0 * 2.0, 10.0 + 154.0 * 2.0));
+    assert_eq!(btn_r[10], 21.0);
+    // Tas kecil radius tetap 14 di baris pojok, kiri Peta
+    assert_eq!(btn_r[0], 14.0);
+    assert_eq!(btns[0].1, 10.0 + 22.0 * 2.0);
     let top = top_corner_layout(900.0, 2.0, 10.0, false);
     assert!(btns[0].0 + btn_r[0] * 2.0 <= top[0].0,
             "Tas tidak menabrak Peta");
     assert!(top[1].0 - (btns[0].0 + btn_r[0] * 2.0) < 200.0 * 2.0,
             "Tas dekat Pengaturan");
     let (mbtns, _, mjoy, _) = button_layout(900.0, 2.0, 10.0, 1.0, true);
-    for i in 0..12 { if i != 3 { assert_eq!(mbtns[i].0, 900.0 * 2.0 - btns[i].0); } assert_eq!(mbtns[i].1, btns[i].1); }
+    for i in 0..12 { assert_eq!(mbtns[i].0, 900.0 * 2.0 - btns[i].0); assert_eq!(mbtns[i].1, btns[i].1); }
     assert_eq!(mjoy.x, 900.0 * 2.0 - joy.x);
     // semua aspek 4:3..20:9, kedua cermin: tombol di layar,
     // tidak saling tumpang tindih, tidak menyentuh joystick;
@@ -1186,24 +1204,28 @@ fn layout_tombol_remake_tidak_tumpang_tindih_dan_kidal_cermin() {
             // bebas joystick juga pada tombol Besar
             let (bb, br, bj, bjr) =
                 button_layout(view_w, 1.0, 0.0, 1.18, mirror);
-            assert!(bb[3].1 - br[3] >= 102.0);
+            assert!(bb[3].1 - br[3] >= 72.0, "Karakter di bawah panel 64");
             let dj = ((bb[3].0 - bj.x).powi(2)
                       + (bb[3].1 - bj.y).powi(2)).sqrt();
             assert!(dj >= br[3] + bjr, "Karakter vs joystick Besar");
             // tanpa tumpang tindih di SEMUA ukuran tombol
             // (Kecil/Sedang/Besar), bukan hanya Sedang
-            for scale in [0.85f32, 1.0, 1.18] {
+            for scale in [0.7f32, 0.85, 1.0, 1.18, 1.4] {
                 let (b, r, j, jr) =
                     button_layout(view_w, 1.0, 0.0, scale, mirror);
+                assert!(j.x - jr >= SAFE_MARGIN - 0.01
+                        && j.x + jr <= view_w - SAFE_MARGIN + 0.01
+                        && j.y + jr <= VIEW_H - SAFE_MARGIN + 0.01,
+                        "joystick keluar safe s={scale}");
                 for i in 0..12 {
                     assert!(b[i].0 - r[i] >= SAFE_MARGIN - 1.0
                             && b[i].0 + r[i] <= view_w - SAFE_MARGIN + 1.0,
                             "tombol {i} keluar layar {view_w} s={scale}");
                     // Tas kecil di baris pojok (atas 12),
                     // Karakter bawah HP, sisanya bawah info
-                    let top_min = match i { 0 => 12.0, 3 => 102.0,
-                                            _ => 140.0 };
-                    assert!(b[i].1 - r[i] >= top_min
+                    let top_min = match i { 0 => 8.0, 3 => 72.0,
+                                            10 => 126.0, _ => 150.0 };
+                    assert!(b[i].1 - r[i] >= top_min - 0.01
                             && b[i].1 + r[i] <= VIEW_H,
                             "tombol {i} menyentuh HUD/bawah {view_w}");
                     let dj = ((b[i].0 - j.x).powi(2)
@@ -1227,7 +1249,7 @@ fn layout_tombol_remake_tidak_tumpang_tindih_dan_kidal_cermin() {
                 for r in top_corner_layout(view_w, 1.0, 0.0, mirror) {
                     assert!(r.0 >= SAFE_MARGIN - 1.0
                         && r.0 + r.2 <= view_w - SAFE_MARGIN + 1.0
-                        && r.1 >= 12.0, "tombol pojok keluar safe area");
+                        && r.1 >= 8.0, "tombol pojok keluar safe area");
                 }
             }
         }
@@ -3124,11 +3146,11 @@ fn shader_fog_color0_dinormalisasi_dan_hud_tidak_tumpang_tindih() {
                         && r.1 >= 0.0 && r.1 + r.3 <= 102.0,
                         "pojok dalam layar {view_w} mirror={mirror}");
             }
-            assert_eq!(top[1].2, 132.0, "label Pengaturan muat");
-            assert!(top[0].2 >= 88.0);
+            assert_eq!(top[1].2, 84.0, "label Pengaturan muat");
+            assert!(top[0].2 >= 56.0);
             // pojok tidak menimpa panel HP (330 lebar sisi HP)
-            let hp = if mirror { (view_w - 342.0, 10.0, 330.0, 92.0) }
-                     else { (12.0, 10.0, 330.0, 92.0) };
+            let hp = if mirror { (view_w - 246.0, 8.0, 218.0, 64.0) }
+                     else { (28.0, 8.0, 218.0, 64.0) };
             for r in top {
                 let overlap = r.0 < hp.0 + hp.2 && r.0 + r.2 > hp.0
                     && r.1 < hp.1 + hp.3 && r.1 + r.3 > hp.1;
@@ -3453,7 +3475,7 @@ fn audio_hd_stereo_harga_reputasi_identitas_dan_overlay() {
         for mirror in [false, true] {
             let (px, py, pw, ph) = perf_rect(view_w, 1.0, 0.0, mirror);
             assert!(px >= 0.0 && px + pw <= view_w && py + ph <= 480.0);
-            assert!(py >= 196.0, "di bawah switch karakter");
+            assert!(py >= 186.0, "di bawah Heal/Anti");
         }
     }
     // chunk terpadat: bangun mesh worst-case terukur (host)
@@ -5745,15 +5767,14 @@ fn mage_save_elemen_dan_layout_heal() {
                 let (b, r, joy, jr) =
                     button_layout(view_w, 1.0, 0.0, scale, mirror);
                 let (hx, hy, hr) = (b[10].0, b[10].1, r[10]);
-                assert!(hy - hr >= 140.0, "heal vs HUD atas");
-                // panel HP sisi kiri (kidal kanan), y 10..110
-                assert!(hy - hr > 110.0, "heal vs panel HP");
-                // quest y110..144 + chip y146..194
-                assert!(hy - hr > 194.0, "heal vs quest/chip");
+                assert!(hy - hr >= 126.0, "heal vs HUD atas");
+                // panel HP y8..72, Karakter y77..123,
+                // chip senjata y92..126 di kanan Heal
+                assert!(hy - hr > 126.0, "heal vs panel/chip");
                 let dj = ((hx - joy.x).powi(2)
                           + (hy - joy.y).powi(2)).sqrt();
                 assert!(dj >= hr + jr, "heal vs joystick");
-                for k in 0..10 {
+                for k in (0..12).filter(|&k| k != 10) {
                     let dd = ((hx - b[k].0).powi(2)
                               + (hy - b[k].1).powi(2)).sqrt();
                     assert!(dd >= hr + r[k], "heal vs tombol {k}");
@@ -8357,14 +8378,14 @@ fn kamera_orbit_yaw_pitch_gerak_dan_pull_in() {
         for mirror in [false, true] {
             let c = compass_layout(view_w, 1.0, 0.0, mirror);
             assert!(c.0 >= 0.0 && c.0 + c.2 <= view_w
-                && c.1 >= 54.0 && c.1 + c.3 <= 150.0,
+                && c.1 >= 42.0 && c.1 + c.3 <= 74.0,
                 "kompas dalam layar {view_w} {mirror}");
             // lebar panel HP nyata terburuk dari layout-nya
             let pw = hud_panel_layout(view_w, 1.0, 900.0, 200.0,
                                       900.0, 100.0).0;
             let hp = if mirror {
-                (view_w - SAFE_MARGIN - pw, 10.0, pw, 100.0)
-            } else { (SAFE_MARGIN, 10.0, pw, 100.0) };
+                (view_w - SAFE_MARGIN - pw, 8.0, pw, 64.0)
+            } else { (SAFE_MARGIN, 8.0, pw, 64.0) };
             let overlap = c.0 < hp.0 + hp.2 && c.0 + c.2 > hp.0
                 && c.1 < hp.1 + hp.3 && c.1 + c.3 > hp.1;
             assert!(!overlap, "kompas vs HP {view_w} {mirror}");
@@ -9969,22 +9990,21 @@ fn kamera_orbit_review_r10_lemari_lift_panel_hp_488() {
     assert_eq!(interior_cam_lift(&hall, in_wardrobe, false),
         in_wardrobe, "bukan rumah tanpa lemari utuh");
 
-    // 2) orbit_zone: panel HP bisa selebar 460 (cap
-    // hud_panel_layout) + margin SAFE_MARGIN 28 = 488 dari
-    // tepi sisi HP; ambang lama 342 (panel 330) membuat
-    // seret di perluasan panel 342..488 ikut orbit.
-    // Kedua cermin memakai 488, bukan 342 lagi.
+    // 2) orbit_zone: panel HP remake maks 300 (cap
+    // hud_panel_layout) + margin SAFE_MARGIN 28 = 328 dari
+    // tepi sisi HP; seret di panel tidak ikut orbit,
+    // kedua cermin memakai 328.
     let (panel_w, ..) = hud_panel_layout(1067.0, 1.0, 900.0,
         200.0, 900.0, 200.0);
-    assert_eq!(panel_w + SAFE_MARGIN, 488.0,
-        "panel HP terlebar + margin = 488");
+    assert_eq!(panel_w + SAFE_MARGIN, 328.0,
+        "panel HP terlebar + margin = 328");
     let main_src = include_str!("main.rs");
     let zone_src = main_src.split("let orbit_zone")
         .nth(1).unwrap().split("let (mut held").next().unwrap();
-    assert!(zone_src.contains("p.x > view_w * s - 488.0 * s")
-            && zone_src.contains("p.x < 488.0 * s")
-            && !zone_src.contains("342.0"),
-        "orbit_zone ambang panel HP 488 kedua cermin");
+    assert!(zone_src.contains("p.x > view_w * s - 328.0 * s")
+            && zone_src.contains("p.x < 328.0 * s")
+            && !zone_src.contains("388.0"),
+        "orbit_zone ambang panel HP 328 kedua cermin");
 }
 
 #[test]
@@ -10998,14 +11018,6 @@ fn tps_mode_bahu_aim_save_bindings_layout() {
         .length() < 1e-6);
     assert_eq!(cam_aim_dot(0, BOW_AIM_DOT), TPS_AIM_DOT);
     assert_eq!(cam_aim_dot(2, BOW_AIM_DOT), BOW_AIM_DOT);
-    assert!(tps_combat_facing(0, true, false, false, false,
-                              false));
-    assert!(tps_combat_facing(1, false, false, true, false,
-                              false));
-    assert!(!tps_combat_facing(0, false, false, false, false,
-                               false));
-    assert!(!tps_combat_facing(2, true, true, true, true,
-                               true));
     // fraksi hero TPS luar/interior dalam pita terbaca;
     // orbit lama tidak berubah
     let f = cam_hero_screen_frac_mode(TPS_DIST, 0);
@@ -11140,60 +11152,36 @@ fn tps_review_crosshair_pullin_settings_perahu_pendamping_strafe() {
     assert_eq!(hero_close_alpha(TPS_DIST, 0), 1.0);
     assert_eq!(hero_close_alpha(0.55, 2), 1.0);
 
-    // 3) aim TPS sudut dulu jarak kedua + konvergen bahu;
-    // Orbit memilih terdekat seperti lama
+    // 3) aim ikut hadap karakter semua mode: terdekat di
+    // kerucut depan menang, belakang/samping >69 derajat
+    // ditolak (bukan snap kamera/crosshair)
     pcg_init(DEFAULT_SEED);
     let from = vec2(0.0, 10.0 * T);
-    let facing = vec2(1.0, 0.0); // timur, bahu kanan selatan
-    let shoulder = vec2(0.0, TPS_SHOULDER * T);
-    let ray = from + shoulder;
-    let far_center = (ray + vec2(400.0, 10.0),
-                      vec2(0.0, 0.0), 1.0);
-    let near_edge = (ray + vec2(100.0, -123.0),
-                     vec2(0.0, 0.0), 1.0);
-    let dir = tps_aim_direction(
-        [near_edge, far_center].into_iter(), from, facing,
-        540.0, 620.0, shoulder);
-    assert!(dir.y > 0.03 && dir.x > 0.99,
-        "jauh tengah mengalahkan dekat tepi: {dir:?}");
-    let dir_orbit = aim_direction_mode(2,
-        [near_edge, far_center].into_iter(), from, facing,
-        540.0, 620.0, -0.5, shoulder);
-    assert!(dir_orbit.y < 0.0,
-        "Orbit tetap terdekat: {dir_orbit:?}");
-    // dekat tepat di crosshair: arah konvergen kuat ke
-    // titik sinar bahu pada jarak target
-    let close_center = (ray + vec2(64.0, 10.0),
-                        vec2(0.0, 0.0), 1.0);
-    let dir = tps_aim_direction(
-        [near_edge, close_center].into_iter(), from, facing,
-        10000.0, 160.0, shoulder);
-    assert!(dir.y > 0.18, "dekat tengah konvergen: {dir:?}");
-    // tanpa target: titik sinar pada range (melee 110
-    // lebih miring daripada panah 620), bahu kiri cermin
-    let melee = tps_converge_dir(from, facing, 110.0,
-                                 shoulder);
-    let bow = tps_converge_dir(from, facing, 620.0,
-                               shoulder);
-    assert!(melee.y > bow.y && bow.y > 0.0);
-    assert!(tps_converge_dir(from, facing, 110.0,
-                             -shoulder).y < 0.0);
-    assert_eq!(cam_shoulder_off2(0.0, 0),
-               vec2(TPS_SHOULDER * T, 0.0));
+    let facing = vec2(1.0, 0.0);
+    let near = (from + vec2(100.0, 10.0), vec2(0.0, 0.0), 1.0);
+    let behind = (from + vec2(-50.0, 10.0), vec2(0.0, 0.0), 1.0);
+    let dir = aim_direction_mode(0,
+        [behind, near].into_iter(), from, facing,
+        540.0, 620.0, BOW_AIM_DOT, Vec2::ZERO);
+    assert!(dir.x > 0.99, "depan terdekat: {dir:?}");
+    let dir = aim_direction_mode(0,
+        [behind].into_iter(), from, facing,
+        540.0, 620.0, BOW_AIM_DOT, Vec2::ZERO);
+    assert_eq!(dir, facing);
     assert_eq!(cam_shoulder_off2(0.0, 2), Vec2::ZERO);
 
     // 4) klaster mage TPS: dot>=TPS_AIM_DOT dari sinar
     // bahu, batas tepat 0,5 masuk, di bawah/belakang keluar
     let at_dot = |dot: f32, dist: f32| {
         let side = (1.0 - dot * dot).sqrt();
-        ray + vec2(dot * dist, -side * dist + 10.0)
+        from + vec2(dot * dist, -side * dist + 10.0)
     };
     let positions = vec![at_dot(1.0, 300.0),
                          at_dot(TPS_AIM_DOT, 200.0),
                          at_dot(0.49, 200.0),
-                         ray + vec2(-100.0, 10.0)];
+                         from + vec2(-100.0, 10.0)];
     let kept = tps_cluster_filter(&positions, from, facing,
-                                  shoulder);
+                                  Vec2::ZERO);
     assert_eq!(kept.len(), 2, "klaster TPS {kept:?}");
     assert_eq!(kept[0], positions[0]);
     assert_eq!(kept[1], positions[1]);
@@ -11317,9 +11305,16 @@ fn soulslike_lock_on_framing_crosshair_ranged() {
                      (4, vec2(0.0, -900.0), true)];
     assert_eq!(lock_acquire(cands.iter().copied(), from,
                             facing), Some(1));
+    // revisi user: belakang satu-satunya tetap ke-lock
     assert_eq!(lock_acquire(
         [(3u64, vec2(0.0, 100.0), false)].into_iter(),
-        from, facing), None);
+        from, facing), Some(3));
+    // hit ikut hadap karakter, lock mengalahkan hadap;
+    // tidak ada input kamera di attack_dir
+    assert_eq!(attack_dir(vec2(1.0, 0.0), from, None),
+               vec2(1.0, 0.0));
+    assert_eq!(attack_dir(vec2(1.0, 0.0), from,
+               Some(vec2(0.0, -100.0))), vec2(0.0, -1.0));
     assert_eq!(lock_acquire(
         [(4u64, vec2(0.0, -801.0), true)].into_iter(),
         from, facing), None);
@@ -11382,12 +11377,14 @@ fn soulslike_lock_on_framing_crosshair_ranged() {
     assert_eq!(b.rebind(ACT_LOCK, KeyCode::F),
                Some(ACT_ATTACK));
     assert_eq!(Bindings::parse(&b.serialize()), b);
-    // tombol Lock sentuh di slot grid tengah
+    // tombol Lock sentuh di atas Parry (kolom Serang)
     let (btns, btn_r, _, _) =
         button_layout(853.0, 1.0, 0.0, 1.0, false);
     assert_eq!(btns.len(), 12);
-    assert_eq!(btns[11], (853.0 - 212.0, VIEW_H - 188.0));
-    assert_eq!(btn_r[11], 36.0);
+    assert_eq!(btns[11], (btns[5].0, btns[5].1 - 76.0));
+    assert_eq!(btns[11], (853.0 - 28.0 - 34.0,
+                          VIEW_H - 28.0 - 34.0 - 152.0));
+    assert_eq!(btn_r[11], 23.0);
 }
 #[test]
 fn animasi_souls_fase_stance_hitstop_ik_dan_dps() {

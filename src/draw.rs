@@ -944,76 +944,87 @@ pub(crate) fn draw_hero(atlas: &SpriteAtlas, kind: usize, cx: f32, feet_y: f32, 
 pub(crate) fn button_layout(view_w: f32, s: f32, oy: f32, btn_scale: f32,
                             mirror: bool)
     -> ([(f32, f32); 12], [f32; 12], Vec2, f32) {
-    // Revisi HUD user: tiga kolom jempol aksi; Tas menggantikan
-    // tombol Senjata (ganti senjata hanya dari Tas/equipment),
-    // konteks (indeks 1) hanya tampil bila ada konteks/alat gali,
-    // switch Karakter pindah ke bawah panel HP (kiri; kidal:
-    // panel HP cermin ke kanan, switch ikut di bawahnya).
+    // Remake layout HP (revisi user sesudah HUD ML masih
+    // terlalu besar): busur jempol dua baris rapat ke tepi
+    // aman kanan-bawah, bukan grid 3x3 menjulang ke tengah.
+    // Serang terbesar mentok safe-edge; Skill/Lompat diagonal
+    // dekat Serang; Lock di atas Parry (kolom Serang);
+    // Dash di baris atas busur (bekas Lock, diagonal kiri
+    // Lompat) supaya baris bawah bebas; Bantu ikon kecil di
+    // bawah tengah antar UI kiri/kanan (revisi user);
+    // Konteks hanya tampil saat ada konteks, di atas skill
+    // kedua; Heal/Anti ikon kecil bawah Karakter.
     // Indeks tetap: 0 Tas 1 Konteks/Gali 2 Serang 3 Karakter
     // 4 Bantu 5 Parry 6 Skill/Tameng 7 Dash 8 Lompat
-    // 9 skill kedua (Anti-Sihir/Rage/Elemen mage),
-    // 11 Lock-on di slot grid tengah yang kosong, 10 Heal
-    // mage saja di kolom kiri bawah Karakter (baris atas grid
-    // kanan nabrak panel HP/pojok/quest di aspek sempit;
-    // kolom ini bebas ketiganya, dites semua aspek/kidal).
-    // Layout grid 3 kolom jarak tetap (124 x 108): tidak ada
-    // lingkaran bersinggungan bahkan di ukuran Besar 1,18x
-    // (dulu kolom 116-122 + radius besar = tombol menempel).
-    // Baris bawah Serang/Skill/Konteks, tengah Parry/Dash,
-    // atas Bantu saja: tengah layar lebih terbuka. Tas pindah
-    // kecil di baris pojok atas sebelah Peta/Pengaturan
-    // (permintaan user): radius tetap 21 (diameter = tinggi
-    // tombol pojok 42), tidak ikut btn_scale supaya tidak
-    // menabrak Peta di ukuran Besar.
-    let mut btn_r = [21.0f32, 38.0, 50.0, 38.0, 36.0, 40.0, 40.0, 36.0, 36.0, 36.0, 36.0, 36.0]
+    // 9 skill kedua 10 Heal/Anti 11 Lock-on.
+    // Jarak kolom/baris ikut btn_scale: ukuran Besar tetap
+    // tidak bersinggungan dan Serang tetap di safe-edge
+    // (pusat dihitung dari radiusnya, bukan offset tetap).
+    let mut btn_r = [14.0f32, 24.0, 34.0, 23.0, 17.0, 26.0,
+                     26.0, 24.0, 26.0, 23.0, 21.0, 23.0]
         .map(|r| r * btn_scale);
-    btn_r[0] = 21.0; // Tas kecil tetap di semua ukuran tombol
-    btn_r[3] = 38.0; // switch karakter tetap: tidak menabrak panel HP
-    let (a, b, c) = (view_w * s - 88.0 * s, view_w * s - 212.0 * s,
-                     view_w * s - 336.0 * s);
+    // Tas/Karakter/Heal ikut skala sebagian (Besar tetap
+    // membantu sentuh, HUD tidak membengkak penuh)
+    let fixed = 0.65 + 0.35 * btn_scale;
+    btn_r[0] = 14.0 * fixed;
+    btn_r[3] = 23.0 * fixed;
+    btn_r[10] = 21.0 * fixed;
+    let right = view_w * s - SAFE_MARGIN * s;
+    let bottom = oy + VIEW_H * s - SAFE_MARGIN * s;
+    // kolom busur dari Serang ke kiri; baris 0 bawah, 1 atas,
+    // 2 khusus Konteks + Lock di atas Parry
+    let col = [0.0f32, 76.0, 146.0, 212.0]
+        .map(|d| d * btn_scale * s);
+    let row = 76.0 * btn_scale * s;
+    let at = |c: usize, r: usize| {
+        (right - btn_r[2] * s - col[c],
+         bottom - btn_r[2] * s - row * r as f32)
+    };
     let mut btns = [
-        (view_w * s - (SAFE_MARGIN + 228.0 + 8.0 + 21.0) * s,
-         oy + 33.0 * s), // Tas kecil kiri Peta, dekat Pengaturan
-        (c, oy + VIEW_H * s - 80.0 * s),  // Konteks/Gali
-        (a, oy + VIEW_H * s - 80.0 * s),  // Serang
-        (66.0 * s, oy + 148.0 * s),       // Karakter di bawah HP
-        (a, oy + VIEW_H * s - 296.0 * s), // Bantu
-        (a, oy + VIEW_H * s - 188.0 * s), // Parry
-        (b, oy + VIEW_H * s - 80.0 * s),  // Skill
-        (c, oy + VIEW_H * s - 188.0 * s), // Dash
-        (b, oy + VIEW_H * s - 296.0 * s), // Lompat
-        (c, oy + VIEW_H * s - 296.0 * s), // skill kedua
-        (74.0 * s, oy + 248.0 * s),       // Heal (mage saja)
-        (b, oy + VIEW_H * s - 188.0 * s), // Lock-on tengah
+        // Tas kecil kiri Peta (pojok total 146 + gap 6 + r14)
+        (right - (146.0 + 6.0 + btn_r[0]) * s,
+         oy + (8.0 + btn_r[0]).max(22.0) * s),
+        at(3, 2),  // Konteks/Gali di atas skill kedua
+        at(0, 0),  // Serang mentok safe-edge kanan-bawah
+        ((SAFE_MARGIN + btn_r[3]).max(52.0) * s, oy + 100.0 * s),
+        (view_w * s / 2.0, bottom - btn_r[4] * s), // Bantu kecil bawah tengah
+        at(0, 1),  // Parry di atas Serang
+        at(1, 0),  // Skill kiri Serang
+        at(2, 1),  // Dash baris atas busur
+        at(1, 1),  // Lompat diagonal dekat Serang
+        at(3, 1),  // skill kedua
+        ((SAFE_MARGIN + btn_r[10]).max(52.0) * s, oy + 154.0 * s),
+        at(0, 2), // Lock-on di atas Parry
     ];
-    let mut joy_home = vec2(116.0 * s, oy + VIEW_H * s - 112.0 * s);
-    if mirror { // layout kidal: joystick kanan, tombol kiri,
-        // panel HP + switch karakter cermin ke kanan
-        for (i, b) in btns.iter_mut().enumerate() {
-            if i != 3 { b.0 = view_w * s - b.0; }
-        }
-        btns[3].0 = view_w * s - 66.0 * s;
+    let joy_r = 44.0 * s * btn_scale;
+    // pusat ikut radius: lingkaran tidak keluar safe area
+    // walau tombol Besar (skala 1,18..1,4 save clamp)
+    let joy_cx = (76.0 * s).max(SAFE_MARGIN * s + joy_r);
+    let joy_cy = (oy + (VIEW_H - 76.0) * s)
+        .min(oy + (VIEW_H - SAFE_MARGIN) * s - joy_r);
+    let mut joy_home = vec2(joy_cx, joy_cy);
+    if mirror { // kidal: busur + joystick cermin penuh
+        for b in btns.iter_mut() { b.0 = view_w * s - b.0; }
         joy_home.x = view_w * s - joy_home.x;
     }
-    let joy_r = 66.0 * s * btn_scale;
     (btns, btn_r, joy_home, joy_r)
 }
 
 // Chip pedang HUD: di kanan tombol Karakter (kidal cermin),
 // lebar dibatasi setengah layar supaya tidak menyentuh chip
-// quest di sisi berlawanan; banner digeser turun 62 saat chip
+// quest di sisi berlawanan; banner digeser turun 42 saat chip
 // tampil supaya tidak tumpang tindih. Kembalikan (rect,
 // geser banner). Murni: dites semua aspek + kidal.
 pub(crate) fn sword_chip_layout(view_w: f32, s: f32, oy: f32,
                                 mirror: bool, need_w: f32)
     -> ((f32, f32, f32, f32), f32) {
-    let max_w = ((view_w / 2.0 - 120.0) * s).max(150.0 * s);
+    let max_w = ((view_w / 2.0 - 104.0) * s).max(132.0 * s);
     let w = need_w.min(max_w);
-    let x = if mirror { view_w * s - 112.0 * s - w }
-            else { 112.0 * s };
-    // y 146: di bawah chip quest (110..144), di atas panel
-    // perf (196); banner digeser ke 210
-    ((x, oy + 146.0 * s, w, 48.0 * s), 62.0 * s)
+    let x = if mirror { view_w * s - 82.0 * s - w }
+            else { 82.0 * s };
+    // y 92: di bawah chip quest (62..86), sejajar Heal;
+    // banner digeser 42 ke bawah chip
+    ((x, oy + 92.0 * s, w, 34.0 * s), 42.0 * s)
 }
 // faktor font supaya teks muat lebar tersedia (tidak pernah
 // membesar, lantai 0,55 supaya tetap terbaca)
@@ -1030,19 +1041,20 @@ pub(crate) fn text_fit_scale(need_w: f32, avail_w: f32) -> f32 {
 pub(crate) fn hud_panel_layout(view_w: f32, s: f32, name_w: f32,
                                hp_w: f32, inv_w: f32, xp_w: f32)
     -> (f32, f32, f32, bool, f32) {
-    let want = (330.0 * s).max(name_w + hp_w + 44.0 * s)
-        .max(inv_w + 60.0 * s);
-    // cap menjauhi Tas kecil + Peta + Pengaturan seberang:
-    // 306 dari tepi + gap 8 + margin 28 = 342
-    let panel_w = want.min((view_w * s - 342.0 * s).max(260.0 * s))
-        .min(460.0 * s);
+    let want = (218.0 * s).max(name_w + hp_w + 28.0 * s)
+        .max(inv_w + 38.0 * s);
+    // cap menjauhi Tas kecil + Peta + Pengaturan seberang
+    // (total pojok 146 + Tas 34 + gap) dan maks 300: panel
+    // remake jauh lebih ramping dari 360 lama
+    let panel_w = want.min((view_w * s - 220.0 * s).max(190.0 * s))
+        .min(300.0 * s);
     // nama menyusut hanya bila panel mentok lebar layar
-    let avail = (panel_w - hp_w - 44.0 * s).max(60.0 * s);
+    let avail = (panel_w - hp_w - 28.0 * s).max(44.0 * s);
     let name_scale = if name_w > avail { avail / name_w } else { 1.0 };
-    let xp_on_bar = 44.0 * s + inv_w + 12.0 * s + xp_w
-        > panel_w - 16.0 * s;
-    (panel_w, panel_w - 16.0 * s - hp_w,
-     panel_w - 16.0 * s - xp_w, xp_on_bar, name_scale)
+    let xp_on_bar = 30.0 * s + inv_w + 8.0 * s + xp_w
+        > panel_w - 12.0 * s;
+    (panel_w, panel_w - 12.0 * s - hp_w,
+     panel_w - 12.0 * s - xp_w, xp_on_bar, name_scale)
 }
 
 // Tombol pojok atas: [Peta, Pengaturan(roda gigi)] di pojok
@@ -1052,21 +1064,20 @@ pub(crate) fn hud_panel_layout(view_w: f32, s: f32, name_w: f32,
 pub(crate) fn top_corner_layout(view_w: f32, s: f32, oy: f32,
                                 mirror: bool)
     -> [(f32, f32, f32, f32); 2] {
-    let y = oy + 12.0 * s;
-    let h = 42.0 * s;
-    // Pengaturan 132 lebar: label + ikon muat penuh (dulu
-    // 108 = teks terpotong di tepi layar, screenshot user);
+    let y = oy + 8.0 * s;
+    let h = 28.0 * s;
+    // Pengaturan 84 lebar: label muat penuh di font 12,5;
     // margin SAFE_MARGIN sejajar panel HP, gap antar tombol 8.
     if mirror {
-        [(SAFE_MARGIN * s, y, 88.0 * s, h),          // Peta
-         ((SAFE_MARGIN + 96.0) * s, y, 132.0 * s, h)] // Pengaturan
+        [(SAFE_MARGIN * s, y, 56.0 * s, h),          // Peta
+         ((SAFE_MARGIN + 62.0) * s, y, 84.0 * s, h)] // Pengaturan
     } else {
-        [(view_w * s - (SAFE_MARGIN + 228.0) * s, y, 88.0 * s, h),
-         (view_w * s - (SAFE_MARGIN + 132.0) * s, y, 132.0 * s, h)]
+        [(view_w * s - (SAFE_MARGIN + 146.0) * s, y, 56.0 * s, h),
+         (view_w * s - (SAFE_MARGIN + 84.0) * s, y, 84.0 * s, h)]
     }
 }
 
-// Tombol kompas HUD: lingkaran 48 di bawah Tas kecil (sisi
+// Tombol kompas HUD: kotak 32 di bawah Tas kecil (sisi
 // pojok atas), ketuk = reset kamera ke utara, jarum U berputar
 // ikut yaw. Di bawah baris pojok, di atas chip quest, tidak
 // menimpa panel HP/chip jam di aspek tersempit (dites).
@@ -1074,11 +1085,11 @@ pub(crate) fn compass_layout(view_w: f32, s: f32, oy: f32,
                              mirror: bool)
     -> (f32, f32, f32, f32) {
     let tas_cx = if mirror {
-        (SAFE_MARGIN + 228.0 + 8.0 + 21.0) * s
+        (SAFE_MARGIN + 146.0 + 6.0 + 14.0) * s
     } else {
-        view_w * s - (SAFE_MARGIN + 228.0 + 8.0 + 21.0) * s
+        view_w * s - (SAFE_MARGIN + 146.0 + 6.0 + 14.0) * s
     };
-    (tas_cx - 24.0 * s, oy + 60.0 * s, 48.0 * s, 48.0 * s)
+    (tas_cx - 16.0 * s, oy + 42.0 * s, 32.0 * s, 32.0 * s)
 }
 // pusat label U kompas: 0,80 radius dari pusat (dulu
 // 1,02 = glyph utara menimpa Tas kecil tepat di atasnya)
@@ -1113,7 +1124,7 @@ pub(crate) fn hud_chip_layout(view_w: f32, s: f32, mirror: bool,
     let w = (text_w + pad).min(avail);
     let inner = (w - pad).max(10.0 * s);
     let scale = if text_w > inner && text_w > 0.0 {
-        (inner / text_w).clamp(0.35, 1.0)
+        (inner / text_w).clamp(0.25, 1.0)
     } else { 1.0 };
     let x = if mirror { edge } else { edge - w };
     (x, w, scale)
@@ -1212,13 +1223,13 @@ pub(crate) fn bag_layout(view_w: f32, s: f32, oy: f32) -> BagLayout {
 // Kidal mencerminkan ke sisi kanan mengikuti joystick-nya.
 pub(crate) fn perf_rect(view_w: f32, s: f32, oy: f32, mirror: bool)
     -> (f32, f32, f32, f32) {
-    // tinggi 92: baris subsystem Fase 2 tetap di atas
+    // tinggi 68: baris subsystem Fase 2 tetap di atas
     // lingkaran joystick terbesar (dites semua aspek)
-    let (w, h) = (205.0 * s, 92.0 * s);
+    let (w, h) = (150.0 * s, 68.0 * s);
     let x = if mirror { view_w * s - SAFE_MARGIN * s - w } else { SAFE_MARGIN * s };
-    // di bawah switch karakter (pusat oy+148, r38): tidak
+    // di bawah Heal/Anti (pusat oy+154, r21): tidak
     // menabrak switch/panel HP/joystick di tombol terbesar
-    (x, oy + 196.0 * s, w, h)
+    (x, oy + 186.0 * s, w, h)
 }
 // frame terburuk dalam jendela waktu tetap terakhir (detik):
 // sampel lebih tua dari jendela tidak dihitung, hasil tidak
