@@ -1679,6 +1679,12 @@ pub(crate) fn sword_perseverance_hits(caster: Vec2, target: Vec2) -> bool {
             <= PERSEVERANCE_RADIUS * PERSEVERANCE_RADIUS
 }
 
+/// Cek apakah proyektil musuh (`power == 3`) menjadi target dispel Anti-Sihir
+/// agar panah pemain (`1/2/4/5/6`), orb mage (`7`), dan tembakan pendamping (`0`) aman.
+pub(crate) fn sword_vow_targets_shot(power: u8) -> bool {
+    power == 3
+}
+
 /// Cek apakah proyektil berada di dalam radius dispel Anti-Sihir (Darkmoon Vow).
 pub(crate) fn sword_vow_clears_proj(caster: Vec2, proj_pos: Vec2) -> bool {
     caster.is_finite() && proj_pos.is_finite()

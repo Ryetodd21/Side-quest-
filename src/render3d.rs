@@ -3926,20 +3926,19 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
                 [TX_FACE, TX_FACE_F, TX_FACE_OLD]
                     [style.face.min(2) as usize], a(WHITE));
     }
-    // rambut atas + belakang
-    let hair_tex = if style.face == 1 { TX_HAIR_BROWN }
-                   else { TX_HAIR_DARK };
-    obox(bt, head_c, side, d, 0.25 * s, 0.23 * s,
-         1.64 * s + (bob + pose.jump) * s, 1.80 * s + (bob + pose.jump) * s,
-         hair_tex, a(WHITE));
-    let back = head_c + vec3(
-        (side.x * loco.hair - d.x * 0.16) * s, 0.0,
-        (side.y * loco.hair - d.y * 0.16) * s);
-    obox(bt, back, side, d, 0.24 * s, 0.09 * s,
-         if style.long_hair { 0.95 * s } else { 1.38 * s } + (bob + pose.jump) * s,
-         1.72 * s + (bob + pose.jump) * s, hair_tex, a(WHITE));
-    // jambang depan tipis (bingkai wajah Codixel)
+    // rambut atas + belakang + jambang tipis (dilewati saat memakai kerudung Karawo hat==3)
     if style.hat != 3 {
+        let hair_tex = if style.face == 1 { TX_HAIR_BROWN }
+                       else { TX_HAIR_DARK };
+        obox(bt, head_c, side, d, 0.25 * s, 0.23 * s,
+             1.64 * s + (bob + pose.jump) * s, 1.80 * s + (bob + pose.jump) * s,
+             hair_tex, a(WHITE));
+        let back = head_c + vec3(
+            (side.x * loco.hair - d.x * 0.16) * s, 0.0,
+            (side.y * loco.hair - d.y * 0.16) * s);
+        obox(bt, back, side, d, 0.24 * s, 0.09 * s,
+             if style.long_hair { 0.95 * s } else { 1.38 * s } + (bob + pose.jump) * s,
+             1.72 * s + (bob + pose.jump) * s, hair_tex, a(WHITE));
         for sgn in [-1.0f32, 1.0] {
             let lock = head_c + vec3(
                 side.x * sgn * 0.24 * s + d.x * 0.14 * s, 0.0,
@@ -5215,6 +5214,35 @@ fn ring_cubes(b: &mut B, center: Vec2, y: f32, radius: f32,
               thick: f32, cell: usize, tint: Color) {
     arc_cubes(b, center, y, radius, 0.0, std::f32::consts::PI,
               thick, cell, tint, 28);
+}
+/// Aura buff pedang Souls (Tameng cyan-emas + Anti-Sihir ungu-perak) untuk luar ruangan & interior.
+fn draw_sword_buff_aura(bt: &mut B, lpos: Vec2, jump_z: f32, time: f32,
+                        sword_buff_t: [f32; 2]) {
+    if sword_buff_t[0] > 0.0 {
+        ring_cubes(bt, lpos, 0.85, 0.78, 0.09,
+                   TX_SHIELD, Color::new(0.9, 1.6, 2.1, 0.95));
+        ring_cubes(bt, lpos, 0.30, 0.92, 0.07,
+                   TX_WALL_WHITE, Color::new(0.7, 1.4, 1.9, 0.9));
+        for k in 0..4 {
+            let a = time * 2.6 + k as f32 * std::f32::consts::FRAC_PI_2;
+            cube_at(bt, vec3(lpos.x / T + a.cos() * 0.86, 0.95 + jump_z,
+                             lpos.y / T + a.sin() * 0.86),
+                    0.12, TX_GOLDTRIM, Color::new(1.2, 1.95, 2.35, 1.0));
+        }
+    }
+    if sword_buff_t[1] > 0.0 {
+        ring_cubes(bt, lpos, 1.92, 0.58, 0.09,
+                   TX_GEM, Color::new(1.5, 1.0, 2.1, 0.95));
+        ring_cubes(bt, lpos, 1.45, 0.72, 0.06,
+                   TX_WALL_WHITE, Color::new(1.3, 0.9, 1.9, 0.85));
+        for k in 0..4 {
+            let a = -time * 3.1 + k as f32 * std::f32::consts::FRAC_PI_2;
+            cube_at(bt, vec3(lpos.x / T + a.cos() * 0.68,
+                             1.65 + (time * 4.0 + k as f32).sin() * 0.10 + jump_z,
+                             lpos.y / T + a.sin() * 0.68),
+                    0.11, TX_GEM, Color::new(1.45, 1.0, 2.25, 1.0));
+        }
+    }
 }
 // tanda "!" voxel di atas kepala (alert/cue parry/penghuni)
 // kotak voxel monster: pusat + ukuran (x,y,z), tekstur + tint
@@ -9507,35 +9535,8 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
         // aura buff pedang: cincin + rune mengorbit (Tameng cyan-emas,
         // Anti-Sihir ungu-perak); tetap jalan walau senjata diganti
         if g.progress.state == State::Play {
-            if g.guard.sword_buff_t[0] > 0.0 {
-                ring_cubes(&mut bt, lpos, 0.85, 0.78, 0.09,
-                           TX_SHIELD, Color::new(0.9, 1.6, 2.1, 0.95));
-                ring_cubes(&mut bt, lpos, 0.30, 0.92, 0.07,
-                           TX_WALL_WHITE,
-                           Color::new(0.7, 1.4, 1.9, 0.9));
-                for k in 0..4 {
-                    let a = fr.time * 2.6 + k as f32 * std::f32::consts::FRAC_PI_2;
-                    cube_at(&mut bt, vec3(lpos.x / T + a.cos() * 0.86,
-                                          0.95 + g.player.jump_z[leader],
-                                          lpos.y / T + a.sin() * 0.86),
-                            0.12, TX_GOLDTRIM, Color::new(1.2, 1.95, 2.35, 1.0));
-                }
-            }
-            if g.guard.sword_buff_t[1] > 0.0 {
-                ring_cubes(&mut bt, lpos, 1.92, 0.58, 0.09,
-                           TX_GEM, Color::new(1.5, 1.0, 2.1, 0.95));
-                ring_cubes(&mut bt, lpos, 1.45, 0.72, 0.06,
-                           TX_WALL_WHITE,
-                           Color::new(1.3, 0.9, 1.9, 0.85));
-                for k in 0..4 {
-                    let a = -fr.time * 3.1 + k as f32 * std::f32::consts::FRAC_PI_2;
-                    cube_at(&mut bt, vec3(lpos.x / T + a.cos() * 0.68,
-                                          1.65 + (fr.time * 4.0 + k as f32).sin() * 0.10
-                                              + g.player.jump_z[leader],
-                                          lpos.y / T + a.sin() * 0.68),
-                            0.11, TX_GEM, Color::new(1.45, 1.0, 2.25, 1.0));
-                }
-            }
+            draw_sword_buff_aura(&mut bt, lpos, g.player.jump_z[leader],
+                                 fr.time, g.guard.sword_buff_t);
             if g.guard.bow_fire_t > 0.0 {
                 // aura Api: cincin oranye selama buff aktif
                 ring_cubes(&mut bt, lpos, 0.18, 1.05, 0.10,
@@ -10152,37 +10153,10 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
                       Color::new(st.col.0 * 1.9, st.col.1 * 1.9,
                                  st.col.2 * 1.9, 1.0), 14);
         }
-        if f == leader && g.progress.weapon == 0
-            && (g.guard.sword_buff_t[0] > 0.0
-                || g.guard.sword_buff_t[1] > 0.0) {
-            // cincin + rune orbit buff Tameng/Anti-Sihir interior
-            let lpos = g.player.hero_pos[f];
-            if g.guard.sword_buff_t[0] > 0.0 {
-                let col = Color::new(1.9, 1.55, 0.75, 0.95);
-                ring_cubes(&mut bt, lpos, 0.30, 0.85, 0.09,
-                           TX_SHIELD, col);
-                ring_cubes(&mut bt, lpos, 1.25, 0.80, 0.07,
-                           TX_GOLDTRIM, col);
-                for k in 0..4 {
-                    let a = fr.time * 2.6 + k as f32 * std::f32::consts::FRAC_PI_2;
-                    cube_at(&mut bt, vec3(lpos.x / T + a.cos() * 0.86, 0.95,
-                                          lpos.y / T + a.sin() * 0.86),
-                            0.12, TX_GOLDTRIM, Color::new(1.2, 1.95, 2.35, 1.0));
-                }
-            }
-            if g.guard.sword_buff_t[1] > 0.0 {
-                let col = Color::new(1.1, 1.85, 2.2, 0.95);
-                ring_cubes(&mut bt, lpos, 1.85, 0.58, 0.09,
-                           TX_GEM, Color::new(1.5, 1.0, 2.1, 0.95));
-                ring_cubes(&mut bt, lpos, 1.40, 0.72, 0.06,
-                           TX_WALL_WHITE, col);
-                for k in 0..4 {
-                    let a = -fr.time * 3.1 + k as f32 * std::f32::consts::FRAC_PI_2;
-                    cube_at(&mut bt, vec3(lpos.x / T + a.cos() * 0.68, 1.65,
-                                          lpos.y / T + a.sin() * 0.68),
-                            0.11, TX_GEM, Color::new(1.45, 1.0, 2.25, 1.0));
-                }
-            }
+        if f == leader {
+            draw_sword_buff_aura(&mut bt, g.player.hero_pos[f],
+                                 g.player.jump_z[f], fr.time,
+                                 g.guard.sword_buff_t);
         }
         if f == leader && g.combat.slash > 0.0
             && g.progress.weapon == 1 && !g.guard.spear_dash {

@@ -8429,7 +8429,8 @@ impl Game {
                             let cleared_list: Vec<(Entity, Vec2)> = join2(
                                     &self.entities.world.shot,
                                     &self.entities.world.pos)
-                                .filter(|(_, s, p)| !s.ally && sword_vow_clears_proj(c, p.0))
+                                .filter(|(_, s, p)| sword_vow_targets_shot(s.power)
+                                    && sword_vow_clears_proj(c, p.0))
                                 .map(|(e, _, p)| (e, p.0))
                                 .collect();
                             let cleared_n = cleared_list.len();
@@ -9227,9 +9228,8 @@ impl Game {
                         self.entities.world.spawn_particle(pos,
                             dir * 90.0 + vec2(0.0, -30.0), 0.32, col);
                     }
-                    let sword_bonus = if weapon == 0 {
-                        sword_enchant_bonus(0, self.guard.sword_buff_t[1])
-                    } else { 0 };
+                    let sword_bonus = sword_enchant_bonus(
+                        weapon, self.guard.sword_buff_t[1]);
                     let dmg = if self.combat.melee_thrust {
                         thrust_damage(self.combat.melee_twohand)
                             + bonus + sword_bonus

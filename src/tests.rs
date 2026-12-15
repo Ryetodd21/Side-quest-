@@ -12590,6 +12590,10 @@ fn pedang_darksouls_tier_skill_dan_vfx() {
     assert!(!sword_perseverance_hits(c, vec2(f32::NAN, 0.0)));
     assert!(sword_vow_clears_proj(c, c + vec2(VOW_CLEAR_RADIUS - 1.0, 0.0)));
     assert!(!sword_vow_clears_proj(c, c + vec2(VOW_CLEAR_RADIUS + 4.0, 0.0)));
+    assert!(sword_vow_targets_shot(3));
+    for p in [0u8, 1, 2, 4, 5, 6, 7] {
+        assert!(!sword_vow_targets_shot(p), "proyektil non-musuh power {p} aman");
+    }
 
     for idx in 0..3 {
         let q0 = sword_skill_fx_plan(idx, c, 0);
