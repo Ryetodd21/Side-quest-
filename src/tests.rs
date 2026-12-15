@@ -10679,3 +10679,140 @@ fn fase2_preset_kualitas_dan_budget() {
         assert!(lay.panel.1 + lay.panel.3 <= 480.0);
     }
 }
+
+#[test]
+fn fase3_job_chunk_worker_basi_panic() {
+    // batas worker: sisakan core main, Android maks 2
+    assert_eq!(chunk_worker_count(1, false), 1);
+    assert_eq!(chunk_worker_count(2, true), 1);
+    assert_eq!(chunk_worker_count(8, true), 2);
+    assert_eq!(chunk_worker_count(8, false), 4);
+    assert_eq!(chunk_worker_count(0, false), 1);
+    assert_eq!(chunk_worker_count(3, true), 2);
+    assert_eq!(chunk_worker_count(2, false), 1);
+    assert_eq!(chunk_worker_count(4, false), 3);
+    assert_eq!(chunk_worker_count(5, false), 4);
+    assert!(ChunkJobs::spawn(0).is_none());
+    // terima hanya generation+fp sekarang, cache belum sama
+    assert!(chunk_job_accept(3, 9, 3, 9, None));
+    assert!(chunk_job_accept(3, 9, 3, 9, Some(8)));
+    assert!(!chunk_job_accept(2, 9, 3, 9, None), "gen basi");
+    assert!(!chunk_job_accept(3, 8, 3, 9, None), "fp basi");
+    assert!(!chunk_job_accept(3, 9, 3, 9, Some(9)),
+            "cache sudah fp sama");
+    // pool nyata: hasil worker = bangun sinkron, panic
+    // tertangkap (data None), pool tetap hidup sesudahnya
+    let w = std::sync::Arc::new(generate(DEFAULT_SEED));
+    let shops = std::sync::Arc::new(shop_buildings(&w));
+    let jobs = ChunkJobs::spawn(2).expect("spawn worker");
+    assert_eq!(jobs.workers, 2);
+    assert_eq!(jobs.inflight_cap(), 6);
+    let mk = |cx: i32, cy: i32, panic_test: bool| ChunkJob {
+        generation: 0, cx, cy, fp: 42,
+        world: std::sync::Arc::clone(&w),
+        shops: std::sync::Arc::clone(&shops),
+        edits: Vec::new(), loot: Vec::new(), panic_test,
+    };
+    for (cx, cy) in [(0, 0), (1, 0), (-2, -2), (3, 3)] {
+        jobs.tx.send(mk(cx, cy, false)).unwrap();
+    }
+    jobs.tx.send(mk(9, 9, true)).unwrap();
+    let mut got = Vec::new();
+    for _ in 0..5 {
+        got.push(jobs.rx.recv_timeout(
+            std::time::Duration::from_secs(30))
+            .expect("hasil worker"));
+    }
+    let panic_done = got.iter().find(|d| d.cx == 9).unwrap();
+    assert!(panic_done.data.is_none(), "panic -> None");
+    let sync = build_chunk(&w, &HashSet::new(), &shops, &[], 0, 0);
+    let via = got.iter().find(|d| d.cx == 0 && d.cy == 0)
+        .unwrap().data.as_ref().unwrap();
+    assert_eq!(via.vertices.len(), sync.vertices.len());
+    assert_eq!(via.indices, sync.indices);
+    assert_eq!(via.dropped_quads, 0);
+    // on_done: panic generation basi tidak meracuni
+    // failed dunia baru; inflight job baru tidak terhapus
+    // hasil lama; sukses generation sekarang -> pending
+    let mut j2 = ChunkJobs::spawn(1).unwrap();
+    j2.bump_generation(); // generation 1
+    j2.inflight.insert((5, 5), (1, 7));
+    j2.on_done(ChunkDone { generation: 0, cx: 5, cy: 5,
+                           fp: 7, data: None });
+    assert!(j2.failed.is_empty(), "panic basi -> failed");
+    assert_eq!(j2.inflight.get(&(5, 5)), Some(&(1, 7)));
+    j2.on_done(ChunkDone { generation: 1, cx: 5, cy: 5,
+                           fp: 7, data: None });
+    assert_eq!(j2.failed.get(&(5, 5)), Some(&7));
+    assert!(j2.inflight.is_empty());
+    // snapshot edits/loot dalam chunk: hasil worker sama
+    // persis bangun sinkron set penuh (posisi/uv/warna)
+    let mut edits_full = HashSet::new();
+    edits_full.insert((3, 4)); edits_full.insert((500, 500));
+    let loot_full = vec![(3, 4)];
+    let mut job = mk(0, 0, false);
+    job.edits = vec![(3, 4)]; job.loot = vec![(3, 4)];
+    jobs.tx.send(job).unwrap();
+    let d = jobs.rx.recv_timeout(
+        std::time::Duration::from_secs(30)).unwrap();
+    let via2 = d.data.unwrap();
+    let sync2 = build_chunk(&w, &edits_full, &shops,
+                            &loot_full, 0, 0);
+    assert_eq!(via2.vertices.len(), sync2.vertices.len());
+    assert!(via2.vertices.iter().zip(&sync2.vertices).all(
+        |(a, b)| a.position == b.position && a.uv == b.uv
+            && a.color == b.color), "vertex worker != sinkron");
+    assert_eq!(via2.indices, sync2.indices);
+    // pool hidup sesudah panic
+    jobs.tx.send(mk(2, 2, false)).unwrap();
+    let d = jobs.rx.recv_timeout(
+        std::time::Duration::from_secs(30)).unwrap();
+    assert!(d.data.is_some());
+}
+
+#[test]
+#[ignore = "profil host Fase 3, jalankan manual --ignored"]
+fn fase3_profil_job_vs_sinkron() {
+    let w = std::sync::Arc::new(generate(DEFAULT_SEED));
+    let shops = std::sync::Arc::new(shop_buildings(&w));
+    let order: Vec<(i32, i32)> = (-3..=3)
+        .flat_map(|cy| (-3..=3).map(move |cx| (cx, cy)))
+        .collect();
+    for run in 0..3 {
+        let t0 = std::time::Instant::now();
+        let mut verts = 0usize;
+        for &(cx, cy) in &order {
+            verts += build_chunk(&w, &HashSet::new(), &shops,
+                                 &[], cx, cy).vertices.len();
+        }
+        let sync_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let jobs = ChunkJobs::spawn(chunk_worker_count(4, false))
+            .expect("spawn");
+        let t1 = std::time::Instant::now();
+        // dispatch seperti main: cap in-flight, isi ulang
+        // tiap hasil diterima (upload = terima+hitung saja)
+        let (mut sent, mut done_n, mut verts2) = (0, 0, 0usize);
+        while done_n < order.len() {
+            while sent < order.len()
+                && sent - done_n < jobs.inflight_cap() {
+                let (cx, cy) = order[sent];
+                jobs.tx.send(ChunkJob {
+                    generation: 0, cx, cy, fp: 1,
+                    world: std::sync::Arc::clone(&w),
+                    shops: std::sync::Arc::clone(&shops),
+                    edits: Vec::new(), loot: Vec::new(),
+                    panic_test: false,
+                }).unwrap();
+                sent += 1;
+            }
+            let d = jobs.rx.recv().unwrap();
+            verts2 += d.data.unwrap().vertices.len();
+            done_n += 1;
+        }
+        let job_ms = t1.elapsed().as_secs_f64() * 1000.0;
+        assert_eq!(verts, verts2);
+        eprintln!("fase3 run{run}: 49 chunk sinkron {sync_ms:.2} ms \
+                   main | job {} worker wall {job_ms:.2} ms",
+                  jobs.workers);
+    }
+}

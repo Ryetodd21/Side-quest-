@@ -10,7 +10,7 @@
 // sendiri, child-seed per sistem, generate ke grid data polos,
 // validasi flood-fill dari spawn, sweep 200 seed di tes.
 use std::cell::RefCell;
-use std::rc::Rc;
+use std::sync::Arc;
 
 pub(crate) const WORLD_TILES: i32 = 1000; // 1 km game = 2 km asli (1:2)
 pub(crate) const WORLD_HALF: i32 = WORLD_TILES / 2; // tile -500..500
@@ -2443,8 +2443,9 @@ fn carve_to_seen(w: &mut PcgWorld, seen: &[bool], from: (i32, i32),
 // ---- akses global per-thread: query tile lama (solid/is_water/...)
 // membaca grid ini tanpa mengoper referensi ke semua call site.
 // Thread-local: tes paralel tiap thread punya dunianya sendiri.
+// Isinya Arc (Fase 3) supaya worker chunk bisa ikut membaca.
 thread_local! {
-    static WORLD: RefCell<Option<Rc<PcgWorld>>> = const { RefCell::new(None) };
+    static WORLD: RefCell<Option<Arc<PcgWorld>>> = const { RefCell::new(None) };
 }
 
 // generate + fallback: reachable_ok false tidak boleh diabaikan
@@ -2467,20 +2468,35 @@ fn generate_ok(seed: u64) -> PcgWorld {
 pub(crate) fn pcg_init(seed: u64) -> u64 {
     let world = generate_ok(seed);
     let actual = world.seed;
-    WORLD.with(|w| *w.borrow_mut() = Some(Rc::new(world)));
+    WORLD.with(|w| *w.borrow_mut() = Some(Arc::new(world)));
     actual
 }
 
 pub(crate) fn with_world<R>(f: impl FnOnce(&PcgWorld) -> R) -> R {
     WORLD.with(|cell| {
         if cell.borrow().is_none() {
-            *cell.borrow_mut() = Some(Rc::new(generate_ok(DEFAULT_SEED)));
+            *cell.borrow_mut() = Some(Arc::new(generate_ok(DEFAULT_SEED)));
         }
-        let rc = cell.borrow().as_ref().map(Rc::clone);
+        let rc = cell.borrow().as_ref().map(Arc::clone);
         match rc {
             Some(world) => f(&world),
             None => f(&generate_ok(DEFAULT_SEED)), // tidak tercapai
         }
+    })
+}
+
+// Arc dunia aktif untuk worker chunk Fase 3: PcgWorld data
+// polos Send+Sync, worker membaca grid yang sama tanpa
+// thread_local. Seed berganti = Arc baru; hasil job lama
+// dibuang lewat generation di render3d, bukan di sini.
+pub(crate) fn world_arc() -> Arc<PcgWorld> {
+    WORLD.with(|cell| {
+        if cell.borrow().is_none() {
+            *cell.borrow_mut() =
+                Some(Arc::new(generate_ok(DEFAULT_SEED)));
+        }
+        cell.borrow().as_ref().map(Arc::clone)
+            .unwrap_or_else(|| Arc::new(generate_ok(DEFAULT_SEED)))
     })
 }
 
@@ -2502,10 +2518,10 @@ pub(crate) fn is_door_tile(tx: i32, ty: i32) -> bool {
     with_world(|w| w.doors.contains(&(tx, ty)))
 }
 thread_local! {
-    static INTERIOR: RefCell<Option<Rc<Interior>>> = const { RefCell::new(None) };
+    static INTERIOR: RefCell<Option<Arc<Interior>>> = const { RefCell::new(None) };
 }
 pub(crate) fn set_interior(i: Option<Interior>) {
-    INTERIOR.with(|c| *c.borrow_mut() = i.map(Rc::new));
+    INTERIOR.with(|c| *c.borrow_mut() = i.map(Arc::new));
 }
 
 // ---- seed UI (murni, dites): seed pemain 1..=999999999 (0 dicadangkan
