@@ -2923,7 +2923,7 @@ pub(crate) struct PersonStyle {
     pub(crate) skin: Color, pub(crate) hair: Color,
     pub(crate) top: Color, pub(crate) bottom: Color,
     pub(crate) accent: Color, pub(crate) skirt: bool,
-    pub(crate) hat: u8, // 0 rambut, 1 peci, 2 cap, 3 kerudung, 4 topknot+hachimaki, 5 pita miko, 6 jerami lebar
+    pub(crate) hat: u8, // 0 rambut, 1 peci, 2 bandana/destar, 3 kerudung Karawo, 4 Paluwala, 5 Bili'u, 6 nipa lebar, 7 Upia Karanji
     pub(crate) long_hair: bool,
     pub(crate) beard: bool, pub(crate) apron: bool,
     pub(crate) face: u8, // 0 pria, 1 perempuan, 2 tua
@@ -2933,9 +2933,9 @@ fn col(c: [f32; 3]) -> Color { Color::new(c[0], c[1], c[2], 1.0) }
 pub(crate) fn hero_style(hero: usize, outfit: usize) -> PersonStyle {
     let o = OUTFITS[hero.min(1)][outfit.min(OUTFIT_COUNT - 1)];
     PersonStyle {
-        skin: Color::new(0.95, 0.72, 0.54, 1.0),
-        hair: if hero == 0 { Color::new(0.15, 0.12, 0.24, 1.0) }
-              else { Color::new(0.38, 0.18, 0.13, 1.0) },
+        skin: Color::new(0.92, 0.70, 0.52, 1.0),
+        hair: if hero == 0 { Color::new(0.16, 0.13, 0.22, 1.0) }
+              else { Color::new(0.31, 0.18, 0.15, 1.0) },
         top: col(o.top), bottom: col(o.bottom), accent: col(o.accent),
         skirt: hero == 1, hat: if hero == 0 { 4 } else { 5 },
         long_hair: hero == 1, beard: false, apron: false,
@@ -2943,76 +2943,80 @@ pub(crate) fn hero_style(hero: usize, outfit: usize) -> PersonStyle {
         basket: false,
     }
 }
-// pakaian warga varian peran/desa: petani hijau-cokelat topi cap,
-// nelayan biru, guru kemeja, penjaga masjid putih peci, mahasiswa
-// almamater, pedagang celemek; varian menggeser palet + kerudung.
+// pakaian warga varian peran/desa khas Gorontalo:
+// 0 petani (nipa + hijau), 1 nelayan (destar + biru Tomini),
+// 2 guru (Upia/kerudung + Karawo krem-marun), 3 penjaga masjid
+// (peci + koko putih), 4 mahasiswa UNG (almamater wungu-emas),
+// 5 pedagang (celemek Karawo); varian menggeser palet + kerudung.
 pub(crate) fn npc_style(variant: usize, role: usize) -> PersonStyle {
     npc_style_v(variant, role, 0)
 }
-// identitas pakaian NPC: peran menentukan keluarga warna, varian
-// orang menggeser terang + rok/kerudung, desa asal memberi corak
-// warna khas (rotasi kanal) -- orang yang sama di interior, escort,
-// dan luar ruangan selalu berpakaian sama; desa berbeda terbaca.
 pub(crate) fn npc_style_v(variant: usize, role: usize, node: usize)
     -> PersonStyle {
-    // palet peran hue-shift Codixel: gelap condong sejuk,
-    // aksen hangat; satu keluarga dengan preview karakter
+    // palet Tilabataila + Tomini hue-shift Codixel
     let palettes: [([f32; 3], [f32; 3], [f32; 3]); 6] = [
-        ([0.30, 0.58, 0.28], [0.48, 0.36, 0.20], [0.92, 0.66, 0.26]),
-        ([0.20, 0.48, 0.78], [0.16, 0.26, 0.52], [0.98, 0.80, 0.36]),
-        ([0.88, 0.84, 0.76], [0.28, 0.30, 0.42], [0.72, 0.24, 0.30]),
-        ([0.96, 0.95, 0.90], [0.30, 0.48, 0.40], [0.16, 0.60, 0.46]),
-        ([0.18, 0.34, 0.74], [0.22, 0.28, 0.48], [0.98, 0.84, 0.40]),
-        ([0.78, 0.44, 0.22], [0.42, 0.30, 0.20], [0.85, 0.24, 0.28]),
+        ([0.30, 0.56, 0.26], [0.49, 0.35, 0.21], [0.92, 0.68, 0.28]),
+        ([0.18, 0.44, 0.76], [0.14, 0.26, 0.48], [0.94, 0.80, 0.44]),
+        ([0.90, 0.86, 0.78], [0.24, 0.26, 0.38], [0.72, 0.22, 0.28]),
+        ([0.96, 0.94, 0.89], [0.18, 0.48, 0.32], [0.92, 0.74, 0.28]),
+        ([0.42, 0.22, 0.62], [0.20, 0.24, 0.42], [0.96, 0.80, 0.34]),
+        ([0.76, 0.42, 0.24], [0.42, 0.26, 0.20], [0.85, 0.24, 0.28]),
     ];
     let (top, bottom, accent) = palettes[role % 6];
-    let shift = [1.0f32, 0.82, 1.18, 0.92, 1.08, 0.75][variant % 6];
-    // corak desa: campur kanal warna khas desa ke baju/aksen
+    let shift = [1.0f32, 0.84, 1.15, 0.92, 1.08, 0.78][variant % 6];
     let village = [[0.20f32, 0.45, 0.90], [0.85, 0.45, 0.20],
-                   [0.25, 0.70, 0.40], [0.75, 0.30, 0.65],
-                   [0.90, 0.75, 0.25], [0.30, 0.65, 0.75],
-                   [0.80, 0.30, 0.30], [0.45, 0.55, 0.25]][node % 8];
+                   [0.25, 0.70, 0.40], [0.65, 0.28, 0.70],
+                   [0.90, 0.75, 0.25], [0.25, 0.65, 0.68],
+                   [0.80, 0.26, 0.28], [0.45, 0.55, 0.25]][node % 8];
     let mix = |c: [f32; 3], k: f32| [
         c[0] * (1.0 - k) + village[0] * k,
         c[1] * (1.0 - k) + village[1] * k,
         c[2] * (1.0 - k) + village[2] * k];
     let tint = |c: [f32; 3]| Color::new(c[0] * shift, c[1] * shift,
                                          c[2] * shift, 1.0);
-    let (top, accent) = (mix(top, 0.30), mix(accent, 0.45));
-    let skin_t = [1.0f32, 0.88, 1.06, 0.94, 1.10, 0.82][variant % 6];
+    let (top, accent) = (mix(top, 0.28), mix(accent, 0.42));
+    let skin_t = [1.0f32, 0.90, 1.05, 0.95, 1.08, 0.86][variant % 6];
+    let female = variant % 3 == 1;
     PersonStyle {
-        skin: Color::new(0.94 * skin_t, 0.70 * skin_t,
+        skin: Color::new(0.92 * skin_t, 0.70 * skin_t,
                          0.52 * skin_t, 1.0),
-        hair: Color::new(0.15, 0.11, 0.13, 1.0),
+        hair: Color::new(0.16, 0.13, 0.18, 1.0),
         top: tint(top), bottom: tint(bottom), accent: tint(accent),
-        skirt: variant % 3 == 1,
+        skirt: female,
         hat: match role % 6 {
-            3 => 1, 0 => 6, 1 => 2,
-            _ if variant % 3 == 1 => 3, _ => 0,
+            3 => 1,                        // penjaga masjid tetap peci
+            0 => 6,                        // petani: topi nipa lebar
+            1 => 2,                        // nelayan: destar/bandana
+            2 => if female { 3 } else { 7 }, // guru: kerudung / Upia Karanji
+            _ if female => 3,              // perempuan: kerudung Karawo
+            _ => 0,
         },
-        long_hair: variant % 3 == 1,
+        long_hair: female,
         beard: false, apron: role % 6 == 5, basket: false,
-        face: if variant % 3 == 1 { 1 } else { 0 },
+        face: if female { 1 } else { 0 },
     }
 }
-// NPC hub bernama: identitas tetap dari preview Codixel --
-// Kakek Gen janggut abu + tongkat, Ibu Sari kerudung + keranjang,
-// Pak Bimo topi jerami lebar + baju hijau.
+// NPC hub bernama khas Gorontalo:
+// Kakek Gen: Upia Karanji + janggut perak + koko Moyidu + tongkat,
+// Ibu Sari: kerudung Karawo teal + kebaya Wungu + keranjang anyaman,
+// Pak Bimo: topi nipa lebar pita Tilabataila + tunik hijau + sarung.
 pub(crate) fn hub_style(i: usize) -> PersonStyle {
     let mut st = npc_style(i + 1, [2usize, 1, 0][i % 3]);
     match i % 3 {
-        0 => { st.beard = true; st.hat = 0; st.face = 2;
+        0 => { st.beard = true; st.hat = 7; st.face = 2;
                st.hair = Color::new(0.78, 0.80, 0.84, 1.0);
-               st.top = Color::new(0.42, 0.62, 0.52, 1.0);
-               st.accent = Color::new(0.92, 0.70, 0.30, 1.0); }
+               st.top = Color::new(0.18, 0.52, 0.32, 1.0);
+               st.bottom = Color::new(0.18, 0.16, 0.26, 1.0);
+               st.accent = Color::new(0.94, 0.74, 0.28, 1.0); }
         1 => { st.hat = 3; st.skirt = true; st.basket = true; st.face = 1;
                st.long_hair = false;
-               st.top = Color::new(0.52, 0.36, 0.78, 1.0);
-               st.bottom = Color::new(0.40, 0.26, 0.66, 1.0);
-               st.accent = Color::new(0.20, 0.78, 0.72, 1.0); }
+               st.top = Color::new(0.45, 0.24, 0.60, 1.0);
+               st.bottom = Color::new(0.32, 0.16, 0.45, 1.0);
+               st.accent = Color::new(0.18, 0.54, 0.50, 1.0); }
         _ => { st.hat = 6;
-               st.top = Color::new(0.46, 0.70, 0.26, 1.0);
-               st.accent = Color::new(0.85, 0.42, 0.20, 1.0); }
+               st.top = Color::new(0.22, 0.54, 0.32, 1.0);
+               st.bottom = Color::new(0.32, 0.22, 0.18, 1.0);
+               st.accent = Color::new(0.84, 0.24, 0.28, 1.0); }
     }
     st
 }
@@ -3645,7 +3649,7 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
              TX_WOOD, a(Color::new(0.30, 0.20, 0.16, 1.0)));
     }
     if style.skirt {
-        // rok trapesium: lebar di bawah, sempit di pinggang
+        // rok Alumbu trapesium + border tenun emas bawah
         let corner = |ss: f32, ff: f32, y: f32| vec3(
             base.x + side.x * ss + d.x * ff, y,
             base.z + side.y * ss + d.y * ff);
@@ -3659,26 +3663,17 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
               corner(0.38 * s, -0.30 * s, 0.38 * s + (bob + pose.jump) * s),
               corner(-0.38 * s, -0.30 * s, 0.38 * s + (bob + pose.jump) * s)],
              TX_SKIRT, a(style.bottom));
-        // lis bawah rok aksen + lipatan depan gelap;
-        // kelim ikut ayun kain sekunder
         let hem = base + vec3(
             (side.x * loco.cloth - d.x * loco.cloth.abs()) * s,
             0.0,
             (side.y * loco.cloth - d.y * loco.cloth.abs()) * s);
         obox(bt, hem, side, d, 0.39 * s, 0.31 * s,
              0.38 * s + (bob + pose.jump) * s, 0.47 * s + (bob + pose.jump) * s,
-             TX_WALL_WHITE, a(style.accent));
+             TX_SARUNG, a(style.accent));
     }
-    // badan + sabuk aksen; muka depan pola kerah pixel (TX_CLOTH
-    // di-tint warna pakaian: kerah V + lipatan terbaca)
-    // torso bertaper bahu lebar -> pinggang sempit + leher
     obox(bt, base, side, d, 0.10 * s, 0.09 * s,
          1.30 * s + (bob + pose.jump) * s, 1.42 * s + (bob + pose.jump) * s,
          TX_SKIN, a(style.skin));
-    // spine dua segmen: pinggul (hip_yaw) -> dada
-    // counter-yaw + lean, bukan satu balok kaku
-    // spinal twist archer ke lengan busur + aim offset
-    // lawan strafe (badan atas tetap menghadap target)
     let chest_off = loco.chest_yaw + souls.twist * 0.6
         + bow_curve * (0.35
             - pose.move_side.clamp(-1.0, 1.0) * 0.18);
@@ -3696,21 +3691,21 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
                 + d.x * (ff + chest_off * ss * 0.55), y,
             chest.z + side.y * ss
                 + d.y * (ff + chest_off * ss * 0.55));
-        // segmen bawah pinggul->pinggang
+        // segmen bawah pinggul->pinggang: tenun Karawo Gorontalo
         box8(bt,
              [c(-0.26*s,0.16*s,1.10*s+(bob+pose.jump)*s), c(0.26*s,0.16*s,1.10*s+(bob+pose.jump)*s),
               c(0.26*s,-0.16*s,1.10*s+(bob+pose.jump)*s), c(-0.26*s,-0.16*s,1.10*s+(bob+pose.jump)*s)],
              [c(-0.23*s,0.15*s,0.80*s+(bob+pose.jump)*s), c(0.23*s,0.15*s,0.80*s+(bob+pose.jump)*s),
               c(0.23*s,-0.15*s,0.80*s+(bob+pose.jump)*s), c(-0.23*s,-0.15*s,0.80*s+(bob+pose.jump)*s)],
-             TX_WALL_WHITE, a(style.top));
+             TX_KARAWO, a(style.top));
         // segmen dada pinggang->bahu (counter-rotation)
         box8(bt,
              [ct(-0.30*s,0.18*s,1.36*s+(bob+pose.jump)*s), ct(0.30*s,0.18*s,1.36*s+(bob+pose.jump)*s),
               ct(0.30*s,-0.18*s,1.36*s+(bob+pose.jump)*s), ct(-0.30*s,-0.18*s,1.36*s+(bob+pose.jump)*s)],
              [ct(-0.26*s,0.16*s,1.08*s+(bob+pose.jump)*s), ct(0.26*s,0.16*s,1.08*s+(bob+pose.jump)*s),
               ct(0.26*s,-0.16*s,1.08*s+(bob+pose.jump)*s), ct(-0.26*s,-0.16*s,1.08*s+(bob+pose.jump)*s)],
-             TX_WALL_WHITE, a(style.top));
-        // punggung baju authored + simpul obi belakang
+             TX_KARAWO, a(style.top));
+        // punggung baju authored + simpul sabuk belakang
         let bk = |ss: f32, y: f32| vec3(
             base.x + side.x * ss - d.x * 0.185 * s, y,
             base.z + side.y * ss - d.y * 0.185 * s);
@@ -3728,14 +3723,24 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
                  f(-0.27 * s, 1.34 * s + (bob + pose.jump) * s)],
                 TX_CLOTH, a(style.top));
     }
+    // sabuk tenun Lipa + pending emas Lalahu di pinggang
     obox(bt, base, side, d, 0.29 * s, 0.19 * s,
          0.96 * s + (bob + pose.jump) * s, 1.08 * s + (bob + pose.jump) * s,
-         TX_WALL_WHITE, a(style.accent));
-    // simpul obi depan + ekor pita kecil (siluet Codixel)
-    cube_at(bt, base + vec3(d.x * 0.22 * s, 1.02 * s,
+         TX_SARUNG, a(style.accent));
+    cube_at(bt, base + vec3(d.x * 0.22 * s, (1.02 + bob + pose.jump) * s,
                             d.y * 0.22 * s),
-            0.15 * s, TX_GOLDTRIM, a(style.accent));
-    // ekor obi belakang: ayun kain tertinggal fase langkah
+            0.15 * s, TX_GOLDTRIM, a(WHITE));
+    if style.hat == 5 {
+        // Selendang Sampir Hana: selempang tenun diagonal bahu kiri -> pinggul kanan
+        let sh_l = chest + vec3(-side.x * 0.24 * s + d.x * 0.20 * s,
+                                (1.33 + bob + pose.jump) * s,
+                                -side.y * 0.24 * s + d.y * 0.20 * s);
+        let hip_r = base + vec3(side.x * 0.24 * s + d.x * 0.20 * s,
+                                (0.86 + bob + pose.jump) * s,
+                                side.y * 0.24 * s + d.y * 0.20 * s);
+        beam_cubes(bt, sh_l, hip_r, 0.085 * s, TX_SARUNG, a(style.bottom));
+    }
+    // ekor kain sabuk belakang: ayun kain sekunder
     for sgn in [-1.0f32, 1.0] {
         let root = base + vec3(
             (side.x * sgn * 0.10 - d.x * 0.20) * s,
@@ -3749,7 +3754,7 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
             (side.y * (sgn * 0.06 + loco.cloth)
              - d.y * (0.16 + roll * 0.20
                       + loco.arm_amp * 0.10)) * s);
-        beam_cubes(bt, root, tip, 0.07 * s, TX_WALL_WHITE,
+        beam_cubes(bt, root, tip, 0.07 * s, TX_SARUNG,
                    a(style.accent));
     }
     if style.apron { // celemek pedagang: bidang depan + saku
@@ -3853,9 +3858,9 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
                 * bow_curve;
             let elb = elbow_point(sh, end, out);
             limb_to(bt, sh, elb, side, d, 0.18 * s,
-                    TX_WALL_WHITE, a(style.top));
+                    TX_KARAWO, a(style.top));
             limb_to(bt, elb, end, side, d, 0.15 * s,
-                    TX_WALL_WHITE, a(style.top))
+                    TX_KARAWO, a(style.top))
         } else {
             // lengan bebas/kerja juga bersiku: ujung dari
             // sudut ayun, siku menekuk ikut amplitudo
@@ -3866,13 +3871,13 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
                            side.y * sgn - d.y * 0.4);
             let elb = elbow_point(sh, end, out);
             limb_to(bt, sh, elb, side, d, 0.18 * s,
-                    TX_WALL_WHITE, a(style.top));
+                    TX_KARAWO, a(style.top));
             limb_to(bt, elb, end, side, d, 0.15 * s,
-                    TX_WALL_WHITE, a(style.top))
+                    TX_KARAWO, a(style.top))
         };
-        // manset aksen di pergelangan + tangan kulit
+        // manset emas di pergelangan + tangan kulit
         cube_at(bt, hand + vec3(0.0, 0.07 * s, 0.0), 0.19 * s,
-                TX_WALL_WHITE, a(style.accent));
+                TX_GOLDTRIM, a(style.accent));
         cube_at(bt, hand, 0.16 * s, TX_WALL_WHITE, a(style.skin));
     }
     // alat kerja di tangan kanan (cangkul/pancing/buku/sapu)
@@ -3973,16 +3978,15 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
                  1.70 * s + (bob + pose.jump) * s, 1.75 * s + (bob + pose.jump) * s,
                  TX_GOLDTRIM, a(WHITE));
         }
-        2 => { // topi cap petani + lidah depan
-            obox(bt, head_c, side, d, 0.26 * s, 0.24 * s,
-                 1.70 * s + (bob + pose.jump) * s, 1.84 * s + (bob + pose.jump) * s,
-                 TX_WALL_WHITE, a(style.accent));
-            let brim = head_c + vec3(d.x * 0.30 * s, 0.0, d.y * 0.30 * s);
-            obox(bt, brim, side, d, 0.20 * s, 0.14 * s,
-                 1.66 * s + (bob + pose.jump) * s, 1.72 * s + (bob + pose.jump) * s,
-                 TX_WALL_WHITE, a(style.accent));
+        2 => { // destar/ikat kepala (Nelayan & Bandit)
+            obox(bt, head_c, side, d, 0.255 * s, 0.235 * s,
+                 1.64 * s + (bob + pose.jump) * s, 1.78 * s + (bob + pose.jump) * s,
+                 TX_SARUNG, a(style.accent));
+            let knot = head_c - vec3(d.x * 0.24 * s, 0.0, d.y * 0.24 * s);
+            cube_at(bt, knot + vec3(0.0, (1.68 + bob + pose.jump) * s, 0.0),
+                    0.11 * s, TX_SARUNG, a(style.accent));
         }
-        6 => { // topi jerami lebar anyaman + pita aksen
+        6 => { // topi anyaman nipa lebar + pita Tilabataila
             obox(bt, head_c, side, d, 0.42 * s, 0.40 * s,
                  1.68 * s + (bob + pose.jump) * s, 1.74 * s + (bob + pose.jump) * s,
                  TX_STRAW, a(WHITE));
@@ -3991,68 +3995,73 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
                  TX_STRAW, a(Color::new(1.05, 1.0, 0.9, 1.0)));
             obox(bt, head_c, side, d, 0.25 * s, 0.23 * s,
                  1.74 * s + (bob + pose.jump) * s, 1.79 * s + (bob + pose.jump) * s,
-                 TX_WALL_WHITE, a(style.accent));
+                 TX_SARUNG, a(style.accent));
         }
-        3 => { // kerudung: selubung kepala + bahu warna aksen
-            obox(bt, head_c, side, d, 0.27 * s, 0.25 * s,
-                 1.30 * s + (bob + pose.jump) * s, 1.84 * s + (bob + pose.jump) * s,
-                 TX_WALL_WHITE, a(style.accent));
-            // wajah tetap terlihat: bidang kulit muka depan
-            let face = head_c + vec3(d.x * 0.24 * s, 0.0, d.y * 0.24 * s);
-            obox(bt, face, side, d, 0.17 * s, 0.04 * s,
-                 1.40 * s + (bob + pose.jump) * s, 1.68 * s + (bob + pose.jump) * s,
-                 TX_WALL_WHITE, a(style.skin));
+        3 => { // kerudung berlis Karawo: membingkai TX_FACE_F tanpa menutup wajah!
+            obox(bt, head_c, side, d, 0.265 * s, 0.215 * s,
+                 1.68 * s + (bob + pose.jump) * s, 1.84 * s + (bob + pose.jump) * s,
+                 TX_KARAWO, a(style.accent));
+            let back_v = head_c - vec3(d.x * 0.14 * s, 0.0, d.y * 0.14 * s);
+            obox(bt, back_v, side, d, 0.275 * s, 0.13 * s,
+                 1.24 * s + (bob + pose.jump) * s, 1.82 * s + (bob + pose.jump) * s,
+                 TX_KARAWO, a(style.accent));
             for sgn in [-1.0f32, 1.0] {
-                let eye = head_c + vec3(
-                    side.x * sgn * 0.09 * s + d.x * 0.29 * s,
-                    1.57 * s,
-                    side.y * sgn * 0.09 * s + d.y * 0.29 * s);
-                cube_at(bt, eye, 0.05 * s, TX_ROCK,
-                        a(Color::new(0.08, 0.07, 0.10, 1.0)));
+                let cheek = head_c + vec3(side.x * sgn * 0.24 * s + d.x * 0.06 * s,
+                                          0.0, side.y * sgn * 0.24 * s + d.y * 0.06 * s);
+                obox(bt, cheek, side, d, 0.055 * s, 0.14 * s,
+                     1.32 * s + (bob + pose.jump) * s, 1.74 * s + (bob + pose.jump) * s,
+                     TX_KARAWO, a(style.accent));
+            }
+            obox(bt, head_c, side, d, 0.25 * s, 0.20 * s,
+                 1.25 * s + (bob + pose.jump) * s, 1.35 * s + (bob + pose.jump) * s,
+                 TX_GOLDTRIM, a(style.accent));
+        }
+        4 => { // mahkota/ikat Paluwala Gorontalo: sayap lengkung + puncak emas
+            let pal_col = Color::new(0.40, 0.22, 0.58, 1.0);
+            obox(bt, head_c, side, d, 0.27 * s, 0.245 * s,
+                 1.68 * s + (bob + pose.jump) * s, 1.82 * s + (bob + pose.jump) * s,
+                 TX_SARUNG, a(pal_col));
+            obox(bt, head_c, side, d, 0.28 * s, 0.255 * s,
+                 1.68 * s + (bob + pose.jump) * s, 1.73 * s + (bob + pose.jump) * s,
+                 TX_GOLDTRIM, a(WHITE));
+            obox(bt, head_c, side, d, 0.08 * s, 0.07 * s,
+                 1.81 * s + (bob + pose.jump) * s, 1.90 * s + (bob + pose.jump) * s,
+                 TX_GOLDTRIM, a(WHITE));
+            for sgn in [-1.0f32, 1.0] {
+                cube_at(bt, head_c + vec3(side.x * sgn * 0.28 * s,
+                                          (1.80 + bob + pose.jump) * s,
+                                          side.y * sgn * 0.28 * s),
+                        0.11 * s, TX_GOLDTRIM, a(WHITE));
             }
         }
-        4 => { // topknot tegak + hachimaki merah + ekor belakang
-            cube_at(bt, head_c + vec3(0.0, 1.84 * s, 0.0),
-                    0.13 * s, TX_WALL_WHITE, a(style.hair));
-            obox(bt, head_c, side, d, 0.255 * s, 0.235 * s,
-                 1.66 * s + (bob + pose.jump) * s, 1.74 * s + (bob + pose.jump) * s,
-                 TX_WALL_WHITE, a(Color::new(0.85, 0.20, 0.26, 1.0)));
-            cube_at(bt, head_c + vec3(d.x * 0.25 * s,
-                                      1.70 * s,
-                                      d.y * 0.25 * s),
-                    0.09 * s, TX_WALL_WHITE, a(WHITE));
+        5 => { // mahkota Bili'u Gorontalo: tiga puncak emas + bunga Mela + hiasan pelipis
+            obox(bt, head_c, side, d, 0.29 * s, 0.23 * s,
+                 1.68 * s + (bob + pose.jump) * s, 1.83 * s + (bob + pose.jump) * s,
+                 TX_GOLDTRIM, a(WHITE));
+            obox(bt, head_c, side, d, 0.085 * s, 0.075 * s,
+                 1.82 * s + (bob + pose.jump) * s, 1.91 * s + (bob + pose.jump) * s,
+                 TX_GOLDTRIM, a(WHITE));
+            cube_at(bt, head_c + vec3(d.x * 0.24 * s, (1.79 + bob + pose.jump) * s,
+                                      d.y * 0.24 * s),
+                    0.11 * s, TX_ACCENT_MAROON,
+                    a(Color::new(1.4, 0.28, 0.34, 1.0)));
             for sgn in [-1.0f32, 1.0] {
-                let tail = head_c + vec3(
-                    side.x * sgn * 0.10 * s - d.x * 0.26 * s, 0.0,
-                    side.y * sgn * 0.10 * s - d.y * 0.26 * s);
-                obox(bt, tail, side, d, 0.04 * s, 0.03 * s,
-                     1.34 * s + (bob + pose.jump) * s, 1.68 * s + (bob + pose.jump) * s,
-                     TX_WALL_WHITE,
-                     a(Color::new(0.72, 0.16, 0.22, 1.0)));
+                cube_at(bt, head_c + vec3(side.x * sgn * 0.27 * s,
+                                          (1.83 + bob + pose.jump) * s,
+                                          side.y * sgn * 0.27 * s),
+                        0.12 * s, TX_ACCENT_MAROON,
+                        a(Color::new(1.4, 0.28, 0.34, 1.0)));
+                let drop = head_c + vec3(side.x * sgn * 0.28 * s, 0.0,
+                                         side.y * sgn * 0.28 * s);
+                obox(bt, drop, side, d, 0.04 * s, 0.04 * s,
+                     1.42 * s + (bob + pose.jump) * s, 1.70 * s + (bob + pose.jump) * s,
+                     TX_GOLDTRIM, a(WHITE));
             }
         }
-        5 => { // pita miko besar: loop + simpul + ekor menjuntai
-            for sgn in [-1.0f32, 1.0] {
-                let bow = head_c + vec3(side.x * sgn * 0.21 * s,
-                                        1.82 * s,
-                                        side.y * sgn * 0.21 * s);
-                cube_at(bt, bow, 0.19 * s, TX_WALL_WHITE,
-                        a(Color::new(0.88, 0.20, 0.30, 1.0)));
-                cube_at(bt, bow + vec3(side.x * sgn * 0.10 * s,
-                                       0.02 * s,
-                                       side.y * sgn * 0.10 * s),
-                        0.12 * s, TX_WALL_WHITE,
-                        a(Color::new(0.98, 0.38, 0.42, 1.0)));
-                let tail = head_c + vec3(
-                    side.x * sgn * 0.27 * s - d.x * 0.10 * s, 0.0,
-                    side.y * sgn * 0.27 * s - d.y * 0.10 * s);
-                obox(bt, tail, side, d, 0.05 * s, 0.04 * s,
-                     1.38 * s + (bob + pose.jump) * s, 1.78 * s + (bob + pose.jump) * s,
-                     TX_WALL_WHITE,
-                     a(Color::new(0.78, 0.16, 0.26, 1.0)));
-            }
-            cube_at(bt, head_c + vec3(0.0, 1.82 * s, 0.0), 0.13 * s,
-                    TX_GOLDTRIM, a(WHITE));
+        7 => { // Upia Karanji: peci anyaman rotan Gorontalo + lis emas bawah
+            obox(bt, head_c, side, d, 0.25 * s, 0.23 * s,
+                 1.70 * s + (bob + pose.jump) * s, 1.90 * s + (bob + pose.jump) * s,
+                 TX_UPPIA, a(WHITE));
         }
         _ => {}
     }
@@ -8139,9 +8148,10 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
             continue;
         }
         let mut style = npc_style_v(v.variant, v.role, v.node);
-        if v.age == 2 { // lansia: rambut abu, wajah tua
+        if v.age == 2 { // lansia: rambut abu, wajah tua, Upia Karanji bila pria
             style.face = 2;
             style.hair = Color::new(0.78, 0.80, 0.84, 1.0);
+            if style.hat == 0 { style.hat = 7; }
         }
         if v.bandit { // bandit: gelap + aksen merah, terbaca hostile
             style.top = Color::new(0.22, 0.16, 0.26, 1.0);

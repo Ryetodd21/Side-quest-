@@ -1099,13 +1099,13 @@ fn buffer_skill_menutup_recovery_block_tapi_tidak_basi() {
 
 #[test]
 fn hud_panel_teks_tidak_tumpang_tindih_dan_ombak_bergerak() {
-    // kasus screenshot user: "Muse si Samurai Lv8" + "HP 11/11"
+    // kasus screenshot user: "Muse Hulontalo Lv8" + "HP 11/11"
     // dan inventaris + XP di panel 330 tetap = tumpang tindih.
     // Lebar kira-kira font default 0,52 x ukuran per karakter.
     let w = |txt: &str, size: f32| txt.len() as f32 * size * 0.52;
     for view_w in [640.0f32, 853.0, 960.0, 1160.0] {
         for s in [1.0f32, 1.76] {
-            let name_w = w("Muse si Samurai  Lv30", 15.5) * s;
+            let name_w = w("Muse Hulontalo  Lv30", 15.5) * s;
             let hp_w = w("HP 29/29", 15.0) * s;
             let inv_w = w("Tombak+3 Bahan 999 Ikan 99 Koin 9999 Inti 99 Sekop", 11.5) * s;
             let xp_w = w("XP 2931/2932 -1", 10.5) * s;
@@ -3991,7 +3991,7 @@ fn environment_codixel_angin_air_daun_malam_dan_cap() {
             "senja lebih jingga");
     // cap partikel environment + sel atlas efek ada
     assert!(ENV_PARTICLE_CAP <= 500);
-    assert_eq!(TX_CELLS, 85);
+    assert_eq!(TX_CELLS, 88);
     assert!(cell_has_alpha(TX_FLAME) && cell_has_alpha(TX_LEAF)
             && cell_has_alpha(TX_SMOKE) && cell_has_alpha(TX_EMBER));
     assert!(!cell_has_alpha(TX_BANNER) && !cell_has_alpha(TX_WORN));
@@ -5294,10 +5294,10 @@ fn sprite_judul_grid_dense_96x128_wajah_utuh() {
     assert!(has(0, [33, 87, 209]) && has(0, [36, 59, 138]));
     assert!(!has(0, [158, 61, 122]));
     assert!(has(1, [158, 61, 122]) && !has(1, [33, 87, 209]));
-    // piksel diagonal EPX Muse (44,7): sumber transparan di
+    // piksel diagonal EPX Muse (39,5): sumber transparan di
     // sana, nearest 2x memberi outline; EPX mengisi cluster
-    let i = (7 * aw + 44) * 4;
-    assert_eq!(bytes[i..i + 4], [37, 32, 43, 255]);
+    let i = (5 * aw + 39) * 4;
+    assert_eq!(bytes[i..i + 4], [28, 20, 28, 255]);
 }
 fn proj_all_enemies_first(from: Vec2, to: Vec2,
     centers: impl Iterator<Item = (usize, Vec2)>,
