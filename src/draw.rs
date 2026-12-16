@@ -1110,18 +1110,47 @@ pub(crate) fn notif_layout(view_w: f32, s: f32, mirror: bool,
 // Baseline popup kill/drop/XP: tumpukan tepat di bawah
 // banner ujung atas (banner y8..8+banner_h). Rect popup
 // y-20..y+8 (+16/baris wrap ekstra), maks 4 popup
-// (popup() cap): dasar maks oy+480s (banner wrap 8 baris
-// + 4 popup wrap 4 baris, hanya di kolom tengah).
+// (popup() cap) dan dasar tumpukan dibatasi
+// notif_show_count agar tidak masuk baris tombol busur.
 pub(crate) fn popup_y(oy: f32, s: f32, banner_h: f32,
                       i: usize) -> f32 {
     oy + (32.0 + banner_h + i as f32 * 30.0) * s
 }
-// Baris popup: 1 bila muat kolom, else rasio lebar
-// clamp 2..4 (kolom tersempit pun tidak terpotong "...").
-pub(crate) fn popup_lines(full_w: f32, avail_w: f32) -> usize {
-    if full_w <= avail_w { 1 }
-    else { ((full_w / avail_w.max(1.0)).ceil() as usize)
-        .clamp(2, 4) }
+// Bungkus kata greedy per lebar terukur font wrap:
+// tiap baris muat kolom (kata tunggal lebih lebar dari
+// kolom tetap satu baris, ui_text_fit menyusutkannya).
+// Baris aktual = tinggi kotak, tanpa band kosong.
+pub(crate) fn wrap_lines(text: &str, avail_w: f32,
+                         size: f32) -> Vec<String> {
+    let px = (size as u16).max(1);
+    let mut lines = vec![String::new()];
+    for word in text.split(' ') {
+        let last = lines.last().unwrap();
+        let cand = if last.is_empty() { word.to_string() }
+                   else { format!("{last} {word}") };
+        if last.is_empty()
+            || measure_text(&cand, None, px, 1.0).width
+                <= avail_w {
+            *lines.last_mut().unwrap() = cand;
+        } else {
+            lines.push(word.to_string());
+        }
+    }
+    lines
+}
+// Popup terbaru yang ditampilkan: dasar tumpukan maks
+// 200 (di atas baris Konteks/Anti busur y~204 skala
+// tombol terbesar), popup tertua disembunyikan dulu;
+// banner sangat tinggi = popup menunggu banner hilang.
+pub(crate) fn notif_show_count(banner_h: Option<f32>,
+                               lines: &[usize]) -> usize {
+    let mut n = lines.len();
+    while n > 0
+        && notif_bottom(banner_h, &lines[lines.len() - n..])
+            > 200.0 {
+        n -= 1;
+    }
+    n
 }
 // Dasar tumpukan notifikasi persis (unit logis, oy=0):
 // banner_h Some hanya bila banner benar digambar (Play).
@@ -1249,11 +1278,14 @@ pub(crate) fn hud_chip_layout(view_w: f32, s: f32, mirror: bool,
 // Codixel: band datar, sudut emas, teks selalu di dalam.
 pub(crate) fn ui_text_fit(text: &str, x: f32, y: f32, size: f32,
                           avail: f32, color: Color) {
+    // ukur trunc(size) persis raster draw_text, bukan
+    // ceil: teks yang muat sesudah menyusut tidak
+    // terpotong "..." percuma
     let w0 = measure_text(text, None,
-        size.max(1.0).ceil() as u16, 1.0).width;
+        (size as u16).max(1), 1.0).width;
     let fs = size * text_fit_scale(w0, avail.max(8.0));
     let mut t = text.to_string();
-    while measure_text(&t, None, fs.max(1.0).ceil() as u16, 1.0)
+    while measure_text(&t, None, (fs as u16).max(1), 1.0)
             .width > avail && t.chars().count() > 4 {
         if t.ends_with("...") { t.truncate(t.len() - 3); }
         t.pop(); t += "...";

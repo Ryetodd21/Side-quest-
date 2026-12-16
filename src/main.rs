@@ -12513,27 +12513,45 @@ impl Game {
         // + popup) menentukan cap chip/quest di bawah
         let (nx0, nw0) = notif_layout(fr.view_w, fr.s,
             self.settings.mirror, panel_w);
-        let banner_lines = if hud.bw > nw0 - 24.0 * fr.s {
-            ((hud.bw / (nw0 - 24.0 * fr.s)).ceil() as usize)
-                .clamp(2, 8)
-        } else { 1 };
-        let banner_h0 = if banner_lines > 1 {
-            18.0 * banner_lines as f32 + 14.0
+        // banner/popup panjang dibungkus kata greedy per
+        // lebar kolom terukur: baris aktual menentukan
+        // tinggi kotak + dasar tumpukan, tanpa band kosong
+        // dan tanpa potongan "..." di kolom tersempit
+        let banner_wrap: Vec<String> =
+            if hud.bw > nw0 - 24.0 * fr.s {
+                wrap_lines(&self.combat.banner,
+                    nw0 - 24.0 * fr.s, 14.5 * fr.s)
+            } else { vec![self.combat.banner.clone()] };
+        let banner_h0 = if banner_wrap.len() > 1 {
+            18.0 * banner_wrap.len() as f32 + 14.0
         } else { 34.0 };
         // popup digambar di semua state (beku saat dialog):
-        // banner hanya Play. Baris wrap popup diukur sekali
-        // di sini, dipakai cap chip + gambar di bawah.
-        let popup_lines: Vec<usize> = self.progress.popups
-            .iter().map(|(text, _)| popup_lines(
-                measure_text(text, None,
-                    (19.0 * fr.s) as u16, 1.0).width,
-                nw0 - 24.0 * fr.s)).collect();
-        let notif_bottom = notif_bottom(
+        // banner hanya Play. Wrap diukur sekali di sini,
+        // dipakai cap chip/quest + gambar di bawah; dasar
+        // tumpukan dibatasi 200, popup tertua disembunyikan
+        let popup_wrap: Vec<Vec<String>> = self.progress.popups
+            .iter().map(|(text, _)| {
+                if measure_text(text, None,
+                        (19.0 * fr.s) as u16, 1.0).width
+                        <= nw0 - 24.0 * fr.s {
+                    vec![text.clone()]
+                } else {
+                    wrap_lines(text, nw0 - 24.0 * fr.s,
+                               14.5 * fr.s)
+                }
+            }).collect();
+        let popup_lines: Vec<usize> = popup_wrap.iter()
+            .map(|w| w.len()).collect();
+        let banner_opt =
             if self.progress.state == State::Play
                 && self.combat.banner_timer > 0.0 {
                 Some(banner_h0)
-            } else { None },
-            &popup_lines);
+            } else { None };
+        let popup_show = notif_show_count(banner_opt,
+                                          &popup_lines);
+        let popup_skip = popup_lines.len() - popup_show;
+        let notif_bottom = notif_bottom(banner_opt,
+            &popup_lines[popup_skip..]);
         let chip_visible = self.progress.state == State::Play
             && (self.progress.weapon <= 3
                 || self.guard.sword_buff_t.iter().any(|&t| t > 0.0)
@@ -12881,7 +12899,7 @@ impl Game {
         // dibungkus multi-baris, bukan menyusut tak terbaca.
         let banner_on = self.combat.banner_timer > 0.0
             && self.progress.state == State::Play;
-        let wrap = banner_on && banner_lines > 1;
+        let wrap = banner_on && banner_wrap.len() > 1;
         if banner_on {
             let a = (self.combat.banner_timer / 0.6).clamp(0.0, 1.0);
             let bw = hud.bw.min(nw0 - 24.0 * fr.s);
@@ -12894,12 +12912,8 @@ impl Game {
                 Color::new(1.0, 0.92, 0.55, a));
             let col = Color::new(1.0, 0.96, 0.75, a);
             if wrap {
-                // belah kata merata ke banner_lines baris
-                let words: Vec<&str> =
-                    self.combat.banner.split(' ').collect();
-                let per = words.len().div_ceil(banner_lines);
-                for (li, chunk) in words.chunks(per).enumerate() {
-                    draw_text_fit(&chunk.join(" "),
+                for (li, line) in banner_wrap.iter().enumerate() {
+                    draw_text_fit(line,
                         bx + 12.0 * fr.s,
                         fr.oy + (27.0 + li as f32 * 18.0) * fr.s,
                         14.5 * fr.s, bw, col);
@@ -12912,26 +12926,25 @@ impl Game {
         }
         let mut py = popup_y(fr.oy, fr.s,
             if banner_on { banner_h0 } else { 0.0 }, 0);
-        for ((text, t), &lines) in self.progress.popups.iter()
-            .zip(&popup_lines) {
+        for (((text, t), &lines), wrap_text) in
+                self.progress.popups.iter().skip(popup_skip)
+                    .zip(&popup_lines[popup_skip..])
+                    .zip(&popup_wrap[popup_skip..]) {
             let a = (t / 0.6).clamp(0.0, 1.0);
             let full = measure_text(text, None,
                 (19.0 * fr.s) as u16, 1.0).width;
             let tw = full.min(nw0 - 24.0 * fr.s);
-            // popup panjang di kolom sempit: wrap 2-4 baris
-            // mengikuti rasio lebar, bukan terpotong "..."
-            let wrap = lines > 1;
+            // popup panjang di kolom sempit: wrap kata
+            // greedy terukur, bukan terpotong "..."
             let ph = 28.0 + (lines - 1) as f32 * 16.0;
             let px = nx0 + (nw0 - tw) / 2.0 - 12.0 * fr.s;
             draw_rectangle(px, py - 20.0 * fr.s,
                 tw + 24.0 * fr.s, ph * fr.s,
                 Color::new(0.05, 0.08, 0.3, 0.82 * a));
             let col = Color::new(1.0, 0.96, 0.75, a);
-            if wrap {
-                let words: Vec<&str> = text.split(' ').collect();
-                let per = words.len().div_ceil(lines);
-                for (li, chunk) in words.chunks(per).enumerate() {
-                    draw_text_fit(&chunk.join(" "),
+            if lines > 1 {
+                for (li, line) in wrap_text.iter().enumerate() {
+                    draw_text_fit(line,
                         px + 12.0 * fr.s,
                         py + li as f32 * 16.0 * fr.s,
                         14.5 * fr.s, tw, col);
