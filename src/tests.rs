@@ -13129,3 +13129,14 @@ fn modpack_properties_parser_rust() {
     assert_eq!(flag_for_name("leaf"), Some(5.0));
     assert_eq!(flag_for_name("tidak-ada"), None);
 }
+
+#[test]
+fn emissive_siang_mati_malam_nyala() {
+    assert_eq!(emissive_strength(0.37, 0.0), 0.0);
+    assert!(emissive_strength(0.10, 1.0) >= 0.55);
+    assert!(emissive_strength(0.46, 1.0) >= 0.55);
+    assert_eq!(emissive_strength(f32::NAN, f32::NAN), 0.0);
+    assert_eq!(material_flag(1.0, TX_WINDOW_SHUTTER, WHITE), 6.0);
+    assert_eq!(material_flag(1.0, TX_WINDOW_ARCH, WHITE), 6.0);
+    assert_eq!(material_flag(1.0, TX_FALLS, WHITE), 4.0);
+}

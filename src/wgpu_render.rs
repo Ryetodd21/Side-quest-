@@ -56,8 +56,8 @@ struct Vs {
     var wpos = pos;
     if (u.mode > 0.5 && normal.w > 4.5 && normal.w < 5.5) {
         let ph = u.time * 1.7 + pos.x * 0.35 + pos.z * 0.27;
-        wpos.x += sin(ph) * 0.045;
-        wpos.z += cos(ph * 0.83) * 0.030;
+        wpos.x += sin(ph) * 0.030;
+        wpos.z += cos(ph * 0.83) * 0.020;
         o.world = wpos;
     }
     if (u.mode < 0.5) {
@@ -189,7 +189,7 @@ fn range_attenuation(dist: f32, range: f32) -> f32 {
             // air (flag 4): normal diganggu gelombang waktu
             // supaya kilau specular bergerak (fancier water
             // padanan orisinal, tanpa tekstur tambahan)
-            if (flag > 3.5 && flag < 4.5) {
+            if (flag > 3.5 && flag < 4.5 && u.shadow_pcf > 2.5) {
                 n = normalize(n + vec3<f32>(
                     sin(v.world.x * 2.1 + u.time * 1.3) * 0.08,
                     0.0,
@@ -202,9 +202,11 @@ fn range_attenuation(dist: f32, range: f32) -> f32 {
             let ndl = max(dot(n, ldir), 0.0);
             // permukaan membelakangi cahaya tidak membayar PCF
             // (specular flag tetap butuh visibilitas)
+            let spec_flag = (flag > 1.5 && flag < 2.5)
+                || (flag > 3.5 && flag < 4.5);
             let vis = select(1.0,
                 shadow_visibility(v.world, n, ldir),
-                ndl > 0.0 || flag > 1.5);
+                ndl > 0.0 || spec_flag);
             var light = hemi + u.light_color * (ndl * vis);
             // PointLight x4 (obor/lentera/lampu): atenuasi
             // fisik + diffuse normal, wrap kecil supaya
@@ -242,10 +244,12 @@ fn range_attenuation(dist: f32, range: f32) -> f32 {
             if (flag > 5.5 && flag < 6.5) {
                 let amb_lum = dot(hemi,
                     vec3<f32>(0.299, 0.587, 0.114));
-                rgb += c.rgb * clamp(0.85 - amb_lum, 0.0, 0.7);
+                rgb += c.rgb * max(
+                    clamp((0.35 - amb_lum) * 3.0, 0.0, 0.7),
+                    u.pad_t.x * 0.55);
             }
             // specular hemat: hanya flag 2 (air/metal/gem)
-            if ((flag > 1.5 && flag < 2.5) || flag > 3.5) {
+            if (spec_flag) {
                 let view = normalize(u.cam_pos - v.world);
                 let halfv = normalize(ldir + view);
                 let spec = pow(max(dot(n, halfv), 0.0), 42.0);
@@ -890,10 +894,14 @@ impl Renderer {
                 if let Some(m) = mat {
                     let tile = self.shadow_tile;
                     vals[31] = m.shadow_params[1];
-                    vals[35] = tile as f32;
+                    vals[35] = if self.shadow_supported {
+                        tile as f32 } else { 0.0 };
                     vals[39] = m.shadow_params[3];
                     vals[44..47].copy_from_slice(&m.shadow_center);
-                    vals[47] = m.shadow_params[0];
+                    vals[47] = if self.shadow_supported {
+                        m.shadow_params[0] } else { 0.0 };
+                    vals[164] = m.time.rem_euclid(6283.185);
+                    vals[165] = m.night;
                     vals[48..52].copy_from_slice(&m.cascade_params);
                     let count = (m.cascade_params[0] as usize)
                         .clamp(1, MAX_CASCADES)
@@ -902,7 +910,7 @@ impl Renderer {
                     vals[48] = count as f32;
                     vals[52..56].copy_from_slice(
                         &cascade_bounds(count, m.shadow_params[1]));
-                    for i in 0..MAX_CASCADES {
+                    for i in 0..count {
                         let cm = cascade_mvp(m, i, tile, count);
                         vals[56 + i * 16..72 + i * 16]
                             .copy_from_slice(&cm);
@@ -943,7 +951,6 @@ impl Renderer {
                                 sp.color[c] * sp.intensity;
                         }
                         vals[163] = sp.inner_angle.cos();
-                    vals[164] = m.time;
                     }
                     if let Some(i) = cascade {
                         let cm = cascade_mvp(m, i, tile, count);
@@ -1048,12 +1055,17 @@ impl Renderer {
                             }
                         }
                     }
-                    if self.bounds_cache.len() > 1024 {
-                        self.bounds_cache.clear();
-                    }
-                    let bounds = *self.bounds_cache
-                        .entry(mesh.id)
-                        .or_insert_with(|| mesh_bounds(&mesh));
+                    let bounds = if !cast {
+                        (Vec3::ZERO, 0.0)
+                    } else if self.mesh_cache.contains_key(&mesh.id) {
+                        if self.bounds_cache.len() > 1024 {
+                            self.bounds_cache.clear();
+                        }
+                        *self.bounds_cache.entry(mesh.id)
+                            .or_insert_with(|| mesh_bounds(&mesh))
+                    } else {
+                        mesh_bounds(&mesh)
+                    };
                     let ub = self.uniform_bytes(w, h, 1.0,
                                                  Some((&camera, &material)));
                     let uniform = push_uniform(&mut uniforms, ub);
@@ -1198,7 +1210,7 @@ impl Renderer {
                 // cull caster per cascade dari bounds mesh
                 let d = (p.bounds.0.x - center.x)
                     .hypot(p.bounds.0.z - center.z);
-                if d > cbounds[ci] + p.bounds.1 + 20.0 {
+                if d > cbounds[ci] + p.bounds.1 {
                     continue;
                 }
                 let bind = match p.tex {

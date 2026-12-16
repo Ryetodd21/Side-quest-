@@ -1773,6 +1773,8 @@ pub(crate) fn material_flag(forced: f32, cell: usize,
         TX_BAMBOO_LEAF => "bamboo_leaf", TX_BUSH => "bush",
         TX_FLOWER => "flower", TX_TUFT => "tuft",
         TX_CROP => "crop", TX_WINDOW => "window",
+        TX_WINDOW_SHUTTER => "window_shutter",
+        TX_WINDOW_ARCH => "window_arch",
         _ => return 1.0,
     };
     flag_for_name(name).unwrap_or(1.0)
@@ -8310,7 +8312,7 @@ fn draw_world_sky(g: &mut Game, fr: &Frame) -> WorldCam {
         let sun = sun_light(hour, wi);
         m.set_uniform("shadow_center",
                       [focus.x, focus.y, focus.z]);
-        m.set_uniform("time", [fr.time, 0.0]);
+        m.set_uniform("time", [fr.time, nf]);
         m.set_uniform("shadow_params",
                       [sun.shadow_strength, preset.shadow_radius,
                        preset.shadow_res as f32,
@@ -10463,7 +10465,7 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
         let nf_i = night_factor(hour_i);
         let win = 0.38 * (1.0 - nf_i) + 0.05;
         m.set_uniform("shadow_center", [focus.x, focus.y, focus.z]);
-        m.set_uniform("time", [fr.time, 0.0]);
+        m.set_uniform("time", [fr.time, nf_i]);
         m.set_uniform("shadow_params", [0.0, 1.0, 512.0, 2.0]);
         m.set_uniform("cascade_params",
                       [1.0, CASCADE_OVERLAP, SHADOW_DEPTH_BIAS,

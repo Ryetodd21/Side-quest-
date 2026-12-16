@@ -41,17 +41,20 @@ blade=2\ngem=2\nshield=2\ngoldtrim=2\nslime=2\n\
 water=4\nfalls=4\n\
 leaf=5\nleaf_light=5\nteak_leaf=5\npine_leaf=5\n\
 mango_leaf=5\nbamboo_leaf=5\nbush=5\nflower=5\ntuft=5\n\
-crop=5\nwindow=6\nflame=0\nember=0\n";
+crop=5\nwindow=6\nwindow_shutter=6\nwindow_arch=6\nflame=0\nember=0\n";
 
 pub(crate) fn material_flag_table()
-    -> &'static HashMap<String, String> {
-    static TABLE: OnceLock<HashMap<String, String>> =
+    -> &'static HashMap<String, f32> {
+    static TABLE: OnceLock<HashMap<String, f32>> =
         OnceLock::new();
-    TABLE.get_or_init(|| parse_properties(MATERIAL_PROPERTIES))
+    TABLE.get_or_init(|| parse_properties(MATERIAL_PROPERTIES)
+        .into_iter()
+        .filter_map(|(k, v)| v.parse::<f32>().ok()
+            .filter(|f| f.is_finite() && (0.0..=6.0).contains(f))
+            .map(|f| (k, f)))
+        .collect())
 }
 
 pub(crate) fn flag_for_name(name: &str) -> Option<f32> {
-    material_flag_table().get(name)
-        .and_then(|v| v.parse::<f32>().ok())
-        .filter(|f| f.is_finite() && (0.0..=6.0).contains(f))
+    material_flag_table().get(name).copied()
 }
