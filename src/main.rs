@@ -8522,7 +8522,6 @@ impl Game {
                                     && sword_vow_clears_proj(c, p.0))
                                 .map(|(e, _, p)| (e, p.0))
                                 .collect();
-                            let cleared_n = cleared_list.len();
                             for (pe, ppos) in cleared_list {
                                 self.entities.world.despawn(pe);
                                 for k in 0..4 {
@@ -8535,7 +8534,6 @@ impl Game {
                             self.combat.trauma = (self.combat.trauma + 0.10).min(1.0);
                             self.combat.fov_kick_t = SWORD_FOV_KICK_T;
                             self.combat.fov_kick_deg = self.combat.fov_kick_deg.max(1.4);
-                            let _ = cleared_n; // notifikasi serangan dihapus; partikel+suara tetap
                         }
                     }
                 }

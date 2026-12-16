@@ -559,8 +559,9 @@ fn pedang_hitbox_sweep_layout_chip_dan_buffer() {
             assert!(popup_y(0.0, 1.0, dy, i + 1)
                     - popup_y(0.0, 1.0, dy, i) >= 28.0);
         }
-        // popup ke-4 (cap) masih di sepertiga atas 480
-        assert!(popup_y(0.0, 1.0, dy, 3) + 8.0 <= 480.0);
+        // popup ke-4 (cap) dasar persis 256+dy: mengunci
+        // posisi baru (baseline lama 200 memberi 298+dy)
+        assert!(popup_y(0.0, 1.0, dy, 3) + 8.0 <= 256.0 + dy);
     }
     // fit teks: tidak membesar, menyusut secukupnya, ada lantai
     assert_eq!(text_fit_scale(100.0, 200.0), 1.0);
