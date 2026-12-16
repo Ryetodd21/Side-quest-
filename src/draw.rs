@@ -1109,11 +1109,35 @@ pub(crate) fn notif_layout(view_w: f32, s: f32, mirror: bool,
 }
 // Baseline popup kill/drop/XP: tumpukan tepat di bawah
 // banner ujung atas (banner y8..8+banner_h). Rect popup
-// y-20..y+8, jarak 30, maks 4 popup (popup() cap):
-// dasar tumpukan <= oy+288s (wrap 8 baris + 4 popup).
+// y-20..y+8 (+16/baris wrap ekstra), maks 4 popup
+// (popup() cap): dasar maks oy+480s (banner wrap 8 baris
+// + 4 popup wrap 4 baris, hanya di kolom tengah).
 pub(crate) fn popup_y(oy: f32, s: f32, banner_h: f32,
                       i: usize) -> f32 {
     oy + (32.0 + banner_h + i as f32 * 30.0) * s
+}
+// Baris popup: 1 bila muat kolom, else rasio lebar
+// clamp 2..4 (kolom tersempit pun tidak terpotong "...").
+pub(crate) fn popup_lines(full_w: f32, avail_w: f32) -> usize {
+    if full_w <= avail_w { 1 }
+    else { ((full_w / avail_w.max(1.0)).ceil() as usize)
+        .clamp(2, 4) }
+}
+// Dasar tumpukan notifikasi persis (unit logis, oy=0):
+// banner_h Some hanya bila banner benar digambar (Play).
+// Popup terakhir wrap ikut dihitung tinggi ekstranya.
+pub(crate) fn notif_bottom(banner_h: Option<f32>,
+                           lines: &[usize]) -> f32 {
+    if lines.is_empty() {
+        return banner_h.map_or(0.0, |bh| 8.0 + bh);
+    }
+    let mut bottom = 40.0 + banner_h.unwrap_or(0.0);
+    for (i, &l) in lines.iter().enumerate() {
+        let extra = (l - 1) as f32 * 16.0;
+        bottom += if i + 1 == lines.len() { extra }
+                  else { 30.0 + extra };
+    }
+    bottom
 }
 // faktor font supaya teks muat lebar tersedia (tidak pernah
 // membesar, lantai 0,55 supaya tetap terbaca)

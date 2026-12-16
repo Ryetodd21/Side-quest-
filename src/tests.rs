@@ -550,8 +550,11 @@ fn pedang_hitbox_sweep_layout_chip_dan_buffer() {
                     mirror, 9999.0, panel_w, 178.0);
                 assert!(chip.0 >= 0.0
                     && chip.0 + chip.2 <= view_w);
-                // tumpukan popup penuh (banner wrap 50)
-                let stack = (nx, 8.0 + bh, nw, 120.0);
+                // tumpukan popup maks: banner 8 baris + 4
+                // popup wrap 4 baris, dasar 480
+                let stack = (nx, 8.0 + bh, nw,
+                             notif_bottom(Some(bh), &[4, 4, 4, 4])
+                                 - 8.0 - bh);
                 assert!(!overlap(stack, chip),
                         "popup/chip {view_w} {mirror}");
                 assert!(!overlap(banner, chip),
@@ -587,9 +590,30 @@ fn pedang_hitbox_sweep_layout_chip_dan_buffer() {
                         - popup_y(oy, s, bh, i) >= 28.0 * s);
             }
             assert!(popup_y(oy, s, bh, 3) + 8.0 * s
-                    <= oy + 288.0 * s);
+                    <= oy + 288.0 * s); // tanpa wrap
         }
     }
+    // dasar tumpukan persis di ambang cap quest 78/chip 92:
+    // popup terakhir wrap ikut tinggi ekstra
+    assert_eq!(notif_bottom(None, &[]), 0.0);
+    assert_eq!(notif_bottom(Some(34.0), &[]), 42.0);
+    assert_eq!(notif_bottom(None, &[1]), 40.0);
+    assert_eq!(notif_bottom(None, &[2]), 56.0); // dialog
+    assert_eq!(notif_bottom(Some(34.0), &[1]), 74.0);
+    assert!(notif_bottom(Some(34.0), &[1]) <= 78.0);
+    assert_eq!(notif_bottom(Some(34.0), &[2]), 90.0);
+    assert!(notif_bottom(Some(34.0), &[2]) > 78.0);
+    assert_eq!(notif_bottom(Some(50.0), &[1]), 90.0);
+    assert!(notif_bottom(Some(50.0), &[1]) <= 92.0);
+    assert_eq!(notif_bottom(Some(50.0), &[2]), 106.0);
+    assert!(notif_bottom(Some(50.0), &[2]) > 92.0);
+    assert_eq!(notif_bottom(Some(158.0), &[4, 4, 4, 4]), 480.0);
+    // baris popup mengikuti rasio, clamp 2..4
+    assert_eq!(popup_lines(64.0, 64.0), 1);
+    assert_eq!(popup_lines(65.0, 64.0), 2);
+    assert_eq!(popup_lines(128.0, 64.0), 2);
+    assert_eq!(popup_lines(129.0, 64.0), 3);
+    assert_eq!(popup_lines(9999.0, 64.0), 4);
     // fit teks: tidak membesar, menyusut secukupnya, ada lantai
     assert_eq!(text_fit_scale(100.0, 200.0), 1.0);
     assert!((text_fit_scale(400.0, 200.0) - 0.55).abs() < 1e-6);
