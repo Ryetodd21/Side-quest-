@@ -12507,14 +12507,56 @@ impl Game {
         // tombak. Tampil saat salah satunya terpasang ATAU buff
         // (Tameng/Anti-Sihir/Rage) masih aktif walau senjata
         // diganti. Teks+lebar di-cache per detik timer; layout
-        // murni (draw.rs) membatasi lebar + menggeser banner
-        // turun supaya tidak tumpang tindih quest/banner.
+        // murni (draw.rs) membatasi lebar chip saat tumpukan
+        // notifikasi ujung atas turun ke baris chip.
+        // dasar tumpukan notifikasi (banner wrap multi-baris
+        // + popup) menentukan cap chip/quest di bawah
+        let (nx0, nw0) = notif_layout(fr.view_w, fr.s,
+            self.settings.mirror, panel_w);
+        // banner/popup panjang dibungkus kata greedy per
+        // lebar kolom terukur: baris aktual menentukan
+        // tinggi kotak + dasar tumpukan, tanpa band kosong
+        // dan tanpa potongan "..." di kolom tersempit
+        let banner_wrap: Vec<String> =
+            if hud.bw > nw0 - 24.0 * fr.s {
+                wrap_lines(&self.combat.banner,
+                    nw0 - 24.0 * fr.s, 14.5 * fr.s)
+            } else { vec![self.combat.banner.clone()] };
+        let banner_h0 = if banner_wrap.len() > 1 {
+            18.0 * banner_wrap.len() as f32 + 14.0
+        } else { 34.0 };
+        // popup digambar di semua state (beku saat dialog):
+        // banner hanya Play. Wrap diukur sekali di sini,
+        // dipakai cap chip/quest + gambar di bawah; dasar
+        // tumpukan dibatasi 200, popup tertua disembunyikan
+        let popup_wrap: Vec<Vec<String>> = self.progress.popups
+            .iter().map(|(text, _)| {
+                if measure_text(text, None,
+                        (19.0 * fr.s) as u16, 1.0).width
+                        <= nw0 - 24.0 * fr.s {
+                    vec![text.clone()]
+                } else {
+                    wrap_lines(text, nw0 - 24.0 * fr.s,
+                               14.5 * fr.s)
+                }
+            }).collect();
+        let popup_lines: Vec<usize> = popup_wrap.iter()
+            .map(|w| w.len()).collect();
+        let banner_opt =
+            if self.progress.state == State::Play
+                && self.combat.banner_timer > 0.0 {
+                Some(banner_h0)
+            } else { None };
+        let popup_show = notif_show_count(banner_opt,
+                                          &popup_lines);
+        let popup_skip = popup_lines.len() - popup_show;
+        let notif_bottom = notif_bottom(banner_opt,
+            &popup_lines[popup_skip..]);
         let chip_visible = self.progress.state == State::Play
             && (self.progress.weapon <= 3
                 || self.guard.sword_buff_t.iter().any(|&t| t > 0.0)
                 || self.guard.rage_t > 0.0
                 || self.guard.bow_fire_t > 0.0);
-        let mut banner_dy = 0.0f32;
         if chip_visible {
             let key = [self.progress.level, self.progress.weapon as i32,
                 timer_label(self.guard.sword_buff_t[0]),
@@ -12777,9 +12819,8 @@ impl Game {
             }
             if let Some((_, line1, line2, need)) =
                 self.settings.chip_cache.clone() {
-                let (rect, dy) = sword_chip_layout(fr.view_w, fr.s,
-                    fr.oy, self.settings.mirror, need);
-                banner_dy = dy;
+                let rect = sword_chip_layout(fr.view_w, fr.s,
+                    fr.oy, self.settings.mirror, need, panel_w, notif_bottom);
                 let (cx0, cy0, cw, ch) = rect;
                 draw_rectangle(cx0, cy0, cw, ch,
                     Color::new(0.05, 0.08, 0.30, 0.82));
@@ -12835,9 +12876,11 @@ impl Game {
         }
         if let Some((obj, ow, ready)) = &hud.obj {
             // chip Tugas di bawah kompas, lebar mengikuti teks
-            // (maks 46% layar) supaya terbaca, bukan terjepit
-            let cw = (ow + 30.0 * fr.s)
-                .min(fr.view_w * fr.s * 0.46);
+            // (maks 46% layar); cap kolom pojok hanya saat
+            // tumpukan notifikasi turun ke baris quest
+            let cw = (ow + 30.0 * fr.s).min(
+                if notif_bottom > 78.0 { 172.0 * fr.s }
+                else { fr.view_w * fr.s * 0.46 });
             let cx = if self.settings.mirror {
                 SAFE_MARGIN * fr.s
             } else {
@@ -12850,27 +12893,67 @@ impl Game {
                 if *ready { Color::new(0.91, 0.71, 0.30, 1.0) }
                 else { Color::new(0.88, 0.82, 1.0, 1.0) });
         }
-        if self.combat.banner_timer > 0.0 && self.progress.state == State::Play {
+        // notifikasi ujung atas: banner mentok y8 di kolom
+        // tengah (panel HP <-> pojok), popup bertumpuk di
+        // bawahnya dalam kolom sama. Teks banner panjang
+        // dibungkus multi-baris, bukan menyusut tak terbaca.
+        let banner_on = self.combat.banner_timer > 0.0
+            && self.progress.state == State::Play;
+        let wrap = banner_on && banner_wrap.len() > 1;
+        if banner_on {
             let a = (self.combat.banner_timer / 0.6).clamp(0.0, 1.0);
-            let bw = hud.bw.min((fr.view_w - 80.0) * fr.s);
-            draw_rectangle((fr.view_w * fr.s - bw) / 2.0 - 12.0 * fr.s, fr.oy + 98.0 * fr.s + banner_dy,
-                bw + 24.0 * fr.s, 34.0 * fr.s, Color::new(0.05, 0.08, 0.3, 0.90 * a));
-            draw_rectangle_lines((fr.view_w * fr.s - bw) / 2.0 - 12.0 * fr.s, fr.oy + 98.0 * fr.s + banner_dy,
-                bw + 24.0 * fr.s, 34.0 * fr.s, 2.0 * fr.s, Color::new(1.0, 0.92, 0.55, a));
-            draw_text_fit(&self.combat.banner, (fr.view_w * fr.s - bw) / 2.0, fr.oy + 120.0 * fr.s + banner_dy, 16.0 * fr.s,
-                bw, Color::new(1.0, 0.96, 0.75, a));
+            let bw = hud.bw.min(nw0 - 24.0 * fr.s);
+            let bx = nx0 + (nw0 - bw) / 2.0 - 12.0 * fr.s;
+            draw_rectangle(bx, fr.oy + 8.0 * fr.s,
+                bw + 24.0 * fr.s, banner_h0 * fr.s,
+                Color::new(0.05, 0.08, 0.3, 0.90 * a));
+            draw_rectangle_lines(bx, fr.oy + 8.0 * fr.s,
+                bw + 24.0 * fr.s, banner_h0 * fr.s, 2.0 * fr.s,
+                Color::new(1.0, 0.92, 0.55, a));
+            let col = Color::new(1.0, 0.96, 0.75, a);
+            if wrap {
+                for (li, line) in banner_wrap.iter().enumerate() {
+                    draw_text_fit(line,
+                        bx + 12.0 * fr.s,
+                        fr.oy + (27.0 + li as f32 * 18.0) * fr.s,
+                        14.5 * fr.s, bw, col);
+                }
+            } else {
+                draw_text_fit(&self.combat.banner,
+                    bx + 12.0 * fr.s, fr.oy + 30.0 * fr.s,
+                    16.0 * fr.s, bw, col);
+            }
         }
-        // popup kill/drop/XP bertumpuk di atas, tepat di
-        // bawah banner (tidak menutupi combat di tengah)
-        for (i, (text, t)) in self.progress.popups.iter().enumerate() {
+        let mut py = popup_y(fr.oy, fr.s,
+            if banner_on { banner_h0 } else { 0.0 }, 0);
+        for (((text, t), &lines), wrap_text) in
+                self.progress.popups.iter().skip(popup_skip)
+                    .zip(&popup_lines[popup_skip..])
+                    .zip(&popup_wrap[popup_skip..]) {
             let a = (t / 0.6).clamp(0.0, 1.0);
-            let tw = measure_text(text, None, (19.0 * fr.s) as u16, 1.0).width;
-            let y = popup_y(fr.oy, fr.s, banner_dy, i);
-            draw_rectangle((fr.view_w * fr.s - tw) / 2.0 - 12.0 * fr.s,
-                y - 20.0 * fr.s, tw + 24.0 * fr.s, 28.0 * fr.s,
+            let full = measure_text(text, None,
+                (19.0 * fr.s) as u16, 1.0).width;
+            let tw = full.min(nw0 - 24.0 * fr.s);
+            // popup panjang di kolom sempit: wrap kata
+            // greedy terukur, bukan terpotong "..."
+            let ph = 28.0 + (lines - 1) as f32 * 16.0;
+            let px = nx0 + (nw0 - tw) / 2.0 - 12.0 * fr.s;
+            draw_rectangle(px, py - 20.0 * fr.s,
+                tw + 24.0 * fr.s, ph * fr.s,
                 Color::new(0.05, 0.08, 0.3, 0.82 * a));
-            draw_text(text, (fr.view_w * fr.s - tw) / 2.0, y,
-                19.0 * fr.s, Color::new(1.0, 0.96, 0.75, a));
+            let col = Color::new(1.0, 0.96, 0.75, a);
+            if lines > 1 {
+                for (li, line) in wrap_text.iter().enumerate() {
+                    draw_text_fit(line,
+                        px + 12.0 * fr.s,
+                        py + li as f32 * 16.0 * fr.s,
+                        14.5 * fr.s, tw, col);
+                }
+            } else {
+                draw_text_fit(text, px + 12.0 * fr.s, py,
+                    19.0 * fr.s, tw, col);
+            }
+            py += (30.0 + (lines - 1) as f32 * 16.0) * fr.s;
         }
         if false && self.progress.state == State::Play
             && crosshair_ranged(self.settings.cam_mode,

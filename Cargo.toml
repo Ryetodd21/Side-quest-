@@ -1,6 +1,6 @@
 [package]
 name = "pixel"
-version = "0.5.1"
+version = "0.5.2"
 # edition 2024: APK dibangun tools/build-apk.sh (cargo cdylib +
 # aapt2/d8/apksigner resmi), bukan cargo-quad-apk yang parser
 # Cargo-nya menolak edition 2024 (teruji 2026-12-12).

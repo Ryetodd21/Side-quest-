@@ -518,58 +518,132 @@ fn pedang_hitbox_sweep_layout_chip_dan_buffer() {
     assert_eq!(timer_label(0.01), 1);
     assert_eq!(timer_label(9.2), 10);
     assert_eq!(timer_label(0.0), 0);
-    // layout chip vs banner/quest/switch/perf, semua aspek+kidal
     let overlap = |a: (f32, f32, f32, f32), b: (f32, f32, f32, f32)| {
         a.0 < b.0 + b.2 && b.0 < a.0 + a.2
             && a.1 < b.1 + b.3 && b.1 < a.1 + a.3
     };
+    // notifikasi ujung atas: banner y8 + popup di kolom
+    // tengah tidak menimpa panel HP/pojok/kompas/chip
+    // senjata/quest/switch/perf, semua aspek + kidal
     for view_w in [640.0f32, 853.0, 960.0, 1067.0] {
         for mirror in [false, true] {
-            let (chip, dy) = sword_chip_layout(view_w, 1.0, 0.0,
-                                               mirror, 9999.0);
-            assert!(chip.0 >= 0.0 && chip.0 + chip.2 <= view_w);
-            // banner terlebar di tengah, digeser dy
-            let bw = (view_w - 64.0).min(560.0);
-            let banner = ((view_w - bw) / 2.0 - 16.0, 116.0 + dy,
-                          bw + 32.0, 42.0);
-            assert!(!overlap(chip, banner), "chip/banner {view_w} {mirror}");
-            // quest sisi berlawanan, lebar terburuk 350
-            let qw = 412.0f32.min(view_w - 32.0);
-            let qx = if mirror { SAFE_MARGIN }
-                     else { view_w - qw - SAFE_MARGIN };
-            assert!(!overlap(chip, (qx, 62.0, qw, 24.0)),
-                    "chip/quest {view_w} {mirror}");
-            // switch Karakter bbox + panel perf
-            let (btns, btn_r, _, _) =
-                button_layout(view_w, 1.0, 0.0, 1.18, mirror);
-            let sw = (btns[3].0 - btn_r[3], btns[3].1 - btn_r[3],
-                      btn_r[3] * 2.0, btn_r[3] * 2.0);
-            assert!(!overlap(chip, sw), "chip/switch {view_w} {mirror}");
-            assert!(!overlap(chip, perf_rect(view_w, 1.0, 0.0, mirror)),
-                    "chip/perf {view_w} {mirror}");
-        }
-    }
-    // popup kill di atas: rect pertama di bawah banner
-    // (98..132+dy) dan seluruh tumpukan di atas baseline
-    // lama 200 untuk popup pertama; jarak 30 > tinggi 28
-    // skala HP nyata juga: s=2,25 (1080p) + oy letterbox,
-    // banner_dy sudah terskala dari caller (42*s)
-    for (oy, s) in [(0.0f32, 1.0f32), (37.0, 2.25)] {
-        for dy in [0.0f32, 42.0 * s] {
-            assert!(popup_y(oy, s, dy, 0) - 20.0 * s
-                    >= oy + 132.0 * s + dy);
-            assert!(popup_y(oy, s, dy, 0)
-                    < oy + 200.0 * s + dy);
-            for i in 0..3 {
-                assert!(popup_y(oy, s, dy, i + 1)
-                        - popup_y(oy, s, dy, i) >= 28.0 * s);
+            for panel_w in [190.0f32, 260.0, 300.0] {
+                let (nx, nw) = notif_layout(view_w, 1.0,
+                                            mirror, panel_w);
+                let panel = if mirror {
+                    (view_w - SAFE_MARGIN - panel_w, 8.0,
+                     panel_w, 64.0)
+                } else { (SAFE_MARGIN, 8.0, panel_w, 64.0) };
+                let bh = 158.0; // wrap maks 8 baris
+                let banner = (nx, 8.0, nw, bh);
+                assert!(!overlap(banner, panel),
+                        "banner/panel {view_w} {mirror}");
+                for r in top_corner_layout(view_w, 1.0, 0.0,
+                                           mirror) {
+                    assert!(!overlap(banner, r),
+                            "banner/pojok {view_w} {mirror}");
+                }
+                assert!(!overlap(banner,
+                    compass_layout(view_w, 1.0, 0.0, mirror)),
+                    "banner/kompas {view_w} {mirror}");
+                let chip = sword_chip_layout(view_w, 1.0, 0.0,
+                    mirror, 9999.0, panel_w, 178.0);
+                assert!(chip.0 >= 0.0
+                    && chip.0 + chip.2 <= view_w);
+                // tumpukan tampil dibatasi dasar 200:
+                // banner 8 baris menyembunyikan semua popup,
+                // banner 2 baris + 4 popup wrap 2 tampil 3
+                assert_eq!(notif_show_count(Some(bh),
+                                            &[4, 4, 4, 4]), 0);
+                let show = notif_show_count(Some(50.0),
+                                            &[2, 2, 2, 2]);
+                assert_eq!(show, 3);
+                let stack = (nx, 8.0, nw,
+                             notif_bottom(Some(50.0),
+                                          &[2, 2, 2]) - 8.0);
+                assert!(stack.1 + stack.3 <= 200.0);
+                assert!(!overlap(stack, chip),
+                        "popup/chip {view_w} {mirror}");
+                assert!(!overlap(banner, chip),
+                        "banner/chip {view_w} {mirror}");
+                let qw = 172.0f32;
+                let qx = if mirror { SAFE_MARGIN }
+                         else { view_w - qw - SAFE_MARGIN };
+                assert!(!overlap(stack, (qx, 78.0, qw, 24.0)),
+                        "popup/quest {view_w} {mirror}");
+                assert!(!overlap(banner, (qx, 78.0, qw, 24.0)),
+                        "banner/quest {view_w} {mirror}");
+                let (btns, btn_r, _, _) =
+                    button_layout(view_w, 1.0, 0.0, 1.18, mirror);
+                let sw = (btns[3].0 - btn_r[3],
+                          btns[3].1 - btn_r[3],
+                          btn_r[3] * 2.0, btn_r[3] * 2.0);
+                assert!(!overlap(stack, sw),
+                        "popup/switch {view_w} {mirror}");
+                // tumpukan terbatas tidak masuk tombol
+                // busur mana pun (Konteks/Anti/Dash/dll)
+                for (bi, b) in btns.iter().enumerate() {
+                    let r = (b.0 - btn_r[bi], b.1 - btn_r[bi],
+                             btn_r[bi] * 2.0, btn_r[bi] * 2.0);
+                    assert!(!overlap(stack, r),
+                            "stack/tombol{bi} {view_w} {mirror}");
+                }
+                assert!(!overlap(stack,
+                    perf_rect(view_w, 1.0, 0.0, mirror)),
+                    "popup/perf {view_w} {mirror}");
             }
-            // popup ke-4 (cap) dasar persis 256*s+dy: mengunci
-            // posisi baru (baseline lama 200 memberi 298*s+dy)
-            assert!(popup_y(oy, s, dy, 3) + 8.0 * s
-                    <= oy + 256.0 * s + dy);
         }
     }
+    // popup tepat di bawah banner ujung atas; tanpa banner
+    // popup pertama mentok atas (rect y12..40)
+    for (oy, s) in [(0.0f32, 1.0f32), (37.0, 2.25)] {
+        for bh in [0.0f32, 34.0, 158.0] {
+            assert!(popup_y(oy, s, bh, 0) - 20.0 * s
+                    >= oy + (8.0 + bh) * s);
+            for i in 0..3 {
+                assert!(popup_y(oy, s, bh, i + 1)
+                        - popup_y(oy, s, bh, i) >= 28.0 * s);
+            }
+            assert!(popup_y(oy, s, bh, 3) + 8.0 * s
+                    <= oy + 288.0 * s); // tanpa wrap
+        }
+    }
+    // dasar tumpukan persis di ambang cap quest 78/chip 92:
+    // popup terakhir wrap ikut tinggi ekstra
+    assert_eq!(notif_bottom(None, &[]), 0.0);
+    assert_eq!(notif_bottom(Some(34.0), &[]), 42.0);
+    assert_eq!(notif_bottom(None, &[1]), 40.0);
+    assert_eq!(notif_bottom(None, &[2]), 56.0); // dialog
+    assert_eq!(notif_bottom(Some(34.0), &[1]), 74.0);
+    assert!(notif_bottom(Some(34.0), &[1]) <= 78.0);
+    assert_eq!(notif_bottom(Some(34.0), &[2]), 90.0);
+    assert!(notif_bottom(Some(34.0), &[2]) > 78.0);
+    assert_eq!(notif_bottom(Some(50.0), &[1]), 90.0);
+    assert!(notif_bottom(Some(50.0), &[1]) <= 92.0);
+    assert_eq!(notif_bottom(Some(50.0), &[2]), 106.0);
+    assert!(notif_bottom(Some(50.0), &[2]) > 92.0);
+    // batas tampil persis di 200: dasar 198 tampil,
+    // tambah satu popup dasar 244 tertua disembunyikan
+    assert_eq!(notif_bottom(Some(50.0), &[2, 2, 2]), 198.0);
+    assert_eq!(notif_show_count(Some(50.0), &[2, 2, 2]), 3);
+    assert_eq!(notif_show_count(Some(50.0), &[2, 2, 2, 2]), 3);
+    assert_eq!(notif_show_count(None, &[1, 1, 1, 1]), 4);
+    assert_eq!(notif_show_count(Some(158.0), &[1]), 1);
+    assert_eq!(notif_show_count(Some(158.0), &[2]), 0);
+    // wrap kata greedy: tiap baris muat lebar terukur,
+    // baris aktual tanpa band kosong; kata tunggal
+    // lebih lebar dari kolom tetap satu baris
+    let w = wrap_lines("Catalyst dua tangan: damage skill \
+        +1, efek elemen x1,25, cast+cd lambat, blok rapuh",
+        64.0, 14.5);
+    assert!(w.len() > 4, "wrap sempit {w:?}");
+    for line in &w {
+        assert!(measure_text(line, None, 14, 1.0).width
+                <= 64.0, "baris meluber {line}");
+    }
+    assert_eq!(wrap_lines("pendek", 64.0, 14.5).len(), 1);
+    assert_eq!(wrap_lines("katapanjangsekali", 20.0, 14.5)
+        .len(), 1);
     // fit teks: tidak membesar, menyusut secukupnya, ada lantai
     assert_eq!(text_fit_scale(100.0, 200.0), 1.0);
     assert!((text_fit_scale(400.0, 200.0) - 0.55).abs() < 1e-6);

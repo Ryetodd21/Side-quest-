@@ -1,4 +1,4 @@
-# Muse N One — Art Direction Brief (v0.5.1)
+# Muse N One — Art Direction Brief (v0.5.2)
 
 Acuan: RPG pixel klasik Final Fantasy I–VI, dunia voxel 3D gaya Minecraft
 versi RPG (kamera miring top-down ~55°, jalan segala arah — bukan

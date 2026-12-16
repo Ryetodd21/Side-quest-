@@ -104,7 +104,7 @@ snippet config, verifikasi `cargo test --release --offline`
 
 ## Versi engine (toolchain terverifikasi 2026-12-12)
 
-- Game `0.5.1` (`Cargo.toml`; badge `v0.5.1` di layar judul dari
+- Game `0.5.2` (`Cargo.toml`; badge `v0.5.2` di layar judul dari
   `CARGO_PKG_VERSION`, `versionName` APK ikut).
 - rustc/cargo 1.100.1 stable terbaru; edition **2024**.
 - wgpu 31 + winit 0.30 + fontdue + lewton + cpal 0.15 Linux saja +
@@ -138,7 +138,7 @@ Runtime Arch: `glibc alsa-lib libx11 libxkbcommon wayland
 mesa vulkan-icd-loader` (ldd langsung: libasound/libc/libm;
 Vulkan/GLES/X11/Wayland di-dlopen wgpu/winit). Wayland native
 + X11. Paket: tarball
-`muse-n-one-0.5.1-linux-x86_64.tar.gz` (binary + README +
+`muse-n-one-0.5.2-linux-x86_64.tar.gz` (binary + README +
 SOUNDS.md + .desktop + PKGBUILD); install Arch taruh
 PKGBUILD + tarball sefolder lalu `makepkg -si`.
 
@@ -194,3 +194,8 @@ APK fix tidak menemukan simbol itu. versionCode baru memastikan
 jalur upgrade Android memasang paket baru.
 Package `rust.pixel`, signer, minSdk 24, dan format save
 tidak berubah; badge judul harus terbaca `v0.5.1`.
+
+## Catatan build 0.5.2 (2026-12-16)
+Notifikasi (banner + popup kill/drop/XP) pindah ke ujung
+atas layar di kolom tengah antara panel HP dan pojok
+Peta/Pengaturan; badge judul `v0.5.2`, versionCode 502.

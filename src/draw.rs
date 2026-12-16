@@ -1077,30 +1077,96 @@ pub(crate) fn button_layout(view_w: f32, s: f32, oy: f32, btn_scale: f32,
     (btns, btn_r, joy_home, joy_r)
 }
 
-// Chip pedang HUD: di kanan tombol Karakter (kidal cermin),
-// lebar dibatasi setengah layar supaya tidak menyentuh chip
-// quest di sisi berlawanan; banner digeser turun 42 saat chip
-// tampil supaya tidak tumpang tindih. Kembalikan (rect,
-// geser banner). Murni: dites semua aspek + kidal.
+// Chip senjata HUD: di kanan tombol Karakter (kidal
+// cermin). Lebar penuh setengah layar, kecuali tumpukan
+// notifikasi ujung atas turun sampai baris chip (y92):
+// saat itu chip berhenti sebelum kolom notifikasi.
+// Murni: dites semua aspek + kidal.
 pub(crate) fn sword_chip_layout(view_w: f32, s: f32, oy: f32,
-                                mirror: bool, need_w: f32)
-    -> ((f32, f32, f32, f32), f32) {
-    let max_w = ((view_w / 2.0 - 104.0) * s).max(132.0 * s);
+                                mirror: bool, need_w: f32,
+                                panel_w: f32, notif_bottom: f32)
+    -> (f32, f32, f32, f32) {
+    let max_w = if notif_bottom > 92.0 {
+        (SAFE_MARGIN * s + panel_w + 8.0 * s
+            - 82.0 * s - 8.0 * s).max(96.0 * s)
+    } else { ((view_w / 2.0 - 104.0) * s).max(132.0 * s) };
     let w = need_w.min(max_w);
     let x = if mirror { view_w * s - 82.0 * s - w }
             else { 82.0 * s };
-    // y 92: di bawah chip quest (62..86), sejajar Heal;
-    // banner digeser 42 ke bawah chip
-    ((x, oy + 92.0 * s, w, 34.0 * s), 42.0 * s)
+    (x, oy + 92.0 * s, w, 34.0 * s)
 }
-// Baseline popup kill/drop/XP: tumpukan di atas layar,
-// tepat di bawah banner (banner rect y98..132 + dy), bukan
-// di tengah combat (dulu baseline 200). Rect popup
-// y-20..y+8, jarak antar popup 30: tidak tumpang tindih
-// banner maupun sesama popup, maks 4 popup (popup() cap).
-pub(crate) fn popup_y(oy: f32, s: f32, banner_dy: f32,
+// Kolom notifikasi ujung atas: celah tengah antara panel
+// HP dan pojok Peta/Pengaturan+Tas+kompas, banner mentok
+// y8 (sejajar panel/pojok, aman notch). Kembalikan
+// (x, lebar kolom). Kidal cermin penuh.
+pub(crate) fn notif_layout(view_w: f32, s: f32, mirror: bool,
+                           panel_w: f32) -> (f32, f32) {
+    let panel_end = SAFE_MARGIN * s + panel_w + 8.0 * s;
+    let corner = 216.0 * s; // Tas+kompas+Peta+Pengaturan+gap
+    let w = (view_w * s - panel_end - corner).max(80.0 * s);
+    let x = if mirror { corner } else { panel_end };
+    (x, w)
+}
+// Baseline popup kill/drop/XP: tumpukan tepat di bawah
+// banner ujung atas (banner y8..8+banner_h). Rect popup
+// y-20..y+8 (+16/baris wrap ekstra), maks 4 popup
+// (popup() cap) dan dasar tumpukan dibatasi
+// notif_show_count agar tidak masuk baris tombol busur.
+pub(crate) fn popup_y(oy: f32, s: f32, banner_h: f32,
                       i: usize) -> f32 {
-    oy + (158.0 + i as f32 * 30.0) * s + banner_dy
+    oy + (32.0 + banner_h + i as f32 * 30.0) * s
+}
+// Bungkus kata greedy per lebar terukur font wrap:
+// tiap baris muat kolom (kata tunggal lebih lebar dari
+// kolom tetap satu baris, ui_text_fit menyusutkannya).
+// Baris aktual = tinggi kotak, tanpa band kosong.
+pub(crate) fn wrap_lines(text: &str, avail_w: f32,
+                         size: f32) -> Vec<String> {
+    let px = (size as u16).max(1);
+    let mut lines = vec![String::new()];
+    for word in text.split(' ') {
+        let last = lines.last().unwrap();
+        let cand = if last.is_empty() { word.to_string() }
+                   else { format!("{last} {word}") };
+        if last.is_empty()
+            || measure_text(&cand, None, px, 1.0).width
+                <= avail_w {
+            *lines.last_mut().unwrap() = cand;
+        } else {
+            lines.push(word.to_string());
+        }
+    }
+    lines
+}
+// Popup terbaru yang ditampilkan: dasar tumpukan maks
+// 200 (di atas baris Konteks/Anti busur y~204 skala
+// tombol terbesar), popup tertua disembunyikan dulu;
+// banner sangat tinggi = popup menunggu banner hilang.
+pub(crate) fn notif_show_count(banner_h: Option<f32>,
+                               lines: &[usize]) -> usize {
+    let mut n = lines.len();
+    while n > 0
+        && notif_bottom(banner_h, &lines[lines.len() - n..])
+            > 200.0 {
+        n -= 1;
+    }
+    n
+}
+// Dasar tumpukan notifikasi persis (unit logis, oy=0):
+// banner_h Some hanya bila banner benar digambar (Play).
+// Popup terakhir wrap ikut dihitung tinggi ekstranya.
+pub(crate) fn notif_bottom(banner_h: Option<f32>,
+                           lines: &[usize]) -> f32 {
+    if lines.is_empty() {
+        return banner_h.map_or(0.0, |bh| 8.0 + bh);
+    }
+    let mut bottom = 40.0 + banner_h.unwrap_or(0.0);
+    for (i, &l) in lines.iter().enumerate() {
+        let extra = (l - 1) as f32 * 16.0;
+        bottom += if i + 1 == lines.len() { extra }
+                  else { 30.0 + extra };
+    }
+    bottom
 }
 // faktor font supaya teks muat lebar tersedia (tidak pernah
 // membesar, lantai 0,55 supaya tetap terbaca)
@@ -1212,11 +1278,14 @@ pub(crate) fn hud_chip_layout(view_w: f32, s: f32, mirror: bool,
 // Codixel: band datar, sudut emas, teks selalu di dalam.
 pub(crate) fn ui_text_fit(text: &str, x: f32, y: f32, size: f32,
                           avail: f32, color: Color) {
+    // ukur trunc(size) persis raster draw_text, bukan
+    // ceil: teks yang muat sesudah menyusut tidak
+    // terpotong "..." percuma
     let w0 = measure_text(text, None,
-        size.max(1.0).ceil() as u16, 1.0).width;
+        (size as u16).max(1), 1.0).width;
     let fs = size * text_fit_scale(w0, avail.max(8.0));
     let mut t = text.to_string();
-    while measure_text(&t, None, fs.max(1.0).ceil() as u16, 1.0)
+    while measure_text(&t, None, (fs as u16).max(1), 1.0)
             .width > avail && t.chars().count() > 4 {
         if t.ends_with("...") { t.truncate(t.len() - 3); }
         t.pop(); t += "...";
