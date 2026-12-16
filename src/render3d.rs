@@ -1745,6 +1745,38 @@ pub(crate) struct MeshData {
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) dropped_quads: usize,
 }
+// Flag material per quad (normal.w ke GPU): 0 unlit/tidak
+// cast (FX, glow, api), 1 lit+cast, 2 lit+cast+specular
+// (logam/gem/slime), 3 lit tanpa cast, 4 lit+specular
+// tanpa cast (air, kilau animasi), 5 lit+cast+go yang
+// angin (daun/semak/bunga), 6 lit+cast+emissive malam
+// (jendela/lampu). Teknik padanan orisinal terinspirasi
+// kategori shader resource pack (waving foliage/emissive/
+// fancier water); tidak ada aset/kode pack yang dipakai
+// (lisensi pack tidak disertakan di ZIP). Tint
+// transparan/HDR = efek, bukan permukaan.
+pub(crate) fn material_flag(forced: f32, cell: usize,
+                            tint: Color) -> f32 {
+    if forced < 0.5 { return 0.0; }
+    if tint.a < 0.99 || tint.r.max(tint.g).max(tint.b) > 1.45 {
+        return 0.0;
+    }
+    let name = match cell {
+        TX_FLAME => "flame", TX_EMBER => "ember",
+        TX_WATER => "water", TX_FALLS => "falls",
+        TX_BLADE => "blade", TX_GEM => "gem",
+        TX_SHIELD => "shield", TX_GOLDTRIM => "goldtrim",
+        TX_SLIME => "slime", TX_LEAF => "leaf",
+        TX_LEAF_LIGHT => "leaf_light",
+        TX_TEAK_LEAF => "teak_leaf", TX_PINE_LEAF => "pine_leaf",
+        TX_MANGO_LEAF => "mango_leaf",
+        TX_BAMBOO_LEAF => "bamboo_leaf", TX_BUSH => "bush",
+        TX_FLOWER => "flower", TX_TUFT => "tuft",
+        TX_CROP => "crop", TX_WINDOW => "window",
+        _ => return 1.0,
+    };
+    flag_for_name(name).unwrap_or(1.0)
+}
 struct B {
     v: Vec<Vertex>,
     i: Vec<u16>,
@@ -1757,18 +1789,26 @@ struct B {
     // Pemakai wajib mengembalikan ke 1 sesudah objeknya.
     alpha_mul: f32,
     dropped: usize,
+    // flag material paksa untuk quad berikut (0 unlit/FX);
+    // 1 = otomatis dari sel+tint di quad_uv/tri.
+    flag: f32,
 }
 
 impl B {
-    fn new() -> B { B { v: Vec::new(), i: Vec::new(), y_off: 0.0, alpha_mul: 1.0, dropped: 0 } }
-    fn clear(&mut self) { self.v.clear(); self.i.clear(); self.y_off = 0.0; self.alpha_mul = 1.0; self.dropped = 0; }
+    fn new() -> B { B { v: Vec::new(), i: Vec::new(), y_off: 0.0, alpha_mul: 1.0, dropped: 0, flag: 1.0 } }
+    fn clear(&mut self) { self.v.clear(); self.i.clear(); self.y_off = 0.0; self.alpha_mul = 1.0; self.dropped = 0; self.flag = 1.0; }
     // quad 4 sudut urutan melingkar; uv sel atlas (flip = cermin
     // horizontal untuk hadap kiri billboard)
     fn quad(&mut self, p: [Vec3; 4], cell: usize, tint: Color) {
-        self.quad_uv(p, cell_uv(cell), tint);
+        self.quad_uv_cell(p, cell_uv(cell), tint, cell);
     }
     fn quad_uv(&mut self, p: [Vec3; 4], uv: (f32, f32, f32, f32),
                tint: Color) {
+        self.quad_uv_cell(p, uv, tint, usize::MAX);
+    }
+    fn quad_uv_cell(&mut self, p: [Vec3; 4],
+                    uv: (f32, f32, f32, f32), tint: Color,
+                    cell: usize) {
         // cap batch 60k (< u16): lewati quad ekor daripada
         // batch lama memotong mesh di tengah
         if self.v.len() + 4 > BATCH_VERT_CAP {
@@ -1779,9 +1819,14 @@ impl B {
                               tint.a * self.alpha_mul);
         let base = self.v.len() as u16;
         let uvs = [(uv.0, uv.3), (uv.2, uv.3), (uv.2, uv.1), (uv.0, uv.1)];
+        let n = (p[1] - p[0]).cross(p[2] - p[1])
+            .normalize_or_zero();
+        let flag = material_flag(self.flag, cell, tint);
         for k in 0..4 {
             let q = vec3(p[k].x, p[k].y + self.y_off, p[k].z);
-            self.v.push(Vertex::new2(q, vec2(uvs[k].0, uvs[k].1), tint));
+            let mut vtx = Vertex::new2(q, vec2(uvs[k].0, uvs[k].1), tint);
+            vtx.normal = vec4(n.x, n.y, n.z, flag);
+            self.v.push(vtx);
         }
         self.i.extend_from_slice(&[base, base + 1, base + 2,
                                    base, base + 2, base + 3]);
@@ -1796,9 +1841,14 @@ impl B {
         let base = self.v.len() as u16;
         let uv = cell_uv(cell);
         let uvs = [(uv.0, uv.3), (uv.2, uv.3), ((uv.0 + uv.2) * 0.5, uv.1)];
+        let n = (p[1] - p[0]).cross(p[2] - p[1])
+            .normalize_or_zero();
+        let flag = material_flag(self.flag, cell, tint);
         for k in 0..3 {
             let q = vec3(p[k].x, p[k].y + self.y_off, p[k].z);
-            self.v.push(Vertex::new2(q, vec2(uvs[k].0, uvs[k].1), tint));
+            let mut vtx = Vertex::new2(q, vec2(uvs[k].0, uvs[k].1), tint);
+            vtx.normal = vec4(n.x, n.y, n.z, flag);
+            self.v.push(vtx);
         }
         self.i.extend_from_slice(&[base, base + 1, base + 2]);
     }
@@ -1809,8 +1859,10 @@ impl B {
         self.bx_faces(x0, y0, z0, x1, y1, z1, cells, tint,
                       [true; 5]);
     }
-    // arsiran arah tetap (AO pixel): atas terang, selatan hangat,
-    // utara/timur/barat makin gelap -- cahaya kiri-atas ART.md.
+    // sisa AO pixel sangat tipis; arah cahaya utama sekarang
+    // diffuse normal + shadow map sungguhan di shader, jadi
+    // arsiran bakar lama (0,62..1,0) dikurangi agar tidak
+    // dobel-gelap.
     // faces = [atas, selatan, utara, timur, barat]; bawah tidak
     // pernah digambar (kamera miring, hemat vertex).
     #[allow(clippy::too_many_arguments)]
@@ -1827,22 +1879,22 @@ impl B {
         if faces[1] { // selatan (menghadap kamera)
             self.quad([vec3(x0, y0, z1), vec3(x1, y0, z1),
                        vec3(x1, y1, z1), vec3(x0, y1, z1)],
-                      cells[1], sh(0.94));
+                      cells[1], sh(0.97));
         }
         if faces[2] { // utara
             self.quad([vec3(x1, y0, z0), vec3(x0, y0, z0),
                        vec3(x0, y1, z0), vec3(x1, y1, z0)],
-                      cells[2], sh(0.62));
+                      cells[2], sh(0.88));
         }
         if faces[3] { // timur
             self.quad([vec3(x1, y0, z1), vec3(x1, y0, z0),
                        vec3(x1, y1, z0), vec3(x1, y1, z1)],
-                      cells[3], sh(0.78));
+                      cells[3], sh(0.93));
         }
         if faces[4] { // barat
             self.quad([vec3(x0, y0, z0), vec3(x0, y0, z1),
                        vec3(x0, y1, z1), vec3(x0, y1, z0)],
-                      cells[4], sh(0.70));
+                      cells[4], sh(0.90));
         }
         let _ = cells[5];
     }
@@ -1861,45 +1913,18 @@ impl B {
                   cell, shade(tint, 0.86));
     }
 }
-// alpha penumbra & umbra bayangan selalu >= 0.48 (aman di atas discard WGSL 0.45)
-pub(crate) fn shadow_dir_alphas(strength: f32) -> (f32, f32) {
-    if !strength.is_finite() || strength <= 0.05 { return (0.0, 0.0); }
-    let s = strength.clamp(0.15, 0.95);
-    ((0.50 + s * 0.26).clamp(0.50, 0.78), (0.64 + s * 0.26).clamp(0.64, 0.90))
-}
 impl B {
-    fn shadow_dir(&mut self, cx: f32, cz: f32, rx: f32, rz: f32,
-                  dx: f32, dz: f32, strength: f32) {
-        let (pen_a, um_a) = shadow_dir_alphas(strength);
-        if pen_a <= 0.0 { return; }
-        let pen_col = Color::new(0.08, 0.11, 0.22, pen_a);
-        let um_col = Color::new(0.05, 0.07, 0.16, um_a);
-        let px = cx + dx;
-        let pz = cz + dz;
-        let dlen = dx.hypot(dz);
-        if dlen > 0.05 {
-            let perp = vec2(-dz / dlen, dx / dlen) * (rx.min(rz) * 0.85);
-            self.quad([vec3(cx - perp.x, 0.034, cz - perp.y),
-                       vec3(cx + perp.x, 0.034, cz + perp.y),
-                       vec3(px + perp.x * 0.88, 0.034, pz + perp.y * 0.88),
-                       vec3(px - perp.x * 0.88, 0.034, pz - perp.y * 0.88)],
-                      TX_WALL_WHITE, pen_col);
-        }
-        self.quad([vec3(px - rx * 0.85, 0.038, pz + rz * 0.85),
-                   vec3(px + rx * 0.85, 0.038, pz + rz * 0.85),
-                   vec3(px + rx * 0.85, 0.038, pz - rz * 0.85),
-                   vec3(px - rx * 0.85, 0.038, pz - rz * 0.85)],
-                  TX_WALL_WHITE, pen_col);
-        let (ux, uz) = (rx * 0.68, rz * 0.68);
-        self.quad([vec3(cx - ux, 0.042, cz + uz),
-                   vec3(cx + ux, 0.042, cz + uz),
-                   vec3(cx + ux, 0.042, cz - uz),
-                   vec3(cx - ux, 0.042, cz - uz)],
-                  TX_WALL_WHITE, um_col);
-    }
-    fn contact(&mut self, cx: f32, cz: f32, rx: f32, rz: f32) {
-        self.shadow_dir(cx, cz, rx, rz, rx * 1.15, rz * 0.78, 0.78);
-    }
+    // Shadow palsu lama (quad gelap di tanah) DIHAPUS:
+    // bayangan sekarang shadow map directional sungguhan
+    // (wgpu_render). Fungsi dipertahankan sebagai no-op
+    // supaya pemanggil lama tidak perlu diubah massal;
+    // contact grounding tidak diperlukan karena shadow map
+    // + ambient hemisphere sudah menambatkan kaki.
+    fn shadow_dir(&mut self, _cx: f32, _cz: f32, _rx: f32,
+                  _rz: f32, _dx: f32, _dz: f32,
+                  _strength: f32) {}
+    fn contact(&mut self, _cx: f32, _cz: f32, _rx: f32,
+               _rz: f32) {}
     // kotak satu sel semua sisi
     fn cube(&mut self, x0: f32, y0: f32, z0: f32, x1: f32, y1: f32,
             z1: f32, cell: usize, tint: Color) {
@@ -6269,6 +6294,73 @@ pub(crate) fn sky_of_hour(hour: f32) -> Color {
     } else { night }
 }
 
+// Pencahayaan directional realistis murni dari jam+cuaca:
+// arah KE matahari (pagi timur rendah = bayangan panjang ke
+// barat, siang tinggi = pendek, sore barat = panjang ke
+// timur), malam diganti bulan biru lemah. Mendung/hujan
+// (wi) memudarkan cahaya langsung + kekuatan shadow dan
+// menaikkan ambient abu. Semua angka pilihan agent.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct SunLight {
+    pub(crate) dir: [f32; 3],
+    pub(crate) color: [f32; 3],
+    pub(crate) ambient_sky: [f32; 3],
+    pub(crate) ambient_ground: [f32; 3],
+    pub(crate) shadow_strength: f32,
+}
+pub(crate) fn sun_light(hour: f32, weather_i: f32) -> SunLight {
+    let h = if hour.is_finite() { hour.rem_euclid(24.0) } else { 12.0 };
+    let wi = if weather_i.is_finite() {
+        weather_i.clamp(0.0, 1.0) } else { 0.0 };
+    let nf = night_factor(h);
+    let mix3 = |a: [f32; 3], b: [f32; 3], k: f32| [
+        a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k,
+        a[2] + (b[2] - a[2]) * k];
+    // ambient hemisphere: siang langit biru/tanah hangat,
+    // malam biru gelap; cuaca mengabukan + menaikkan lantai.
+    let mut amb_sky = mix3([0.40, 0.45, 0.50],
+                           [0.10, 0.13, 0.22], nf);
+    let mut amb_gnd = mix3([0.32, 0.29, 0.23],
+                           [0.06, 0.07, 0.10], nf);
+    let grey = [0.42, 0.45, 0.50];
+    amb_sky = mix3(amb_sky, grey, wi * 0.55 * (1.0 - nf));
+    amb_gnd = mix3(amb_gnd, [0.34, 0.34, 0.34],
+                   wi * 0.45 * (1.0 - nf));
+    if (5.0..=19.2).contains(&h) {
+        let sp = ((h - 5.0) / 14.2).clamp(0.0, 1.0);
+        let elev = (sp * std::f32::consts::PI).sin();
+        let dir = vec3((sp * std::f32::consts::PI).cos() * 0.92,
+                        0.14 + elev * 0.95, -0.34)
+            .normalize_or_zero();
+        // fajar/senja hangat oranye, siang putih netral
+        let warm = 1.0 - elev;
+        let base = [0.78, 0.76 - warm * 0.22, 0.72 - warm * 0.38];
+        let inten = (0.25 + elev * 0.85)
+            * (1.0 - wi * 0.88) * (1.0 - nf * 0.55);
+        SunLight { dir: [dir.x, dir.y, dir.z],
+            color: [base[0] * inten, base[1] * inten,
+                    base[2] * inten],
+            ambient_sky: amb_sky, ambient_ground: amb_gnd,
+            shadow_strength: (0.92 * (0.35 + elev * 0.65)
+                * (1.0 - wi) * (1.0 - wi)
+                * (1.0 - nf * 0.7)).clamp(0.0, 0.95) }
+    } else {
+        // bulan: lintasan malam 19.30..04.30, cahaya biru
+        // lemah, shadow tipis tetap terbaca arahnya.
+        let mp = if h >= 19.5 { (h - 19.5) / 9.0 }
+                 else { (h + 4.5) / 9.0 };
+        let mp = mp.clamp(0.0, 1.0);
+        let dir = vec3((mp * std::f32::consts::PI).cos() * 0.72,
+                        0.42 + (mp * std::f32::consts::PI).sin()
+                            * 0.55, -0.30)
+            .normalize_or_zero();
+        let inten = 0.20 * (1.0 - wi * 0.9);
+        SunLight { dir: [dir.x, dir.y, dir.z],
+            color: [0.55 * inten, 0.68 * inten, 1.0 * inten],
+            ambient_sky: amb_sky, ambient_ground: amb_gnd,
+            shadow_strength: 0.38 * (1.0 - wi) * (1.0 - wi) }
+    }
+}
 /// 6 pita warna langit (zenit `[0]` -> horizon `[5]`) per jam dunia & intensitas cuaca.
 pub(crate) fn sky_palette_bands(hour: f32, weather_i: f32) -> [Color; 6] {
     let h = if hour.is_finite() { hour.rem_euclid(24.0) } else { 12.0 };
@@ -6346,11 +6438,12 @@ pub(crate) fn night_factor(hour: f32) -> f32 {
         1.0 - smooth((hour - 4.5) / 2.5)
     } else { 1.0 }
 }
-// gelap overlay malam 0..0.60: benar-benar gelap (permintaan
-// user), tapi pool cahaya hangat + label/HUD sesudah overlay
-// tetap terbaca; 0.42 lama terasa senja terus
+// gelap overlay malam 0..0.30: sejak lighting realistis,
+// ambient malam + cahaya bulan sudah menggelapkan dunia di
+// shader; overlay tinggal lapisan biru tipis supaya tidak
+// dobel-gelap. Pool cahaya + label/HUD tetap terbaca.
 pub(crate) fn night_alpha(hour: f32) -> f32 {
-    night_factor(hour) * 0.60
+    night_factor(hour) * 0.30
 }
 
 // intensitas berkas sinar matahari (pagi & golden hour sore, padam malam/badai)
@@ -8210,6 +8303,63 @@ fn draw_world_sky(g: &mut Game, fr: &Frame) -> WorldCam {
         // fog malam lebih pendek: jarak jauh tenggelam gelap,
         // pop chunk tepi ikut tertutup fog
         m.set_uniform("fog_range", [fog_near, fog_far]);
+        // Rig cahaya adaptasi Bevy: DirectionalLight
+        // matahari/bulan + CSM preset, AmbientLight
+        // hemisphere, PointLight obor pemimpin + lentera
+        // pendamping, SpotLight sorot obor ke arah hadap.
+        let sun = sun_light(hour, wi);
+        m.set_uniform("shadow_center",
+                      [focus.x, focus.y, focus.z]);
+        m.set_uniform("time", [fr.time, 0.0]);
+        m.set_uniform("shadow_params",
+                      [sun.shadow_strength, preset.shadow_radius,
+                       preset.shadow_res as f32,
+                       preset.shadow_pcf as f32]);
+        m.set_uniform("cascade_params",
+                      [preset.shadow_cascades as f32,
+                       CASCADE_OVERLAP, SHADOW_DEPTH_BIAS,
+                       SHADOW_NORMAL_BIAS]);
+        let leader = g.player.leader;
+        let hp = g.player.hero_pos[leader];
+        let hd = g.player.hero_dir[leader];
+        let flick = 0.92 + 0.08 * (fr.time * 11.0).sin();
+        let torch_k = if torch {
+            (0.30 + nf * 0.95) * flick } else { 0.0 };
+        let torch_pos = [hp.x / T + hd.x * 0.35,
+                         ground_y(hp) + 1.25,
+                         hp.y / T + hd.y * 0.35];
+        let comp = g.player.hero_pos[1 - leader];
+        let mut points = [PointLight::OFF; MAX_POINT_LIGHTS];
+        if torch {
+            points[0] = PointLight::new(
+                torch_pos, [1.0, 0.62, 0.30], torch_k, 10.0);
+        }
+        if nf > 0.25 {
+            points[1] = PointLight::new(
+                [comp.x / T, ground_y(comp) + 1.2, comp.y / T],
+                [1.0, 0.72, 0.42], 0.22 * nf, 7.0);
+        }
+        let spot = if torch {
+            let sd = vec3(hd.x, -0.28, hd.y).normalize_or_zero();
+            SpotLight::new(torch_pos, [sd.x, sd.y, sd.z],
+                [1.0, 0.66, 0.34], torch_k * 0.35, 14.0,
+                0.42, 0.74)
+        } else { SpotLight::OFF };
+        m.set_light_rig(LightRig {
+            directional: DirectionalLight {
+                direction_to_light: sun.dir, color: sun.color,
+                illuminance: 1.0, shadow_enabled: true,
+                shadow_strength: sun.shadow_strength,
+                shadow_depth_bias: SHADOW_DEPTH_BIAS,
+                shadow_normal_bias: SHADOW_NORMAL_BIAS },
+            ambient: AmbientLight {
+                sky_color: sun.ambient_sky,
+                ground_color: sun.ambient_ground,
+                brightness: 1.0 },
+            points, spot,
+            exposure: exposure_from_ev100(
+                15.0 - wi * 2.5 * (1.0 - nf) - nf * 1.8),
+        });
         gl_use_material(m);
     }
     WorldCam {
@@ -8291,7 +8441,7 @@ fn draw_world_chunks(g: &mut Game, fr: &Frame, wc: &WorldCam,
         let mesh = Mesh::new(std::mem::take(&mut bt.v),
                           std::mem::take(&mut bt.i),
                           Some(tex.clone()));
-        draw_mesh(&mesh);
+        draw_mesh_no_cast(&mesh); // skirt horizon tidak cast
         (bt.v, bt.i) = mesh.into_buffers();
         bt.clear();
     }
@@ -8484,19 +8634,31 @@ fn draw_world_chunks(g: &mut Game, fr: &Frame, wc: &WorldCam,
     // jendela sempit. Cache/build 7x7 yang sama di atas.
     for cy in fcy - cr..=fcy + cr {
         for cx in fcx - cr..=fcx + cr {
-            if !chunk_visible_fov(cx, cy, cam_pos, focus.y,
-                              cam_yaw,
+            let visible = chunk_visible_fov(cx, cy, cam_pos,
+                              focus.y, cam_yaw,
                               (cam_pos.y - (focus.y + focus_h))
                                   .atan2((cam_pos.x - focus.x)
                                       .hypot(cam_pos.z - focus.z)),
                               fr.aspect,
-                              fog_far, cam_fovy_kick(g)) {
-                continue;
-            }
+                              fog_far, cam_fovy_kick(g));
             if let Some((_, mesh)) = g.settings.render3d.chunks.get(&(cx, cy)) {
-                n_chunks += 1;
-                n_verts += mesh.vertices.len();
-                draw_mesh(mesh);
+                if visible {
+                    n_chunks += 1;
+                    n_verts += mesh.vertices.len();
+                    draw_mesh(mesh);
+                } else {
+                    // caster di belakang kamera tetap melempar
+                    // shadow ke area terlihat (matahari rendah):
+                    // chunk dalam radius cascade digambar
+                    // cast-only, tidak ke pass utama.
+                    let preset = quality_preset(g.settings.quality);
+                    let ccx = (cx * CHUNK + CHUNK / 2) as f32;
+                    let ccz = (cy * CHUNK + CHUNK / 2) as f32;
+                    let d = (ccx - focus.x).hypot(ccz - focus.z);
+                    if d < preset.shadow_radius + 24.0 {
+                        draw_mesh_cast_only(mesh);
+                    }
+                }
             }
         }
     }
@@ -10294,6 +10456,51 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
         m.set_uniform("cam_pos", [cam_pos.x, cam_pos.y, cam_pos.z]);
         m.set_uniform("fog_color", [0.10, 0.08, 0.14]);
         m.set_uniform("fog_range", [60.0, 120.0]); // tanpa fog di dalam
+        // interior: atap menahan matahari (shadow_strength 0,
+        // tidak bocor), cahaya jendela lemah menurut jam +
+        // ambient hangat ruangan + titik lampu/obor pemimpin.
+        let hour_i = clock_hour(g.world.clock);
+        let nf_i = night_factor(hour_i);
+        let win = 0.38 * (1.0 - nf_i) + 0.05;
+        m.set_uniform("shadow_center", [focus.x, focus.y, focus.z]);
+        m.set_uniform("time", [fr.time, 0.0]);
+        m.set_uniform("shadow_params", [0.0, 1.0, 512.0, 2.0]);
+        m.set_uniform("cascade_params",
+                      [1.0, CASCADE_OVERLAP, SHADOW_DEPTH_BIAS,
+                       SHADOW_NORMAL_BIAS]);
+        let leader_i = g.player.leader;
+        let hp_i = g.player.hero_pos[leader_i];
+        let hd_i = g.player.hero_dir[leader_i];
+        let torch_i = g.progress.tool_equipped == 3;
+        let flick_i = 0.92 + 0.08 * (fr.time * 11.0).sin();
+        let pk = (if torch_i { 0.85 } else { 0.42 }) * flick_i;
+        let lamp_pos = [hp_i.x / T, focus.y + 1.6, hp_i.y / T];
+        let mut points_i = [PointLight::OFF; MAX_POINT_LIGHTS];
+        points_i[0] = PointLight::new(
+            lamp_pos, [1.0, 0.68, 0.38], pk, 13.0);
+        let spot_i = if torch_i {
+            let sd = vec3(hd_i.x, -0.22, hd_i.y)
+                .normalize_or_zero();
+            SpotLight::new(lamp_pos, [sd.x, sd.y, sd.z],
+                [1.0, 0.70, 0.40], 0.30 * flick_i, 12.0,
+                0.42, 0.74)
+        } else { SpotLight::OFF };
+        m.set_light_rig(LightRig {
+            directional: DirectionalLight {
+                direction_to_light: [-0.45, 0.82, -0.35],
+                color: [win, win * 0.92,
+                        win * (0.78 + nf_i * 0.3)],
+                illuminance: 1.0, shadow_enabled: false,
+                shadow_strength: 0.0,
+                shadow_depth_bias: SHADOW_DEPTH_BIAS,
+                shadow_normal_bias: SHADOW_NORMAL_BIAS },
+            ambient: AmbientLight {
+                sky_color: [0.54, 0.48, 0.40],
+                ground_color: [0.38, 0.32, 0.26],
+                brightness: 1.0 },
+            points: points_i, spot: spot_i,
+            exposure: exposure_from_ev100(14.8),
+        });
         gl_use_material(m);
     }
     let tex = g.settings.tex.texture();

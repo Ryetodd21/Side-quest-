@@ -25,6 +25,8 @@ mod input;
 mod ecs;
 mod pcg;
 mod render3d;
+mod lighting;
+mod modpack;
 mod optim;
 mod panic;
 mod save;
@@ -45,6 +47,8 @@ pub(crate) use input::*;
 pub(crate) use ecs::*;
 pub(crate) use pcg::*;
 pub(crate) use render3d::*;
+pub(crate) use lighting::*;
+pub(crate) use modpack::*;
 pub(crate) use optim::*;
 pub(crate) use panic::*;
 pub(crate) use save::*;
@@ -1981,6 +1985,28 @@ impl Game {
 
     // masuk interior bangunan: musuh/proyektil luar dibersihkan
     // (tidak ada spawn di dalam), pendamping ikut masuk
+    // Scene preview headless: jam dunia + interior opsional
+    // + preset, tanpa save. Hanya jalur --headless.
+    pub(crate) fn headless_scene(&mut self, hour: f32,
+                                 interior: bool, quality: u8) {
+        self.headless_scene_torch(hour, interior, quality, false);
+    }
+    pub(crate) fn headless_scene_torch(&mut self, hour: f32,
+                                 interior: bool, quality: u8,
+                                 torch: bool) {
+        self.world.clock = hour.rem_euclid(24.0) * 30.0;
+        self.settings.quality = quality_clamp(quality);
+        self.settings.weather_i = 0.0;
+        if torch {
+            self.progress.tool_owned |= 4;
+            self.progress.tool_equipped = 3;
+        }
+        if interior {
+            if let Some(b) = self.world.shops.first().cloned() {
+                self.enter_building(b);
+            }
+        }
+    }
     fn enter_building(&mut self, b: Building) {
         let interior = with_world(|w| make_interior(self.world.seed, b, w));
         let mat = interior.mat_tile();
@@ -13448,7 +13474,7 @@ fn main() {
                 println!("Jalankan tanpa argumen untuk bermain (keyboard: F1 di dalam game).");
                 println!("Save progres grinding: autosave 15 dtk, Lanjut di layar judul.");
                 println!("Boss malam Ponggo (kuyang Gorontalo): hanya 2 desa bertanda ungu di peta, peti hadiahnya bagus.");
-                println!("--headless <frame> <file.ppm> [play]: render offscreen wgpu.");
+                println!("--headless <frame> <file.ppm> [play] [jam] [interior|obor] [preset0-2]: render offscreen wgpu.");
                 return;
             }
             Some("--version") | Some("-V") => {
@@ -13461,7 +13487,16 @@ fn main() {
                 let path = args.get(2).map(|a| a.as_str())
                     .unwrap_or("headless.ppm");
                 let play = args.get(3).map(|a| a == "play").unwrap_or(false);
-                match host::run_headless(frames, path, play) {
+                let hour: f32 = args.get(4)
+                    .and_then(|a| a.parse().ok()).unwrap_or(7.0);
+                let interior = args.get(5)
+                    .map(|a| a == "interior").unwrap_or(false);
+                let torch = args.get(5)
+                    .map(|a| a == "obor").unwrap_or(false);
+                let quality: u8 = args.get(6)
+                    .and_then(|a| a.parse().ok()).unwrap_or(2);
+                match host::run_headless(frames, path, play, hour,
+                                         interior, quality, torch) {
                     Ok(msg) => println!("{msg}"),
                     Err(e) => {
                         eprintln!("headless gagal: {e}");

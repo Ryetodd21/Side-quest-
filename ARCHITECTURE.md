@@ -15,11 +15,45 @@ Status tiap bagian ditandai jujur:
 - **Ditunda** — sengaja tidak dikerjakan pada skala sekarang, alasannya
   ditulis, syarat membukanya ditulis.
 
-Angka di dokumen ini diambil dari kode versi 0.5.2 (ditulis 2026-12-14, status wgpu diperbarui 2026-12-16). Bila angka
+Angka di dokumen ini diambil dari kode versi 0.5.4 (ditulis 2026-12-14, status wgpu diperbarui 2026-12-16, lighting Bevy 2026-12-17). Bila angka
 berubah, kode adalah sumber kebenaran; perbarui dokumen ini dalam PR yang
 sama (satu fakta, satu rumah).
 
 ---
+
+## 0. Pencahayaan & shadow adaptasi Bevy (0.5.3, 2026-12-17)
+
+Engine campuran: gameplay/ECS/save tetap engine sendiri; sistem
+light/shadow mengadaptasi teknik Bevy (repo resmi
+bevyengine/bevy commit `79896718fc4828751632b065e2c05da762d55c5a`,
+versi workspace 0.20.0-dev, lisensi **MIT OR Apache-2.0**; tidak ada
+kode Bevy yang disalin sebagai dependency, tekniknya diterjemahkan
+ke `src/lighting.rs` + shader WGSL sendiri):
+
+- **Sudah**: model eksplisit `DirectionalLight` (matahari/bulan),
+  `AmbientLight` hemisphere, `PointLight` obor pemimpin + lentera
+  pendamping + lampu interior (2 slot cadangan dari 4), 1 `SpotLight` sorot obor; warna/
+  intensitas/range per light, `shadow_enabled` per light.
+- **Sudah**: cascaded shadow map directional (atlas tile berjajar):
+  Rendah 2 cascade x 512, Sedang 3 x 768, Tinggi 4 x 1024 (angka
+  agent), bounds eksponensial, overlap blend 0.2, texel snapping
+  per cascade, bias depth 0.02 m + bias normal 1.8 x texel (default
+  Bevy directional), PCF manual berbobot Gaussian (tanpa comparison
+  sampler, aman GLES/API24), fade jarak. Caster: terrain/bangunan/
+  pohon/prop/karakter/NPC/monster (flag vertex + alpha-test daun);
+  receiver dunia + karakter.
+- **Sudah**: atenuasi fisik Bevy (falloff range halus x 1/d^2,
+  penyebut dilunakkan radius sumber), diffuse normal, specular
+  hemat air/logam/gem, exposure EV100 + tonemapping ACES ringan
+  dicampur 35% supaya palet pixel nearest-neighbor tetap terbaca.
+- **Belum setara Bevy**: cascade difit bola di sekitar fokus, bukan
+  frustum kamera penuh; point/spot shadow belum dirender
+  (`shadow_enabled=false`, struktur siap; prioritas directional di
+  Android, Bevy sendiri menyarankan 1-2 shadow light); tidak ada
+  PBR/GGX penuh, clustered lighting, PCSS/contact shadow, atau
+  lightmap; intensitas relatif, bukan lux/lumen literal.
+- Gate HP belum: FPS/panas per preset, acne/peter-panning/shimmer,
+  seam cascade saat berjalan.
 
 ## 1. Sasaran dan batas skala
 
