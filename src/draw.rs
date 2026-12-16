@@ -1110,7 +1110,7 @@ pub(crate) fn notif_layout(view_w: f32, s: f32, mirror: bool,
 // Baseline popup kill/drop/XP: tumpukan tepat di bawah
 // banner ujung atas (banner y8..8+banner_h). Rect popup
 // y-20..y+8, jarak 30, maks 4 popup (popup() cap):
-// dasar tumpukan <= oy+178s, di atas perf/joystick.
+// dasar tumpukan <= oy+288s (wrap 8 baris + 4 popup).
 pub(crate) fn popup_y(oy: f32, s: f32, banner_h: f32,
                       i: usize) -> f32 {
     oy + (32.0 + banner_h + i as f32 * 30.0) * s

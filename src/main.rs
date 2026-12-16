@@ -12507,8 +12507,8 @@ impl Game {
         // tombak. Tampil saat salah satunya terpasang ATAU buff
         // (Tameng/Anti-Sihir/Rage) masih aktif walau senjata
         // diganti. Teks+lebar di-cache per detik timer; layout
-        // murni (draw.rs) membatasi lebar + menggeser banner
-        // turun supaya tidak tumpang tindih quest/banner.
+        // murni (draw.rs) membatasi lebar chip saat tumpukan
+        // notifikasi ujung atas turun ke baris chip.
         // dasar tumpukan notifikasi (banner wrap multi-baris
         // + popup) menentukan cap chip/quest di bawah
         let (nx0, nw0) = notif_layout(fr.view_w, fr.s,
@@ -12520,7 +12520,9 @@ impl Game {
         let banner_h0 = if banner_lines > 1 {
             18.0 * banner_lines as f32 + 14.0
         } else { 34.0 };
-        let notif_bottom = if self.progress.popups.is_empty() {
+        let notif_bottom = if self.progress.state != State::Play {
+            0.0
+        } else if self.progress.popups.is_empty() {
             if self.combat.banner_timer > 0.0 {
                 8.0 + banner_h0
             } else { 0.0 }
@@ -12874,7 +12876,7 @@ impl Game {
         // notifikasi ujung atas: banner mentok y8 di kolom
         // tengah (panel HP <-> pojok), popup bertumpuk di
         // bawahnya dalam kolom sama. Teks banner panjang
-        // dibungkus 2 baris, bukan menyusut tak terbaca.
+        // dibungkus multi-baris, bukan menyusut tak terbaca.
         let (nx, nw) = (nx0, nw0);
         let banner_on = self.combat.banner_timer > 0.0
             && self.progress.state == State::Play;

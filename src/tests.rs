@@ -554,11 +554,15 @@ fn pedang_hitbox_sweep_layout_chip_dan_buffer() {
                 let stack = (nx, 8.0 + bh, nw, 120.0);
                 assert!(!overlap(stack, chip),
                         "popup/chip {view_w} {mirror}");
+                assert!(!overlap(banner, chip),
+                        "banner/chip {view_w} {mirror}");
                 let qw = 172.0f32;
                 let qx = if mirror { SAFE_MARGIN }
                          else { view_w - qw - SAFE_MARGIN };
                 assert!(!overlap(stack, (qx, 78.0, qw, 24.0)),
                         "popup/quest {view_w} {mirror}");
+                assert!(!overlap(banner, (qx, 78.0, qw, 24.0)),
+                        "banner/quest {view_w} {mirror}");
                 let (btns, btn_r, _, _) =
                     button_layout(view_w, 1.0, 0.0, 1.18, mirror);
                 let sw = (btns[3].0 - btn_r[3],
