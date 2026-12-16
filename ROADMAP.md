@@ -1,5 +1,9 @@
 # Muse N One — Roadmap
 
+## Notifikasi ujung atas 0.5.2 (2026-12-16)
+- Banner + popup kill/drop/XP mentok ujung atas kolom
+  tengah; notifikasi serangan tetap dihapus (PR #61).
+
 ## Migrasi wgpu penuh (2026-12-16, belum cek HP)
 - Game utama satu-satunya: Rust + wgpu 31 + winit 0.30 + audio FFI Rust (AAudio/OpenSL ES Android, cpal Linux)
   (Vulkan dulu, GLES fallback belum terbukti perangkat nyata).

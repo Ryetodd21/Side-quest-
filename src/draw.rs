@@ -1083,24 +1083,37 @@ pub(crate) fn button_layout(view_w: f32, s: f32, oy: f32, btn_scale: f32,
 // tampil supaya tidak tumpang tindih. Kembalikan (rect,
 // geser banner). Murni: dites semua aspek + kidal.
 pub(crate) fn sword_chip_layout(view_w: f32, s: f32, oy: f32,
-                                mirror: bool, need_w: f32)
-    -> ((f32, f32, f32, f32), f32) {
-    let max_w = ((view_w / 2.0 - 104.0) * s).max(132.0 * s);
+                                mirror: bool, need_w: f32,
+                                panel_w: f32)
+    -> (f32, f32, f32, f32) {
+    // lebar dibatasi kolom notifikasi ujung atas: chip
+    // berhenti 8 sebelum kolom itu (panel HP + gap)
+    let max_w = (SAFE_MARGIN * s + panel_w + 8.0 * s
+        - 82.0 * s - 8.0 * s).max(96.0 * s);
     let w = need_w.min(max_w);
     let x = if mirror { view_w * s - 82.0 * s - w }
             else { 82.0 * s };
-    // y 92: di bawah chip quest (62..86), sejajar Heal;
-    // banner digeser 42 ke bawah chip
-    ((x, oy + 92.0 * s, w, 34.0 * s), 42.0 * s)
+    (x, oy + 92.0 * s, w, 34.0 * s)
 }
-// Baseline popup kill/drop/XP: tumpukan di atas layar,
-// tepat di bawah banner (banner rect y98..132 + dy), bukan
-// di tengah combat (dulu baseline 200). Rect popup
-// y-20..y+8, jarak antar popup 30: tidak tumpang tindih
-// banner maupun sesama popup, maks 4 popup (popup() cap).
-pub(crate) fn popup_y(oy: f32, s: f32, banner_dy: f32,
+// Kolom notifikasi ujung atas: celah tengah antara panel
+// HP dan pojok Peta/Pengaturan+Tas+kompas, banner mentok
+// y8 (sejajar panel/pojok, aman notch). Kembalikan
+// (x, lebar kolom). Kidal cermin penuh.
+pub(crate) fn notif_layout(view_w: f32, s: f32, mirror: bool,
+                           panel_w: f32) -> (f32, f32) {
+    let panel_end = SAFE_MARGIN * s + panel_w + 8.0 * s;
+    let corner = 216.0 * s; // Tas+kompas+Peta+Pengaturan+gap
+    let w = (view_w * s - panel_end - corner).max(80.0 * s);
+    let x = if mirror { corner } else { panel_end };
+    (x, w)
+}
+// Baseline popup kill/drop/XP: tumpukan tepat di bawah
+// banner ujung atas (banner y8..8+banner_h). Rect popup
+// y-20..y+8, jarak 30, maks 4 popup (popup() cap):
+// dasar tumpukan <= oy+178s, di atas perf/joystick.
+pub(crate) fn popup_y(oy: f32, s: f32, banner_h: f32,
                       i: usize) -> f32 {
-    oy + (158.0 + i as f32 * 30.0) * s + banner_dy
+    oy + (32.0 + banner_h + i as f32 * 30.0) * s
 }
 // faktor font supaya teks muat lebar tersedia (tidak pernah
 // membesar, lantai 0,55 supaya tetap terbaca)

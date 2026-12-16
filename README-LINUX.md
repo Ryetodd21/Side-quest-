@@ -1,4 +1,4 @@
-# Muse N One 0.5.1 — Linux (Arch)
+# Muse N One 0.5.2 — Linux (Arch)
 
 JRPG pixel open-world grinding monster (Rust + wgpu/winit;
 Vulkan dulu, GLES fallback).
@@ -8,8 +8,8 @@ x86_64, kontrol keyboard primer, mouse opsional untuk menu.
 ## Jalan cepat (tarball)
 
 ```sh
-tar xzf muse-n-one-0.5.1-linux-x86_64.tar.gz
-cd muse-n-one-0.5.1-linux-x86_64
+tar xzf muse-n-one-0.5.2-linux-x86_64.tar.gz
+cd muse-n-one-0.5.2-linux-x86_64
 ./muse-n-one
 ```
 
