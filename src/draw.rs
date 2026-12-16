@@ -1093,6 +1093,15 @@ pub(crate) fn sword_chip_layout(view_w: f32, s: f32, oy: f32,
     // banner digeser 42 ke bawah chip
     ((x, oy + 92.0 * s, w, 34.0 * s), 42.0 * s)
 }
+// Baseline popup kill/drop/XP: tumpukan di atas layar,
+// tepat di bawah banner (banner rect y98..132 + dy), bukan
+// di tengah combat (dulu baseline 200). Rect popup
+// y-20..y+8, jarak antar popup 30: tidak tumpang tindih
+// banner maupun sesama popup, maks 4 popup (popup() cap).
+pub(crate) fn popup_y(oy: f32, s: f32, banner_dy: f32,
+                      i: usize) -> f32 {
+    oy + (158.0 + i as f32 * 30.0) * s + banner_dy
+}
 // faktor font supaya teks muat lebar tersedia (tidak pernah
 // membesar, lantai 0,55 supaya tetap terbaca)
 pub(crate) fn text_fit_scale(need_w: f32, avail_w: f32) -> f32 {

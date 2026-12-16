@@ -1169,7 +1169,6 @@ impl Game {
     }
     fn spawn_variant_fx(&mut self, weapon: usize, v: u8,
                         dir: Vec2) {
-        let changed = self.combat.variant != v;
         self.combat.variant = v;
         if v == VAR_NEUTRAL { return; }
         let c = self.player.hero_pos[self.player.leader]
@@ -1181,9 +1180,6 @@ impl Game {
         self.combat.fov_kick_t = SWORD_FOV_KICK_T;
         self.combat.fov_kick_deg = self.combat.fov_kick_deg
             .max(1.0 + variant_mods(v).fov);
-        if changed {
-            self.popup(variant_name(weapon, v).into());
-        }
     }
     // Rolling Shot: seed tarikan setengah + stamina ekstra
     // + partikel busur cinematic; jeda anti-spam tidak disentuh
@@ -1213,7 +1209,6 @@ impl Game {
                 vec2(a.cos(), a.sin()) * 190.0
                     + vec2(0.0, -40.0), 0.32, col);
         }
-        self.popup("Rolling Shot!".into());
     }
 
     // progres cast mage 0..1; -1 = tidak cast
@@ -1313,7 +1308,6 @@ impl Game {
         let (snd, svol) = element_orb_sound(
             self.guard.mage_cast_element);
         self.play_sfx(snd, 0.32 * svol);
-        if rolling { self.popup("Rolling Cast!".into()); }
         exhausted
     }
     // mulai cast orb (Serang biasa / Rolling Cast):
@@ -8519,8 +8513,6 @@ impl Game {
                             self.combat.trauma = (self.combat.trauma + 0.12).min(1.0);
                             self.combat.fov_kick_t = SWORD_FOV_KICK_T;
                             self.combat.fov_kick_deg = self.combat.fov_kick_deg.max(1.6);
-                            self.popup(format!("{} aktif 10 dtk ({})",
-                                SWORD_SKILLS[i].0, SWORD_SKILLS[i].1));
                         } else {
                             // Darkmoon Vow: bersihkan proyektil musuh di sekitar caster
                             let cleared_list: Vec<(Entity, Vec2)> = join2(
@@ -8530,7 +8522,6 @@ impl Game {
                                     && sword_vow_clears_proj(c, p.0))
                                 .map(|(e, _, p)| (e, p.0))
                                 .collect();
-                            let cleared_n = cleared_list.len();
                             for (pe, ppos) in cleared_list {
                                 self.entities.world.despawn(pe);
                                 for k in 0..4 {
@@ -8543,12 +8534,6 @@ impl Game {
                             self.combat.trauma = (self.combat.trauma + 0.10).min(1.0);
                             self.combat.fov_kick_t = SWORD_FOV_KICK_T;
                             self.combat.fov_kick_deg = self.combat.fov_kick_deg.max(1.4);
-                            self.popup(if cleared_n > 0 {
-                                format!("Anti-Sihir aktif: {cleared_n} proyektil hancur + bilah +1")
-                            } else {
-                                format!("{} aktif 10 dtk ({})",
-                                    SWORD_SKILLS[i].0, SWORD_SKILLS[i].1)
-                            });
                         }
                     }
                 }
@@ -8598,14 +8583,6 @@ impl Game {
                                 + vec2(0.0, -90.0), 0.5, col);
                     }
                 }
-                self.popup(if self.progress.weapon == 2 {
-                    format!("Rage aktif 10 dtk (jeda panah {:.2} dtk)",
-                        bow_class_data(self.guard.bow_class)
-                            .rage_gap)
-                } else {
-                    "Rage aktif 10 dtk (warcry +1 dmg, cd -15%, gerak +12%)"
-                        .into()
-                });
             }
             // Api panah (tombol 6/R/U): buff 6 dtk cd 18 dtk,
             // tidak memutus combo/tarikan (seperti Rage)
@@ -8629,9 +8606,6 @@ impl Game {
                         vec2(a.cos(), a.sin()) * 110.0
                             + vec2(0.0, -80.0), 0.5, col);
                 }
-                self.popup(
-                    "Api aktif 6 dtk (panah utama 2x, burn, tembus)"
-                        .into());
             }
             // cd skill berjalan: mage per elemen aktif, tombak
             // skill_cd[1]; skill mage juga digerbang mancing/udara
@@ -12886,11 +12860,12 @@ impl Game {
             draw_text_fit(&self.combat.banner, (fr.view_w * fr.s - bw) / 2.0, fr.oy + 120.0 * fr.s + banner_dy, 16.0 * fr.s,
                 bw, Color::new(1.0, 0.96, 0.75, a));
         }
-        // popup drop/XP bertumpuk di bawah banner
+        // popup kill/drop/XP bertumpuk di atas, tepat di
+        // bawah banner (tidak menutupi combat di tengah)
         for (i, (text, t)) in self.progress.popups.iter().enumerate() {
             let a = (t / 0.6).clamp(0.0, 1.0);
             let tw = measure_text(text, None, (19.0 * fr.s) as u16, 1.0).width;
-            let y = fr.oy + (200.0 + i as f32 * 30.0) * fr.s + banner_dy;
+            let y = popup_y(fr.oy, fr.s, banner_dy, i);
             draw_rectangle((fr.view_w * fr.s - tw) / 2.0 - 12.0 * fr.s,
                 y - 20.0 * fr.s, tw + 24.0 * fr.s, 28.0 * fr.s,
                 Color::new(0.05, 0.08, 0.3, 0.82 * a));
