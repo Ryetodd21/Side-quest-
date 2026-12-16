@@ -534,7 +534,7 @@ fn pedang_hitbox_sweep_layout_chip_dan_buffer() {
                     (view_w - SAFE_MARGIN - panel_w, 8.0,
                      panel_w, 64.0)
                 } else { (SAFE_MARGIN, 8.0, panel_w, 64.0) };
-                let bh = if nw >= 180.0 { 50.0 } else { 34.0 };
+                let bh = 86.0; // wrap maks 4 baris
                 let banner = (nx, 8.0, nw, bh);
                 assert!(!overlap(banner, panel),
                         "banner/panel {view_w} {mirror}");
@@ -547,7 +547,7 @@ fn pedang_hitbox_sweep_layout_chip_dan_buffer() {
                     compass_layout(view_w, 1.0, 0.0, mirror)),
                     "banner/kompas {view_w} {mirror}");
                 let chip = sword_chip_layout(view_w, 1.0, 0.0,
-                    mirror, 9999.0, panel_w);
+                    mirror, 9999.0, panel_w, 178.0);
                 assert!(chip.0 >= 0.0
                     && chip.0 + chip.2 <= view_w);
                 // tumpukan popup penuh (banner wrap 50)
@@ -575,7 +575,7 @@ fn pedang_hitbox_sweep_layout_chip_dan_buffer() {
     // popup tepat di bawah banner ujung atas; tanpa banner
     // popup pertama mentok atas (rect y12..40)
     for (oy, s) in [(0.0f32, 1.0f32), (37.0, 2.25)] {
-        for bh in [0.0f32, 34.0, 50.0] {
+        for bh in [0.0f32, 34.0, 86.0] {
             assert!(popup_y(oy, s, bh, 0) - 20.0 * s
                     >= oy + (8.0 + bh) * s);
             for i in 0..3 {
@@ -583,7 +583,7 @@ fn pedang_hitbox_sweep_layout_chip_dan_buffer() {
                         - popup_y(oy, s, bh, i) >= 28.0 * s);
             }
             assert!(popup_y(oy, s, bh, 3) + 8.0 * s
-                    <= oy + 180.0 * s);
+                    <= oy + 216.0 * s);
         }
     }
     // fit teks: tidak membesar, menyusut secukupnya, ada lantai

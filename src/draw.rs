@@ -1077,19 +1077,19 @@ pub(crate) fn button_layout(view_w: f32, s: f32, oy: f32, btn_scale: f32,
     (btns, btn_r, joy_home, joy_r)
 }
 
-// Chip pedang HUD: di kanan tombol Karakter (kidal cermin),
-// lebar dibatasi setengah layar supaya tidak menyentuh chip
-// quest di sisi berlawanan; banner digeser turun 42 saat chip
-// tampil supaya tidak tumpang tindih. Kembalikan (rect,
-// geser banner). Murni: dites semua aspek + kidal.
+// Chip senjata HUD: di kanan tombol Karakter (kidal
+// cermin). Lebar penuh setengah layar, kecuali tumpukan
+// notifikasi ujung atas turun sampai baris chip (y92):
+// saat itu chip berhenti sebelum kolom notifikasi.
+// Murni: dites semua aspek + kidal.
 pub(crate) fn sword_chip_layout(view_w: f32, s: f32, oy: f32,
                                 mirror: bool, need_w: f32,
-                                panel_w: f32)
+                                panel_w: f32, notif_bottom: f32)
     -> (f32, f32, f32, f32) {
-    // lebar dibatasi kolom notifikasi ujung atas: chip
-    // berhenti 8 sebelum kolom itu (panel HP + gap)
-    let max_w = (SAFE_MARGIN * s + panel_w + 8.0 * s
-        - 82.0 * s - 8.0 * s).max(96.0 * s);
+    let max_w = if notif_bottom > 92.0 {
+        (SAFE_MARGIN * s + panel_w + 8.0 * s
+            - 82.0 * s - 8.0 * s).max(96.0 * s)
+    } else { ((view_w / 2.0 - 104.0) * s).max(132.0 * s) };
     let w = need_w.min(max_w);
     let x = if mirror { view_w * s - 82.0 * s - w }
             else { 82.0 * s };

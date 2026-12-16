@@ -12509,6 +12509,27 @@ impl Game {
         // diganti. Teks+lebar di-cache per detik timer; layout
         // murni (draw.rs) membatasi lebar + menggeser banner
         // turun supaya tidak tumpang tindih quest/banner.
+        // dasar tumpukan notifikasi (banner wrap multi-baris
+        // + popup) menentukan cap chip/quest di bawah
+        let (nx0, nw0) = notif_layout(fr.view_w, fr.s,
+            self.settings.mirror, panel_w);
+        let banner_lines = if hud.bw > nw0 - 24.0 * fr.s {
+            ((hud.bw / (nw0 - 24.0 * fr.s)).ceil() as usize)
+                .clamp(2, 4)
+        } else { 1 };
+        let banner_h0 = if banner_lines > 1 {
+            18.0 * banner_lines as f32 + 14.0
+        } else { 34.0 };
+        let notif_bottom = if self.progress.popups.is_empty() {
+            if self.combat.banner_timer > 0.0 {
+                8.0 + banner_h0
+            } else { 0.0 }
+        } else {
+            48.0 + if self.combat.banner_timer > 0.0 {
+                banner_h0
+            } else { 0.0 }
+                + (self.progress.popups.len() - 1) as f32 * 30.0
+        };
         let chip_visible = self.progress.state == State::Play
             && (self.progress.weapon <= 3
                 || self.guard.sword_buff_t.iter().any(|&t| t > 0.0)
@@ -12777,7 +12798,7 @@ impl Game {
             if let Some((_, line1, line2, need)) =
                 self.settings.chip_cache.clone() {
                 let rect = sword_chip_layout(fr.view_w, fr.s,
-                    fr.oy, self.settings.mirror, need, panel_w);
+                    fr.oy, self.settings.mirror, need, panel_w, notif_bottom);
                 let (cx0, cy0, cw, ch) = rect;
                 draw_rectangle(cx0, cy0, cw, ch,
                     Color::new(0.05, 0.08, 0.30, 0.82));
@@ -12833,9 +12854,11 @@ impl Game {
         }
         if let Some((obj, ow, ready)) = &hud.obj {
             // chip Tugas di bawah kompas, lebar mengikuti teks
-            // (maks 46% layar) supaya terbaca, bukan terjepit
-            // cap kolom pojok: tidak masuk kolom notifikasi
-            let cw = (ow + 30.0 * fr.s).min(172.0 * fr.s);
+            // (maks 46% layar); cap kolom pojok hanya saat
+            // tumpukan notifikasi turun ke baris quest
+            let cw = (ow + 30.0 * fr.s).min(
+                if notif_bottom > 78.0 { 172.0 * fr.s }
+                else { fr.view_w * fr.s * 0.46 });
             let cx = if self.settings.mirror {
                 SAFE_MARGIN * fr.s
             } else {
@@ -12852,13 +12875,11 @@ impl Game {
         // tengah (panel HP <-> pojok), popup bertumpuk di
         // bawahnya dalam kolom sama. Teks banner panjang
         // dibungkus 2 baris, bukan menyusut tak terbaca.
-        let (nx, nw) = notif_layout(fr.view_w, fr.s,
-            self.settings.mirror, panel_w);
+        let (nx, nw) = (nx0, nw0);
         let banner_on = self.combat.banner_timer > 0.0
             && self.progress.state == State::Play;
-        let wrap = banner_on && nw >= 180.0 * fr.s
-            && hud.bw > nw - 24.0 * fr.s;
-        let banner_h = if wrap { 50.0 } else { 34.0 };
+        let wrap = banner_on && banner_lines > 1;
+        let banner_h = banner_h0;
         if banner_on {
             let a = (self.combat.banner_timer / 0.6).clamp(0.0, 1.0);
             let bw = hud.bw.min(nw - 24.0 * fr.s);
@@ -12871,17 +12892,16 @@ impl Game {
                 Color::new(1.0, 0.92, 0.55, a));
             let col = Color::new(1.0, 0.96, 0.75, a);
             if wrap {
-                // belah di spasi terdekat tengah teks
-                let txt = &self.combat.banner;
-                let mid = txt.len() / 2;
-                let cut = txt[..mid].rfind(' ')
-                    .filter(|&i| i > 8)
-                    .unwrap_or(mid);
-                let (l1, l2) = (&txt[..cut], txt[cut..].trim_start());
-                draw_text_fit(l1, bx + 12.0 * fr.s,
-                    fr.oy + 27.0 * fr.s, 14.5 * fr.s, bw, col);
-                draw_text_fit(l2, bx + 12.0 * fr.s,
-                    fr.oy + 46.0 * fr.s, 14.5 * fr.s, bw, col);
+                // belah kata merata ke banner_lines baris
+                let words: Vec<&str> =
+                    self.combat.banner.split(' ').collect();
+                let per = words.len().div_ceil(banner_lines);
+                for (li, chunk) in words.chunks(per).enumerate() {
+                    draw_text_fit(&chunk.join(" "),
+                        bx + 12.0 * fr.s,
+                        fr.oy + (27.0 + li as f32 * 18.0) * fr.s,
+                        14.5 * fr.s, bw, col);
+                }
             } else {
                 draw_text_fit(&self.combat.banner,
                     bx + 12.0 * fr.s, fr.oy + 30.0 * fr.s,
