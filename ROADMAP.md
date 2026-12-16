@@ -1,5 +1,12 @@
 # Muse N One — Roadmap
 
+## Lighting/shadow adaptasi Bevy 0.5.3 (2026-12-17, belum cek HP)
+- Rig cahaya eksplisit Directional/Ambient/Point x4/Spot +
+  cascaded shadow map (Rendah 2x512, Sedang 3x768, Tinggi
+  4x1024), bias Bevy, PCF Gaussian manual, atenuasi fisik,
+  exposure EV100 + ACES ringan. Detail + batas jujur:
+  ARCHITECTURE.md §0. Point/spot shadow belum dirender.
+
 ## Notifikasi ujung atas 0.5.2 (2026-12-16)
 - Banner + popup kill/drop/XP mentok ujung atas kolom
   tengah; notifikasi serangan tetap dihapus (PR #61).

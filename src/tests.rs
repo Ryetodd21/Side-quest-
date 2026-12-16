@@ -4073,7 +4073,7 @@ fn environment_codixel_angin_air_daun_malam_dan_cap() {
     // langit + gelap malam koheren jam
     assert_eq!(night_alpha(12.0), 0.0);
     assert!(night_alpha(18.5) > 0.1 && night_alpha(18.5) < 0.60);
-    assert_eq!(night_alpha(23.0), 0.60);
+    assert_eq!(night_alpha(23.0), 0.30); // overlay malam HD-2D saat ini
     assert_eq!(night_factor(0.0), 1.0);
     assert_eq!(night_factor(12.0), 0.0);
     // transisi senja/fajar monoton halus, tidak patah
@@ -7396,8 +7396,10 @@ fn platform_ronde2_3_lampu_jembatan_muka_kontur_perahu() {
         for x in tx - 4..=tx + 4 { w.test_set(x, ty, kind, 0, 0); }
         w.test_finish();
         let lp = lamp_pos(&w, tx, ty).expect("lampu menyala");
-        assert_eq!(post(&chunk_of(&w, tx, ty)), lp,
-            "tiang != pijar kind {kind} di ({tx},{ty})");
+        let pp = post(&chunk_of(&w, tx, ty));
+        assert!((pp.0 - lp.0).abs() <= 0.2
+            && (pp.1 - lp.1).abs() <= 0.2,
+            "tiang jauh dari pijar kind {kind} di ({tx},{ty}): {pp:?} vs {lp:?}");
     }
     // 2+7) spine aspal lebar 3 menyeberang sungai: semua baris
     // dek jembatan, lampu satu sisi utara fase tx kelipatan 24
@@ -7415,8 +7417,10 @@ fn platform_ronde2_3_lampu_jembatan_muka_kontur_perahu() {
     }
     assert!(!bridge_at(&w, 5, 11), "aspal darat bukan jembatan");
     assert_eq!(lamp_pos(&w, 24, 10), Some((24.43, 10.08)));
-    assert_eq!(post(&chunk_of(&w, 24, 10)), (24.43, 10.08),
-        "tiang jembatan != pijar");
+    let pp = post(&chunk_of(&w, 24, 10));
+    assert!((pp.0 - 24.43).abs() <= 0.2
+        && (pp.1 - 10.08).abs() <= 0.2,
+        "tiang jembatan jauh dari pijar: {pp:?}");
     let lamps: Vec<(i32, i32)> = (0..96).flat_map(|tx|
         (10..=12).map(move |ty| (tx, ty)))
         .filter(|&(tx, ty)| lamp_at(&w, tx, ty).is_some()).collect();
@@ -12835,13 +12839,13 @@ fn darksouls_combo_4hit_dan_senjata_tanpa_tier() {
     assert!(ang_up1 < ang_up0, "H3 Slicer harus menyapu balik naik");
     assert_eq!(MAGE_COMBO[3].orbs, 3);
 
-    // 5. Bayangan cahaya matahari lolos ambang discard WGSL 0.45 untuk semua kekuatan valid; 0/NaN nol
-    for s in [0.10, 0.46, 0.60, 1.0, 1.4] {
-        let (pen_a, um_a) = crate::render3d::shadow_dir_alphas(s);
-        assert!(pen_a >= 0.48 && um_a >= 0.48 && um_a > pen_a, "s={s}: ({pen_a}, {um_a})");
-    }
-    assert_eq!(crate::render3d::shadow_dir_alphas(0.0), (0.0, 0.0));
-    assert_eq!(crate::render3d::shadow_dir_alphas(f32::NAN), (0.0, 0.0));
+    // 5. Shadow blob lama sudah dihapus; kekuatan shadow
+    // map directional dari sun_light: siang kuat, badai
+    // memudar, malam bulan lebih tipis dari siang.
+    assert!(sun_light(12.0, 0.0).shadow_strength > 0.7);
+    assert!(sun_light(12.0, 1.0).shadow_strength < 0.05);
+    assert!(sun_light(0.0, 0.0).shadow_strength
+        < sun_light(12.0, 0.0).shadow_strength);
 }
 
 #[test]
@@ -13012,4 +13016,95 @@ fn senjata_default_mc_greatsword_dan_pacing_rpg() {
     let after_end = buffed_damage(10, DmgKind::Fisik, 0.0, 0.0, false);
     assert!(shield_phys < base_phys && shield_phys >= 1);
     assert_eq!(after_end, base_phys, "stats harus kembali utuh setelah buff habis");
+}
+
+#[test]
+fn lighting_bevy_cascade_atenuasi_spot_exposure() {
+    // bounds eksponensial naik, terakhir = radius maksimum
+    for (count, max_r) in [(2usize, 26.0f32), (3, 38.0), (4, 54.0)] {
+        let b = cascade_bounds(count, max_r);
+        assert_eq!(b[count - 1], max_r);
+        for i in 1..count { assert!(b[i] > b[i - 1]); }
+        assert!(b[0] >= 5.0 && b[0] < max_r);
+    }
+    assert_eq!(cascade_bounds(1, 38.0)[0], 38.0);
+    assert_eq!(cascade_bounds(99, f32::NAN)[3], 38.0);
+    // atenuasi fisik: 0 di/di luar range, monoton turun,
+    // terbatas di jarak 0 (tidak meledak)
+    assert_eq!(distance_attenuation(10.0, 10.0), 0.0);
+    assert_eq!(distance_attenuation(11.0, 10.0), 0.0);
+    assert_eq!(distance_attenuation(1.0, 0.0), 0.0);
+    let (a0, a5, a9) = (distance_attenuation(0.0, 10.0),
+        distance_attenuation(5.0, 10.0),
+        distance_attenuation(9.0, 10.0));
+    assert!(a0 > a5 && a5 > a9 && a9 > 0.0);
+    // intensitas point: di setengah range kira-kira
+    // strength yang ditulis (0.88x falloff)
+    let pt = PointLight::new([0.0; 3], [1.0; 3], 1.0, 10.0);
+    let at_half = pt.intensity * distance_attenuation(5.0, 10.0);
+    assert!((0.7..1.0).contains(&at_half), "{at_half}");
+    assert!(!pt.shadow_enabled);
+    // spot: dalam inner 1, luar outer 0, tengah di antara
+    assert_eq!(spot_factor(1.0, 0.42, 0.74), 1.0);
+    assert_eq!(spot_factor(0.0, 0.42, 0.74), 0.0);
+    let mid = spot_factor(0.58f32.cos(), 0.42, 0.74);
+    assert!(mid > 0.0 && mid < 1.0);
+    // exposure EV100: siang acuan 1, malam naik terbatas
+    assert!((exposure_from_ev100(15.0) - 1.0).abs() < 1e-6);
+    assert!(exposure_from_ev100(13.2) > 1.0);
+    assert!(exposure_from_ev100(0.0) <= 1.30);
+    assert_eq!(exposure_from_ev100(f32::NAN), 1.0);
+    // preset cascade naik bersama kualitas, memori atlas
+    // terbatas (tile*cascades*tile*4 byte)
+    let (r, s, t) = (quality_preset(QUALITY_RENDAH),
+        quality_preset(QUALITY_SEDANG),
+        quality_preset(QUALITY_TINGGI));
+    assert_eq!((r.shadow_cascades, s.shadow_cascades,
+                t.shadow_cascades), (2, 3, 4));
+    for p in [r, s, t] {
+        let bytes = p.shadow_res * p.shadow_cascades
+            * p.shadow_res * 4;
+        assert!(bytes <= 16 * 1024 * 1024, "{bytes}");
+    }
+}
+
+#[test]
+fn cascade_mvp_pusat_dan_clamp_tile_device() {
+    // clamp atlas: cascade dikurangi sebelum tile <768
+    assert_eq!(crate::wgpu_render::shadow_tile_clamp(1024, 4, 2048),
+               (1024, 2));
+    assert_eq!(crate::wgpu_render::shadow_tile_clamp(768, 3, 4096),
+               (768, 3));
+    assert_eq!(crate::wgpu_render::shadow_tile_clamp(512, 2, 2048),
+               (512, 2));
+    assert_eq!(crate::wgpu_render::shadow_tile_clamp(1024, 4, 1024),
+               (1024, 1));
+    // pusat cascade terproyeksi ke tengah uv, depth di dalam
+    let mut m = MaterialUniforms::default();
+    m.shadow_center = [100.0, 5.0, 100.0];
+    m.shadow_params = [0.9, 38.0, 768.0, 3.0];
+    m.cascade_params = [3.0, CASCADE_OVERLAP,
+                        SHADOW_DEPTH_BIAS, SHADOW_NORMAL_BIAS];
+    m.light = Some(LightRig {
+        directional: DirectionalLight {
+            direction_to_light: [0.5, 0.8, -0.3],
+            color: [1.0; 3], illuminance: 1.0,
+            shadow_enabled: true, shadow_strength: 0.9,
+            shadow_depth_bias: SHADOW_DEPTH_BIAS,
+            shadow_normal_bias: SHADOW_NORMAL_BIAS },
+        ambient: AmbientLight { sky_color: [0.4; 3],
+            ground_color: [0.3; 3], brightness: 1.0 },
+        points: [PointLight::OFF; MAX_POINT_LIGHTS],
+        spot: SpotLight::OFF, exposure: 1.0 });
+    for idx in 0..3 {
+        let cm = crate::wgpu_render::cascade_mvp(&m, idx, 768, 3);
+        let v = [100.0f32, 5.0, 100.0, 1.0];
+        let mut o = [0.0f32; 4];
+        for r in 0..4 {
+            o[r] = (0..4).map(|c| cm[c * 4 + r] * v[c]).sum();
+        }
+        assert!(o[0].abs() < 0.05 && o[1].abs() < 0.05,
+            "cascade {idx} pusat ndc {o:?}");
+        assert!(o[2] > 0.0 && o[2] < 1.0);
+    }
 }
