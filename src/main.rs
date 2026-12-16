@@ -12515,7 +12515,7 @@ impl Game {
             self.settings.mirror, panel_w);
         let banner_lines = if hud.bw > nw0 - 24.0 * fr.s {
             ((hud.bw / (nw0 - 24.0 * fr.s)).ceil() as usize)
-                .clamp(2, 4)
+                .clamp(2, 8)
         } else { 1 };
         let banner_h0 = if banner_lines > 1 {
             18.0 * banner_lines as f32 + 14.0
@@ -12525,7 +12525,7 @@ impl Game {
                 8.0 + banner_h0
             } else { 0.0 }
         } else {
-            48.0 + if self.combat.banner_timer > 0.0 {
+            40.0 + if self.combat.banner_timer > 0.0 {
                 banner_h0
             } else { 0.0 }
                 + (self.progress.popups.len() - 1) as f32 * 30.0
