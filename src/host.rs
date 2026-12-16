@@ -8,7 +8,8 @@ use crate::platform::{
     platform_take_fullscreen, platform_touch,
     KeyCode as GKey, MouseButton as GMouse, TouchPhase as GPhase,
 };
-use crate::wgpu_render::{create_headless, render_headless_ppm, Renderer};
+use crate::wgpu_render::{create_headless, pick_shadow_format,
+    render_headless_ppm, Renderer};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -229,8 +230,10 @@ impl winit::application::ApplicationHandler for App {
                         .using_resolution(adapter.limits()),
                     ..Default::default() })) {
                 Ok((device, queue)) => {
+                    let (sf, sup) = pick_shadow_format(&adapter);
                     let renderer = Renderer::new(device, queue, format,
-                        format!("{:?} {}", info.backend, info.name));
+                        format!("{:?} {}", info.backend, info.name),
+                        sf, sup);
                     chosen = Some((instance, surface, renderer, format,
                                    caps.alpha_modes[0]));
                     break;
@@ -439,14 +442,19 @@ pub(crate) fn run_android(app: android_activity::AndroidApp) {
 // render frame terakhir offscreen ke PPM. Bukti pipeline +
 // preview; angka host bukan FPS HP. `play` = langsung masuk
 // dunia seed bawaan tanpa menulis save.
-pub(crate) fn run_headless(frames: u32, path: &str, play: bool)
+pub(crate) fn run_headless(frames: u32, path: &str, play: bool,
+                           hour: f32, interior: bool, quality: u8,
+                           torch: bool)
     -> Result<String, String> {
     crate::install_panic_hook();
     crate::save::NO_SAVE.store(true,
         std::sync::atomic::Ordering::Relaxed);
     platform_set_size(1280, 720);
     let mut game = crate::Game::new();
-    if play { game.start_new_game(crate::DEFAULT_SEED, false); }
+    if play {
+        game.start_new_game(crate::DEFAULT_SEED, false);
+        game.headless_scene_torch(hour, interior, quality, torch);
+    }
     let mut renderer = create_headless()?;
     let backend = renderer.backend.clone();
     let mut last = None;
@@ -459,5 +467,8 @@ pub(crate) fn run_headless(frames: u32, path: &str, play: bool)
     }
     let (clear, draws) = last.unwrap();
     render_headless_ppm(&mut renderer, 1280, 720, clear, draws, path)?;
-    Ok(format!("headless {frames} frame backend={backend} -> {path}"))
+    let (draws_n, tri, sh_draws, sh_tri, sh_res, sh_casc,
+         sh_bytes) = renderer.last_stats;
+    Ok(format!("headless {frames} frame backend={backend}         draw={draws_n} tri={tri} shadow_draw={sh_draws}         shadow_tri={sh_tri} shadow_tile={sh_res}         cascades={sh_casc} shadow_kib={} -> {path}",
+        sh_bytes / 1024))
 }
