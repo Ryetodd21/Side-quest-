@@ -1,4 +1,4 @@
-# Muse N One — Art Direction Brief (v0.5.3)
+# Muse N One — Art Direction Brief (v0.5.4)
 
 Acuan: RPG pixel klasik Final Fantasy I–VI, dunia voxel 3D gaya Minecraft
 versi RPG (kamera miring top-down ~55°, jalan segala arah — bukan
@@ -71,7 +71,7 @@ dan `gamedev-game-feel`.
 ## Yang sengaja tidak dilakukan
 - Bukan model karakter low-poly/skeletal: karakter tetap billboard pixel
   (identitas samurai/miko), dunia yang 3D voxel.
-- Shadow map CSM adaptasi Bevy (0.5.3) + orbit/TPS: bayangan sungguhan + arsiran sisi
+- Shadow map CSM adaptasi Bevy (0.5.4) + orbit/TPS: bayangan sungguhan + arsiran sisi
   tetap, kamera miring mengikuti pemain.
 - Kontrol joystick: logikanya sudah masuk dari fase 2 yang dihentikan;
   tahap ini hanya melengkapi gambarnya supaya game utuh. Penyempurnaan

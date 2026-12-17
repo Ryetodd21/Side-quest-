@@ -28,6 +28,7 @@ struct U {
     spot_pos: vec4<f32>,
     spot_dir: vec4<f32>,
     spot_color: vec4<f32>,
+    time: f32, pad_t: vec3<f32>,
 }
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var tex: texture_2d<f32>;
@@ -48,12 +49,23 @@ struct Vs {
     var o: Vs;
     o.uv = uv; o.col = col; o.fog_f = 0.0;
     o.world = pos; o.normal = normal;
+    // daun/semak/bunga (flag 5) bergoyang angin; fase dari
+    // posisi dunia supaya kanopi bergerak bersama, amplitudo
+    // kecil agar siluet pixel tetap terbaca. Pass shadow
+    // memakai waktu yang sama: shadow ikut bergoyang.
+    var wpos = pos;
+    if (u.mode > 0.5 && normal.w > 4.5 && normal.w < 5.5) {
+        let ph = u.time * 1.7 + pos.x * 0.35 + pos.z * 0.27;
+        wpos.x += sin(ph) * 0.030;
+        wpos.z += cos(ph * 0.83) * 0.020;
+        o.world = wpos;
+    }
     if (u.mode < 0.5) {
         o.p = vec4<f32>(pos.x * 2.0 / u.screen.x - 1.0,
                         1.0 - pos.y * 2.0 / u.screen.y, 0.0, 1.0);
     } else {
-        o.p = u.mvp * vec4<f32>(pos, 1.0);
-        let d = distance(pos, u.cam_pos);
+        o.p = u.mvp * vec4<f32>(wpos, 1.0);
+        let d = distance(wpos, u.cam_pos);
         let span = max(u.fog_far - u.fog_near, 0.0001);
         o.fog_f = clamp((d - u.fog_near) / span, 0.0, 1.0);
     }
@@ -174,6 +186,15 @@ fn range_attenuation(dist: f32, range: f32) -> f32 {
             var n = v.normal.xyz;
             if (dot(n, n) < 0.01) { n = vec3<f32>(0.0, 1.0, 0.0); }
             n = normalize(n);
+            // air (flag 4): normal diganggu gelombang waktu
+            // supaya kilau specular bergerak (fancier water
+            // padanan orisinal, tanpa tekstur tambahan)
+            if (flag > 3.5 && flag < 4.5 && u.shadow_pcf > 2.5) {
+                n = normalize(n + vec3<f32>(
+                    sin(v.world.x * 2.1 + u.time * 1.3) * 0.08,
+                    0.0,
+                    cos(v.world.z * 1.7 - u.time * 1.1) * 0.08));
+            }
             let hemi = mix(u.ambient_ground, u.ambient_sky,
                            n.y * 0.5 + 0.5);
             let ldir = normalize(u.light_dir
@@ -181,9 +202,11 @@ fn range_attenuation(dist: f32, range: f32) -> f32 {
             let ndl = max(dot(n, ldir), 0.0);
             // permukaan membelakangi cahaya tidak membayar PCF
             // (specular flag tetap butuh visibilitas)
+            let spec_flag = (flag > 1.5 && flag < 2.5)
+                || (flag > 3.5 && flag < 4.5);
             let vis = select(1.0,
                 shadow_visibility(v.world, n, ldir),
-                ndl > 0.0 || flag > 1.5);
+                ndl > 0.0 || spec_flag);
             var light = hemi + u.light_color * (ndl * vis);
             // PointLight x4 (obor/lentera/lampu): atenuasi
             // fisik + diffuse normal, wrap kecil supaya
@@ -216,8 +239,17 @@ fn range_attenuation(dist: f32, range: f32) -> f32 {
                     * (att * cone * (0.20 + 0.80 * pdl));
             }
             rgb = c.rgb * light;
+            // jendela/lampu (flag 6): emissive naik saat
+            // ambient gelap (malam), hampir mati siang hari
+            if (flag > 5.5 && flag < 6.5) {
+                let amb_lum = dot(hemi,
+                    vec3<f32>(0.299, 0.587, 0.114));
+                rgb += c.rgb * max(
+                    clamp((0.35 - amb_lum) * 3.0, 0.0, 0.7),
+                    u.pad_t.x * 0.55);
+            }
             // specular hemat: hanya flag 2 (air/metal/gem)
-            if ((flag > 1.5 && flag < 2.5) || flag > 3.5) {
+            if (spec_flag) {
                 let view = normalize(u.cam_pos - v.world);
                 let halfv = normalize(ldir + view);
                 let spec = pow(max(dot(n, halfv), 0.0), 42.0);
@@ -258,12 +290,12 @@ fn range_attenuation(dist: f32, range: f32) -> f32 {
 // berbentuk, bukan kotak penuh.
 @fragment fn fs_shadow(v: Vs) {
     let flag = v.normal.w;
-    if (flag < 0.5 || flag > 2.5) { discard; }
+    if (flag < 0.5 || (flag > 2.5 && flag < 4.5)) { discard; }
     let c = textureSample(tex, samp, v.uv) * v.col;
     if (c.a < 0.45) { discard; }
 }
 "#;
-const UNIFORM_SIZE: usize = 656;
+const UNIFORM_SIZE: usize = 688;
 const UNIFORM_STRIDE: usize = 768;
 const INIT_UNIFORMS: usize = 64;
 
@@ -862,10 +894,14 @@ impl Renderer {
                 if let Some(m) = mat {
                     let tile = self.shadow_tile;
                     vals[31] = m.shadow_params[1];
-                    vals[35] = tile as f32;
+                    vals[35] = if self.shadow_supported {
+                        tile as f32 } else { 0.0 };
                     vals[39] = m.shadow_params[3];
                     vals[44..47].copy_from_slice(&m.shadow_center);
-                    vals[47] = m.shadow_params[0];
+                    vals[47] = if self.shadow_supported {
+                        m.shadow_params[0] } else { 0.0 };
+                    vals[164] = m.time.rem_euclid(6283.185);
+                    vals[165] = m.night;
                     vals[48..52].copy_from_slice(&m.cascade_params);
                     let count = (m.cascade_params[0] as usize)
                         .clamp(1, MAX_CASCADES)
@@ -874,7 +910,7 @@ impl Renderer {
                     vals[48] = count as f32;
                     vals[52..56].copy_from_slice(
                         &cascade_bounds(count, m.shadow_params[1]));
-                    for i in 0..MAX_CASCADES {
+                    for i in 0..count {
                         let cm = cascade_mvp(m, i, tile, count);
                         vals[56 + i * 16..72 + i * 16]
                             .copy_from_slice(&cm);
@@ -1019,12 +1055,17 @@ impl Renderer {
                             }
                         }
                     }
-                    if self.bounds_cache.len() > 1024 {
-                        self.bounds_cache.clear();
-                    }
-                    let bounds = *self.bounds_cache
-                        .entry(mesh.id)
-                        .or_insert_with(|| mesh_bounds(&mesh));
+                    let bounds = if !cast {
+                        (Vec3::ZERO, 0.0)
+                    } else if self.mesh_cache.contains_key(&mesh.id) {
+                        if self.bounds_cache.len() > 1024 {
+                            self.bounds_cache.clear();
+                        }
+                        *self.bounds_cache.entry(mesh.id)
+                            .or_insert_with(|| mesh_bounds(&mesh))
+                    } else {
+                        mesh_bounds(&mesh)
+                    };
                     let ub = self.uniform_bytes(w, h, 1.0,
                                                  Some((&camera, &material)));
                     let uniform = push_uniform(&mut uniforms, ub);
@@ -1169,7 +1210,7 @@ impl Renderer {
                 // cull caster per cascade dari bounds mesh
                 let d = (p.bounds.0.x - center.x)
                     .hypot(p.bounds.0.z - center.z);
-                if d > cbounds[ci] + p.bounds.1 + 20.0 {
+                if d > cbounds[ci] + p.bounds.1 {
                     continue;
                 }
                 let bind = match p.tex {

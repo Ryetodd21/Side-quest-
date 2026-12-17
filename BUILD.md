@@ -104,7 +104,7 @@ snippet config, verifikasi `cargo test --release --offline`
 
 ## Versi engine (toolchain terverifikasi 2026-12-12)
 
-- Game `0.5.3` (`Cargo.toml`; badge `v0.5.3` di layar judul dari
+- Game `0.5.4` (`Cargo.toml`; badge `v0.5.4` di layar judul dari
   `CARGO_PKG_VERSION`, `versionName` APK ikut).
 - rustc/cargo 1.100.1 stable terbaru; edition **2024**.
 - wgpu 31 + winit 0.30 + fontdue + lewton + cpal 0.15 Linux saja +
@@ -138,7 +138,7 @@ Runtime Arch: `glibc alsa-lib libx11 libxkbcommon wayland
 mesa vulkan-icd-loader` (ldd langsung: libasound/libc/libm;
 Vulkan/GLES/X11/Wayland di-dlopen wgpu/winit). Wayland native
 + X11. Paket: tarball
-`muse-n-one-0.5.3-linux-x86_64.tar.gz` (binary + README +
+`muse-n-one-0.5.4-linux-x86_64.tar.gz` (binary + README +
 SOUNDS.md + .desktop + PKGBUILD); install Arch taruh
 PKGBUILD + tarball sefolder lalu `makepkg -si`.
 
