@@ -212,9 +212,9 @@ impl Game {
              if self.settings.cam_invert { 1 } else { 2 },
              self.settings.cam_invert),
             ("Mode kamera".into(),
-             "TPS di belakang karakter, atau Orbit lama",
+             "TPS di belakang bahu kanan atau kiri",
              cam_mode_name(self.settings.cam_mode).into(), 0,
-             cam_is_tps(self.settings.cam_mode)),
+             true),
             ("Tombol & gamepad".into(),
              if !DESKTOP { "Lihat daftar tombol (pad tetap)" }
              else if self.settings.pad.connected {
@@ -1177,9 +1177,8 @@ impl Game {
             }
             py += (30.0 + (lines - 1) as f32 * 16.0) * fr.s;
         }
-        if false && self.progress.state == State::Play
-            && crosshair_ranged(self.settings.cam_mode,
-                                 self.world.boat.aboard,
+        if self.progress.state == State::Play
+            && crosshair_ranged(self.world.boat.aboard,
                                  self.progress.weapon,
                                  self.guard.bow_draw_t > 0.0
                                      || self.progress.weapon == 3) {

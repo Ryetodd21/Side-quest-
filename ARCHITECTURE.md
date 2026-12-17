@@ -470,8 +470,9 @@ atau waktu muat terukur jadi masalah.
   terburuk belum diperiksa dropped-nya — celah tes.
 - Shader fog + alpha-test; fog malam/cuaca memendek, chunk ter-cull
   mengikuti fog nyata.
-- Kamera TPS soulslike bawaan (Pengaturan: TPS Kanan/Kiri/
-  Orbit Lama, tersimpan `cam_mode=`, save lama = TPS Kanan;
+- Kamera TPS soulslike (Pengaturan: TPS Kanan/Kiri saja,
+  Orbit Lama dimatikan 2026-12-17, tersimpan `cam_mode=`,
+  save lama Orbit (2) bermigrasi TPS Kanan;
   X ganti bahu, Z lock-on, keduanya rebindable + tombol
   Lock sentuh, gamepad tidak ada tombol bebas (R3 = ganti
   karakter)): di belakang karakter jarak 6,0 m (interior
@@ -484,10 +485,7 @@ atau waktu muat terukur jadi masalah.
   bidik ranged (panah ditarik/mage), spring-arm pull-in
   min 0,55 m luar+interior tanpa lift top-down, gerak
   relatif kamera, auto-aim assist kerucut 60° dari
-  crosshair saat tanpa lock. Orbit Lama =
-  fallback persis lama (21,74 m, pitch 22..62°, FOV 43,
-  lantai pull-in 9 m + lift; interior yaw ±70°). Angka TPS
-  pilihan agent. Semua mode ini jalan di renderer wgpu yang sama.
+  crosshair saat tanpa lock. Angka TPS pilihan agent.
 - Overlay perf menampilkan chunk ter gambar, vertex, perkiraan draw,
   build ms — alat ukur yang ada sebelum profiler eksternal.
 - Android immersive (MainActivity NativeActivity + cutout

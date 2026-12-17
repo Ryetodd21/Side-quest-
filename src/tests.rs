@@ -3185,14 +3185,16 @@ fn efek_senjata_interior_3d_fase45() {
     // titik di belakang kamera = None
     let cam = vec3(0.0, 21.0, 14.5);
     let target = vec3(0.0, 0.6, 0.0);
-    let c = project_point(cam, target, target, 1280.0, 720.0)
+    let c = project_point_fov(cam, target, target, 1280.0, 720.0, TPS_FOVY)
         .expect("target terproyeksi");
     assert!((c.x - 640.0).abs() < 2.0 && (c.y - 360.0).abs() < 2.0,
             "tengah layar: {c:?}");
-    assert!(project_point(cam, target, vec3(0.0, 21.0, 40.0),
-                          1280.0, 720.0).is_none());
-    let east = project_point(cam, target, vec3(5.0, 0.6, 0.0),
-                             1280.0, 720.0).expect("timur terproyeksi");
+    assert!(project_point_fov(cam, target,
+        vec3(0.0, 21.0, 40.0), 1280.0, 720.0, TPS_FOVY)
+        .is_none());
+    let east = project_point_fov(cam, target,
+        vec3(5.0, 0.6, 0.0), 1280.0, 720.0, TPS_FOVY)
+        .expect("timur terproyeksi");
     assert!(east.x > 640.0, "timur di kanan layar");
     // interior voxel: ruangan rumah + warung dari dunia nyata,
     // dinding utara penuh, selatan cutaway rendah, warung
@@ -3303,14 +3305,9 @@ fn cakupan_chunk_fog_dan_kapasitas_batch() {
     // separuh selatan chunk hilang, langit terlihat di tanah.
     // Kunci: kapasitas window_conf > mesh chunk terpadat, dan
     // cakupan chunk+skirt > jangkauan tanah kamera/fog.
-    // kamera rendah: pitch ~39 derajat (dulu 55), jarak ~21,7 m
-    let pitch = (CAM_H / CAM_BACK).atan().to_degrees();
-    assert!((38.0..41.0).contains(&pitch), "pitch kamera {pitch}");
-    assert!((CAM_H * CAM_H + CAM_BACK * CAM_BACK).sqrt() < 23.0);
-    let (half_x, north, south) = view_ground_extent(2048.0 / 921.0);
-    assert!(north < CHUNK as f32 && south < CHUNK as f32,
-            "utara/selatan {north}/{south} dalam radius chunk 32 m");
-    assert!(half_x < SKIRT_R, "sudut timur/barat {half_x} < skirt");
+    // TPS: jarak 6 m << radius chunk 32 m, FOV 58;
+    // tanah terjauh dibatasi fog, skirt menutupnya
+    assert!(TPS_DIST < CHUNK as f32 && TPS_FOVY == 58.0);
     assert!(68.0 < SKIRT_R, "fog jauh 68 m di dalam skirt tanah");
     assert!(BATCH_VERT_CAP < 65536,
             "offset indeks u16 tidak wrap dalam satu batch");

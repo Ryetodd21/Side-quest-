@@ -1370,7 +1370,8 @@ fn mage_review_round2_volley_separasi_chip() {
     assert_eq!(separation_push(pi, pj, true, true),
                (Vec2::ZERO, Vec2::ZERO));
     assert_eq!(separation_push(pi, vec2(30.0, 0.0), false, false),
-               (Vec2::ZERO, Vec2::ZERO), "tepat 30 tidak didorong");
+               (Vec2::ZERO, Vec2::ZERO),
+               "tepat 30 tidak didorong");
     // chip: mancing/udara/perahu = —, bukan siap, walau cd habis
     assert_eq!(mage_chip_status("Meteor", 0.0, false, true, false, 50.0),
                "Meteor —");

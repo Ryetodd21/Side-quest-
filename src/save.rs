@@ -46,7 +46,7 @@ pub(crate) struct SaveData {
     pub(crate) btn_scale: f32,
     pub(crate) cam_sens: f32, // sensitivitas orbit (save lama: 1,0)
     pub(crate) cam_invert: bool, // balik Y orbit (save lama: mati)
-    pub(crate) cam_mode: u8, // 0 TPS kanan 1 TPS kiri 2 Orbit (lama: 0)
+    pub(crate) cam_mode: u8, // 0 TPS kanan 1 TPS kiri (2 lama -> 0)
     pub(crate) vol: [f32; 4],
     pub(crate) muted: bool,
     pub(crate) perf_on: bool,
@@ -275,10 +275,11 @@ pub(crate) fn save_parse(text: &str) -> Option<SaveData> {
                 cam_sens_clamp(f(v).unwrap_or(1.0)),
             "cam_invert" => d.cam_invert =
                 i(v).unwrap_or(0) != 0,
-            // mode kamera: rusak/ekstrem = TPS Kanan bawaan,
-            // field hilang (save lama) = TPS Kanan
+            // mode kamera: Orbit Lama (2) dimatikan ->
+            // migrasi TPS Kanan; rusak/ekstrem/hilang sama
             "cam_mode" => d.cam_mode = match i(v) {
-                Some(n) => cam_mode_clamp(n.clamp(0, 2) as u8),
+                Some(n) => cam_mode_clamp(
+                    n.clamp(0, u8::MAX as i64) as u8),
                 None => CAM_MODE_TPS_R,
             },
             "vol" => {

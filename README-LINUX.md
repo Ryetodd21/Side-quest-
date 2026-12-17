@@ -45,7 +45,7 @@ muncul di mangrove/hutan jati/bambu/dekat masjid.
 | Tombol | Aksi |
 |---|---|
 | WASD / Panah | Gerak relatif kamera / kemudi perahu |
-| Seret mouse (dunia kosong) | Kamera TPS (yaw 360, pitch -20..55 derajat; Pengaturan: TPS Kanan/Kiri/Orbit Lama) |
+| Seret mouse (dunia kosong) | Kamera TPS (yaw 360, pitch -20..55 derajat; Pengaturan: TPS Kanan/Kiri) |
 | X | Ganti bahu TPS kanan/kiri (rebindable; gamepad tidak ada tombol bebas) |
 | Home / ketuk kompas HUD | Reset kamera ke utara (terhalus) |
 | Shift | Sprint |
@@ -62,7 +62,7 @@ muncul di mangrove/hutan jati/bambu/dekat masjid.
 | C | Ganti karakter |
 | B / Q / Tab | Tas / equipment (ganti senjata hanya di sini) |
 | M | Peta (Tab pilih tujuan, Enter jalan, Y/N konfirmasi) |
-| P | Pengaturan (mode kamera TPS/Orbit, sensitivitas + balik Y) |
+| P | Pengaturan (mode kamera TPS Kanan/Kiri, sensitivitas + balik Y) |
 | V | Suara / volume |
 | O | Ganti pakaian |
 | 1–4 / 1–8 | Pilihan sosial / baris Tas |
