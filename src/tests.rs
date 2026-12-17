@@ -2894,6 +2894,13 @@ fn fase2_tinggi_varian_bangunan_dan_atlas() {
             assert!(alphas.iter().any(|&a| a == 0)
                 && alphas.iter().any(|&a| a == 255),
                 "sel alpha {cell} punya lubang + isi");
+            if cell == TX_LEAF_LIGHT {
+                // kanopi trembesi renggang tapi tidak keropos
+                let holes = alphas.iter().filter(|&&a| a == 0)
+                    .count() as f32 / alphas.len() as f32;
+                assert!((0.20..=0.50).contains(&holes),
+                    "fraksi lubang sel 47 {holes}");
+            }
         } else {
             assert!(alphas.iter().all(|&a| a == 255),
                 "sel {cell} opak");

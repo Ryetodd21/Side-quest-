@@ -2390,8 +2390,17 @@ fn tree(b: &mut B, w: &PcgWorld, shops: &[Building],
             let hw = 0.28 * sc;
             b.cube(cx - hw, 0.0, cz - hw, cx + hw, 3.6 * sc,
                    cz + hw, TX_WOOD, WHITE);
+            // inti opak di dalam kulit alpha LEAF_LIGHT:
+            // siluet renggang trembesi tanpa rongga tembus
+            // pandang / naungan belang (review sel 47)
+            b.cube(cx - r * 0.86, 3.6 * sc, cz - r * 0.86,
+                   cx + r * 0.86, 4.5 * sc, cz + r * 0.86,
+                   TX_MANGO_LEAF, shade(WHITE, 1.05));
             b.cube(cx - r, 3.6 * sc, cz - r, cx + r, 4.5 * sc,
                    cz + r, TX_LEAF_LIGHT, WHITE);
+            b.cube(cx - r * 0.55, 4.5 * sc, cz - r * 0.55,
+                   cx + r * 0.55, top_h, cz + r * 0.55,
+                   TX_MANGO_LEAF, shade(WHITE, 1.15));
             b.cube(cx - r * 0.64, 4.5 * sc, cz - r * 0.64,
                    cx + r * 0.64, top_h, cz + r * 0.64,
                    TX_LEAF_LIGHT, shade(WHITE, 1.10));
