@@ -19,6 +19,6 @@ pub(crate) fn style(outfit: usize) -> PersonStyle {
         top: col(o.top), bottom: col(o.bottom), accent: col(o.accent),
         skirt: true, hat: 5, // Bili'u
         long_hair: true, beard: false, apron: false,
-        face: 1, basket: false,
+        face: 1, basket: false, armor: false,
     }
 }

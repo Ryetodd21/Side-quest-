@@ -65,6 +65,7 @@ pub(crate) struct PersonStyle {
     pub(crate) beard: bool, pub(crate) apron: bool,
     pub(crate) face: u8, // 0 pria, 1 perempuan, 2 tua
     pub(crate) basket: bool,
+    pub(crate) armor: bool, // zirah ksatria Muse (Souls orisinal)
 }
 pub(crate) fn col(c: [f32; 3]) -> Color { Color::new(c[0], c[1], c[2], 1.0) }
 pub(crate) fn hero_style(hero: usize, outfit: usize) -> PersonStyle {
@@ -110,7 +111,7 @@ pub(crate) fn npc_style_v(variant: usize, role: usize, node: usize)
         },
         long_hair: female,
         beard: false, apron: role % 6 == 5, basket: false,
-        face: if female { 1 } else { 0 },
+        face: if female { 1 } else { 0 }, armor: false,
     }
 }
 pub(crate) fn hub_style(i: usize) -> PersonStyle {

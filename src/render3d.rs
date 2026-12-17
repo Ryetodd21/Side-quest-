@@ -3727,12 +3727,15 @@ fn voxel_person_far(bt: &mut B, pos: Vec2, dir: Vec2,
     };
     bx(bt, vec2(-0.11, leg), 0.085, 0.13, 0.0, 0.72, style.bottom);
     bx(bt, vec2(0.11, -leg), 0.085, 0.13, 0.0, 0.72, style.bottom);
-    bx(bt, vec2(0.0, 0.0), 0.27, 0.17, 0.68 + bob / s, 1.32 + bob / s,
-       style.top);
+    bx(bt, vec2(0.0, 0.0), if style.armor { 0.33 } else { 0.27 },
+       0.17, 0.68 + bob / s, 1.32 + bob / s,
+       if style.armor { Color::new(0.55, 0.60, 0.70, 1.0) }
+       else { style.top });
     bx(bt, vec2(0.0, 0.0), 0.21, 0.21, 1.32 + bob / s, 1.74 + bob / s,
        style.skin);
     bx(bt, vec2(0.0, 0.0), 0.23, 0.23, 1.62 + bob / s, 1.82 + bob / s,
-       if style.hat == 0 { style.hair } else { style.accent });
+       if style.armor { Color::new(0.62, 0.68, 0.78, 1.0) }
+       else if style.hat == 0 { style.hair } else { style.accent });
     bt.y_off = 0.0;
 }
 fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
@@ -3746,6 +3749,10 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
     let (x, z) = (pos.x / T, pos.y / T);
     let s = scale;
     let a = |c: Color| Color::new(c.r, c.g, c.b, alpha);
+    // baja aus zirah Muse: ramp dingin + trim emas outfit
+    let steel = a(Color::new(0.60, 0.66, 0.76, 1.0));
+    let steel_d = a(Color::new(0.36, 0.40, 0.50, 1.0));
+    let steel_l = a(Color::new(0.82, 0.87, 0.94, 1.0));
     // Bayangan indigo-slate terarah matahari memanjang
     let shs = s * (1.0 - pose.jump.min(1.0) * 0.45);
     bt.shadow_dir(x, z, 0.40 * shs, 0.30 * shs,
@@ -3959,7 +3966,12 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
         limb_to(bt, hip, knee, side, d, 0.20 * s,
                 TX_WALL_WHITE, a(style.bottom));
         limb_to(bt, knee, foot, side, d, 0.17 * s,
-                TX_WALL_WHITE, a(style.bottom));
+                if style.armor { TX_BLADE } else { TX_WALL_WHITE },
+                if style.armor { steel } else { a(style.bottom) });
+        if style.armor { // poleyn lutut baja
+            cube_at(bt, knee + vec3(d.x * 0.06 * s, 0.0, d.y * 0.06 * s),
+                    0.20 * s, TX_BLADE, steel_l);
+        }
         // ankle pitch rig: ujung kaki naik/turun ikut fase
         // gait (heel strike -> toe off), bukan kotak datar.
         let ank = rig.ankle_pitch[if sgn > 0.0 { 1 } else { 0 }];
@@ -3967,7 +3979,9 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
                              d.y * (0.05 + ank * 0.06) * s),
              side, d, 0.11 * s, 0.16 * s,
              foot.y, foot.y + 0.10 * s,
-             TX_WOOD, a(Color::new(0.30, 0.20, 0.16, 1.0)));
+             if style.armor { TX_BLADE } else { TX_WOOD },
+             if style.armor { steel_d }
+             else { a(Color::new(0.30, 0.20, 0.16, 1.0)) });
     }
     if style.skirt {
         // rok Alumbu trapesium + border tenun emas bawah
@@ -4019,21 +4033,29 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
               c(0.26*s,-0.16*s,1.10*s+(bob+pose.jump)*s), c(-0.26*s,-0.16*s,1.10*s+(bob+pose.jump)*s)],
              [c(-0.23*s,0.15*s,0.80*s+(bob+pose.jump)*s), c(0.23*s,0.15*s,0.80*s+(bob+pose.jump)*s),
               c(0.23*s,-0.15*s,0.80*s+(bob+pose.jump)*s), c(-0.23*s,-0.15*s,0.80*s+(bob+pose.jump)*s)],
-             TX_KARAWO, a(style.top));
+             if style.armor { TX_BLADE } else { TX_KARAWO },
+             if style.armor { steel_d } else { a(style.top) });
         // segmen dada pinggang->bahu (counter-rotation)
         box8(bt,
              [ct(-0.30*s,0.18*s,1.36*s+(bob+pose.jump)*s), ct(0.30*s,0.18*s,1.36*s+(bob+pose.jump)*s),
               ct(0.30*s,-0.18*s,1.36*s+(bob+pose.jump)*s), ct(-0.30*s,-0.18*s,1.36*s+(bob+pose.jump)*s)],
              [ct(-0.26*s,0.16*s,1.08*s+(bob+pose.jump)*s), ct(0.26*s,0.16*s,1.08*s+(bob+pose.jump)*s),
               ct(0.26*s,-0.16*s,1.08*s+(bob+pose.jump)*s), ct(-0.26*s,-0.16*s,1.08*s+(bob+pose.jump)*s)],
-             TX_KARAWO, a(style.top));
+             if style.armor { TX_BLADE } else { TX_KARAWO },
+             if style.armor { steel } else { a(style.top) });
         // punggung baju authored + simpul sabuk belakang
         let bk = |ss: f32, y: f32| vec3(
             base.x + side.x * ss - d.x * 0.185 * s, y,
             base.z + side.y * ss - d.y * 0.185 * s);
         bt.quad([bk(0.27*s,0.80*s+(bob+pose.jump)*s), bk(-0.27*s,0.80*s+(bob+pose.jump)*s),
                  bk(-0.27*s,1.34*s+(bob+pose.jump)*s), bk(0.27*s,1.34*s+(bob+pose.jump)*s)],
-                TX_CLOTH_BACK, a(style.top));
+                if style.armor { TX_BLADE } else { TX_CLOTH_BACK },
+                if style.armor { steel } else { a(style.top) });
+        if style.armor { // tabard Karawo punggung + lis emas
+            bt.quad([bk(0.13*s,0.72*s+(bob+pose.jump)*s), bk(-0.13*s,0.72*s+(bob+pose.jump)*s),
+                     bk(-0.13*s,1.34*s+(bob+pose.jump)*s), bk(0.13*s,1.34*s+(bob+pose.jump)*s)],
+                    TX_KARAWO, a(style.top));
+        }
     }
     {
         let f = |ss: f32, y: f32| vec3(
@@ -4043,7 +4065,23 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
                  f(0.27 * s, 0.80 * s + (bob + pose.jump) * s),
                  f(0.27 * s, 1.34 * s + (bob + pose.jump) * s),
                  f(-0.27 * s, 1.34 * s + (bob + pose.jump) * s)],
-                TX_CLOTH, a(style.top));
+                if style.armor { TX_BLADE } else { TX_CLOTH },
+                if style.armor { steel_l } else { a(style.top) });
+        if style.armor { // tabard Karawo depan menjuntai + lis emas
+            let g = |ss: f32, y: f32| vec3(
+                base.x + side.x * ss + d.x * 0.205 * s, y,
+                base.z + side.y * ss + d.y * 0.205 * s);
+            bt.quad([g(-0.13*s,0.60*s+(bob+pose.jump)*s),
+                     g(0.13*s,0.60*s+(bob+pose.jump)*s),
+                     g(0.13*s,1.34*s+(bob+pose.jump)*s),
+                     g(-0.13*s,1.34*s+(bob+pose.jump)*s)],
+                    TX_KARAWO, a(style.top));
+            bt.quad([g(-0.03*s,0.60*s+(bob+pose.jump)*s),
+                     g(0.03*s,0.60*s+(bob+pose.jump)*s),
+                     g(0.03*s,1.34*s+(bob+pose.jump)*s),
+                     g(-0.03*s,1.34*s+(bob+pose.jump)*s)],
+                    TX_GOLDTRIM, a(style.accent));
+        }
     }
     // sabuk tenun Lipa + pending emas Lalahu di pinggang
     obox(bt, base, side, d, 0.29 * s, 0.19 * s,
@@ -4052,6 +4090,14 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
     cube_at(bt, base + vec3(d.x * 0.22 * s, (1.02 + bob + pose.jump) * s,
                             d.y * 0.22 * s),
             0.15 * s, TX_GOLDTRIM, a(WHITE));
+    if style.armor { // faulds: dua lapis pelat pinggul baja
+        obox(bt, base, side, d, 0.31 * s, 0.21 * s,
+             0.86 * s + (bob + pose.jump) * s, 0.97 * s + (bob + pose.jump) * s,
+             TX_BLADE, steel);
+        obox(bt, base, side, d, 0.33 * s, 0.23 * s,
+             0.76 * s + (bob + pose.jump) * s, 0.87 * s + (bob + pose.jump) * s,
+             TX_BLADE, steel_d);
+    }
     if style.hat == 5 {
         // Selendang Sampir Hana: selempang tenun diagonal bahu kiri -> pinggul kanan
         let sh_l = chest + vec3(-side.x * 0.24 * s + d.x * 0.20 * s,
@@ -4185,7 +4231,8 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
                 * bow_curve;
             let elb = elbow_point(sh, end, out);
             limb_to(bt, sh, elb, side, d, 0.18 * s,
-                    TX_KARAWO, a(style.top));
+                    if style.armor { TX_BLADE } else { TX_KARAWO },
+                    if style.armor { steel_d } else { a(style.top) });
             // lengan bawah dua segmen siku->pergelangan->grip:
             // tangan tetap persis grip senjata.
             let wi = if sgn > 0.0 { 1 } else { 0 };
@@ -4194,9 +4241,11 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
                                  rig.wrist_bend[wi]);
             let wrist = vec3(wp.0, wp.1, wp.2);
             limb_to(bt, elb, wrist, side, d, 0.15 * s,
-                    TX_KARAWO, a(style.top));
+                    if style.armor { TX_BLADE } else { TX_KARAWO },
+                    if style.armor { steel } else { a(style.top) });
             limb_to(bt, wrist, end, side, d, 0.13 * s,
-                    TX_KARAWO, a(style.top))
+                    if style.armor { TX_BLADE } else { TX_KARAWO },
+                    if style.armor { steel_l } else { a(style.top) })
         } else {
             // lengan bebas/kerja juga bersiku: ujung dari
             // sudut ayun, siku menekuk ikut amplitudo
@@ -4207,7 +4256,8 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
                            side.y * sgn - d.y * 0.4);
             let elb = elbow_point(sh, end, out);
             limb_to(bt, sh, elb, side, d, 0.18 * s,
-                    TX_KARAWO, a(style.top));
+                    if style.armor { TX_BLADE } else { TX_KARAWO },
+                    if style.armor { steel_d } else { a(style.top) });
             // lengan bawah dua segmen siku->pergelangan->grip:
             // tangan tetap persis grip senjata.
             let wi = if sgn > 0.0 { 1 } else { 0 };
@@ -4216,14 +4266,31 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
                                  rig.wrist_bend[wi]);
             let wrist = vec3(wp.0, wp.1, wp.2);
             limb_to(bt, elb, wrist, side, d, 0.15 * s,
-                    TX_KARAWO, a(style.top));
+                    if style.armor { TX_BLADE } else { TX_KARAWO },
+                    if style.armor { steel } else { a(style.top) });
             limb_to(bt, wrist, end, side, d, 0.13 * s,
-                    TX_KARAWO, a(style.top))
+                    if style.armor { TX_BLADE } else { TX_KARAWO },
+                    if style.armor { steel_l } else { a(style.top) })
         };
-        // manset emas di pergelangan + tangan kulit
+        if style.armor { // pauldrons berlapis: siluet bahu berat Souls
+            obox(bt, sh + vec3(side.x * sgn * 0.05 * s, 0.0,
+                               side.y * sgn * 0.05 * s), side, d,
+                 0.20 * s, 0.20 * s, sh.y - 0.02 * s, sh.y + 0.20 * s,
+                 TX_BLADE, steel);
+            obox(bt, sh + vec3(side.x * sgn * 0.08 * s, 0.0,
+                               side.y * sgn * 0.08 * s), side, d,
+                 0.21 * s, 0.21 * s, sh.y - 0.16 * s, sh.y - 0.01 * s,
+                 TX_BLADE, steel_d);
+            cube_at(bt, sh + vec3(side.x * sgn * 0.10 * s,
+                                  0.24 * s, side.y * sgn * 0.10 * s),
+                    0.10 * s, TX_GOLDTRIM, a(style.accent));
+        }
+        // manset emas di pergelangan + tangan kulit/gauntlet baja
         cube_at(bt, hand + vec3(0.0, 0.07 * s, 0.0), 0.19 * s,
                 TX_GOLDTRIM, a(style.accent));
-        cube_at(bt, hand, 0.16 * s, TX_WALL_WHITE, a(style.skin));
+        cube_at(bt, hand, 0.16 * s,
+                if style.armor { TX_BLADE } else { TX_WALL_WHITE },
+                if style.armor { steel } else { a(style.skin) });
     }
     // alat kerja di tangan kanan (cangkul/pancing/buku/sapu)
     if matches!(pose.work, 1 | 2 | 4 | 5) && pose.atk < 0.0 {
@@ -4410,6 +4477,49 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
             obox(bt, head_c, side, d, 0.265 * s, 0.245 * s,
                  1.69 * s + (bob + pose.jump) * s, 1.90 * s + (bob + pose.jump) * s,
                  TX_UPPIA, a(WHITE));
+        }
+        8 => { // helm zirah terbuka: wajah Muse tetap, visor+nasal baja,
+               // cheek guard, crest Paluwala emas di tengah
+            obox(bt, head_c, side, d, 0.26 * s, 0.24 * s,
+                 1.66 * s + (bob + pose.jump) * s, 1.84 * s + (bob + pose.jump) * s,
+                 TX_BLADE, steel);
+            obox(bt, head_c, side, d, 0.20 * s, 0.18 * s,
+                 1.82 * s + (bob + pose.jump) * s, 1.90 * s + (bob + pose.jump) * s,
+                 TX_BLADE, steel_l);
+            // visor brow band + nasal strip (tidak menutup mata)
+            let f = |ss: f32, y: f32| vec3(
+                head_c.x + side.x * ss + d.x * 0.255 * s, y,
+                head_c.z + side.y * ss + d.y * 0.255 * s);
+            bt.quad([f(-0.24*s,1.66*s+(bob+pose.jump)*s),
+                     f(0.24*s,1.66*s+(bob+pose.jump)*s),
+                     f(0.24*s,1.74*s+(bob+pose.jump)*s),
+                     f(-0.24*s,1.74*s+(bob+pose.jump)*s)],
+                    TX_BLADE, steel_d);
+            bt.quad([f(-0.035*s,1.42*s+(bob+pose.jump)*s),
+                     f(0.035*s,1.42*s+(bob+pose.jump)*s),
+                     f(0.035*s,1.68*s+(bob+pose.jump)*s),
+                     f(-0.035*s,1.68*s+(bob+pose.jump)*s)],
+                    TX_BLADE, steel);
+            for sgn in [-1.0f32, 1.0] { // cheek guard
+                let ck = head_c + vec3(side.x * sgn * 0.24 * s
+                                       + d.x * 0.08 * s, 0.0,
+                                       side.y * sgn * 0.24 * s
+                                       + d.y * 0.08 * s);
+                obox(bt, ck, side, d, 0.05 * s, 0.13 * s,
+                     1.36 * s + (bob + pose.jump) * s,
+                     1.68 * s + (bob + pose.jump) * s,
+                     TX_BLADE, steel_d);
+            }
+            // crest Paluwala emas + stud samping (identitas Gorontalo)
+            obox(bt, head_c, side, d, 0.045 * s, 0.20 * s,
+                 1.88 * s + (bob + pose.jump) * s, 1.98 * s + (bob + pose.jump) * s,
+                 TX_GOLDTRIM, a(style.accent));
+            for sgn in [-1.0f32, 1.0] {
+                cube_at(bt, head_c + vec3(side.x * sgn * 0.27 * s,
+                                          (1.78 + bob + pose.jump) * s,
+                                          side.y * sgn * 0.27 * s),
+                        0.10 * s, TX_GOLDTRIM, a(style.accent));
+            }
         }
         _ => {}
     }
