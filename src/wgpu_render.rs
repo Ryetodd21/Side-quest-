@@ -1833,7 +1833,22 @@ impl Renderer {
         } else { c.clamp(0.0, 1.0) as f64 };
         let mut enc = self.device.create_command_encoder(&Default::default());
         // statistik host: draw/tri utama + shadow.
-        let tri = |p: &Prepared| (p.index_end - p.index_start) as usize / 3;
+        // tri terkirim jujur: mesh bertier hanya tier
+        // terpilih (rentang+tails), sisanya utuh
+        let tri = |p: &Prepared| {
+            if p.mesh.is_none() || !p.cast {
+                return (p.index_end - p.index_start) as usize / 3;
+            }
+            let want = if p.lod_far { 2 } else { 1 };
+            let mut n = 0usize;
+            for t in [0usize, want] {
+                for &(rs, re) in &p.shadow_ranges[t * 8..t * 8 + 8] {
+                    n += (re - rs) as usize;
+                }
+                n += (p.tails[t].1 - p.tails[t].0) as usize;
+            }
+            n / 3
+        };
         let main_tri: usize = prepared.iter()
             .filter(|p| !p.cast_only).map(tri).sum();
         let main_draws = prepared.iter()
@@ -2257,6 +2272,45 @@ mod tests {
         font_atlas_invalidate();
         assert!(font_atlas_dirty().is_some());
         platform_end_frame();
+    }
+    #[test]
+    fn partisi_tier_lod_rentang_dan_tails() {
+        // 3 tier x kelas opak/alpha/non-cast: rentang +
+        // tails disjoint, union = semua indeks persis
+        let mk = |flag: f32| Vertex {
+            position: vec3(1.0, 0.0, 1.0), uv: vec2(0.0, 0.0),
+            color: [255; 4], normal: vec4(0.0, 1.0, 0.0, flag) };
+        let mut verts = Vec::new();
+        let mut idx = Vec::new();
+        let mut tiers = Vec::new();
+        for t in 0..3u8 {
+            for flag in [1.0f32, 5.0, 0.0] {
+                let base = verts.len() as u16;
+                verts.extend([mk(flag), mk(flag), mk(flag)]);
+                idx.extend([base, base + 1, base + 2]);
+                tiers.push(t);
+            }
+        }
+        let mesh = Mesh::with_tiers(verts, idx, tiers, None);
+        let mut out = Vec::new();
+        let (ranges, _rb, tails) = partition_indices(&mesh, 0,
+            (vec3(0.0, 0.0, 0.0), vec3(32.0, 2.0, 32.0)),
+            &mut out);
+        let mut seen: Vec<u32> = Vec::new();
+        for t in 0..3 {
+            // opak + alpha di rentang tier, non-cast di tail
+            assert_eq!(ranges[t * 8].1 - ranges[t * 8].0, 3);
+            assert_eq!(ranges[t * 8 + 4].1
+                       - ranges[t * 8 + 4].0, 3);
+            assert_eq!(tails[t].1 - tails[t].0, 3);
+            for &(rs, re) in &ranges[t * 8..t * 8 + 8] {
+                seen.extend_from_slice(&out[rs as usize..re as usize]);
+            }
+            seen.extend_from_slice(
+                &out[tails[t].0 as usize..tails[t].1 as usize]);
+        }
+        seen.sort_unstable();
+        assert_eq!(seen, (0..27).collect::<Vec<u32>>());
     }
     #[test]
     fn partisi_caster_kuadran_dan_cull_cascade() {

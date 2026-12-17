@@ -2494,6 +2494,13 @@ fn building(b: &mut B, bd: &Building, is_shop: bool, vk: u8) {
     b.bx_faces(x0, 0.0, z0, x1, wh, z1,
                [wall, wall, wall, wall, wall, wall], WHITE,
                [true, false, true, true, true]);
+    // dinding selatan sederhana tier jauh (fasad per-meter
+    // tier detail menutupinya dari dekat; tanpa ini rumah
+    // jauh bolong dari selatan)
+    b.tier = 2;
+    b.quad([vec3(x0, 0.38, z1 + 0.01), vec3(x1, 0.38, z1 + 0.01),
+            vec3(x1, wh, z1 + 0.01), vec3(x0, wh, z1 + 0.01)],
+           wall, shade(WHITE, 0.94));
     // LOD jauh rumah: kotak dinding + atap = base;
     // fasad per-meter, rangka, jendela, teras, prop = detail
     b.tier = 1;
@@ -4880,7 +4887,7 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                                 TX_CROP,
                                 if gold { shade(WHITE, 1.1) }
                                 else { WHITE });
-                        b.flag = 1.0; b.tier = 0; b.tier = 0; b.tier = 0;
+                        b.flag = 1.0; b.tier = 0;
                     }
                 }
                 TK_ROCK => {
@@ -7496,18 +7503,20 @@ fn draw_world_chunks(g: &mut Game, fr: &Frame, wc: &WorldCam,
                               fr.aspect,
                               fog_far, cam_fovy_kick(g));
             if let Some((_, mesh)) = g.settings.render3d.chunks.get(&(cx, cy)) {
+                // LOD jauh per Grafis: jarak titik terdekat
+                // chunk (diperluas menjorok bangunan seperti
+                // chunk_visible) ke kamera; cast-only ikut
+                // tier yang sama, shadow tidak bocor detail
+                let (x0, z0) = ((cx * CHUNK) as f32,
+                                (cy * CHUNK) as f32);
+                let dx = (x0 - 14.0 - cam_pos.x).max(
+                    cam_pos.x - (x0 + CHUNK as f32 + 14.0)).max(0.0);
+                let dz = (z0 - 8.0 - cam_pos.z).max(
+                    cam_pos.z - (z0 + CHUNK as f32 + 8.0)).max(0.0);
+                let lod_far = chunk_lod_far(dx.hypot(dz),
+                    g.settings.gfx.grafis);
                 if visible {
                     n_chunks += 1;
-                    // LOD jauh per Grafis: jarak titik
-                    // terdekat chunk ke kamera
-                    let (x0, z0) = ((cx * CHUNK) as f32,
-                                    (cy * CHUNK) as f32);
-                    let dx = (x0 - cam_pos.x).max(
-                        cam_pos.x - (x0 + CHUNK as f32)).max(0.0);
-                    let dz = (z0 - cam_pos.z).max(
-                        cam_pos.z - (z0 + CHUNK as f32)).max(0.0);
-                    let lod_far = chunk_lod_far(dx.hypot(dz),
-                        g.settings.gfx.grafis);
                     n_verts += mesh.drawn_verts(lod_far);
                     draw_mesh_cull_lod(mesh, lod_far);
                 } else {
@@ -7522,7 +7531,7 @@ fn draw_world_chunks(g: &mut Game, fr: &Frame, wc: &WorldCam,
                     let ccz = (cy * CHUNK + CHUNK / 2) as f32;
                     let d = (ccx - focus.x).hypot(ccz - focus.z);
                     if sh_rad > 0.0 && d < sh_rad + 24.0 {
-                        draw_mesh_cast_only(mesh);
+                        draw_mesh_cast_only(mesh, lod_far);
                     }
                 }
             }

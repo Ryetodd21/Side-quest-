@@ -4770,6 +4770,21 @@ fn lod_jauh_tier_scatter_pohon_rumah() {
             }
         }
     }
+    // dinding selatan bangunan tier sederhana ada:
+    // rumah jauh tidak bolong dari selatan (review)
+    let mut south = false;
+    for cy in -2..2 { for cx in -2..2 {
+        let m = build_chunk(&w, &HashSet::new(), &shops, &[], cx, cy);
+        for (ti, tri) in m.indices.chunks_exact(3).enumerate() {
+            if m.tri_tier[ti] != 2 { continue; }
+            let a = m.vertices[tri[0] as usize].position;
+            let b = m.vertices[tri[1] as usize].position;
+            let c = m.vertices[tri[2] as usize].position;
+            let n = (b - a).cross(c - b);
+            if n.z > 4.0 && n.x.abs() < 0.01 { south = true; }
+        }
+    } }
+    assert!(south, "quad dinding selatan tier 2 ada");
     // hutan: pengganti pohon sederhana ada (tier 2)
     let m = build_chunk(&w, &HashSet::new(), &shops, &[], -15, -3);
     assert!(m.tri_tier.iter().any(|&t| t == 2),

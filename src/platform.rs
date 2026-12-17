@@ -359,7 +359,7 @@ pub(crate) fn draw_mesh_no_cast(mesh: &Mesh) {
 }
 // Hanya masuk shadow pass (caster di luar frustum kamera
 // yang shadow-nya masuk area terlihat).
-pub(crate) fn draw_mesh_cast_only(mesh: &Mesh) {
+pub(crate) fn draw_mesh_cast_only(mesh: &Mesh, lod_far: bool) {
     STATE.with(|s| {
         let mut st = s.borrow_mut();
         let camera = st.camera.unwrap_or_default();
@@ -367,8 +367,7 @@ pub(crate) fn draw_mesh_cast_only(mesh: &Mesh) {
         st.draws.push(DrawCmd::Mesh { mesh: mesh.clone(), camera,
                                       material, cast: true,
                                       cast_only: true,
-                                      cull_back: true,
-                                      lod_far: false });
+                                      cull_back: true, lod_far });
     });
 }
 fn draw_mesh_cast(mesh: &Mesh, cast: bool, cull_back: bool) {
