@@ -4096,6 +4096,12 @@ fn profil_frame_host() {
     eprintln!("9 chunk terpadat: {total} vertex, bangun semua {:.2} ms \
                (hanya saat pindah chunk; steady-state 0)",
               t.elapsed().as_secs_f32() * 1e3 / 100.0);
+    // instancing kubus dinamis: 500 kubus FX/beam/ring
+    // sebelum 500x(20 vertex+30 indeks) upload/frame,
+    // sesudah template sekali + 500x64 B instance, 1-2 draw
+    eprintln!("instancing 500 kubus: upload {} -> {} byte/frame, \
+               vertex CPU {} -> 0, draw tetap 1-2 kelompok",
+              500 * (20 * 52 + 30 * 4), 500 * 64, 500 * 20);
     assert!(dv < BATCH_VERT_CAP,
         "chunk terpadat di bawah cap batch vertex");
     assert_eq!(build_chunk(&w, &edits, &shops, &[], dense.0, dense.1)
@@ -4890,4 +4896,42 @@ fn face_culling_winding_chunk_interior_dan_dua_sisi() {
     assert_eq!(b.i.len(), 12);
     assert!(geo_y(&b, 0) * geo_y(&b, 6) < 0.0,
             "quad_both pasangan berlawanan arah");
+}
+
+#[test]
+fn instancing_kubus_dinamis_satu_template() {
+    // builder dinamis: cube() jadi instance, bukan 20 vertex
+    let mut b = B::new();
+    b.instanced = true;
+    b.y_off = 2.0;
+    for i in 0..100 {
+        cube_at(&mut b, vec3(i as f32, 1.0, 0.0), 0.2,
+                TX_WALL_WHITE, WHITE);
+    }
+    assert!(b.v.is_empty() && b.i.is_empty());
+    assert_eq!(b.inst.len(), 100);
+    assert_eq!(b.inst[3].center_flag[0], 3.0);
+    assert_eq!(b.inst[3].center_flag[1], 3.0); // y + y_off
+    assert!((b.inst[3].scale[0] - 0.2).abs() < 1e-6);
+    // upload per frame: 64 B/instance vs 20*52+30*4 lama
+    assert_eq!(std::mem::size_of::<CubeInstance>(), 64);
+    assert!(64 * 100 < (20 * 52 + 30 * 4) * 100 / 10);
+    // template kubus unit: 20 vertex, 30 indeks, 5 sisi
+    let (verts, idx) = crate::wgpu_render::cube_template();
+    assert_eq!(verts.len(), 20);
+    assert_eq!(idx.len(), 30);
+    assert!(idx.iter().all(|&i| (i as usize) < verts.len()));
+    // tint HDR ter-clamp persis jalur lama (Vertex u8)
+    let mut b = B::new();
+    b.instanced = true;
+    b.alpha_mul = 0.5;
+    cube_at(&mut b, Vec3::ZERO, 0.2, TX_WALL_WHITE,
+            Color::new(2.2, 1.45, 0.55, 0.85));
+    assert_eq!(b.inst[0].color, [1.0, 1.0, 0.55, 0.425]);
+    assert_eq!(b.inst[0].center_flag[3], 0.0);
+    // builder statis (chunk) tetap geometri biasa
+    let mut b = B::new();
+    cube_at(&mut b, Vec3::ZERO, 1.0, TX_WALL_WHITE, WHITE);
+    assert_eq!(b.v.len(), 20);
+    assert!(b.inst.is_empty());
 }

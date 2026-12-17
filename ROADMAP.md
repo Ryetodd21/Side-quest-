@@ -1,5 +1,24 @@
 # Muse N One — Roadmap
 
+## Instancing kubus dinamis 0.6.30 (2026-12-18)
+- Kubus dinamis entitas/FX (cube_at/beam/ring/arc/mbox:
+  efek tempur, aura, proyektil, senjata) kini GPU
+  instancing wgpu nyata: template kubus unit 20 vertex
+  sekali di GPU + instance buffer 64 B/kubus, satu draw
+  per kelompok opak/alpha (pass utama + shadow cascade/
+  lokal). Dulu tiap kubus 20 vertex + 30 indeks dibangun
+  CPU dan di-upload ulang tiap frame dalam mesh entitas.
+- Audit: pohon/scatter/pagar/lampu/prop chunk sudah satu
+  mesh cache per chunk (draw per rentang tier/caster/
+  kuadran), instancing di sana tidak menurunkan draw dan
+  akan memecah LOD tier/scatter gate/face culling, jadi
+  tidak dipaksakan. Partikel cross/streak tetap batch
+  mesh entitas yang sama.
+- Ukur: 500 kubus upload 580.000 -> 32.000 byte/frame
+  (-94%), vertex CPU 10.000 -> 0; segitiga GPU sama
+  (10/kubus), bottleneck tetap shadow/overdraw.
+  Visual/save/gameplay tidak berubah; gate HP belum.
+
 ## LOD jauh chunk 0.6.26 (2026-12-18)
 - Segitiga chunk bertier: base selalu (tanah greedy,
   dinding+atap rumah, jendela emissive, landmark),

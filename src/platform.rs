@@ -493,10 +493,33 @@ pub(crate) struct GpuVertex {
     pub(crate) normal: [f32; 4],
 }
 pub(crate) enum TexRef { Font, Tex(Texture2D) }
+// Satu kubus dinamis ter-instance: template kubus unit
+// 20 vertex di GPU, per instance hanya 64 byte (dulu
+// 20 vertex x 52 B + 30 indeks di-upload tiap frame).
+#[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
+#[repr(C)]
+pub(crate) struct CubeInstance {
+    pub(crate) center_flag: [f32; 4], // xyz pusat, w flag material
+    pub(crate) scale: [f32; 4],       // xyz ukuran, w kosong
+    pub(crate) uv: [f32; 4],          // rect sel atlas
+    pub(crate) color: [f32; 4],
+}
+pub(crate) fn draw_instanced_cubes(tex: &Texture2D,
+                                   instances: Vec<CubeInstance>) {
+    if instances.is_empty() { return; }
+    STATE.with(|s| {
+        let mut st = s.borrow_mut();
+        let camera = st.camera.unwrap_or_default();
+        let material = st.material.as_ref().map(|m| m.uniforms());
+        st.draws.push(DrawCmd::Instanced {
+            tex: tex.clone(), instances, camera, material });
+    });
+}
 pub(crate) enum DrawCmd {
     // segitiga 2D piksel layar; tex None = putih polos.
     Tri2 { tex: Option<TexRef>, verts: Vec<GpuVertex>, indices: Vec<u32> },
     Mesh { mesh: Mesh, camera: Camera3D, material: Option<MaterialUniforms>, cast: bool, cast_only: bool, cull_back: bool, lod_far: bool },
+    Instanced { tex: Texture2D, instances: Vec<CubeInstance>, camera: Camera3D, material: Option<MaterialUniforms> },
 }
 fn push_tri2(tex: Option<TexRef>, verts: Vec<GpuVertex>, indices: Vec<u32>) {
     if indices.is_empty() { return; }
