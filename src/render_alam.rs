@@ -102,15 +102,15 @@ pub(crate) fn sun_light(hour: f32, weather_i: f32) -> SunLight {
         a[2] + (b[2] - a[2]) * k];
     // ambient hemisphere: siang langit biru/tanah hangat,
     // malam biru gelap; cuaca mengabukan + menaikkan lantai.
-    let mut amb_sky = mix3([0.40, 0.45, 0.50],
-                           [0.10, 0.13, 0.22], nf);
-    let mut amb_gnd = mix3([0.32, 0.29, 0.23],
-                           [0.06, 0.07, 0.10], nf);
+    let mut amb_sky = mix3([0.30, 0.34, 0.38],
+                           [0.085, 0.11, 0.19], nf);
+    let mut amb_gnd = mix3([0.28, 0.25, 0.20],
+                           [0.045, 0.055, 0.085], nf);
     let grey = [0.42, 0.45, 0.50];
     amb_sky = mix3(amb_sky, grey, wi * 0.55 * (1.0 - nf));
     amb_gnd = mix3(amb_gnd, [0.34, 0.34, 0.34],
                    wi * 0.45 * (1.0 - nf));
-    if (5.0..=19.2).contains(&h) {
+    let sun = {
         let sp = ((h - 5.0) / 14.2).clamp(0.0, 1.0);
         let elev = (sp * std::f32::consts::PI).sin();
         let dir = vec3((sp * std::f32::consts::PI).cos() * 0.92,
@@ -128,22 +128,36 @@ pub(crate) fn sun_light(hour: f32, weather_i: f32) -> SunLight {
             shadow_strength: (0.92 * (0.35 + elev * 0.65)
                 * (1.0 - wi) * (1.0 - wi)
                 * (1.0 - nf * 0.7)).clamp(0.0, 0.95) }
-    } else {
+    };
+    let moon = {
         // bulan: lintasan malam 19.30..04.30, cahaya biru
         // lemah, shadow tipis tetap terbaca arahnya.
-        let mp = if h >= 19.5 { (h - 19.5) / 9.0 }
-                 else { (h + 4.5) / 9.0 };
+        let mp = if h >= 19.2 { (h - 19.2) / 9.6 }
+                 else { (h + 4.8) / 9.6 };
         let mp = mp.clamp(0.0, 1.0);
         let dir = vec3((mp * std::f32::consts::PI).cos() * 0.72,
                         0.42 + (mp * std::f32::consts::PI).sin()
                             * 0.55, -0.30)
             .normalize_or_zero();
-        let inten = 0.20 * (1.0 - wi * 0.9);
+        let inten = 0.32 * (1.0 - wi * 0.9)
+            * (mp * std::f32::consts::PI).sin().clamp(0.0, 1.0);
         SunLight { dir: [dir.x, dir.y, dir.z],
             color: [0.55 * inten, 0.68 * inten, 1.0 * inten],
             ambient_sky: amb_sky, ambient_ground: amb_gnd,
-            shadow_strength: 0.38 * (1.0 - wi) * (1.0 - wi) }
-    }
+            shadow_strength: 0.55 * (1.0 - wi) * (1.0 - wi)
+                * (mp * std::f32::consts::PI).sin().clamp(0.0, 1.0) }
+    };
+    // blend kontinu senja/fajar: tidak ada teleport arah
+    // cahaya saat cabang matahari<->bulan berganti
+    let d = vec3(sun.dir[0] + (moon.dir[0] - sun.dir[0]) * nf,
+                 sun.dir[1] + (moon.dir[1] - sun.dir[1]) * nf,
+                 sun.dir[2] + (moon.dir[2] - sun.dir[2]) * nf)
+        .normalize_or_zero();
+    SunLight { dir: [d.x, d.y, d.z],
+        color: mix3(sun.color, moon.color, nf),
+        ambient_sky: amb_sky, ambient_ground: amb_gnd,
+        shadow_strength: sun.shadow_strength
+            + (moon.shadow_strength - sun.shadow_strength) * nf }
 }
 /// 6 pita warna langit (zenit `[0]` -> horizon `[5]`) per jam dunia & intensitas cuaca.
 pub(crate) fn sky_palette_bands(hour: f32, weather_i: f32) -> [Color; 6] {

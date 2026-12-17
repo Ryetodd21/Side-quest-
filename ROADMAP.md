@@ -1,5 +1,21 @@
 # Muse N One — Roadmap
 
+## Cahaya tidak flat + shadow hemat 0.6.32 (2026-12-18)
+- Bukti screenshot malam Rendah FPS 22-57, CPU kecil:
+  cahaya flat karena ambient mendominasi, lantai wrap
+  point-light 0,25 meratakan dinding, bulan/shadow malam
+  lemah. Fix: wrap diffuse bergradasi, lantai point/spot
+  0,12/0,10 kuadrat, ambient malam turun + bulan
+  0,20->0,32 + shadow malam 0,38->0,55, emissive
+  jendela/lentera naik, blend matahari-bulan kontinu
+  senja/fajar (tidak teleport arah cahaya).
+- Shadow hemat: PCF benar-benar di-skip permukaan gelap
+  (if, bukan select) dengan fade terminator, tap PCF
+  dipusatkan, interval cascade jauh/lokal lebih jarang
+  (key gerak tetap memaksa update). Bayangan Mati tetap
+  mati total; pengaturan pisah tidak berubah.
+- Angka agent; visual/FPS gate HP siang+malam belum.
+
 ## Instancing kubus dinamis 0.6.30 (2026-12-18)
 - Kubus dinamis entitas/FX (cube_at/beam/ring/arc/mbox:
   efek tempur, aura, proyektil, senjata) kini GPU

@@ -4385,6 +4385,26 @@ fn darksouls_combo_4hit_dan_senjata_tanpa_tier() {
     assert!(sun_light(12.0, 1.0).shadow_strength < 0.05);
     assert!(sun_light(0.0, 0.0).shadow_strength
         < sun_light(12.0, 0.0).shadow_strength);
+    // cahaya malam tidak flat: bulan + shadow terbaca,
+    // ambient di bawah cahaya arah (kontras dimensi)
+    let night = sun_light(0.0, 0.0);
+    assert!(night.shadow_strength > 0.5);
+    assert!(night.color[2] > night.ambient_sky[2]);
+    assert!(night.ambient_sky[2] > night.ambient_ground[2]);
+    assert!(emissive_strength(0.1, 1.0) > 0.7);
+    assert!(emissive_strength(0.8, 0.0) < 0.05);
+    // kontinuitas senja/fajar: arah+warna tidak teleport
+    for h in [19.19f32, 19.21, 19.49, 19.51, 4.49, 4.51, 4.99, 5.01] {
+        let a = sun_light(h, 0.0);
+        let b = sun_light(h + 0.02, 0.0);
+        // dir boleh flip hanya saat cahaya redup (bulan
+        // terbit/terbenam, intensitas sin->0)
+        if a.color[2] > 0.08 && b.color[2] > 0.08 {
+            assert!((a.dir[0] - b.dir[0]).abs() < 0.2, "dir lompat {h}");
+        }
+        assert!((a.color[2] - b.color[2]).abs() < 0.1, "warna lompat {h}");
+    }
+    assert!(crate::wgpu_render::cascade_interval(384, 1) > crate::wgpu_render::cascade_interval(384, 0));
 }
 
 #[test]

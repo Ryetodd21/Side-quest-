@@ -180,11 +180,10 @@ fn sample_cascade(idx: i32, world: vec3<f32>, n: vec3<f32>,
     let taps = select(4, 8, pcf > 3.5);
     var lit = 0.0;
     var wsum = 0.0;
-    let base = floor(uv * tile);
     for (var i = 0; i < 8; i++) {
         if (i >= taps) { break; }
         let o = offs[i];
-        let local = clamp(floor(base + o + 0.5),
+        let local = clamp(floor(uv * tile + o),
                           vec2<f32>(0.0),
                           vec2<f32>(tile - 1.0));
         let c = vec2<i32>(vec2<f32>(
@@ -317,14 +316,25 @@ fn range_attenuation(d2: f32, range: f32) -> f32 {
                            n.y * 0.5 + 0.5);
             let ldir = normalize(u.light_dir
                 + vec3<f32>(0.0, 0.0001, 0.0));
-            let ndl = max(dot(n, ldir), 0.0);
+            // wrap diffuse: terminator bergradasi, dinding
+            // samping tidak flat ambient saja (bukti screenshot
+            // malam cahaya flat); menghadap cahaya tetap 1.
+            let wrap = clamp((dot(n, ldir) + 0.30) / 1.30,
+                             0.0, 1.0);
+            let ndl = wrap * (0.65 + 0.35 * wrap);
             // permukaan membelakangi cahaya tidak membayar PCF
             // (specular flag tetap butuh visibilitas)
             let spec_flag = (flag > 1.5 && flag < 2.5)
                 || (flag > 3.5 && flag < 4.5);
-            let vis = select(1.0,
-                shadow_visibility(v.world, n, ldir),
-                ndl > 0.0 || spec_flag);
+            var vis = 1.0;
+            if (ndl > 0.0 || spec_flag) {
+                // fade terminator: skip PCF permukaan gelap
+                // tanpa garis lompatan visibilitas
+                let raw = shadow_visibility(v.world, n, ldir);
+                vis = mix(1.0, raw,
+                    select(smoothstep(0.0, 0.08, ndl), 1.0,
+                           spec_flag));
+            }
             var light = hemi + u.light_color * (ndl * vis);
             // PointLight x4 (obor/lentera/lampu): atenuasi
             // fisik + diffuse normal, wrap kecil supaya
@@ -359,7 +369,7 @@ fn range_attenuation(d2: f32, range: f32) -> f32 {
                     }
                     light += u.point_color[i].rgb
                         * (u.point_color[i].w * att * pvis
-                           * (0.25 + 0.75 * pdl));
+                           * (0.12 + 0.88 * pdl * pdl));
                 }
             }
             // SpotLight sorot obor: kerucut inner/outer.
@@ -382,7 +392,7 @@ fn range_attenuation(d2: f32, range: f32) -> f32 {
                                             u.local_params.x);
                 }
                 light += u.spot_color.rgb
-                    * (att * cone * svis * (0.20 + 0.80 * pdl));
+                    * (att * cone * svis * (0.10 + 0.90 * pdl * pdl));
             }
             rgb = c.rgb * light;
             // jendela/lampu (flag 6): emissive naik saat
@@ -394,8 +404,8 @@ fn range_attenuation(d2: f32, range: f32) -> f32 {
                 // (0 = belum diset = penuh)
                 let ek = select(1.0, u.pad_t.z, u.pad_t.z > 0.01);
                 rgb += c.rgb * ek * max(
-                    clamp((0.35 - amb_lum) * 3.0, 0.0, 0.7),
-                    u.pad_t.x * 0.55);
+                    clamp((0.35 - amb_lum) * 3.0, 0.0, 0.9),
+                    u.pad_t.x * 0.8);
             }
             // specular hemat: hanya flag 2 (air/metal/gem)
             if (spec_flag) {
@@ -966,9 +976,9 @@ pub(crate) fn cascade_cache_key(m: &MaterialUniforms, idx: usize,
 pub(crate) fn cascade_interval(tile: u32, idx: usize) -> u64 {
     // Rendah hemat agresif, Tinggi cascade dekat tiap frame.
     match (tile, idx) {
-        (0..=511, 0) => 2, (0..=511, _) => 4,
+        (0..=511, 0) => 2, (0..=511, _) => 6,
         (512..=703, 0) => 1, (512..=703, 1) => 3,
-        (512..=703, _) => 6,
+        (512..=703, _) => 8,
         (_, 0) => 1, (_, 1) => 2, (_, 2) => 4, _ => 8,
     }
 }
@@ -2010,7 +2020,7 @@ impl Renderer {
                         for v in rig.spot.position { key = hash_f32(key, v * 4.0); }
                         for v in rig.spot.direction { key = hash_f32(key, v * 8.0); }
                         for v in rig.points[0].position { key = hash_f32(key, v * 4.0); }
-                        let interval = if point_on { 2 } else { 3 };
+                        let interval = if point_on { 3 } else { 4 };
                         if key != self.local_key
                             || self.frame - self.local_last >= interval {
                             self.local_key = key;

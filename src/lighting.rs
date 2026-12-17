@@ -175,5 +175,5 @@ pub(crate) fn emissive_strength(amb_lum: f32, night: f32) -> f32 {
     let a = if amb_lum.is_finite() { amb_lum } else { 1.0 };
     let n = if night.is_finite() { night.clamp(0.0, 1.0) }
             else { 0.0 };
-    ((0.35 - a) * 3.0).clamp(0.0, 0.7).max(n * 0.55)
+    ((0.35 - a) * 3.0).clamp(0.0, 0.9).max(n * 0.8)
 }
