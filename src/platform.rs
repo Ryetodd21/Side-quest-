@@ -243,6 +243,16 @@ pub(crate) struct MaterialUniforms {
     pub(crate) cam_pos: [f32; 3],
     pub(crate) fog_color: [f32; 3],
     pub(crate) fog_range: [f32; 2],
+    // Rig cahaya eksplisit (lighting.rs, adaptasi Bevy):
+    // directional + ambient hemisphere + 4 point + 1 spot,
+    // pusat cascade, parameter shadow (kekuatan, radius m,
+    // resolusi per cascade, tap PCF/sisi) dan cascade
+    // (jumlah, overlap, bias depth, bias normal).
+    // Default nol = tanpa lighting (jalur lama tetap aman).
+    pub(crate) light: Option<crate::lighting::LightRig>,
+    pub(crate) shadow_center: [f32; 3],
+    pub(crate) shadow_params: [f32; 4],
+    pub(crate) cascade_params: [f32; 4],
 }
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Material {
@@ -255,17 +265,30 @@ impl Material {
     pub(crate) fn uniforms(&self) -> MaterialUniforms {
         *self.inner.lock().unwrap()
     }
+    pub(crate) fn set_light_rig(&self,
+                                rig: crate::lighting::LightRig) {
+        self.inner.lock().unwrap().light = Some(rig);
+    }
 }
 pub(crate) trait UniformValue { fn apply(self, name: &str, m: &mut MaterialUniforms); }
 impl UniformValue for [f32; 3] {
     fn apply(self, name: &str, m: &mut MaterialUniforms) {
         match name { "cam_pos" => m.cam_pos = self,
-                     "fog_color" => m.fog_color = self, _ => {} }
+                     "fog_color" => m.fog_color = self,
+                     "shadow_center" => m.shadow_center = self,
+                     _ => {} }
     }
 }
 impl UniformValue for [f32; 2] {
     fn apply(self, name: &str, m: &mut MaterialUniforms) {
         if name == "fog_range" { m.fog_range = self; }
+    }
+}
+impl UniformValue for [f32; 4] {
+    fn apply(self, name: &str, m: &mut MaterialUniforms) {
+        match name { "shadow_params" => m.shadow_params = self,
+                     "cascade_params" => m.cascade_params = self,
+                     _ => {} }
     }
 }
 pub(crate) fn gl_use_material(m: &Material) {
@@ -280,12 +303,32 @@ pub(crate) fn set_camera(cam: &Camera3D) {
 pub(crate) fn set_default_camera() {
     STATE.with(|s| s.borrow_mut().camera = None);
 }
-pub(crate) fn draw_mesh(mesh: &Mesh) {
+pub(crate) fn draw_mesh(mesh: &Mesh) { draw_mesh_cast(mesh, true); }
+// Mesh yang tidak boleh masuk shadow map (skirt horizon,
+// VFX): tetap menerima lighting per-vertex flag-nya.
+pub(crate) fn draw_mesh_no_cast(mesh: &Mesh) {
+    draw_mesh_cast(mesh, false);
+}
+// Hanya masuk shadow pass (caster di luar frustum kamera
+// yang shadow-nya masuk area terlihat).
+pub(crate) fn draw_mesh_cast_only(mesh: &Mesh) {
     STATE.with(|s| {
         let mut st = s.borrow_mut();
         let camera = st.camera.unwrap_or_default();
         let material = st.material.as_ref().map(|m| m.uniforms());
-        st.draws.push(DrawCmd::Mesh { mesh: mesh.clone(), camera, material });
+        st.draws.push(DrawCmd::Mesh { mesh: mesh.clone(), camera,
+                                      material, cast: true,
+                                      cast_only: true });
+    });
+}
+fn draw_mesh_cast(mesh: &Mesh, cast: bool) {
+    STATE.with(|s| {
+        let mut st = s.borrow_mut();
+        let camera = st.camera.unwrap_or_default();
+        let material = st.material.as_ref().map(|m| m.uniforms());
+        st.draws.push(DrawCmd::Mesh { mesh: mesh.clone(), camera,
+                                      material, cast,
+                                      cast_only: false });
     });
 }
 
@@ -393,19 +436,23 @@ pub(crate) struct GpuVertex {
     pub(crate) pos: [f32; 3],
     pub(crate) uv: [f32; 2],
     pub(crate) color: [f32; 4],
+    // xyz = normal dunia; w = flag material: 0 unlit/tidak
+    // cast, 1 lit+cast, 2 lit+cast+specular, 3 lit tanpa
+    // cast (air/skirt). Vertex 2D selalu 0.
+    pub(crate) normal: [f32; 4],
 }
 pub(crate) enum TexRef { Font, Tex(Texture2D) }
 pub(crate) enum DrawCmd {
     // segitiga 2D piksel layar; tex None = putih polos.
     Tri2 { tex: Option<TexRef>, verts: Vec<GpuVertex>, indices: Vec<u32> },
-    Mesh { mesh: Mesh, camera: Camera3D, material: Option<MaterialUniforms> },
+    Mesh { mesh: Mesh, camera: Camera3D, material: Option<MaterialUniforms>, cast: bool, cast_only: bool },
 }
 fn push_tri2(tex: Option<TexRef>, verts: Vec<GpuVertex>, indices: Vec<u32>) {
     if indices.is_empty() { return; }
     STATE.with(|s| s.borrow_mut().draws.push(DrawCmd::Tri2 { tex, verts, indices }));
 }
 fn gv(x: f32, y: f32, u: f32, v: f32, c: Color) -> GpuVertex {
-    GpuVertex { pos: [x, y, 0.0], uv: [u, v], color: [c.r, c.g, c.b, c.a] }
+    GpuVertex { pos: [x, y, 0.0], uv: [u, v], color: [c.r, c.g, c.b, c.a], normal: [0.0; 4] }
 }
 fn quad2(tex: Option<TexRef>, pts: [(f32, f32); 4], uvs: [(f32, f32); 4], c: Color) {
     let verts = (0..4).map(|i| gv(pts[i].0, pts[i].1, uvs[i].0, uvs[i].1, c)).collect();

@@ -1,7 +1,7 @@
 # Maintainer: Muse N One (paket lokal, bukan AUR)
 pkgname=muse-n-one
 # pkgver harus sama dengan version Cargo.toml (cek saat rilis)
-pkgver=0.5.2
+pkgver=0.5.3
 pkgrel=1
 pkgdesc="Muse N One - JRPG pixel open-world (Rust + wgpu/winit)"
 arch=('x86_64')
