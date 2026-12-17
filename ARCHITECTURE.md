@@ -497,6 +497,13 @@ atau waktu muat terukur jadi masalah.
   non-Android dianggap desktop. Notch/Back/immersive belum
   terverifikasi HP.
 
+Greedy meshing **Sudah** (0.6.22): permukaan atas chunk
+digabung persegi se-sel/tint/ketinggian dan muka tegak
+tebing/teras digabung run segaris, UV satuan tile diulang
+shader per meter (sel terkemas di normal.w, baris atlas
+dari dimensi tekstur). Vertex hub 8.472 -> 4.660, 9 chunk
+terpadat 177.464 -> 138.744 (host, scene sama).
+
 Yang **Ditunda** dari rancangan GPU game utama: instancing GPU formal,
 impostor, HLOD, tessellation. Vulkan sudah dipakai lewat wgpu.
 Alasan penundaan sama: belum ada bukti GPU-bound di HP target;

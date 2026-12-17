@@ -1728,6 +1728,35 @@ impl B {
         self.i.extend_from_slice(&[base, base + 1, base + 2,
                                    base, base + 2, base + 3]);
     }
+    // Quad greedy: uv dalam satuan tile (0..w, 0..h), shader
+    // mengulang sel atlas per tile (fract) supaya tekstur
+    // 16/32 tetap per-meter seperti quad per-tile lama.
+    // Sel+flag material dikemas di normal.w:
+    // 16 + flag*128 + sel (sel < 128, flag <= 8, eksak f32).
+    // Decoder: wgpu_render SHADER + caster_class.
+    pub(crate) fn quad_tiled(&mut self, p: [Vec3; 4],
+                    uv: [(f32, f32); 4], cell: usize,
+                    tint: Color) {
+        if self.v.len() + 4 > BATCH_VERT_CAP {
+            self.dropped += 1;
+            return;
+        }
+        let tint = Color::new(tint.r, tint.g, tint.b,
+                              tint.a * self.alpha_mul);
+        let base = self.v.len() as u16;
+        let n = (p[1] - p[0]).cross(p[2] - p[1])
+            .normalize_or_zero();
+        let mat = material_flag(self.flag, cell, tint);
+        let flag = 16.0 + mat * 128.0 + cell as f32;
+        for k in 0..4 {
+            let q = vec3(p[k].x, p[k].y + self.y_off, p[k].z);
+            let mut vtx = Vertex::new2(q, vec2(uv[k].0, uv[k].1), tint);
+            vtx.normal = vec4(n.x, n.y, n.z, flag);
+            self.v.push(vtx);
+        }
+        self.i.extend_from_slice(&[base, base + 1, base + 2,
+                                   base, base + 2, base + 3]);
+    }
     pub(crate) fn tri(&mut self, p: [Vec3; 3], cell: usize, tint: Color) {
         if self.v.len() + 3 > BATCH_VERT_CAP {
             self.dropped += 1;
@@ -4271,14 +4300,19 @@ pub(crate) fn person_mesh() -> MeshData {
 pub(crate) fn natural_land(t: u8) -> bool {
     matches!(t, TK_GRASS | TK_TREE | TK_FIELD | TK_ROCK)
 }
-fn terrain_sides(b: &mut B, w: &PcgWorld, tx: i32, ty: i32) {
+// Muka tegak tanah/tebing untuk greedy run: dikumpulkan
+// dulu, digabung searah bila bidang+sel+tint+atas/bawah sama.
+struct SideFace {
+    dir: (i32, i32), tx: i32, ty: i32,
+    top: f32, bot: f32, cell: usize, tint: Color, lip: bool,
+}
+fn terrain_sides(out: &mut Vec<SideFace>, w: &PcgWorld,
+                 tx: i32, ty: i32) {
     let h = w.height_at(tx, ty);
-    let (x, z) = (tx as f32, ty as f32);
     for (dx, dy) in [(0, 1), (0, -1), (1, 0), (-1, 0)] {
         let (nx, ny) = (tx + dx, ty + dy);
         let nh = w.surf_y(nx, ny);
         if h - nh < 0.05 { continue; }
-        let lo = nh - h; // relatif y_off = h
         let drop_lv = drop_levels(h, nh);
         let class = face_class(drop_lv);
         // lereng scree terang hangat juga ke air (bahasa sama
@@ -4305,42 +4339,66 @@ fn terrain_sides(b: &mut B, w: &PcgWorld, tx: i32, ty: i32) {
             FaceClass::Cliff => shade(WHITE, dir * 0.80),
             _ => shade(WHITE, dir),
         };
-        let p = match (dx, dy) {
-            (0, 1) => [vec3(x, lo, z + 1.0), vec3(x + 1.0, lo, z + 1.0),
-                       vec3(x + 1.0, 0.0, z + 1.0), vec3(x, 0.0, z + 1.0)],
-            (0, -1) => [vec3(x + 1.0, lo, z), vec3(x, lo, z),
-                        vec3(x, 0.0, z), vec3(x + 1.0, 0.0, z)],
-            (1, 0) => [vec3(x + 1.0, lo, z + 1.0), vec3(x + 1.0, lo, z),
-                       vec3(x + 1.0, 0.0, z), vec3(x + 1.0, 0.0, z + 1.0)],
-            _ => [vec3(x, lo, z), vec3(x, lo, z + 1.0),
-                  vec3(x, 0.0, z + 1.0), vec3(x, 0.0, z)],
-        };
-        b.quad(p, cell, tint);
+        out.push(SideFace { dir: (dx, dy), tx, ty,
+            top: h, bot: nh, cell, tint, lip: false });
         // lis terang bibir tebing: garis pucat di tepi atas muka
         // >5 level saja (termasuk jatuh ke air), terbaca dari
         // jauh/malam sebagai batas jatuh; lereng/teras tanpa lis
         if class == FaceClass::Cliff {
-            let (ox, oz) = (dx as f32 * 0.015, dy as f32 * 0.015);
-            let lip = match (dx, dy) {
-                (0, 1) => [vec3(x + ox, -0.14, z + 1.0 + oz),
-                           vec3(x + 1.0 + ox, -0.14, z + 1.0 + oz),
-                           vec3(x + 1.0 + ox, 0.0, z + 1.0 + oz),
-                           vec3(x + ox, 0.0, z + 1.0 + oz)],
-                (0, -1) => [vec3(x + 1.0 + ox, -0.14, z + oz),
-                            vec3(x + ox, -0.14, z + oz),
-                            vec3(x + ox, 0.0, z + oz),
-                            vec3(x + 1.0 + ox, 0.0, z + oz)],
-                (1, 0) => [vec3(x + 1.0 + ox, -0.14, z + 1.0 + oz),
-                           vec3(x + 1.0 + ox, -0.14, z + oz),
-                           vec3(x + 1.0 + ox, 0.0, z + oz),
-                           vec3(x + 1.0 + ox, 0.0, z + 1.0 + oz)],
-                _ => [vec3(x + ox, -0.14, z + oz),
-                      vec3(x + ox, -0.14, z + 1.0 + oz),
-                      vec3(x + ox, 0.0, z + 1.0 + oz),
-                      vec3(x + ox, 0.0, z + oz)],
-            };
-            b.quad(lip, TX_PEAK, shade(WHITE, dir * 1.30));
+            out.push(SideFace { dir: (dx, dy), tx, ty,
+                top: h, bot: h - 0.14, cell: TX_PEAK,
+                tint: shade(WHITE, dir * 1.30), lip: true });
         }
+    }
+}
+// Gabung muka tegak segaris (greedy run 1D): kunci bidang,
+// arah, atas/bawah, sel, tint, lis; hanya run berurutan.
+fn emit_sides(b: &mut B, mut faces: Vec<SideFace>) {
+    let key = |f: &SideFace| {
+        let plane = match f.dir {
+            (0, 1) => f.ty + 1, (0, -1) => f.ty,
+            (1, 0) => f.tx + 1, _ => f.tx,
+        };
+        let axis = if f.dir.1 != 0 { f.tx } else { f.ty };
+        (f.dir, plane, f.top.to_bits(), f.bot.to_bits(),
+         f.cell, f.tint.r.to_bits(), f.tint.g.to_bits(),
+         f.tint.b.to_bits(), f.tint.a.to_bits(), f.lip, axis)
+    };
+    faces.sort_by_key(|f| key(f));
+    let mut i = 0;
+    while i < faces.len() {
+        let k0 = key(&faces[i]);
+        let mut j = i + 1;
+        while j < faces.len() {
+            let k = key(&faces[j]);
+            if k.0 != k0.0 || k.1 != k0.1 || k.2 != k0.2
+                || k.3 != k0.3 || k.4 != k0.4 || k.5 != k0.5
+                || k.6 != k0.6 || k.7 != k0.7 || k.8 != k0.8
+                || k.9 != k0.9
+                || k.10 != k0.10 + (j - i) as i32 { break; }
+            j += 1;
+        }
+        let f = &faces[i];
+        let wdt = (j - i) as f32;
+        let off = if f.lip { 0.015 } else { 0.0 };
+        let (a0, a1) = (k0.10 as f32, k0.10 as f32 + wdt);
+        let pl = k0.1 as f32 + match f.dir {
+            (0, 1) | (1, 0) => off, _ => -off,
+        };
+        let (lo, hi) = (f.bot, f.top);
+        let p = match f.dir {
+            (0, 1) => [vec3(a0, lo, pl), vec3(a1, lo, pl),
+                       vec3(a1, hi, pl), vec3(a0, hi, pl)],
+            (0, -1) => [vec3(a1, lo, pl), vec3(a0, lo, pl),
+                        vec3(a0, hi, pl), vec3(a1, hi, pl)],
+            (1, 0) => [vec3(pl, lo, a1), vec3(pl, lo, a0),
+                       vec3(pl, hi, a0), vec3(pl, hi, a1)],
+            _ => [vec3(pl, lo, a0), vec3(pl, lo, a1),
+                  vec3(pl, hi, a1), vec3(pl, hi, a0)],
+        };
+        b.quad_tiled(p, [(0.0, 1.0), (wdt, 1.0),
+                         (wdt, 0.0), (0.0, 0.0)], f.cell, f.tint);
+        i = j;
     }
 }
 // Urutan bangun chunk 7x7 menurut prioritas §5 (optim.rs):
@@ -4427,6 +4485,23 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                           cx: i32, cy: i32) -> MeshData {
     let mut b = B::new();
     let (ox, oy) = (cx * CHUNK, cy * CHUNK);
+    // Greedy meshing permukaan atas: tile dicatat dulu,
+    // digabung persegi terbesar se-sel/tint/ketinggian
+    // sesudah loop (overlay di atasnya tetap menang depth).
+    // Kunci: (sel, tint bit, y total bit).
+    let mut tops: Vec<Option<(usize, [u32; 4], u32)>> =
+        vec![None; (CHUNK * CHUNK) as usize];
+    let mut sides: Vec<SideFace> = Vec::new();
+    macro_rules! top {
+        ($tx:expr, $ty:expr, $y:expr, $cell:expr, $tint:expr) => {{
+            let t: Color = $tint;
+            tops[(($ty - oy) * CHUNK + ($tx - ox)) as usize] =
+                Some(($cell,
+                      [t.r.to_bits(), t.g.to_bits(),
+                       t.b.to_bits(), t.a.to_bits()],
+                      (b.y_off + $y).to_bits()));
+        }};
+    }
     for ty in oy..oy + CHUNK {
         for tx in ox..ox + CHUNK {
             let kind = w.tile(tx, ty);
@@ -4450,7 +4525,7 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                             w.tile(tx + dx, ty + dy) != TK_WATER);
                     let wtint = water_tint(
                         sea.then(|| w.water_dist(tx, ty)), edge);
-                    b.top(tx, ty, 0.0, TX_WATER, wtint);
+                    top!(tx, ty, 0.0, TX_WATER, wtint);
                     let (x, z) = (tx as f32, ty as f32);
                     let fw = if sea { 0.24 } else { 0.16 };
                     for (dx, dy) in [(0, -1), (0, 1), (-1, 0), (1, 0)] {
@@ -4492,7 +4567,7 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                             lamp(&mut b, lx, lz);
                         }
                     } else {
-                        b.top(tx, ty, 0.02, TX_ASPHALT, WHITE);
+                        top!(tx, ty, 0.02, TX_ASPHALT, WHITE);
                         // garis tepi pucat di sisi bukan-jalan:
                         // aspal terbaca di pasir/savana/puncak
                         // pucat, bukan hanya di rumput hijau
@@ -4604,7 +4679,7 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                         if let Some((lx, lz)) = lamp_pos(w, tx, ty) {
                             lamp(&mut b, lx, lz);
                         }
-                        terrain_sides(&mut b, w, tx, ty);
+                        terrain_sides(&mut sides, w, tx, ty);
                         continue;
                     }
                     // jalur tanah: bahu biome di tepi tile +
@@ -4612,7 +4687,7 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                     // visual footprint-0,6/0,4 m) + jejak aus di tengah
                     // ruas. Di pasir/savana tanah digelapkan
                     // supaya tidak menyatu dengan bahu pasir.
-                    b.top(tx, ty, 0.0, gcell, gtint);
+                    top!(tx, ty, 0.0, gcell, gtint);
                     let (iw, ie, in_, is_) = path_insets(w, tx, ty);
                     let (x0, x1) = (tx as f32 + iw, tx as f32 + 1.0 - ie);
                     let (z0, z1) = (ty as f32 + in_, ty as f32 + 1.0 - is_);
@@ -4686,7 +4761,7 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                         else if tx.rem_euclid(12) == 0
                             || ty.rem_euclid(12) == 0 { TX_STONEPATH }
                         else { TX_PLAZA };
-                    b.top(tx, ty, 0.02, cell, WHITE);
+                    top!(tx, ty, 0.02, cell, WHITE);
                     let edge = [(1, 0), (-1, 0), (0, 1), (0, -1)]
                         .iter().any(|&(dx, dy)|
                             w.tile(tx + dx, ty + dy) != TK_PLAZA);
@@ -4698,7 +4773,7 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                     // umur padi), bukan hijau/emas acak per tile
                     let gold = hash2(tx.div_euclid(30) * 7,
                                      ty.div_euclid(22) * 11) % 100 < 38;
-                    b.top(tx, ty, 0.04,
+                    top!(tx, ty, 0.04,
                           if gold { TX_FIELD_GOLD } else { TX_FIELD_GREEN },
                           WHITE);
                     // rumpun padi sprite silang: sawah hidup,
@@ -4726,7 +4801,7 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                     let top = if hgt > 11.0 { TX_PEAK }
                         else if hgt > 5.0 { TX_ROCK }
                         else { TX_GRASS_DARK };
-                    b.top(tx, ty, 0.0, top, mist);
+                    top!(tx, ty, 0.0, top, mist);
                     // pinus siluet di bahu vegetasi (landmark)
                     if (4.0..8.0).contains(&hgt)
                         && hash2(tx, ty) % 11 == 0 {
@@ -4766,11 +4841,11 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                     }
                 }
                 TK_TREE => {
-                    b.top(tx, ty, 0.0, gcell, gtint);
+                    top!(tx, ty, 0.0, gcell, gtint);
                     tree(&mut b, w, shops, tx, ty);
                 }
                 TK_FENCE => {
-                    b.top(tx, ty, 0.0, gcell, gtint);
+                    top!(tx, ty, 0.0, gcell, gtint);
                     let (x, z) = (tx as f32, ty as f32);
                     b.cube(x + 0.42, 0.0, z + 0.42, x + 0.58, 0.85,
                            z + 0.58, TX_WOOD, WHITE);
@@ -4780,7 +4855,7 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                            TX_WOOD, shade(WHITE, 0.85));
                 }
                 TK_WELL => {
-                    b.top(tx, ty, 0.0, TX_PLAZA, WHITE);
+                    top!(tx, ty, 0.0, TX_PLAZA, WHITE);
                     let (x, z) = (tx as f32, ty as f32);
                     b.cube(x + 0.12, 0.0, z + 0.12, x + 0.88, 0.62,
                            z + 0.88, TX_STONE, WHITE);
@@ -4800,18 +4875,18 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                 }
                 _ => {
                     if dug {
-                        b.top(tx, ty, -0.34, TX_DIRT,
+                        top!(tx, ty, -0.34, TX_DIRT,
                               Color::new(0.45, 0.36, 0.28, 1.0));
                     } else {
                         // pantai pasir strip utara garis laut
                         let coast_d = crate::pcg::sea_coast_y(w.seed, tx) - ty;
                         if (0..=5).contains(&coast_d) {
-                            b.top(tx, ty, 0.005, TX_SAND,
+                            top!(tx, ty, 0.005, TX_SAND,
                                   Color::new(1.12, 1.05, 0.88, 1.0));
                         } else if w.tile(tx, ty - 1) == TK_HOUSE {
-                            b.top(tx, ty, 0.012, TX_WORN, WHITE);
+                            top!(tx, ty, 0.012, TX_WORN, WHITE);
                         } else {
-                            b.top(tx, ty, 0.0, gcell, gtint);
+                            top!(tx, ty, 0.0, gcell, gtint);
                         }
                         edge_strips(&mut b, w, tx, ty);
                         // scatter berkelompok per petak 10 m menurut
@@ -4936,11 +5011,60 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                 }
             }
             if kind != TK_WATER {
-                terrain_sides(&mut b, w, tx, ty);
+                terrain_sides(&mut sides, w, tx, ty);
             }
         }
     }
     b.y_off = 0.0;
+    b.flag = 1.0;
+    // emit persegi greedy permukaan atas (lebar dulu, lalu
+    // tinggi se-lebar): uv satuan tile diulang shader.
+    {
+        let mut done = vec![false; tops.len()];
+        for gy in 0..CHUNK {
+            for gx in 0..CHUNK {
+                let idx = (gy * CHUNK + gx) as usize;
+                let Some(k) = tops[idx] else { continue };
+                if done[idx] { continue; }
+                let mut wdt = 1;
+                while gx + wdt < CHUNK
+                    && !done[idx + wdt as usize]
+                    && tops[idx + wdt as usize] == Some(k) {
+                    wdt += 1;
+                }
+                let mut hgt = 1;
+                'grow: while gy + hgt < CHUNK {
+                    for dx in 0..wdt {
+                        let i2 = ((gy + hgt) * CHUNK + gx + dx)
+                            as usize;
+                        if done[i2] || tops[i2] != Some(k) {
+                            break 'grow;
+                        }
+                    }
+                    hgt += 1;
+                }
+                for dy in 0..hgt {
+                    for dx in 0..wdt {
+                        done[((gy + dy) * CHUNK + gx + dx)
+                             as usize] = true;
+                    }
+                }
+                let (x0, z0) = ((ox + gx) as f32, (oy + gy) as f32);
+                let (x1, z1) = (x0 + wdt as f32, z0 + hgt as f32);
+                let y = f32::from_bits(k.2);
+                let tint = Color::new(
+                    f32::from_bits(k.1[0]), f32::from_bits(k.1[1]),
+                    f32::from_bits(k.1[2]), f32::from_bits(k.1[3]));
+                b.quad_tiled(
+                    [vec3(x0, y, z1), vec3(x1, y, z1),
+                     vec3(x1, y, z0), vec3(x0, y, z0)],
+                    [(0.0, hgt as f32), (wdt as f32, hgt as f32),
+                     (wdt as f32, 0.0), (0.0, 0.0)],
+                    k.0, tint);
+            }
+        }
+    }
+    emit_sides(&mut b, sides);
     for bd in &w.buildings {
         // chunk pusat: bangunan besar 28 m digambar di chunk
         // ini; AABB cull chunk diperluas +-14x/+-8z supaya
