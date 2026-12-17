@@ -457,16 +457,16 @@ pub(crate) fn run_headless(frames: u32, path: &str, play: bool,
     }
     let mut renderer = create_headless()?;
     let backend = renderer.backend.clone();
-    let mut last = None;
-    for i in 0..frames.max(1) {
+    // Render tiap frame: shadow cache/update-rate + animasi
+    // HUD terukur apa adanya (frame terakhir = PPM).
+    for _ in 0..frames.max(1) {
         platform_begin_frame(1.0 / 60.0);
         game.frame();
-        let draws = platform_take_draws();
-        if i + 1 == frames.max(1) { last = Some(draws); }
+        let (clear, draws) = platform_take_draws();
+        render_headless_ppm(&mut renderer, 1280, 720,
+                            clear, draws, path)?;
         platform_end_frame();
     }
-    let (clear, draws) = last.unwrap();
-    render_headless_ppm(&mut renderer, 1280, 720, clear, draws, path)?;
     let (draws_n, tri, sh_draws, sh_tri, sh_res, sh_casc,
          sh_bytes) = renderer.last_stats;
     Ok(format!("headless {frames} frame backend={backend}         draw={draws_n} tri={tri} shadow_draw={sh_draws}         shadow_tri_submitted={sh_tri} shadow_tile={sh_res}         cascades={sh_casc} shadow_kib={} -> {path}",

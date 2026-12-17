@@ -136,7 +136,7 @@ pub(crate) const TX_CELLS: usize = 88;
 
 // sel ber-alpha (sprite bidang silang); sisanya opak penuh
 pub(crate) fn cell_has_alpha(cell: usize) -> bool {
-    matches!(cell, TX_BAMBOO_LEAF | TX_BUSH | TX_TUFT
+    matches!(cell, TX_BAMBOO_LEAF | TX_BUSH | TX_TUFT | TX_LEAF_LIGHT
              | TX_FLOWER | TX_CROP | TX_FLAME | TX_LEAF | TX_SMOKE | TX_EMBER
              | TX_AWNING)
 }

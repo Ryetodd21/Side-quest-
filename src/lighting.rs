@@ -50,9 +50,8 @@ pub(crate) struct PointLight {
     pub(crate) intensity: f32,
     pub(crate) range: f32,
     pub(crate) radius: f32,
-    // Struktur siap shadow per-light; point shadow belum
-    // dirender (prioritas directional CSM di Android),
-    // jadi pemanggil wajib false sampai pass-nya ada.
+    // Point shadow cube kecil hanya preset Tinggi di
+    // renderer; preset lain mengabaikannya demi FPS.
     pub(crate) shadow_enabled: bool,
 }
 impl PointLight {
@@ -64,7 +63,7 @@ impl PointLight {
         let range = if range.is_finite() { range.max(0.0) } else { 0.0 };
         PointLight { position, color,
             intensity: strength.max(0.0) * range * range / 2.0,
-            range, radius: range * 0.5, shadow_enabled: false }
+            range, radius: range * 0.5, shadow_enabled: range > 0.1 }
     }
 }
 
@@ -102,7 +101,7 @@ impl SpotLight {
         SpotLight { position, direction, color,
             intensity: strength.max(0.0) * range * range / 2.0,
             range, inner_angle: inner_angle.clamp(0.0, outer),
-            outer_angle: outer, shadow_enabled: false }
+            outer_angle: outer, shadow_enabled: range > 0.1 }
     }
 }
 
@@ -144,13 +143,9 @@ pub(crate) fn cascade_bounds(count: usize, max_radius: f32)
 /// meledak di d=0 (clamp penyebut seperti shader).
 pub(crate) fn distance_attenuation(dist: f32, range: f32) -> f32 {
     if !(range > 0.0) || !dist.is_finite() { return 0.0; }
-    let d2 = dist.max(0.0).powi(2);
-    let factor = d2 / (range * range);
-    let smooth = (1.0 - factor * factor).clamp(0.0, 1.0);
-    // penyebut dilunakkan radius sumber (range/2) supaya
-    // permukaan sangat dekat obor tidak meledak putih;
-    // bentuk 1/d^2 Bevy tetap di jarak menengah-jauh.
-    (smooth * smooth) / (d2 + range * range / 4.0)
+    // Linear mulus cermin shader: 1 di sumber, 0 di range.
+    let lin = (1.0 - dist.max(0.0) / range).clamp(0.0, 1.0);
+    lin * lin * (3.0 - 2.0 * lin)
 }
 
 /// Faktor kerucut spot: 1 di dalam inner, 0 di luar outer,

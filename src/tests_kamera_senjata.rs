@@ -4543,9 +4543,9 @@ fn lighting_bevy_cascade_atenuasi_spot_exposure() {
     // intensitas point: di setengah range kira-kira
     // strength yang ditulis (0.88x falloff)
     let pt = PointLight::new([0.0; 3], [1.0; 3], 1.0, 10.0);
-    let at_half = pt.intensity * distance_attenuation(5.0, 10.0);
-    assert!((0.7..1.0).contains(&at_half), "{at_half}");
-    assert!(!pt.shadow_enabled);
+    // atenuasi linear: setengah range = 0.5 persis
+    assert!((a5 - 0.5).abs() < 1e-6 && (a0 - 1.0).abs() < 1e-6);
+    assert!(pt.shadow_enabled); // gate preset di renderer
     // spot: dalam inner 1, luar outer 0, tengah di antara
     assert_eq!(spot_factor(1.0, 0.42, 0.74), 1.0);
     assert_eq!(spot_factor(0.0, 0.42, 0.74), 0.0);

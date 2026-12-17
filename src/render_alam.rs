@@ -301,9 +301,9 @@ pub(crate) fn streak_beam(b: &mut B, p0: Vec3, p1: Vec3, w0: f32, w1: f32,
 }
 pub(crate) fn glow_quad(b: &mut B, cx: f32, y: f32, cz: f32, r: f32,
              tint: Color) {
-    b.quad([vec3(cx - r, y, cz + r), vec3(cx + r, y, cz + r),
-            vec3(cx + r, y, cz - r), vec3(cx - r, y, cz - r)],
-           TX_EMBER, tint);
+    // Pool cahaya radial linear: alpha turun mulus ke tepi,
+    // tanpa silang/petak tekstur ember (bug screenshot).
+    b.radial_disc(cx, y, cz, r, r, tint);
 }
 // api unggun/lentera: dua lapis silang api (luar oranye + inti putih-emas) +
 // bara bintang melingkar naik + pijar tanah hangat
@@ -598,6 +598,32 @@ pub(crate) fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
     // atas, +overshoot per tile yang sudah ada di n)
     let mut n_splash = 0usize;
     let mut n_canopy = 0usize;
+    // Rumput: kepadatan/penempatan sama semua preset
+    // (acuan Rendah, perintah user) + cap interaksi tetap.
+    let mut n_grass = 0usize;
+    const GRASS_CAP: usize = 56;
+    // Aktor yang membengkokkan rumput: 2 hero + warga +
+    // monster dekat fokus (tanpa alokasi: array tetap).
+    let mut actors = [(0.0f32, 0.0f32); 24];
+    let mut n_actors = 0usize;
+    for f in 0..2 {
+        let hp = g.player.hero_pos[f];
+        actors[n_actors] = (hp.x / T, hp.y / T); n_actors += 1;
+    }
+    for v in g.world.villagers.iter() {
+        if n_actors >= 16 { break; }
+        let (vx, vz) = (v.pos.x / T, v.pos.y / T);
+        if (vx - focus.x).abs() < 18.0 && (vz - focus.z).abs() < 18.0 {
+            actors[n_actors] = (vx, vz); n_actors += 1;
+        }
+    }
+    for (_, pos) in g.entities.world.pos.iter() {
+        if n_actors >= 24 { break; }
+        let (mx, mz) = (pos.0.x / T, pos.0.y / T);
+        if (mx - focus.x).abs() < 18.0 && (mz - focus.z).abs() < 18.0 {
+            actors[n_actors] = (mx, mz); n_actors += 1;
+        }
+    }
     let (fx, fz) = (focus.x as i32, focus.z as i32);
     // pre-cull tile efek/hewan di belakang kamera (perf +
     // cap tidak habis untuk yang tidak terlihat)
@@ -1173,35 +1199,49 @@ pub(crate) fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                         }
                     }
                     TK_GRASS | TK_FIELD => {
-                        // rumput goyang angin: rumpun animasi
-                        // condong gust, menyibak saat pemain lewat
-                        if h % 4 == 0 {
-                            let sway = wind * 0.30
+                        // Rumput membengkok di tempat: akar
+                        // tetap di tile, ujung menekuk menjauh
+                        // aktor terdekat + spring osilasi,
+                        // kembali tegak saat aktor menjauh.
+                        // Cap sama semua preset (Rendah).
+                        if h % 4 == 0 && n_grass < GRASS_CAP
+                            && (tx - fx).abs() < 14
+                            && (ty - fz).abs() < 14 {
+                            n_grass += 1;
+                            let (gx, gz) = (tx as f32 + 0.5,
+                                            ty as f32 + 0.5);
+                            let sway = wind * 0.16
                                 + (t * 2.6 + tx as f32 * 0.7
                                    + ty as f32).sin()
-                                  * 0.07 * (0.5 + wind);
-                            let (mut ox, mut oz) = (sway, 0.0);
-                            let (dx, dz) = (tx as f32 + 0.5 - plx,
-                                            ty as f32 + 0.5 - plz);
-                            let d2p = dx * dx + dz * dz;
-                            if d2p < 1.7 && d2p > 0.01 {
-                                let d = d2p.sqrt();
-                                ox += dx / d * (1.3 - d) * 0.45;
-                                oz += dz / d * (1.3 - d) * 0.45;
+                                  * 0.05 * (0.5 + wind);
+                            let (mut bx2, mut bz2) = (sway, 0.0);
+                            let mut best = 1.45f32;
+                            for &(ax, az) in &actors[..n_actors] {
+                                let (dx, dz) = (gx - ax, gz - az);
+                                let d2a = dx * dx + dz * dz;
+                                if d2a < best * best && d2a > 0.0004 {
+                                    let d = d2a.sqrt();
+                                    best = d;
+                                    let k = (1.0 - d / 1.45)
+                                        * (0.42 + 0.10
+                                            * (t * 9.0 - d * 5.0).sin());
+                                    bx2 = sway + dx / d * k;
+                                    bz2 = dz / d * k;
+                                }
                             }
-                            b.cross(tx as f32 + 0.5 + ox, 0.0,
-                                    ty as f32 + 0.5 + oz,
+                            b.cross_bend(gx, 0.0, gz,
                                     0.85, 0.62, TX_TUFT,
-                                    Color::new(1.05, 1.25, 0.85, 1.0));
+                                    Color::new(1.08, 1.28, 0.88, 1.0),
+                                    (bx2, bz2));
                             n += 1;
                         }
                         // bunga mengangguk angin
                         if h % 13 == 0 {
                             let bob = (t * 3.1 + h as f32).sin() * 0.06
                                 * (0.4 + wind);
-                            b.cross(tx as f32 + 0.5 + bob, 0.0,
+                            b.cross_bend(tx as f32 + 0.5, 0.0,
                                     ty as f32 + 0.5, 0.5, 0.55,
-                                    TX_FLOWER, WHITE);
+                                    TX_FLOWER, WHITE, (bob, 0.0));
                             n += 1;
                         }
                         // kupu-kupu di atas rumput/bunga siang
