@@ -241,3 +241,99 @@ pub(crate) fn companion_in_band(comp: Vec2, enemy: Vec2,
     (145.0..=265.0).contains(&d)
         && (comp - leader).length() <= 270.0
 }
+
+// ---- remake AI Hana/pendamping: FSM eksplisit + utility ancaman ----
+// Mode: 0 Santai 1 Ikut 2 Dukung 3 Mundur 4 Kejar. Hysteresis:
+// Mundur bertahan min 0,4 dtk, Dukung min 0,3 dtk (anti flicker).
+pub(crate) fn companion_mode(prev: u8, t_in: f32, enemy: bool,
+        crowded: usize, gap: f32, leader_moving: bool) -> u8 {
+    if crowded >= 2 || (prev == 3 && t_in < 0.4 && crowded >= 1) {
+        return 3;
+    }
+    if enemy || (prev == 2 && t_in < 0.3) { return 2; }
+    if gap > 150.0 { return 4; }
+    if leader_moving || gap > 70.0 { return 1; }
+    0
+}
+
+// kandidat utility v2: ancaman ke PEMAIN ikut dinilai, bukan
+// hanya jarak ke pendamping. windup_at_leader = ancang/terjangan
+// diarahkan ke pemimpin; locked = target lock pemain;
+// penting = elite/boss. Angka bonus pilihan agent.
+#[derive(Clone, Copy)]
+pub(crate) struct CompCand {
+    pub(crate) id: u64, pub(crate) pos: Vec2,
+    pub(crate) state: SlimeState, pub(crate) hp: i32,
+    pub(crate) max_hp: i32, pub(crate) dist_leader: f32,
+    pub(crate) windup_at_leader: bool, pub(crate) locked: bool,
+    pub(crate) penting: bool,
+}
+pub(crate) fn companion_utility2(c: &CompCand, dist: f32,
+        range: f32, current: bool) -> f32 {
+    let base = companion_utility(dist, range, c.state,
+        c.hp, c.max_hp, current);
+    if base <= 0.0 { return 0.0; }
+    // musuh dekat pemimpin lebih mendesak daripada dekat Hana
+    let ancaman = (1.0 - c.dist_leader / 320.0).clamp(0.0, 1.0)
+        * match c.state {
+            SlimeState::Windup | SlimeState::Lunge => 0.55,
+            SlimeState::Chase => 0.30,
+            _ => 0.08,
+        };
+    base + ancaman
+        + if c.windup_at_leader { 0.35 } else { 0.0 }
+        + if c.locked { 0.18 } else { 0.0 }
+        + if c.penting { 0.10 } else { 0.0 }
+}
+pub(crate) fn companion_pick2(cands: &[CompCand], from: Vec2,
+        range: f32, engaged_only: bool, current_id: u64,
+        check_los: bool) -> Option<usize> {
+    let mut best: Option<(usize, f32)> = None;
+    for (i, c) in cands.iter().enumerate() {
+        if engaged_only && !companion_engaged(c.state) { continue; }
+        let score = companion_utility2(c, (c.pos - from).length(),
+            range, c.id == current_id);
+        if score <= 0.0 || (check_los
+            && shot_blocked(from, c.pos - vec2(0.0, 10.0))) {
+            continue;
+        }
+        if best.map_or(true, |(_, b)| score > b) {
+            best = Some((i, score));
+        }
+    }
+    best.map(|(i, _)| i)
+}
+
+// jangan berdiri di garis lock pemimpin->musuh (menghalangi
+// kamera/crosshair): geser tegak lurus ke sisi pilihan.
+pub(crate) fn companion_clear_lock(point: Vec2, leader: Vec2,
+        enemy: Vec2, side: f32) -> Vec2 {
+    if segment_distance(leader, enemy, point) >= 46.0 {
+        return point;
+    }
+    let dir = (enemy - leader).normalize_or_zero();
+    if dir == Vec2::ZERO { return point; }
+    let perp = vec2(-dir.y, dir.x)
+        * if side < 0.0 { -1.0 } else { 1.0 };
+    point + perp * 58.0
+}
+
+// catch-up: 0 normal, 1 boost lari, 2 teleport aman.
+// Teleport hanya jauh sekali atau di luar pandangan kamera,
+// tidak pop-in di depan mata pemain.
+pub(crate) fn companion_catchup(gap: f32, in_view: bool) -> u8 {
+    if gap > 520.0 || (gap > 340.0 && !in_view) { 2 }
+    else if gap > 150.0 { 1 } else { 0 }
+}
+
+// seruan kontekstual anti-spam: prioritas belakang > keroyok.
+// cd = jeda sebelum seruan berikutnya boleh bunyi.
+pub(crate) fn companion_callout(behind_windup: bool,
+        crowded: usize, cd: f32) -> Option<(&'static str, f32)> {
+    if cd > 0.0 { return None; }
+    if behind_windup {
+        Some(("Di belakangmu, awas!", 6.0))
+    } else if crowded >= 2 {
+        Some(("Aku dikeroyok, mundur dulu!", 8.0))
+    } else { None }
+}
