@@ -448,6 +448,7 @@ struct Settings {
     perf_on: bool, // overlay performa (Pengaturan FPS / F3), mati bawaan
     quality: u8, // preset kualitas Fase 2 (save `quality=`)
     perf_sub: [f32; 5], // EMA ms update/AI/chunk/render/UI
+    perf_panel_t: f64, // awal gambar panel modal (masuk ui ms)
     perf_ms: f32, // EMA frame ms untuk overlay
     perf_t: f32, // jam monoton sampel performa (detik)
     perf_samples: VecDeque<(f32, f32)>, // (waktu, ms) jendela 1 dtk
@@ -1038,7 +1039,7 @@ impl Game {
             mage_roll_armed: false,
             rel_popup_cd: 0.0,
             cahaya_heal_cd: 0.0, tanah_volley: 0, heal_buf: 0.0, dash_t, dash_cd, dash_buf, dash_dir, dash_ghost_t, dash_ghosts, twohand: false, twohand_t: 0.0, twohand_blend: 0.0, thrust: false, block_stun_t: 0.0, stamina_flash_t: 0.0, anti_tap_t: -9.0, anti_pending: false, twohand_buf: 0.0, guard_queue: false }, settings: Settings { mirror, btn_scale, cam_sens, cam_invert, cam_mode, sounds, sprites, tex, wrap_cache, hud_cache: None, chip_cache: None, panic_note, map_open: false, panel_guard: false, map_confirm: None, map_confirm_tile: None, map_msg: String::new(), shop_open: false, shop_confirm: None, shop_msg: String::new(), social_open: None, social_msg: String::new(), social_lines: Vec::new(), minimap_tex: None, render3d: Render3d::new(),
-            perf_on, quality, perf_sub: [0.0; 5],
+            perf_on, quality, perf_sub: [0.0; 5], perf_panel_t: 0.0,
             perf_ms: 16.7, perf_t: 0.0,
             perf_samples: VecDeque::new(),
             vol, muted, sound_open: false, sound_dirty: false,
@@ -2418,11 +2419,8 @@ impl Game {
         let (mx, my, size, panel, close, ..) =
             map_layout(fr.view_w, fr.s, fr.oy);
         draw_rectangle(0.0, 0.0, screen_width(), screen_height(),
-            Color::new(0.02, 0.03, 0.12, 0.66));
-        draw_rectangle(panel.0, panel.1, panel.2, panel.3,
-            Color::new(0.05, 0.08, 0.30, 0.97));
-        draw_rectangle_lines(panel.0, panel.1, panel.2, panel.3,
-            3.0 * fr.s, Color::new(1.0, 0.92, 0.55, 1.0));
+            Color::new(0.02, 0.03, 0.12, 0.84));
+        ff_panel(panel.0, panel.1, panel.2, panel.3, fr.s);
         let hero = self.player.hero_pos[self.player.leader];
         let bi = biome((hero.x / T) as i32, (hero.y / T) as i32);
         // judul singkat + subjudul muat panel (dulu satu baris
@@ -2602,9 +2600,7 @@ impl Game {
                 19.0 * fr.s, size, Color::new(0.91, 0.71, 0.30, 1.0));
             let (yes, no) = self.map_confirm_rects(fr);
             for (r, label) in [(yes, "Ya, berangkat"), (no, "Batal")] {
-                draw_rectangle(r.0, r.1, r.2, r.3, Color::new(0.10, 0.30, 0.55, 0.95));
-                draw_rectangle_lines(r.0, r.1, r.2, r.3, 2.5 * fr.s,
-                    Color::new(1.0, 0.92, 0.55, 1.0));
+                ui_card(r, fr.s, 0);
                 let tw = measure_text(label, None, (21.0 * fr.s) as u16, 1.0).width;
                 draw_text(label, r.0 + (r.2 - tw) / 2.0, r.1 + r.3 / 2.0 + 7.0 * fr.s,
                     21.0 * fr.s, WHITE);
@@ -2625,10 +2621,13 @@ impl Game {
                 ("Tugas", Color::new(1.0, 0.80, 0.25, 1.0)),
             ];
             let mut lx = mx;
-            for (label, col) in legend {
-                pixel_marker(lx + 7.0 * fr.s, foot_y - 5.0 * fr.s,
-                             6.0 * fr.s, col);
-                draw_text(label, lx + 16.0 * fr.s, foot_y,
+            for (li, (label, col)) in legend.iter().enumerate() {
+                if li == 3 { lx = mx; }
+                let ly = if li < 3 { foot_y - 18.0 * fr.s }
+                    else { foot_y };
+                pixel_marker(lx + 7.0 * fr.s, ly - 5.0 * fr.s,
+                             6.0 * fr.s, *col);
+                draw_text(label, lx + 16.0 * fr.s, ly,
                     14.5 * fr.s, Color::new(0.92, 0.95, 1.0, 1.0));
                 lx += 24.0 * fr.s + measure_text(label, None,
                     (14.5 * fr.s) as u16, 1.0).width;
@@ -2877,10 +2876,8 @@ impl Game {
         let (x, y, w) = self.shop_rect(fr);
         let h = (70.0 + 12.0 * 29.0 + 52.0) * fr.s;
         draw_rectangle(0.0, 0.0, screen_width(), screen_height(),
-            Color::new(0.02, 0.03, 0.12, 0.66));
-        draw_rectangle(x, y, w, h, Color::new(0.05, 0.08, 0.30, 0.98));
-        draw_rectangle_lines(x, y, w, h, 3.0 * fr.s,
-            Color::new(1.0, 0.92, 0.55, 1.0));
+            Color::new(0.02, 0.03, 0.12, 0.84));
+        ff_panel(x, y, w, h, fr.s);
         let keeper = self.shopkeeper();
         let name = keeper.map_or("Pedagang", |r| RESIDENT_NAMES[r.name]);
         let lines = shopkeeper_lines(name);
@@ -2903,14 +2900,11 @@ impl Game {
         for (i, a) in ShopAction::ALL.iter().enumerate() {
             let r = self.shop_row_rect(fr, i);
             let pending = self.settings.shop_confirm == Some(*a);
-            draw_rectangle(r.0, r.1, r.2, r.3,
-                if pending { Color::new(0.16, 0.42, 0.24, 0.98) }
-                else { Color::new(0.10, 0.30, 0.55, 0.95) });
-            draw_rectangle_lines(r.0, r.1, r.2, r.3, 2.5 * fr.s,
-                Color::new(1.0, 0.92, 0.55, 1.0));
+            ui_card(r, fr.s, if pending { 1 } else { 0 });
             if self.settings.menu_sel % 12 == i {
-                draw_rectangle_lines(r.0 - 3.0 * fr.s, r.1 - 3.0 * fr.s,
-                    r.2 + 6.0 * fr.s, r.3 + 6.0 * fr.s, 3.0 * fr.s, WHITE);
+                draw_rounded_lines(r.0 - 3.0 * fr.s, r.1 - 3.0 * fr.s,
+                    r.2 + 6.0 * fr.s, r.3 + 6.0 * fr.s,
+                    14.0 * fr.s, 3.0 * fr.s, WHITE);
             }
             draw_text(&self.shop_row_label(*a, stock), r.0 + 14.0 * fr.s,
                 r.1 + r.3 / 2.0 + 6.0 * fr.s, 18.0 * fr.s, WHITE);
@@ -2921,10 +2915,7 @@ impl Game {
                 Color::new(1.0, 0.96, 0.75, 1.0));
             let (yes, no) = self.shop_confirm_rects(fr);
             for (r, label) in [(yes, "Ya"), (no, "Batal")] {
-                draw_rectangle(r.0, r.1, r.2, r.3,
-                    Color::new(0.10, 0.30, 0.55, 0.95));
-                draw_rectangle_lines(r.0, r.1, r.2, r.3, 2.5 * fr.s,
-                    Color::new(1.0, 0.92, 0.55, 1.0));
+                ui_card(r, fr.s, 0);
                 let tw = measure_text(label, None, (22.0 * fr.s) as u16, 1.0).width;
                 draw_text(label, r.0 + (r.2 - tw) / 2.0,
                     r.1 + r.3 / 2.0 + 8.0 * fr.s, 22.0 * fr.s, WHITE);
@@ -3393,9 +3384,8 @@ impl Game {
         }
         let (x, y, w) = self.social_rect(fr);
         let h = (150.0 + 4.0 * 52.0 + 58.0) * fr.s;
-        draw_rectangle(0.0, 0.0, screen_width(), screen_height(), Color::new(0.02, 0.03, 0.12, 0.55));
-        draw_rectangle(x, y, w, h, Color::new(0.05, 0.08, 0.30, 0.98));
-        draw_rectangle_lines(x, y, w, h, 3.0 * fr.s, Color::new(1.0, 0.92, 0.55, 1.0));
+        draw_rectangle(0.0, 0.0, screen_width(), screen_height(), Color::new(0.02, 0.03, 0.12, 0.84));
+        ff_panel(x, y, w, h, fr.s);
         let v = &self.world.villagers[idx];
         let rep = self.world.rep.get(v.node).copied().unwrap_or(0);
         draw_text(&format!("{} - {}", RESIDENT_NAMES[v.name % RESIDENT_NAMES.len()], RESIDENT_ROLES[v.role % RESIDENT_ROLES.len()]), x + 16.0 * fr.s, y + 36.0 * fr.s, 27.0 * fr.s, WHITE);
@@ -3420,14 +3410,9 @@ impl Game {
         , self.progress.bahan, self.progress.ikan), "Ejek (warga bisa kesal/kabur)".to_string(), ];
         for (i, label) in labels.iter().enumerate() {
             let r = self.social_row_rect(fr, i);
-            draw_rectangle(r.0, r.1, r.2, r.3, if i == 3 {
-                Color::new(0.42, 0.16, 0.20, 0.95) }
-            else {
-                Color::new(0.10, 0.30, 0.55, 0.95) }
-            );
-            draw_rectangle_lines(r.0, r.1, r.2, r.3, 2.5 * fr.s, Color::new(1.0, 0.92, 0.55, 1.0));
+            ui_card(r, fr.s, if i == 3 { 3 } else { 0 });
             if self.settings.menu_sel % 4 == i {
-                draw_rectangle_lines(r.0 - 3.0 * fr.s, r.1 - 3.0 * fr.s, r.2 + 6.0 * fr.s, r.3 + 6.0 * fr.s, 3.0 * fr.s, WHITE);
+                draw_rounded_lines(r.0 - 3.0 * fr.s, r.1 - 3.0 * fr.s, r.2 + 6.0 * fr.s, r.3 + 6.0 * fr.s, 14.0 * fr.s, 3.0 * fr.s, WHITE);
             }
             draw_text(label, r.0 + 16.0 * fr.s, r.1 + r.3 / 2.0 + 7.0 * fr.s, 21.0 * fr.s, WHITE);
         }
@@ -3452,10 +3437,19 @@ impl Game {
         (best.0, self.world.rep.get(best.0).copied().unwrap_or(0)) }
     // satu frame: input+timer -> (Title) -> update -> draw
     pub(crate) fn panel_begin(&mut self, kind: usize, fr: &Frame) {
+        self.settings.perf_panel_t = get_time();
         let p = self.settings.ui_anim.tick_panel(kind, true, fr.raw_dt);
         let amp = anim_scale(self.settings.quality);
-        ui_transform(0.0, (1.0 - p) * 18.0 * fr.s * amp,
+        ui_transform(0.0, (1.0 - p) * 8.0 * fr.s * amp,
                      0.25 + 0.75 * p);
+    }
+    pub(crate) fn panel_end(&mut self) {
+        ui_transform_reset();
+        // biaya panel modal masuk ui ms (jujur, bukan 0)
+        let ms = ((get_time() - self.settings.perf_panel_t)
+            * 1000.0) as f32;
+        self.settings.perf_sub[4] =
+            perf_ema(self.settings.perf_sub[4], ms);
     }
     fn frame(&mut self) {
         let fr = self.begin_frame();
@@ -3514,7 +3508,7 @@ impl Game {
             // strip crash digambar di bawah ini, panel judul di atasnya
             draw_title(&self.settings.sprites, fr.s, self.progress.splash_t, self.progress.title_seed, self.progress.saved.as_ref() .map(|d| (d.level, d.seed)), self.progress.title_confirm);
             if let Some(note) = &self.settings.panic_note {
-                draw_rectangle(0.0, strip_y, screen_width(), strip_h, Color::new(0.45, 0.05, 0.05, 0.95));
+                draw_rounded_rectangle(8.0 * fr.s, strip_y + 4.0 * fr.s, screen_width() - 16.0 * fr.s, strip_h - 8.0 * fr.s, 12.0 * fr.s, Color::new(0.45, 0.05, 0.05, 0.97));
                 draw_text("Crash terakhir \u{2014} ketuk strip ini untuk menghapus \u{2715}", 12.0 * fr.s, strip_y + 21.0 * fr.s, 18.0 * fr.s, WHITE);
                 // pesan dipotong pas lebar layar supaya terbaca utuh
                 // di screenshot, tidak meluber keluar tepi
@@ -3786,21 +3780,21 @@ impl Game {
             if any_panel && self.progress.state == State::Play {
                 self.update_ambient(&fr, false);
                 self.draw(&fr);
-                if self.settings.map_open { { self.panel_begin(2, &fr); self.draw_map(&fr); ui_transform_reset(); } }
+                if self.settings.map_open { { self.panel_begin(2, &fr); self.draw_map(&fr); self.panel_end(); } }
                 else if self.settings.shop_open {
-                    { self.panel_begin(3, &fr); self.draw_shop(&fr); ui_transform_reset(); }
+                    { self.panel_begin(3, &fr); self.draw_shop(&fr); self.panel_end(); }
                 } else if self.settings.social_open.is_some() {
-                    { self.panel_begin(4, &fr); self.draw_social(&fr); ui_transform_reset(); }
+                    { self.panel_begin(4, &fr); self.draw_social(&fr); self.panel_end(); }
                 } else if self.settings.bind_open {
-                    { self.panel_begin(7, &fr); self.draw_bindings(&fr); ui_transform_reset(); }
+                    { self.panel_begin(7, &fr); self.draw_bindings(&fr); self.panel_end(); }
                 } else if self.settings.settings_open {
-                    { self.panel_begin(1, &fr); self.draw_settings(&fr); ui_transform_reset(); }
+                    { self.panel_begin(1, &fr); self.draw_settings(&fr); self.panel_end(); }
                 } else if self.settings.bag_open {
-                    { self.panel_begin(0, &fr); self.draw_bag(&fr); ui_transform_reset(); }
+                    { self.panel_begin(0, &fr); self.draw_bag(&fr); self.panel_end(); }
                 } else if self.settings.sound_open {
-                    { self.panel_begin(6, &fr); self.draw_sound(&fr); ui_transform_reset(); }
+                    { self.panel_begin(6, &fr); self.draw_sound(&fr); self.panel_end(); }
                 } else if self.settings.help_open {
-                    { self.panel_begin(5, &fr); self.draw_controls(&fr); ui_transform_reset(); }
+                    { self.panel_begin(5, &fr); self.draw_controls(&fr); self.panel_end(); }
                 }
                 
                 return;
@@ -3823,7 +3817,7 @@ impl Game {
                 // frame sama tidak membuka lagi
                 self.update_ambient(&fr, false);
                 self.draw(&fr);
-                if self.settings.map_open { { self.panel_begin(2, &fr); self.draw_map(&fr); ui_transform_reset(); } }
+                if self.settings.map_open { { self.panel_begin(2, &fr); self.draw_map(&fr); self.panel_end(); } }
                 
                 return;
             }
@@ -3932,7 +3926,7 @@ impl Game {
             self.update_ambient(&fr, false);
             self.draw(&fr);
             if self.settings.map_open {
-                { self.panel_begin(2, &fr); self.draw_map(&fr); ui_transform_reset(); }
+                { self.panel_begin(2, &fr); self.draw_map(&fr); self.panel_end(); }
             }
             
             return;
@@ -3950,7 +3944,7 @@ impl Game {
                 }
                 self.update_ambient(&fr, false);
                 self.draw(&fr);
-                if self.settings.shop_open { { self.panel_begin(3, &fr); self.draw_shop(&fr); ui_transform_reset(); } }
+                if self.settings.shop_open { { self.panel_begin(3, &fr); self.draw_shop(&fr); self.panel_end(); } }
                 
                 return;
             }
@@ -4008,7 +4002,7 @@ impl Game {
             self.update_ambient(&fr, false);
             self.draw(&fr);
             if self.settings.shop_open {
-                { self.panel_begin(3, &fr); self.draw_shop(&fr); ui_transform_reset(); }
+                { self.panel_begin(3, &fr); self.draw_shop(&fr); self.panel_end(); }
             }
             
             return;
@@ -4061,7 +4055,7 @@ impl Game {
             self.update_ambient(&fr, false);
             self.draw(&fr);
             if self.settings.social_open.is_some() {
-                { self.panel_begin(4, &fr); self.draw_social(&fr); ui_transform_reset(); }
+                { self.panel_begin(4, &fr); self.draw_social(&fr); self.panel_end(); }
             }
             
             return;
@@ -4228,7 +4222,7 @@ impl Game {
             }
             self.update_ambient(&fr, false);
             self.draw(&fr);
-            if self.settings.bind_open { { self.panel_begin(7, &fr); self.draw_bindings(&fr); ui_transform_reset(); } }
+            if self.settings.bind_open { { self.panel_begin(7, &fr); self.draw_bindings(&fr); self.panel_end(); } }
             
             return;
         }
@@ -4376,7 +4370,7 @@ impl Game {
             self.update_ambient(&fr, false);
             self.draw(&fr);
             if self.settings.settings_open {
-                { self.panel_begin(1, &fr); self.draw_settings(&fr); ui_transform_reset(); }
+                { self.panel_begin(1, &fr); self.draw_settings(&fr); self.panel_end(); }
             }
             
             return;
@@ -4495,7 +4489,7 @@ impl Game {
             self.update_ambient(&fr, false);
             self.draw(&fr);
             if self.settings.bag_open {
-                { self.panel_begin(0, &fr); self.draw_bag(&fr); ui_transform_reset(); }
+                { self.panel_begin(0, &fr); self.draw_bag(&fr); self.panel_end(); }
             }
             
             return;
@@ -4592,7 +4586,7 @@ impl Game {
             }
             self.update_ambient(&fr, false);
             self.draw(&fr);
-            if self.settings.sound_open { { self.panel_begin(6, &fr); self.draw_sound(&fr); ui_transform_reset(); } }
+            if self.settings.sound_open { { self.panel_begin(6, &fr); self.draw_sound(&fr); self.panel_end(); } }
             
             return;
         }
@@ -4603,7 +4597,7 @@ impl Game {
             }
             self.update_ambient(&fr, false);
             self.draw(&fr);
-            if self.settings.help_open { { self.panel_begin(5, &fr); self.draw_controls(&fr); ui_transform_reset(); } }
+            if self.settings.help_open { { self.panel_begin(5, &fr); self.draw_controls(&fr); self.panel_end(); } }
             
             return;
         }
@@ -5050,8 +5044,8 @@ impl Game {
             // sisi HP (hud_panel_layout): seret di panel
             // selebar apa pun bukan orbit, kedua cermin
             let hp_side = if mirror {
-                p.x > view_w * s - 328.0 * s
-            } else { p.x < 328.0 * s };
+                p.x > view_w * s - 300.0 * s
+            } else { p.x < 300.0 * s };
             if hp_side && p.y < oy + 76.0 * s { return false; }
             // chip jam/quest sisi pojok lebar maks 184;
             // chip senjata y92..126 di sisi panel HP

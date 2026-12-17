@@ -31,7 +31,7 @@ impl Game {
         let y = fr.oy + 34.0 * fr.s;
         let h = 412.0 * fr.s;
         draw_rectangle(0.0, 0.0, screen_width(), screen_height(),
-            Color::new(0.02, 0.03, 0.12, 0.66));
+            Color::new(0.02, 0.03, 0.12, 0.84));
         ff_panel(x, y, w, h, fr.s);
         draw_text(if self.settings.pad_active {
                 "Kontrol Gamepad + Keyboard" } else { "Kontrol Keyboard" },
@@ -82,7 +82,7 @@ impl Game {
             bind_layout(fr.view_w, fr.s, fr.oy);
         let (x, y, w, h) = panel;
         draw_rectangle(0.0, 0.0, screen_width(), screen_height(),
-            Color::new(0.02, 0.03, 0.12, 0.66));
+            Color::new(0.02, 0.03, 0.12, 0.84));
         ff_panel(x, y, w, h, fr.s);
         pixel_icon(11, x + 30.0 * fr.s, y + 30.0 * fr.s,
                    fr.s * 0.8, WHITE);
@@ -109,16 +109,12 @@ impl Game {
             let r = rows[i];
             let capturing = self.settings.bind_capture
                 && self.settings.bind_sel % (ACT_N + 1) == i;
-            draw_rectangle(r.0, r.1, r.2, r.3,
-                if capturing { Color::new(0.55, 0.32, 0.08, 0.98) }
-                else if i == ACT_N { Color::new(0.35, 0.16, 0.20, 0.95) }
-                else { Color::new(0.10, 0.30, 0.55, 0.95) });
-            draw_rectangle_lines(r.0, r.1, r.2, r.3, 2.0 * fr.s,
-                Color::new(1.0, 0.92, 0.55, 1.0));
+            ui_card(r, fr.s, if capturing { 1 }
+                else if i == ACT_N { 3 } else { 0 });
             if self.settings.bind_sel % (ACT_N + 1) == i {
-                draw_rectangle_lines(r.0 - 3.0 * fr.s,
-                    r.1 - 3.0 * fr.s, r.2 + 6.0 * fr.s,
-                    r.3 + 6.0 * fr.s, 3.0 * fr.s, WHITE);
+                draw_rounded_lines(r.0 - 3.0 * fr.s, r.1 - 3.0 * fr.s,
+                    r.2 + 6.0 * fr.s, r.3 + 6.0 * fr.s,
+                    14.0 * fr.s, 3.0 * fr.s, WHITE);
             }
             let label = if i == ACT_N {
                 if self.settings.bind_reset_confirm {
@@ -163,7 +159,7 @@ impl Game {
         let lay = settings_layout(fr.view_w, fr.s, fr.oy);
         let (x, y, w, h) = lay.panel;
         draw_rectangle(0.0, 0.0, screen_width(), screen_height(),
-            Color::new(0.02, 0.03, 0.12, 0.66));
+            Color::new(0.02, 0.03, 0.12, 0.84));
         ff_panel(x, y, w, h, fr.s);
         pixel_icon(11, x + 30.0 * fr.s, y + 30.0 * fr.s,
                    fr.s * 0.8, WHITE);
@@ -171,9 +167,12 @@ impl Game {
                   26.0 * fr.s, WHITE);
         ui_close(lay.close, fr.s);
         // ringkasan progres satu baris, selalu muat (fit)
-        ui_text_fit(&format!("{} | Koin {} | HP {}/{} | Tersimpan otomatis",
-                self.grind_line(), self.progress.koin,
-                self.progress.hp, max_hp(self.progress.level)),
+        ui_text_fit(&format!("Lv{}  •  XP {}/{}  •  Koin {}  •  HP {}/{}",
+                self.progress.level, self.progress.xp,
+                if self.progress.level >= LEVEL_MAX { 0 }
+                else { xp_to_next(self.progress.level) },
+                self.progress.koin, self.progress.hp,
+                max_hp(self.progress.level)),
             x + 20.0 * fr.s, y + 66.0 * fr.s, 16.0 * fr.s,
             w - 40.0 * fr.s, Color::new(1.0, 0.92, 0.55, 1.0));
         ui_section(lay.cats[0].0, lay.cats[0].1,
@@ -241,9 +240,9 @@ impl Game {
             ui_card(r, fr.s, if i == 10 { 3 }
                     else if *active { 1 } else { 0 });
             if self.settings.menu_sel % 11 == i {
-                draw_rectangle_lines(r.0 - 3.0 * fr.s,
-                    r.1 - 3.0 * fr.s, r.2 + 6.0 * fr.s,
-                    r.3 + 6.0 * fr.s, 3.0 * fr.s, WHITE);
+                draw_rounded_lines(r.0 - 3.0 * fr.s, r.1 - 3.0 * fr.s,
+                    r.2 + 6.0 * fr.s, r.3 + 6.0 * fr.s,
+                    14.0 * fr.s, 3.0 * fr.s, WHITE);
             }
             let bw = ui_badge(r.0 + r.2 - 10.0 * fr.s,
                 r.1 + 16.0 * fr.s, badge, fr.s, *kind);
@@ -251,7 +250,7 @@ impl Game {
                 r.1 + 21.0 * fr.s, 17.0 * fr.s,
                 r.2 - bw - 32.0 * fr.s, WHITE);
             ui_text_fit(desc, r.0 + 14.0 * fr.s,
-                r.1 + r.3 - 9.0 * fr.s, 13.0 * fr.s,
+                r.1 + r.3 - 7.0 * fr.s, 12.5 * fr.s,
                 r.2 - 28.0 * fr.s,
                 Color::new(0.85, 0.90, 1.0, 0.95));
         }
@@ -276,7 +275,7 @@ impl Game {
         let lay = bag_layout(fr.view_w, fr.s, fr.oy);
         let (x, y, w, h) = lay.panel;
         draw_rectangle(0.0, 0.0, screen_width(), screen_height(),
-            Color::new(0.02, 0.03, 0.12, 0.66));
+            Color::new(0.02, 0.03, 0.12, 0.84));
         ff_panel(x, y, w, h, fr.s);
         pixel_icon(10, x + 30.0 * fr.s, y + 30.0 * fr.s,
                    fr.s * 0.8, WHITE);
@@ -296,10 +295,10 @@ impl Game {
         for t in &res {
             let tw = measure_text(t, None,
                 (14.0 * fr.s) as u16, 1.0).width;
-            draw_rectangle(rx, y + 56.0 * fr.s, tw + 20.0 * fr.s,
-                26.0 * fr.s, Color::new(0.08, 0.16, 0.40, 0.96));
-            draw_rectangle_lines(rx, y + 56.0 * fr.s,
-                tw + 20.0 * fr.s, 26.0 * fr.s, 1.5 * fr.s,
+            draw_rounded_rectangle(rx, y + 56.0 * fr.s, tw + 20.0 * fr.s,
+                26.0 * fr.s, 13.0 * fr.s, Color::new(0.08, 0.16, 0.40, 0.97));
+            draw_rounded_lines(rx, y + 56.0 * fr.s,
+                tw + 20.0 * fr.s, 26.0 * fr.s, 13.0 * fr.s, 1.2 * fr.s,
                 Color::new(0.91, 0.71, 0.30, 0.8));
             draw_text(t, rx + 10.0 * fr.s, y + 74.0 * fr.s,
                 14.0 * fr.s, Color::new(1.0, 0.96, 0.80, 1.0));
@@ -312,7 +311,7 @@ impl Game {
             let r = lay.rows[i];
             let (state, badge, kind) = if i < 4 {
                 if self.progress.weapon == i { (1, "Dipakai", 1) }
-                else { (0, "Ketuk pakai", 0) }
+                else { (0, "Pakai", 0) }
             } else if i < 8 {
                 let tool = i - 4;
                 let owned = tool == 0
@@ -324,22 +323,24 @@ impl Game {
             } else { (0, "Ketuk ganti", 0) };
             ui_card(r, fr.s, state);
             if self.settings.menu_sel % 9 == i {
-                draw_rectangle_lines(r.0 - 3.0 * fr.s,
-                    r.1 - 3.0 * fr.s, r.2 + 6.0 * fr.s,
-                    r.3 + 6.0 * fr.s, 3.0 * fr.s, WHITE);
+                draw_rounded_lines(r.0 - 3.0 * fr.s, r.1 - 3.0 * fr.s,
+                    r.2 + 6.0 * fr.s, r.3 + 6.0 * fr.s,
+                    14.0 * fr.s, 3.0 * fr.s, WHITE);
             }
             if i < 4 {
-                pixel_icon(i, r.0 + 26.0 * fr.s,
-                    r.1 + r.3 / 2.0, fr.s * 0.72, WHITE);
+                draw_circle(r.0 + 28.0 * fr.s, r.1 + r.3 / 2.0, 21.0 * fr.s,
+                    Color::new(1.0, 1.0, 1.0, 0.12));
+                pixel_icon(i, r.0 + 28.0 * fr.s,
+                    r.1 + r.3 / 2.0, fr.s * 1.35, WHITE);
                 let bw = ui_badge(r.0 + r.2 - 10.0 * fr.s,
                     r.1 + 15.0 * fr.s, badge, fr.s, kind);
                 let name = format!("{}{}", WEAPONS[i].0,
                     if self.progress.weapon_up[i] > 0 {
                         format!(" +{}", self.progress.weapon_up[i])
                     } else { String::new() });
-                ui_text_fit(&name, r.0 + 48.0 * fr.s,
+                ui_text_fit(&name, r.0 + 56.0 * fr.s,
                     r.1 + 22.0 * fr.s, 19.0 * fr.s,
-                    r.2 - bw - 66.0 * fr.s, WHITE);
+                    r.2 - bw - 72.0 * fr.s, WHITE);
                 let sub = if i == 3 {
                     format!("{} | Elemen {}",
                         weapon_combo_chip_label(i,
@@ -348,17 +349,20 @@ impl Game {
                 } else {
                     weapon_combo_chip_label(i, self.progress.level)
                 };
-                ui_text_fit(&sub, r.0 + 48.0 * fr.s,
+                ui_text_fit(&sub, r.0 + 56.0 * fr.s,
                     r.1 + 44.0 * fr.s, 13.5 * fr.s,
-                    r.2 - 62.0 * fr.s,
+                    r.2 - 68.0 * fr.s,
                     Color::new(0.85, 0.90, 1.0, 0.95));
             } else if i < 8 {
                 let tool = i - 4;
                 let owned = tool == 0
                     || tool_owned(self.progress.tool_owned, tool);
-                if tool > 0 {
-                    pixel_icon(8, r.0 + r.2 / 2.0,
-                        r.1 + 18.0 * fr.s, fr.s * 0.55,
+                draw_circle(r.0 + r.2 / 2.0, r.1 + 19.0 * fr.s,
+                    16.0 * fr.s, Color::new(1.0, 1.0, 1.0, 0.10));
+                {
+                    pixel_icon(if tool == 3 { 17 } else { 8 },
+                        r.0 + r.2 / 2.0,
+                        r.1 + 19.0 * fr.s, fr.s * 1.10,
                         if owned { WHITE }
                         else { Color::new(0.6, 0.65, 0.8, 1.0) });
                 }
@@ -422,10 +426,8 @@ impl Game {
         let lay = sound_layout(fr.view_w, fr.s, fr.oy);
         let (x, y, w, h) = lay.panel;
         draw_rectangle(0.0, 0.0, screen_width(), screen_height(),
-            Color::new(0.02, 0.03, 0.12, 0.66));
-        draw_rectangle(x, y, w, h, Color::new(0.05, 0.08, 0.30, 0.98));
-        draw_rectangle_lines(x, y, w, h, 3.0 * fr.s,
-            Color::new(1.0, 0.92, 0.55, 1.0));
+            Color::new(0.02, 0.03, 0.12, 0.84));
+        ff_panel(x, y, w, h, fr.s);
         draw_text("Suara", x + 16.0 * fr.s, y + 38.0 * fr.s,
             28.0 * fr.s, WHITE);
         draw_text("X", x + w - 34.0 * fr.s, y + 38.0 * fr.s,
@@ -437,30 +439,24 @@ impl Game {
         for i in 0..4 {
             let r = lay.rows[i];
             let sel = self.settings.sound_sel == i;
-            draw_rectangle(r.0, r.1, r.2, r.3,
-                if sel { Color::new(0.13, 0.34, 0.50, 0.98) }
-                else { Color::new(0.10, 0.30, 0.55, 0.95) });
-            draw_rectangle_lines(r.0, r.1, r.2, r.3, 2.5 * fr.s,
-                if sel { Color::new(1.0, 0.92, 0.55, 1.0) }
-                else { Color::new(1.0, 1.0, 1.0, 0.35) });
+            ui_card(r, fr.s, if sel { 1 } else { 0 });
             draw_text(names[i], r.0 + 14.0 * fr.s,
                 r.1 + 24.0 * fr.s, 20.0 * fr.s, WHITE);
             // bar volume + persen di antara label dan stepper
             let bar_x = r.0 + 14.0 * fr.s;
             let bar_w = (lay.minus[i].0 - bar_x - 76.0 * fr.s).max(40.0 * fr.s);
-            draw_rectangle(bar_x, r.1 + 34.0 * fr.s, bar_w, 10.0 * fr.s,
-                Color::new(0.05, 0.08, 0.20, 0.95));
-            draw_rectangle(bar_x, r.1 + 34.0 * fr.s,
-                bar_w * self.settings.vol[i], 10.0 * fr.s,
-                Color::new(0.40, 0.90, 0.55, 1.0));
+            draw_rounded_rectangle(bar_x, r.1 + 34.0 * fr.s, bar_w,
+                10.0 * fr.s, 5.0 * fr.s, Color::new(0.05, 0.08, 0.20, 0.95));
+            if self.settings.vol[i] > 0.02 {
+                draw_rounded_rectangle(bar_x, r.1 + 34.0 * fr.s,
+                    (bar_w * self.settings.vol[i]).max(10.0 * fr.s),
+                    10.0 * fr.s, 5.0 * fr.s, Color::new(0.40, 0.90, 0.55, 1.0));
+            }
             draw_text(&format!("{:.0}%", self.settings.vol[i] * 100.0),
                 lay.minus[i].0 - 68.0 * fr.s, r.1 + 34.0 * fr.s,
                 20.0 * fr.s, Color::new(1.0, 0.96, 0.75, 1.0));
             for (btn, label) in [(lay.minus[i], "-"), (lay.plus[i], "+")] {
-                draw_rectangle(btn.0, btn.1, btn.2, btn.3,
-                    Color::new(0.16, 0.42, 0.24, 0.98));
-                draw_rectangle_lines(btn.0, btn.1, btn.2, btn.3,
-                    2.5 * fr.s, Color::new(1.0, 0.92, 0.55, 0.95));
+                ui_card(btn, fr.s, 1);
                 let tw = measure_text(label, None,
                     (26.0 * fr.s) as u16, 1.0).width;
                 draw_text(label, btn.0 + (btn.2 - tw) / 2.0,
@@ -469,13 +465,8 @@ impl Game {
         }
         let r = lay.rows[4];
         let sel = self.settings.sound_sel == 4;
-        draw_rectangle(r.0, r.1, r.2, r.3,
-            if self.settings.muted {
-                Color::new(0.45, 0.16, 0.16, 0.98)
-            } else { Color::new(0.10, 0.30, 0.55, 0.95) });
-        draw_rectangle_lines(r.0, r.1, r.2, r.3, 2.5 * fr.s,
-            if sel { Color::new(1.0, 0.92, 0.55, 1.0) }
-            else { Color::new(1.0, 1.0, 1.0, 0.35) });
+        ui_card(r, fr.s, if self.settings.muted { 3 }
+            else if sel { 1 } else { 0 });
         draw_text(if self.settings.muted {
                 "Mute: Nyala (semua senyap)"
             } else { "Mute: Mati" },
@@ -483,6 +474,23 @@ impl Game {
     }
 
     pub(crate) fn draw_hud(&mut self, fr: &Frame, biome_name: &'static str) {
+        // Modal terbuka: HUD/label kontrol belakang tidak
+        // digambar sama sekali (z-order + fokus, bukan sekadar
+        // ditimpa scrim). Panel aktif digambar sesudah draw().
+        let opens_now = [self.settings.bag_open,
+            self.settings.settings_open, self.settings.map_open,
+            self.settings.shop_open,
+            self.settings.social_open.is_some(),
+            self.settings.help_open, self.settings.sound_open,
+            self.settings.bind_open];
+        if opens_now.iter().any(|o| *o) {
+            for k in 0..8 {
+                if !opens_now[k] {
+                    self.settings.ui_anim.panel[k] = 0.0;
+                }
+            }
+            return;
+        }
         // cache HUD: bangun ulang hanya saat nilai tampil berubah
         let ready = self.progress.quest.map_or(false, |q|
             quest_ready_at_giver(&q, self.progress.bahan, self.progress.ikan));
@@ -836,8 +844,6 @@ impl Game {
                 let gaya = if self.combat.variant != VAR_NEUTRAL {
                     variant_name(self.progress.weapon,
                                  self.combat.variant)
-                } else if fr.view_w >= 800.0 {
-                    variant_hint(VAR_NEUTRAL)
                 } else { "" };
                 let line1 = if gaya.is_empty() {
                     format!("{}{}",
@@ -1453,7 +1459,7 @@ impl Game {
                     else if i == 10 && self.progress.weapon == 3 { 18 }
                     else { btn_icon[i] };
                 pixel_icon(icon_kind, bx, by - r * 0.30,
-                           fr.s * (r / fr.s) / 58.0,
+                           fr.s * (r / fr.s) / 46.0,
                            Color::new(0.95, 0.97, 1.0,
                                if cast_blocked { 0.40 }
                                else { 0.95 }));
@@ -1574,7 +1580,7 @@ impl Game {
                 // label terbaca tapi selalu muat diameter:
                 // font dasar dibatasi, label panjang (Konteks
                 // "Naik Perahu") menyusut secukupnya
-                let fs0 = (fr.btn_r[i] * 0.36).clamp(9.5, 13.0) * fr.s;
+                let fs0 = (fr.btn_r[i] * 0.40).clamp(10.5, 14.0) * fr.s;
                 let lw0 = measure_text(fr.labels[i], None,
                     fs0 as u16, 1.0).width;
                 let fs = if lw0 > r * 1.88 {
@@ -1691,7 +1697,7 @@ impl Game {
                     kind, false, fr.raw_dt);
                 ui_transform(0.0,
                     (1.0 - p) * 18.0 * fr.s * anim_amp,
-                    0.15 + 0.85 * p);
+                    0.55 * p);
                 match kind {
                     0 => self.draw_bag(fr),
                     1 => self.draw_settings(fr),

@@ -101,13 +101,13 @@ pub(crate) fn ff_panel(x: f32, y: f32, w: f32, h: f32, s: f32) {
     draw_rounded_rectangle(x + 3.0 * s, y + 5.0 * s, w, h, r,
         Color::new(0.01, 0.02, 0.08, 0.42));
     draw_rounded_gradient(x, y, w, h, r,
-        Color::new(0.10, 0.17, 0.42, 0.96),
-        Color::new(0.04, 0.07, 0.24, 0.96));
+        Color::new(0.09, 0.14, 0.34, 0.99),
+        Color::new(0.05, 0.08, 0.24, 0.99));
     draw_rounded_lines(x, y, w, h, r, 2.0 * s,
         Color::new(1.0, 1.0, 1.0, 0.78));
-    draw_rounded_lines(x + 5.0 * s, y + 5.0 * s,
-        w - 10.0 * s, h - 10.0 * s, (r - 5.0 * s).max(4.0 * s),
-        1.2 * s, Color::new(0.95, 0.78, 0.38, 0.55));
+    draw_rounded_lines(x + 1.5 * s, y + 1.5 * s,
+        w - 3.0 * s, h - 3.0 * s, (r - 1.5 * s).max(4.0 * s),
+        1.0 * s, Color::new(1.0, 1.0, 1.0, 0.16));
 }
 // penanda peta belah ketupat pixel (cluster rect, bukan
 // lingkaran halus): outline gelap + isi + titik terang
@@ -1185,7 +1185,7 @@ pub(crate) fn hud_panel_layout(view_w: f32, s: f32, name_w: f32,
     // (total pojok 146 + Tas 34 + gap) dan maks 300: panel
     // remake jauh lebih ramping dari 360 lama
     let panel_w = want.min((view_w * s - 220.0 * s).max(190.0 * s))
-        .min(300.0 * s);
+        .min(272.0 * s);
     // nama menyusut hanya bila panel mentok lebar layar
     let avail = (panel_w - hp_w - 28.0 * s).max(44.0 * s);
     let name_scale = if name_w > avail { avail / name_w } else { 1.0 };
@@ -1292,17 +1292,17 @@ pub(crate) fn ui_text_fit(text: &str, x: f32, y: f32, size: f32,
 // 3 bahaya (hapus). Aktif juga berlabel teks, bukan warna saja.
 pub(crate) fn ui_card(r: (f32, f32, f32, f32), s: f32, state: u8) {
     let (top, bottom, line) = match state {
-        1 => (Color::new(0.16, 0.52, 0.30, 0.98),
-              Color::new(0.08, 0.34, 0.20, 0.98),
+        1 => (Color::new(0.13, 0.42, 0.26, 0.99),
+              Color::new(0.09, 0.32, 0.20, 0.99),
               Color::new(0.55, 1.0, 0.65, 1.0)),
-        2 => (Color::new(0.14, 0.19, 0.38, 0.92),
-              Color::new(0.08, 0.11, 0.26, 0.92),
+        2 => (Color::new(0.13, 0.18, 0.34, 0.97),
+              Color::new(0.09, 0.12, 0.26, 0.97),
               Color::new(0.65, 0.72, 0.88, 0.55)),
-        3 => (Color::new(0.55, 0.18, 0.20, 0.98),
-              Color::new(0.36, 0.11, 0.14, 0.98),
+        3 => (Color::new(0.46, 0.16, 0.19, 0.99),
+              Color::new(0.34, 0.12, 0.15, 0.99),
               Color::new(1.0, 0.62, 0.55, 1.0)),
-        _ => (Color::new(0.13, 0.28, 0.58, 0.96),
-              Color::new(0.07, 0.16, 0.40, 0.96),
+        _ => (Color::new(0.11, 0.22, 0.48, 0.99),
+              Color::new(0.08, 0.15, 0.36, 0.99),
               Color::new(1.0, 0.92, 0.55, 0.90)),
     };
     let rad = 12.0 * s;
@@ -1426,7 +1426,7 @@ pub(crate) struct SettingsLayout {
 // Indeks aksi tidak berubah; hanya posisi visual.
 pub(crate) fn settings_layout(view_w: f32, s: f32, oy: f32)
     -> SettingsLayout {
-    let w = (720.0 * s).min(view_w * s - 24.0 * s);
+    let w = (680.0 * s).min(view_w * s - 56.0 * s);
     let x = (view_w * s - w) / 2.0;
     let y = oy + 8.0 * s;
     let h = 464.0 * s;
@@ -1492,7 +1492,7 @@ pub(crate) struct BagLayout {
 // grid 2x2, alat 4 kartu sebaris, pakaian full-width.
 // Indeks tetap 0-3 senjata, 4-7 alat, 8 pakaian.
 pub(crate) fn bag_layout(view_w: f32, s: f32, oy: f32) -> BagLayout {
-    let w = (700.0 * s).min(view_w * s - 24.0 * s);
+    let w = (660.0 * s).min(view_w * s - 56.0 * s);
     let x = (view_w * s - w) / 2.0;
     let h = 448.0 * s;
     let y = oy + (VIEW_H * s - h) / 2.0;
@@ -1552,7 +1552,7 @@ pub(crate) struct SoundLayout {
     pub(crate) close: (f32, f32, f32, f32),
 }
 pub(crate) fn sound_layout(view_w: f32, s: f32, oy: f32) -> SoundLayout {
-    let w = (560.0 * s).min(view_w * s - 24.0 * s);
+    let w = (540.0 * s).min(view_w * s - 56.0 * s);
     let x = (view_w * s - w) / 2.0;
     let y = oy + 64.0 * s;
     let h = (76.0 + 5.0 * 58.0 + 18.0) * s;
@@ -1607,30 +1607,25 @@ pub(crate) fn rect_hit(r: (f32, f32, f32, f32), p: Vec2) -> bool {
     p.x >= r.0 && p.x <= r.0 + r.2 && p.y >= r.1 && p.y <= r.1 + r.3
 }
 fn draw_ui_btn(r: (f32, f32, f32, f32), label: &str, s: f32, primary: bool) {
-    // tombol pixel AAA: bayangan jatuh, isi emerald/indigo kaya, bevel atas terang,
-    // bingkai emas hangat + siku corner accent (satu bahasa dengan panel)
-    draw_rectangle(r.0 + 3.0 * s, r.1 + 4.0 * s, r.2, r.3,
-        Color::new(0.02, 0.02, 0.08, 0.58));
-    draw_rectangle(r.0, r.1, r.2, r.3,
-        if primary { Color::new(0.13, 0.45, 0.25, 0.98) }
-        else { Color::new(0.08, 0.13, 0.34, 0.96) });
-    draw_rectangle(r.0, r.1, r.2, 5.0 * s,
-        if primary { Color::new(0.27, 0.68, 0.40, 0.98) }
-        else { Color::new(0.18, 0.29, 0.60, 0.96) });
-    draw_rectangle_lines(r.0, r.1, r.2, r.3, 2.5 * s,
-        Color::new(0.95, 0.80, 0.40, 0.96));
-    for (cx, cy) in [(r.0, r.1), (r.0 + r.2 - 5.0 * s, r.1),
-                     (r.0, r.1 + r.3 - 5.0 * s),
-                     (r.0 + r.2 - 5.0 * s, r.1 + r.3 - 5.0 * s)] {
-        draw_rectangle(cx, cy, 5.0 * s, 5.0 * s,
-            Color::new(1.0, 0.92, 0.58, 1.0));
-    }
-    let fs = 24.0 * s;
+    // Tombol homescreen smooth konsisten UI baru (scene pixel).
+    let rad = 14.0 * s;
+    draw_rounded_rectangle(r.0 + 2.0 * s, r.1 + 4.0 * s, r.2, r.3,
+        rad, Color::new(0.01, 0.02, 0.08, 0.45));
+    draw_rounded_gradient(r.0, r.1, r.2, r.3, rad,
+        if primary { Color::new(0.14, 0.48, 0.27, 0.98) }
+        else { Color::new(0.11, 0.20, 0.46, 0.97) },
+        if primary { Color::new(0.09, 0.34, 0.20, 0.98) }
+        else { Color::new(0.07, 0.13, 0.34, 0.97) });
+    draw_rounded_lines(r.0, r.1, r.2, r.3, rad, 1.8 * s,
+        if primary { Color::new(0.65, 1.0, 0.72, 0.95) }
+        else { Color::new(0.95, 0.80, 0.40, 0.90) });
+    let fs = if r.3 >= 52.0 * s { 24.0 * s } else { 20.0 * s };
+    let fs = fs * text_fit_scale(
+        measure_text(label, None, fs as u16, 1.0).width,
+        r.2 - 16.0 * s);
     let tw = measure_text(label, None, fs as u16, 1.0).width;
-    draw_text(label, r.0 + (r.2 - tw) / 2.0 + 1.5 * s,
-              r.1 + r.3 / 2.0 + fs * 0.36 + 1.5 * s, fs,
-              Color::new(0.04, 0.05, 0.14, 0.85));
-    draw_text(label, r.0 + (r.2 - tw) / 2.0, r.1 + r.3 / 2.0 + fs * 0.36, fs, WHITE);
+    draw_text(label, r.0 + (r.2 - tw) / 2.0,
+              r.1 + r.3 / 2.0 + fs * 0.36, fs, WHITE);
 }
 
 // Layar judul/homescreen (gambar saja; transisi state tetap di
@@ -1646,35 +1641,29 @@ pub(crate) fn draw_title(atlas: &SpriteAtlas, s: f32, scene_t: f32,
     // kredit tipis developer/engine kiri bawah + badge versi kanan bawah
     let dev = "TDS / Rust";
     let dw = measure_text(dev, None, (19.0 * s) as u16, 1.0).width;
-    draw_rectangle(14.0 * s, screen_height() - 40.0 * s, dw + 20.0 * s, 28.0 * s,
-        Color::new(0.04, 0.06, 0.18, 0.82));
-    draw_rectangle_lines(14.0 * s, screen_height() - 40.0 * s, dw + 20.0 * s, 28.0 * s,
-        1.5 * s, Color::new(0.92, 0.72, 0.32, 0.65));
+    draw_rounded_rectangle(14.0 * s, screen_height() - 40.0 * s, dw + 20.0 * s, 28.0 * s,
+        14.0 * s, Color::new(0.04, 0.06, 0.18, 0.88));
+    draw_rounded_lines(14.0 * s, screen_height() - 40.0 * s, dw + 20.0 * s, 28.0 * s,
+        14.0 * s, 1.2 * s, Color::new(0.92, 0.72, 0.32, 0.65));
     draw_text(dev, 24.0 * s, screen_height() - 19.0 * s, 19.0 * s,
         Color::new(1.0, 0.94, 0.72, 1.0));
     let ver = concat!("v", env!("CARGO_PKG_VERSION"));
     let vw = measure_text(ver, None, (20.0 * s) as u16, 1.0).width;
-    draw_rectangle(screen_width() - vw - 36.0 * s,
+    draw_rounded_rectangle(screen_width() - vw - 36.0 * s,
         screen_height() - 40.0 * s, vw + 20.0 * s, 28.0 * s,
-        Color::new(0.04, 0.06, 0.18, 0.82));
-    draw_rectangle_lines(screen_width() - vw - 36.0 * s,
+        14.0 * s, Color::new(0.04, 0.06, 0.18, 0.88));
+    draw_rounded_lines(screen_width() - vw - 36.0 * s,
         screen_height() - 40.0 * s, vw + 20.0 * s, 28.0 * s,
-        1.5 * s, Color::new(0.92, 0.72, 0.32, 0.65));
+        14.0 * s, 1.2 * s, Color::new(0.92, 0.72, 0.32, 0.65));
     draw_text(ver, screen_width() - vw - 26.0 * s,
         screen_height() - 19.0 * s, 20.0 * s,
         Color::new(0.82, 0.90, 1.0, 1.0));
-    // panel seed + tombol mulai (bingkai ganda emas berornamen)
+    // Menu masuk halus sesudah splash; scene tidak berubah.
+    let enter = splash_ease((scene_t - SPLASH_DUR) / 0.45);
+    ui_transform(0.0, (1.0 - enter) * 8.0 * s, 0.25 + 0.75 * enter);
     let lay = title_layout(screen_width(), screen_height(), s);
     let (px, py, pw, ph) = lay.panel;
-    draw_rectangle(px + 4.0 * s, py + 6.0 * s, pw, ph, Color::new(0.01, 0.02, 0.07, 0.55));
-    draw_rectangle(px, py, pw, ph, Color::new(0.04, 0.06, 0.18, 0.76));
-    draw_rectangle_lines(px, py, pw, ph, 2.5 * s, Color::new(0.96, 0.80, 0.40, 0.92));
-    draw_rectangle_lines(px + 4.0 * s, py + 4.0 * s, pw - 8.0 * s, ph - 8.0 * s,
-        1.5 * s, Color::new(0.32, 0.42, 0.76, 0.75));
-    for (cx, cy) in [(px - 1.0 * s, py - 1.0 * s), (px + pw - 7.0 * s, py - 1.0 * s),
-                     (px - 1.0 * s, py + ph - 7.0 * s), (px + pw - 7.0 * s, py + ph - 7.0 * s)] {
-        draw_rectangle(cx, cy, 8.0 * s, 8.0 * s, Color::new(1.0, 0.90, 0.52, 1.0));
-    }
+    ff_panel(px, py, pw, ph, s);
     draw_ui_btn(lay.minus, "-", s, false);
     draw_ui_btn(lay.plus, "+", s, false);
     // label seed di antara stepper dan tombol acak tidak tumpang tindih:
@@ -1685,7 +1674,7 @@ pub(crate) fn draw_title(atlas: &SpriteAtlas, s: f32, scene_t: f32,
         Color::new(1.0, 0.96, 0.75, 1.0));
     let hint = "ketuk panel seed untuk keypad angka";
     let hw = measure_text(hint, None, (17.0 * s) as u16, 1.0).width;
-    draw_text(hint, px + pw * 0.33 - hw / 2.0, py + 58.0 * s, 17.0 * s,
+    draw_text(hint, (px + pw * 0.33 - hw / 2.0).max(px + 80.0 * s), py + 58.0 * s, 17.0 * s,
         Color::new(0.82, 0.90, 1.0, 1.0));
     draw_ui_btn(lay.random, "Acak", s, false);
     // ada save: Lanjut (utama) + Mulai Baru (konfirmasi timpa);
@@ -1731,6 +1720,7 @@ pub(crate) fn draw_title(atlas: &SpriteAtlas, s: f32, scene_t: f32,
     let nw = measure_text(&note_fit, None, (19.0 * s) as u16, 1.0).width;
     draw_text(&note_fit, px + (pw - nw) / 2.0, py + 178.0 * s,
         19.0 * s, Color::new(1.0, 0.96, 0.75, 1.0));
+    ui_transform_reset();
 }
 
 // Keypad angka seed (game-ui-ux: target sentuh besar >=64 unit
@@ -1772,11 +1762,9 @@ pub(crate) const KEYPAD_LABELS: [&str; 12] = [
 pub(crate) fn draw_keypad(buf: &str, current_seed: u64, s: f32) {
     let lay = keypad_layout(screen_width(), screen_height(), s);
     draw_rectangle(0.0, 0.0, screen_width(), screen_height(),
-        Color::new(0.02, 0.03, 0.12, 0.72));
+        Color::new(0.02, 0.03, 0.12, 0.84));
     let (px, py, pw, ph) = lay.panel;
-    draw_rectangle(px, py, pw, ph, Color::new(0.05, 0.08, 0.30, 0.98));
-    draw_rectangle_lines(px, py, pw, ph, 3.0 * s,
-        Color::new(1.0, 0.92, 0.55, 1.0));
+    ff_panel(px, py, pw, ph, s);
     let title = "Ketik Seed Dunia";
     let tw = measure_text(title, None, (26.0 * s) as u16, 1.0).width;
     draw_text(title, px + (pw - tw) / 2.0, py + 36.0 * s, 26.0 * s, WHITE);

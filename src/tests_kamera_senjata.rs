@@ -1667,22 +1667,22 @@ fn kamera_orbit_review_r10_lemari_lift_panel_hp_488() {
     assert_eq!(interior_cam_lift(&hall, in_wardrobe, false),
         in_wardrobe, "bukan rumah tanpa lemari utuh");
 
-    // 2) orbit_zone: panel HP remake maks 300 (cap
-    // hud_panel_layout) + margin SAFE_MARGIN 28 = 328 dari
+    // 2) orbit_zone: panel HP revisi maks 272 (cap
+    // hud_panel_layout) + margin SAFE_MARGIN 28 = 300 dari
     // tepi sisi HP; seret di panel tidak ikut orbit,
-    // kedua cermin memakai 328.
+    // kedua cermin memakai 300.
     let (panel_w, ..) = hud_panel_layout(1067.0, 1.0, 900.0,
         200.0, 900.0, 200.0);
-    assert_eq!(panel_w + SAFE_MARGIN, 328.0,
-        "panel HP terlebar + margin = 328");
+    assert_eq!(panel_w + SAFE_MARGIN, 300.0,
+        "panel HP terlebar + margin = 300");
     let main_src = concat!(include_str!("main.rs"),
         include_str!("hud.rs"));
     let zone_src = main_src.split("let orbit_zone")
         .nth(1).unwrap().split("let (mut held").next().unwrap();
-    assert!(zone_src.contains("p.x > view_w * s - 328.0 * s")
-            && zone_src.contains("p.x < 328.0 * s")
+    assert!(zone_src.contains("p.x > view_w * s - 300.0 * s")
+            && zone_src.contains("p.x < 300.0 * s")
             && !zone_src.contains("388.0"),
-        "orbit_zone ambang panel HP 328 kedua cermin");
+        "orbit_zone ambang panel HP 300 kedua cermin");
 }
 
 #[test]
@@ -4586,4 +4586,34 @@ fn emissive_siang_mati_malam_nyala() {
     assert_eq!(material_flag(1.0, TX_WINDOW_SHUTTER, WHITE), 6.0);
     assert_eq!(material_flag(1.0, TX_WINDOW_ARCH, WHITE), 6.0);
     assert_eq!(material_flag(1.0, TX_FALLS, WHITE), 4.0);
+}
+
+#[test]
+fn revisi_ui_gradient_strip_modal_sembunyi_tanpa_orbit() {
+    // Gradient kartu = strip horizontal (warna fungsi y),
+    // bukan fan dari pusat yang membentuk envelope/V.
+    let plat = include_str!("platform.rs");
+    let grad = plat.split("pub(crate) fn draw_rounded_gradient")
+        .nth(1).unwrap().split("pub(crate) fn").next().unwrap();
+    assert!(grad.contains("Strip horizontal")
+        && !grad.contains("cx"), "gradient strip vertikal");
+    assert!(plat.contains("measure_cache"),
+        "measure_text ter-cache (target ui <= 2ms)");
+    // Modal terbuka: HUD belakang tidak digambar.
+    let hud = include_str!("hud.rs");
+    let dh = hud.split("pub(crate) fn draw_hud")
+        .nth(1).unwrap();
+    assert!(dh[..900].contains("bag_open")
+        && dh[..900].contains("return;"),
+        "HUD disembunyikan saat modal");
+    // Tidak ada teks Orbit lama tersisa di UI.
+    let all = concat!(include_str!("hud.rs"),
+        include_str!("draw.rs"), include_str!("main.rs"));
+    assert!(!all.contains("Orbit lama")
+        && !all.contains("orbit lama"), "teks orbit lama hilang");
+    // Homescreen: menu masuk halus, scene splash utuh.
+    let draw = include_str!("draw.rs");
+    assert!(draw.contains("Menu masuk halus sesudah splash")
+        && draw.contains("ui_transform_reset();"),
+        "entrance homescreen");
 }
