@@ -10,22 +10,6 @@ pub(crate) const WEAPONS: [(&str, &str); 4] = [
 pub(crate) fn idx_clamp(i: usize, len: usize) -> usize {
     if len == 0 { 0 } else { i.min(len - 1) }
 }
-pub(crate) const HEROES: [&str; 2] = ["Muse Hulontalo", "Hana Bili'u"];
-pub(crate) const NPC_NAMES: [&str; 3] = ["Kakek Gen", "Ibu Sari", "Pak Bimo"];
-// dialog warga hub: petunjuk grinding (tanpa cerita/bab)
-pub(crate) fn npc_lines(npc: usize) -> &'static [&'static str] {
-    match npc {
-        0 => &["Kakek Gen: Monster dekat kampus Lv1-2. Makin jauh dan makin tinggi, level zona naik.",
-            "Kakek Gen: Elite emas sesekali muncul di zona Lv3+. Intinya untuk upgrade senjata di warung.",
-            "Kakek Gen: Di puncak ada Golem Puncak. Datang sesudah level dan upgrade cukup."],
-        1 => &["Ibu Sari: Kolam di tenggara kampus ikannya banyak, Nak. Ikan untuk masak dan jual.",
-            "Ibu Sari: Dekati air, tekan Pancing, tunggu tanda seru, lalu tarik!",
-            "Ibu Sari: Bahan monster dimasak otomatis saat HP kurang. Jaga bekalmu."],
-        _ => &["Pak Bimo: Monster ancang-ancang oranye mau menyerang. Dengarkan dentingnya, lalu Parry!",
-            "Pak Bimo: Tiap biome monsternya beda: babi di jati, ular di bambu, golem di gunung.",
-            "Pak Bimo: Panah ditahan menarik tali, jeda 1 detik tiap panah. Api membakar dan menembus!"],
-    }
-}
 // nama desa node PCG (minimap + fast travel); indeks node deterministik
 // per seed, nama mengikuti urutan node supaya bisa dibagikan pemain
 pub(crate) const VILLAGE_NAMES: [&str; 17] = [
@@ -316,80 +300,6 @@ pub(crate) fn shop_trade_rep(w: Wallet, stock: ShopStock,
 // (pcg.rs yang memutuskan ada/tidaknya); dialog pendek tema belajar
 // kehidupan, 3 baris berputar dari pool peran supaya rumah berbeda
 // terasa berbeda tapi rumah yang sama selalu sama.
-pub(crate) const RESIDENT_NAMES: [&str; 16] = [
-    "Pak Rahman", "Bu Aminah", "Pak Yusuf", "Bu Fatimah", "Pak Hasan",
-    "Bu Maryam", "Pak Ibrahim", "Bu Khadijah", "Pak Salim", "Bu Halimah",
-    "Pak Umar", "Bu Zainab", "Pak Ridwan", "Bu Nur", "Pak Fikri",
-    "Bu Sinta",
-];
-pub(crate) const RESIDENT_ROLES: [&str; 6] = [
-    "petani", "nelayan", "guru", "penjaga masjid", "mahasiswa", "pedagang",
-];
-const ROLE_LINES: [&[&str]; 6] = [
-    &["Sawah tidak pernah berbohong: yang dirawat, itu yang dipanen.",
-      "Slime menginjak pematang lagi. Untung ada kalian yang berkeliling.",
-      "Air irigasi dibagi bergiliran. Hidup juga begitu, harus mau antre.",
-      "Bibit yang baik pun butuh tanah yang sabar. Jangan tergesa menilai orang."],
-    &["Sungai mengajarkan menunggu. Ikan datang pada yang tidak ribut.",
-      "Dua ikan cukup untuk makan berdua. Lebih dari itu, bagikan.",
-      "Arus deras jangan dilawan, ikuti sampai tenang lalu menyeberang.",
-      "Kolam kampus ikannya ramah, sungai lebih jujur soal kesabaran."],
-    &["Anak-anak desa belajar membaca di serambi rumahku tiap sore.",
-      "Ilmu yang dibagikan tidak berkurang, malah bertambah di kepala sendiri.",
-      "Bertanya itu bukan tanda bodoh, itu tanda mulai pintar.",
-      "Kampus Hikari jauh, tapi semangat belajarnya sampai ke desa kami."],
-    &["Masjid kami kecil, tapi pintunya tidak pernah dikunci untuk musafir.",
-      "Istirahatlah sebentar. Perjalanan jauh butuh hati yang tenang.",
-      "Membersihkan halaman masjid juga belajar: rapi di luar, rapi di dalam.",
-      "Lentera dinyalakan bukan untuk dirinya, tapi untuk yang lewat."],
-    &["Aku mahasiswa Kampus Hikari, pulang ke desa tiap akhir pekan.",
-      "Tugas kuliah menumpuk, tapi membantu orang tua di ladang tetap nomor satu.",
-      "Dulu aku takut merantau. Ternyata berani itu dilatih, bukan ditunggu.",
-      "Kalau ke kampus, sampaikan salamku untuk Kakek Gen ya."],
-    &["Warungku kecil, tapi tetangga tidak pernah pulang dengan tangan kosong.",
-      "Harga jujur membuat pelanggan kembali. Untung sedikit, berkah banyak.",
-      "Bahan dan ikan surplusmu kubeli. Koinnya pakai untuk bekal perjalanan.",
-      "Dagangan habis bukan masalah, yang masalah kalau kepercayaan habis."],
-];
-// konteks tempat penghuni (pcg.rs yang menentukan dari geografi
-// node): dialog menyebut sungai/sawah/kampus hanya bila benar.
-pub(crate) const PLACE_GENERIC: u8 = 0;
-pub(crate) const PLACE_RIVER: u8 = 1;
-pub(crate) const PLACE_FIELDS: u8 = 2;
-pub(crate) const PLACE_CAMPUS: u8 = 3;
-pub(crate) const PLACE_MOSQUE: u8 = 4;
-pub(crate) const PLACE_SHOP: u8 = 5;
-fn place_line(place: u8) -> &'static str {
-    match place {
-        PLACE_RIVER => "Rumah kami dekat sungai; airnya menghidupi desa ini.",
-        PLACE_FIELDS => "Sawah dan ladang di sekitar sini adalah dapur desa kami.",
-        PLACE_CAMPUS => "Kampus Hikari tidak jauh dari sini; anak desa banyak belajar di sana.",
-        PLACE_MOSQUE => "Masjid ini tempat warga berkumpul dan musafir beristirahat.",
-        PLACE_SHOP => "Warung ini tempat warga bertukar kabar dan kebutuhan.",
-        _ => "Desa kami kecil, tapi tetangga saling menjaga.",
-    }
-}
-// 3 baris dialog penghuni: sapaan bernama + konteks tempat +
-// baris pool peran (offset hash supaya kombinasi berbeda per rumah)
-pub(crate) fn resident_lines(name: &str, role: usize, pick: usize,
-                             place: u8) -> Vec<String> {
-    let pool = ROLE_LINES[role % ROLE_LINES.len()];
-    vec![
-        format!("{}: Selamat datang di rumahku. Aku {}, {}. Duduklah sebentar.",
-            name, name, RESIDENT_ROLES[role % RESIDENT_ROLES.len()]),
-        format!("{}: {}", name, place_line(place)),
-        format!("{}: {}", name, pool[pick % pool.len()]),
-    ]
-}
-pub(crate) fn shopkeeper_lines(name: &str) -> Vec<String> {
-    vec![
-        format!("{}: Selamat datang di warungku! Aku {}.", name, name),
-        format!("{}: Nasi bungkus {} koin, ikan bakar {} koin. Bahan dan ikan surplusmu kubeli juga.",
-            name, HARGA_NASI, HARGA_IKAN_BAKAR),
-        format!("{}: Harga jujur, tidak berubah-ubah. Belajar dagang itu belajar dipercaya.", name),
-    ]
-}
-
 // ---- quest sampingan penghuni (rpg: quest = state machine yang
 // state machine sesi (tanpa save); dialogue-systems:
 // pilihan terima/batal/selesai di transisi dialog, bukan di node
@@ -405,7 +315,6 @@ pub(crate) const QUEST_VISIT: u8 = 4;
 pub(crate) const QUEST_ESCORT: u8 = 5;
 pub(crate) const QUEST_ACTIVE: u8 = 1;
 pub(crate) const QUEST_READY: u8 = 2;
-pub(crate) const ESCORT_TIMEOUT: f32 = 300.0; // detik; habis = pulang, quest tetap
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct SideQuest {
     pub(crate) kind: u8,
@@ -550,28 +459,6 @@ pub(crate) struct Outfit {
     pub(crate) bottom: [f32; 3], // celana/rok
     pub(crate) accent: [f32; 3], // sabuk/syal/pita
 }
-pub(crate) const OUTFITS: [[Outfit; OUTFIT_COUNT]; 2] = [
-    [ // Muse Hulontalo
-        Outfit { name: "Takowa Biru", top: [0.18, 0.34, 0.68],
-                 bottom: [0.80, 0.20, 0.25], accent: [0.94, 0.75, 0.29] },
-        Outfit { name: "Paluwala Merah", top: [0.72, 0.17, 0.22],
-                 bottom: [0.19, 0.22, 0.36], accent: [0.94, 0.75, 0.29] },
-        Outfit { name: "Karawo Hijau", top: [0.16, 0.49, 0.29],
-                 bottom: [0.49, 0.32, 0.16], accent: [0.94, 0.75, 0.29] },
-        Outfit { name: "Adat Ungu Emas", top: [0.43, 0.22, 0.56],
-                 bottom: [0.16, 0.13, 0.22], accent: [0.97, 0.83, 0.39] },
-    ],
-    [ // Hana Bili'u
-        Outfit { name: "Karawo Putih Merah", top: [0.97, 0.94, 0.89],
-                 bottom: [0.80, 0.20, 0.25], accent: [0.94, 0.75, 0.29] },
-        Outfit { name: "Bili'u Ungu Emas", top: [0.92, 0.85, 0.97],
-                 bottom: [0.43, 0.22, 0.56], accent: [0.97, 0.83, 0.39] },
-        Outfit { name: "Teluk Tomini", top: [0.90, 0.95, 0.98],
-                 bottom: [0.18, 0.34, 0.68], accent: [0.15, 0.49, 0.46] },
-        Outfit { name: "Moyidu Daun", top: [0.95, 0.97, 0.91],
-                 bottom: [0.16, 0.49, 0.29], accent: [0.94, 0.75, 0.29] },
-    ],
-];
 // outfit berikutnya dalam siklus (untuk baris warung + tombol O)
 pub(crate) fn outfit_next(cur: usize) -> usize {
     (cur + 1) % OUTFIT_COUNT
@@ -700,86 +587,4 @@ impl Activity {
             Activity::Shop => "di warung", Activity::Plaza => "di plaza",
         }
     }
-}
-// aktivitas per peran (indeks RESIDENT_ROLES) + fase; pick =
-// variasi deterministik per NPC/hari supaya tidak semua orang
-// bergerak serempak ke titik yang sama.
-pub(crate) fn activity_for(role: usize, phase: Phase, pick: usize)
-    -> Activity {
-    use Activity::*;
-    match phase {
-        Phase::Night => Home,
-        Phase::Dawn => if pick % 3 == 0 { Mosque } else { Market },
-        Phase::Midday => if pick % 2 == 0 { Mosque } else { Market },
-        Phase::Evening => if pick % 3 == 0 { Plaza } else { Market },
-        Phase::Morning | Phase::Afternoon => match role % 6 {
-            0 => Fields,       // petani
-            1 => Pond,         // nelayan
-            2 => Campus,       // guru
-            3 => Mosque,       // penjaga masjid
-            4 => Campus,       // mahasiswa
-            _ => Shop,         // pedagang
-        },
-    }
-}
-// dialog kontekstual warga aktif: peran + tempat + fase + mood.
-// Dua baris: reaksi atas pilihan pemain + info tempat/waktu.
-pub(crate) fn social_lines(name: &str, role: usize, place: &str,
-                           phase: Phase, mood: i32, rep: i32,
-                           a: SocialAction, pick: usize)
-    -> Vec<String> {
-    let role_name = RESIDENT_ROLES[role % RESIDENT_ROLES.len()];
-    let first = match a {
-        SocialAction::Greet => {
-            if mood >= 2 {
-                format!("{name}: Eh, kalian lagi! Senang bertemu. Aku {name}, {role_name} di sini.")
-            } else if mood <= -2 {
-                format!("{name}: Hmm. Kamu lagi. Ada perlu apa?")
-            } else {
-                format!("{name}: Selamat {}! Aku {name}, {role_name}.",
-                        phase_label(phase))
-            }
-        }
-        SocialAction::Ask => {
-            if rep >= 8 {
-                format!("{name}: Tanya saja, kalian sudah seperti keluarga di sini.")
-            } else if mood <= -2 {
-                format!("{name}: Tanya orang lain saja. Aku sedang tidak ingin diganggu.")
-            } else {
-                format!("{name}: Boleh, tanya apa? Aku {role_name}, lagi {}.",
-                        Activity::label(match phase {
-                            Phase::Night => Activity::Home,
-                            _ => activity_for(role, phase, pick),
-                        }))
-            }
-        }
-        SocialAction::Help => format!(
-            "{name}: Wah, terima kasih! Bantuan kecil seperti ini tidak kulupakan."),
-        SocialAction::Antagonize => {
-            if mood <= -3 || rep <= -8 {
-                format!("{name}: Jauhi aku! Tolong, ada orang mengganggu!")
-            } else {
-                format!("{name}: Hei, jaga bicaramu. Kami di sini saling menghormati.")
-            }
-        }
-    };
-    let second = match a {
-        SocialAction::Ask => {
-            let tips = [
-                "Warung terdekat ditandai TOKO; desa yang ramah memberi harga lebih murah.",
-                "Slime ancang-ancang oranye: dengarkan dentingnya, tekan Parry tepat sebelum terjangan.",
-                "Dekati air dan tekan Pancing; tunggu tanda seru, baru tarik kailnya.",
-                "Peta membuka perjalanan cepat ke desa yang sudah ditemukan.",
-                "Penghuni rumah kadang memberi quest; hadiahnya koin untuk bekal.",
-                "Pakaian baru bisa dibeli di warung. Gaya juga bagian perjalanan.",
-            ];
-            format!("{name}: {}", tips[pick % tips.len()])
-        }
-        _ => format!("{name}: Sekarang {} di {}. Warga di sini {}",
-                     phase_label(phase), place,
-                     if rep >= 8 { "menganggap kalian keluarga sendiri." }
-                     else if rep <= -8 { "sedang kesal pada kalian. Perbaiki dengan membantu." }
-                     else { "saling menjaga seperti keluarga." }),
-    };
-    vec![first, second]
 }

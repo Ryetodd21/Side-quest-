@@ -23,6 +23,7 @@ mod content;
 mod draw;
 mod grind;
 mod nonhuman;
+mod karakter;
 mod host;
 mod input;
 mod ecs;
@@ -53,6 +54,7 @@ pub(crate) use content::*;
 pub(crate) use draw::*;
 pub(crate) use grind::*;
 pub(crate) use nonhuman::*;
+pub(crate) use karakter::*;
 pub(crate) use input::*;
 pub(crate) use ecs::*;
 pub(crate) use pcg::*;
@@ -318,7 +320,7 @@ struct Companion {
     callout_t: f32,
     callout_cd: f32,
     low_hp_warned: bool,
-    dash_t: f32,      // dash pendamping (mengejar/menghindar, lihat combat.rs)
+    dash_t: f32,      // dash pendamping (mengejar/menghindar, lihat karakter/pendamping.rs)
     dash_cd: f32,
     dash_dir: Vec2,
     dash_ghost_t: f32,
@@ -805,23 +807,6 @@ fn work_for(act: Activity) -> u8 {
 }
 // bangun warga aktif dari data deterministik pcg: posisi awal di
 // tujuan jadwal jam sekarang, mood awal dari reputasi desa.
-// jadwal menurut umur: anak bermain di alun-alun/pasar siang-
-// petang, lansia duduk masjid/plaza pagi-petang, malam semua
-// pulang (game-ai: FSM sama, tujuan beda per kelompok umur)
-fn activity_age(role: usize, age: u8, phase: Phase, pick: usize)
-    -> Activity {
-    use Activity::*;
-    match (age, phase) {
-        (_, Phase::Night) => Home,
-        (1, Phase::Dawn) => Market,
-        (1, Phase::Midday) => Home,
-        (1, _) => if pick % 2 == 0 { Plaza } else { Market },
-        (2, Phase::Midday) => Home,
-        (2, Phase::Dawn) => Mosque,
-        (2, _) => if pick % 2 == 0 { Plaza } else { Mosque },
-        _ => activity_for(role, phase, pick),
-    }
-}
 fn make_villagers(seed: u64, shops: &[Building], pois: &[Poi],
                   clock: f32, rep: &[i32]) -> Vec<Villager> {
     let phase = phase_of(clock);
@@ -7914,7 +7899,7 @@ impl Game {
                 self.player.follower_vel = vec2(0.0, 0.0);
                 self.companion.dash_t = 0.0;
             } else {
-                // dash pendamping (pemicu murni di combat.rs): mengikuti
+                // dash pendamping (pemicu murni di karakter/pendamping.rs): mengikuti
                 // dash pemain yang menjauh, mengejar saat ketinggalan, atau
                 // mundur saat dikeroyok. Afterimage memakai antrean ghost
                 // yang sama (warna per karakter + senjata khas pendamping);

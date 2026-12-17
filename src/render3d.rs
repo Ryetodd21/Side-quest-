@@ -3097,109 +3097,6 @@ fn prop_plaza(b: &mut B, w: &PcgWorld, tx: i32, ty: i32,
 // dari kamera miring (create-game-assets: siluet dulu, detail
 // wajah mata/pita/topknot sebagai penanda identitas).
 #[derive(Clone, Copy)]
-pub(crate) struct PersonStyle {
-    pub(crate) skin: Color, pub(crate) hair: Color,
-    pub(crate) top: Color, pub(crate) bottom: Color,
-    pub(crate) accent: Color, pub(crate) skirt: bool,
-    pub(crate) hat: u8, // 0 rambut, 1 peci, 2 bandana/destar, 3 kerudung Karawo, 4 Paluwala, 5 Bili'u, 6 nipa lebar, 7 Upia Karanji
-    pub(crate) long_hair: bool,
-    pub(crate) beard: bool, pub(crate) apron: bool,
-    pub(crate) face: u8, // 0 pria, 1 perempuan, 2 tua
-    pub(crate) basket: bool,
-}
-fn col(c: [f32; 3]) -> Color { Color::new(c[0], c[1], c[2], 1.0) }
-pub(crate) fn hero_style(hero: usize, outfit: usize) -> PersonStyle {
-    let o = OUTFITS[hero.min(1)][outfit.min(OUTFIT_COUNT - 1)];
-    PersonStyle {
-        skin: Color::new(0.92, 0.70, 0.52, 1.0),
-        hair: if hero == 0 { Color::new(0.16, 0.13, 0.22, 1.0) }
-              else { Color::new(0.31, 0.18, 0.15, 1.0) },
-        top: col(o.top), bottom: col(o.bottom), accent: col(o.accent),
-        skirt: hero == 1, hat: if hero == 0 { 4 } else { 5 },
-        long_hair: hero == 1, beard: false, apron: false,
-        face: if hero == 1 { 1 } else { 0 },
-        basket: false,
-    }
-}
-// pakaian warga varian peran/desa khas Gorontalo:
-// 0 petani (nipa + hijau), 1 nelayan (destar + biru Tomini),
-// 2 guru (Upia/kerudung + Karawo krem-marun), 3 penjaga masjid
-// (peci + koko putih), 4 mahasiswa UNG (almamater wungu-emas),
-// 5 pedagang (celemek Karawo); varian menggeser palet + kerudung.
-pub(crate) fn npc_style(variant: usize, role: usize) -> PersonStyle {
-    npc_style_v(variant, role, 0)
-}
-pub(crate) fn npc_style_v(variant: usize, role: usize, node: usize)
-    -> PersonStyle {
-    // palet Tilabataila + Tomini hue-shift Codixel
-    let palettes: [([f32; 3], [f32; 3], [f32; 3]); 6] = [
-        ([0.30, 0.56, 0.26], [0.49, 0.35, 0.21], [0.92, 0.68, 0.28]),
-        ([0.18, 0.44, 0.76], [0.14, 0.26, 0.48], [0.94, 0.80, 0.44]),
-        ([0.90, 0.86, 0.78], [0.24, 0.26, 0.38], [0.72, 0.22, 0.28]),
-        ([0.96, 0.94, 0.89], [0.18, 0.48, 0.32], [0.92, 0.74, 0.28]),
-        ([0.42, 0.22, 0.62], [0.20, 0.24, 0.42], [0.96, 0.80, 0.34]),
-        ([0.76, 0.42, 0.24], [0.42, 0.26, 0.20], [0.85, 0.24, 0.28]),
-    ];
-    let (top, bottom, accent) = palettes[role % 6];
-    let shift = [1.0f32, 0.84, 1.15, 0.92, 1.08, 0.78][variant % 6];
-    let village = [[0.20f32, 0.45, 0.90], [0.85, 0.45, 0.20],
-                   [0.25, 0.70, 0.40], [0.65, 0.28, 0.70],
-                   [0.90, 0.75, 0.25], [0.25, 0.65, 0.68],
-                   [0.80, 0.26, 0.28], [0.45, 0.55, 0.25]][node % 8];
-    let mix = |c: [f32; 3], k: f32| [
-        c[0] * (1.0 - k) + village[0] * k,
-        c[1] * (1.0 - k) + village[1] * k,
-        c[2] * (1.0 - k) + village[2] * k];
-    let tint = |c: [f32; 3]| Color::new(c[0] * shift, c[1] * shift,
-                                         c[2] * shift, 1.0);
-    let (top, accent) = (mix(top, 0.28), mix(accent, 0.42));
-    let skin_t = [1.0f32, 0.90, 1.05, 0.95, 1.08, 0.86][variant % 6];
-    let female = variant % 3 == 1;
-    PersonStyle {
-        skin: Color::new(0.92 * skin_t, 0.70 * skin_t,
-                         0.52 * skin_t, 1.0),
-        hair: Color::new(0.16, 0.13, 0.18, 1.0),
-        top: tint(top), bottom: tint(bottom), accent: tint(accent),
-        skirt: female,
-        hat: match role % 6 {
-            3 => 1,                        // penjaga masjid tetap peci
-            0 => 6,                        // petani: topi nipa lebar
-            1 => 2,                        // nelayan: destar/bandana
-            2 => if female { 3 } else { 7 }, // guru: kerudung / Upia Karanji
-            _ if female => 3,              // perempuan: kerudung Karawo
-            _ => 0,
-        },
-        long_hair: female,
-        beard: false, apron: role % 6 == 5, basket: false,
-        face: if female { 1 } else { 0 },
-    }
-}
-// NPC hub bernama khas Gorontalo:
-// Kakek Gen: Upia Karanji + janggut perak + koko Moyidu + tongkat,
-// Ibu Sari: kerudung Karawo teal + kebaya Wungu + keranjang anyaman,
-// Pak Bimo: topi nipa lebar pita Tilabataila + tunik hijau + sarung.
-pub(crate) fn hub_style(i: usize) -> PersonStyle {
-    let mut st = npc_style(i + 1, [2usize, 1, 0][i % 3]);
-    match i % 3 {
-        0 => { st.beard = true; st.hat = 7; st.face = 2;
-               st.long_hair = false;
-               st.hair = Color::new(0.78, 0.80, 0.84, 1.0);
-               st.top = Color::new(0.18, 0.52, 0.32, 1.0);
-               st.bottom = Color::new(0.18, 0.16, 0.26, 1.0);
-               st.accent = Color::new(0.94, 0.74, 0.28, 1.0); }
-        1 => { st.hat = 3; st.skirt = true; st.basket = true; st.face = 1;
-               st.long_hair = false;
-               st.top = Color::new(0.45, 0.24, 0.60, 1.0);
-               st.bottom = Color::new(0.32, 0.16, 0.45, 1.0);
-               st.accent = Color::new(0.18, 0.54, 0.50, 1.0); }
-        _ => { st.hat = 6;
-               st.top = Color::new(0.22, 0.54, 0.32, 1.0);
-               st.bottom = Color::new(0.32, 0.22, 0.18, 1.0);
-               st.accent = Color::new(0.84, 0.24, 0.28, 1.0); }
-    }
-    st
-}
-#[derive(Clone, Copy)]
 pub(crate) struct PersonPose {
     pub(crate) walk: f32, pub(crate) moving: bool,
     pub(crate) atk: f32, pub(crate) skill: f32,
@@ -7402,7 +7299,8 @@ fn draw_world_entities(g: &mut Game, fr: &Frame, wc: &WorldCam,
         let talk = g.progress.state == State::Talk
             && g.progress.talk_text.is_empty()
             && g.progress.talk_npc == i;
-        let work = [4u8, 2, 1][i];
+        let work = [kakek_gen::WORK_POSE, ibu_sari::WORK_POSE,
+                    pak_bimo::WORK_POSE][i];
         voxel_person(&mut bt, pos, vec2(0.0, 1.0),
                      hub_style(i),
                      PersonPose { time: fr.time + i as f32 * 1.7,
@@ -7418,17 +7316,8 @@ fn draw_world_entities(g: &mut Game, fr: &Frame, wc: &WorldCam,
             continue;
         }
         let mut style = npc_style_v(v.variant, v.role, v.node);
-        if v.age == 2 { // lansia: rambut abu, wajah tua, Upia Karanji bila pria
-            style.face = 2;
-            style.hair = Color::new(0.78, 0.80, 0.84, 1.0);
-            if style.hat == 0 { style.hat = 7; }
-        }
-        if v.bandit { // bandit: gelap + aksen merah, terbaca hostile
-            style.top = Color::new(0.22, 0.16, 0.26, 1.0);
-            style.bottom = Color::new(0.16, 0.14, 0.18, 1.0);
-            style.accent = Color::new(0.85, 0.20, 0.22, 1.0);
-            style.hat = 2;
-        }
+        if v.age == lansia::AGE { lansia::apply_style(&mut style); }
+        if v.bandit { bandit::apply_style(&mut style); }
         if v.flash > 0.0 { // kilat kena senjata
             style.top = Color::new(2.0, 2.0, 2.0, 1.0);
         } else if slow_remaining(v.slow) > 0.0 { // tint slow biru seperti monster
@@ -7436,7 +7325,7 @@ fn draw_world_entities(g: &mut Game, fr: &Frame, wc: &WorldCam,
         }
         if person_lod_grafis(vdist_m, wc.fog_far, g.settings.gfx.grafis) == 1 {
             voxel_person_far(&mut bt, v.pos, v.dir, style,
-                match v.age { 1 => 0.66, 2 => 0.90, _ => 0.96 },
+                age_scale(v.age),
                 v.walk, v.moving);
             if v.state == 4 || v.state == 6 || v.mood <= -2 {
                 bt.y_off = ground_y(v.pos);
@@ -7521,7 +7410,7 @@ fn draw_world_entities(g: &mut Game, fr: &Frame, wc: &WorldCam,
                                   },
                                   quality: g.settings.gfx.grafis,
                                   ..Default::default() },
-                     match v.age { 1 => 0.66, 2 => 0.90, _ => 0.96 },
+                     age_scale(v.age),
                      1.0);
         bt.y_off = ground_y(v.pos);
         if v.state == 4 || v.state == 6 {
