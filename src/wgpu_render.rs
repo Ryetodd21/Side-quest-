@@ -98,28 +98,38 @@ fn sample_cascade(idx: i32, world: vec3<f32>, n: vec3<f32>,
     }
     let dims = vec2<f32>(textureDimensions(shadow_tex));
     let tile = u.shadow_res;
-    let taps = i32(clamp(u.shadow_pcf, 1.0, 4.0));
+    // Tap PCF hemat (bukti HP GPU-bound): Rendah 4 tap
+    // 2x2, Sedang 4 tap diagonal lebar (jejak ~3 texel,
+    // bukan 3x3=9), Tinggi 8 tap (jejak ~4 texel, bukan
+    // 4x4=16). Zona overlap cascade tetap blend dua
+    // cascade, jadi tap/piksel terburuk 8/8/16.
+    let pcf = clamp(u.shadow_pcf, 1.0, 4.0);
+    let spread = select(0.5, 0.75, pcf > 2.5);
+    var offs = array<vec2<f32>, 8>(
+        vec2<f32>(-spread, -spread),
+        vec2<f32>(spread, -spread),
+        vec2<f32>(-spread, spread),
+        vec2<f32>(spread, spread),
+        vec2<f32>(-1.5, 0.0), vec2<f32>(1.5, 0.0),
+        vec2<f32>(0.0, -1.5), vec2<f32>(0.0, 1.5));
+    let taps = select(4, 8, pcf > 3.5);
     var lit = 0.0;
     var wsum = 0.0;
-    for (var dy = 0; dy < 4; dy++) {
-        if (dy >= taps) { break; }
-        for (var dx = 0; dx < 4; dx++) {
-            if (dx >= taps) { break; }
-            let o = vec2<f32>(f32(dx), f32(dy))
-                - f32(taps - 1) * 0.5;
-            let base = floor(uv * tile);
-            let local = clamp(base + o,
-                              vec2<f32>(0.0),
-                              vec2<f32>(tile - 1.0));
-            let c = vec2<i32>(vec2<f32>(
-                f32(idx) * tile, 0.0) + local);
-            let cc = clamp(c, vec2<i32>(0),
-                           vec2<i32>(dims) - vec2<i32>(1));
-            let d = textureLoad(shadow_tex, cc, 0);
-            let w = 1.0 / (1.0 + dot(o, o));
-            lit += w * select(0.0, 1.0, ndc.z - 0.0002 <= d);
-            wsum += w;
-        }
+    let base = floor(uv * tile);
+    for (var i = 0; i < 8; i++) {
+        if (i >= taps) { break; }
+        let o = offs[i];
+        let local = clamp(base + o,
+                          vec2<f32>(0.0),
+                          vec2<f32>(tile - 1.0));
+        let c = vec2<i32>(vec2<f32>(
+            f32(idx) * tile, 0.0) + local);
+        let cc = clamp(c, vec2<i32>(0),
+                       vec2<i32>(dims) - vec2<i32>(1));
+        let d = textureLoad(shadow_tex, cc, 0);
+        let w = 1.0 / (1.0 + dot(o, o));
+        lit += w * select(0.0, 1.0, ndc.z - 0.0002 <= d);
+        wsum += w;
     }
     _ = count;
     return lit / max(wsum, 0.001);
@@ -169,9 +179,8 @@ fn shadow_visibility(world: vec3<f32>, n: vec3<f32>,
     return 1.0 - u.shadow_strength * fade * (1.0 - vis);
 }
 // Atenuasi fisik Bevy: falloff range halus x 1/d^2.
-fn range_attenuation(dist: f32, range: f32) -> f32 {
+fn range_attenuation(d2: f32, range: f32) -> f32 {
     if (range <= 0.1) { return 0.0; }
-    let d2 = dist * dist;
     let factor = d2 / (range * range);
     let smooth_f = clamp(1.0 - factor * factor, 0.0, 1.0);
     return smooth_f * smooth_f / (d2 + range * range * 0.25);
@@ -215,8 +224,12 @@ fn range_attenuation(dist: f32, range: f32) -> f32 {
                 let pp = u.point_pos[i];
                 if (pp.w > 0.1) {
                     let pd = pp.xyz - v.world;
-                    let dist = length(pd);
-                    let att = range_attenuation(dist, pp.w);
+                    let d2 = dot(pd, pd);
+                    // di luar range: nol persis, lewati
+                    // atenuasi + normalisasi per piksel
+                    if (d2 >= pp.w * pp.w) { continue; }
+                    let dist = sqrt(d2);
+                    let att = range_attenuation(d2, pp.w);
                     let pdl = max(dot(n, pd
                         / max(dist, 0.001)), 0.0);
                     light += u.point_color[i].rgb
@@ -227,8 +240,11 @@ fn range_attenuation(dist: f32, range: f32) -> f32 {
             // SpotLight sorot obor: kerucut inner/outer.
             if (u.spot_pos.w > 0.1) {
                 let pd = u.spot_pos.xyz - v.world;
-                let dist = length(pd);
-                let att = range_attenuation(dist, u.spot_pos.w);
+                let d2 = dot(pd, pd);
+                let dist = sqrt(d2);
+                let att = select(0.0,
+                    range_attenuation(d2, u.spot_pos.w),
+                    d2 < u.spot_pos.w * u.spot_pos.w);
                 let cos_a = dot(-pd / max(dist, 0.001),
                                 normalize(u.spot_dir.xyz));
                 let cone = smoothstep(u.spot_dir.w,
@@ -275,7 +291,8 @@ fn range_attenuation(dist: f32, range: f32) -> f32 {
         rgb = mix(rgb, rgb * vec3<f32>(1.07, 1.03, 0.95), hi_w);
         let fog_k = clamp(mix(v.fog_f * 0.18, v.fog_f * v.fog_f, v.fog_f), 0.0, 1.0);
         rgb = mix(rgb, u.fog_color, fog_k);
-        let sc = v.p.xy / max(u.screen, vec2<f32>(1.0)) - vec2<f32>(0.5);
+        let sc = v.p.xy / max(u.screen * max(u.pad_t.y, 0.25),
+                              vec2<f32>(1.0)) - vec2<f32>(0.5);
         let vig = 1.0 - smoothstep(0.30, 0.85, dot(sc, sc) * 2.35) * 0.22;
         c = vec4<f32>(rgb * vig, c.a);
     }
@@ -291,8 +308,38 @@ fn range_attenuation(dist: f32, range: f32) -> f32 {
 @fragment fn fs_shadow(v: Vs) {
     let flag = v.normal.w;
     if (flag < 0.5 || (flag > 2.5 && flag < 4.5)) { discard; }
-    let c = textureSample(tex, samp, v.uv) * v.col;
-    if (c.a < 0.45) { discard; }
+    // alpha-test hanya daun/semak (5) + awning (7);
+    // caster opak tidak membayar sample tekstur.
+    // Jalur utama caster opak memakai pipeline tanpa
+    // fragment sama sekali (early-depth tile GPU).
+    if ((flag > 4.5 && flag < 5.5) || flag > 6.5) {
+        let c = textureSample(tex, samp, v.uv) * v.col;
+        if (c.a < 0.45) { discard; }
+    }
+}
+// Blit upscale render-scale: segitiga layar penuh,
+// nearest (pixel tegas). u.srgb: target sRGB meng-encode
+// ulang, jadi keluarkan akar gamma supaya warna akhir
+// sama dengan jalur langsung.
+struct BlitVs {
+    @builtin(position) p: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+}
+@vertex fn vs_blit(@builtin(vertex_index) i: u32) -> BlitVs {
+    var o: BlitVs;
+    let x = f32(i32(i & 1u) * 4 - 1);
+    let y = f32(i32(i >> 1u) * 4 - 1);
+    o.p = vec4<f32>(x, y, 0.0, 1.0);
+    o.uv = vec2<f32>((x + 1.0) * 0.5, 1.0 - (y + 1.0) * 0.5);
+    return o;
+}
+@fragment fn fs_blit(v: BlitVs) -> @location(0) vec4<f32> {
+    var c = textureSample(tex, samp, v.uv);
+    if (u.srgb > 0.5) {
+        c = vec4<f32>(pow(clamp(c.rgb, vec3<f32>(0.0),
+            vec3<f32>(1.0)), vec3<f32>(1.0 / 2.2)), c.a);
+    }
+    return c;
 }
 "#;
 const UNIFORM_SIZE: usize = 688;
@@ -358,13 +405,130 @@ struct Prepared {
     tex: TexKey, uniform: u32,
     mesh: Option<u64>, // None = buffer dinamis frame ini
     index_start: u32, index_end: u32,
+    // Partisi indeks mesh 3D per kelas caster x kuadran
+    // XZ bounds: rentang 0..4 opak, 4..8 alpha-test,
+    // sisanya non-cast (FX/air). Pass utama menggambar
+    // utuh sekali; shadow menggambar rentang yang
+    // kuadrannya masuk volume cascade saja, jadi chunk
+    // 32 m yang cuma menyentuh tepi cascade tidak
+    // membayar vertex seluruh chunk.
+    shadow_ranges: [(u32, u32); 8],
     cast: bool, // masuk shadow pass
     cast_only: bool, // tidak ke pass utama
-    bounds: (Vec3, f32), // pusat + radius AABB caster
+    bounds: (Vec3, Vec3), // AABB caster (lo, hi)
 }
 struct GpuMesh {
     vertex: wgpu::Buffer, index: wgpu::Buffer, index_n: u32,
+    shadow_ranges: [(u32, u32); 8],
     last_frame: u64, bytes: usize,
+}
+// Kelas caster satu segitiga dari flag material vertex
+// pertama (quad builder: semua vertex se-flag).
+// 0 opak cast (1/2/6), 1 alpha cast (5 daun, 7 awning),
+// 2 non-cast (0 FX, 3, 4 air).
+fn caster_class(flag: f32) -> usize {
+    if (flag > 0.5 && flag < 2.5)
+        || (flag > 5.5 && flag < 6.5) { 0 }
+    else if (flag > 4.5 && flag < 5.5) || flag > 6.5 { 1 }
+    else { 2 }
+}
+/// Tulis indeks mesh terpartisi (kelas caster x kuadran
+/// XZ terhadap tengah `bounds`) ke `out` (offset vertex
+/// `base`); non-cast di ekor. Return 8 rentang absolut
+/// di `out`: 0..4 opak, 4..8 alpha-test. Urutan dalam
+/// rentang dipertahankan.
+fn partition_indices(mesh: &Mesh, base: u32, bounds: (Vec3, Vec3),
+                     out: &mut Vec<u32>) -> [(u32, u32); 8] {
+    let mid_x = (bounds.0.x + bounds.1.x) * 0.5;
+    let mid_z = (bounds.0.z + bounds.1.z) * 0.5;
+    let bucket = |tri: &[u16]| -> usize {
+        let f = mesh.vertices.get(tri[0] as usize)
+            .map_or(0.0, |v| v.normal.w);
+        let class = caster_class(f);
+        if class == 2 { return 8; }
+        let (mut cx, mut cz) = (0.0f32, 0.0f32);
+        for &i in tri {
+            if let Some(v) = mesh.vertices.get(i as usize) {
+                cx += v.position.x; cz += v.position.z;
+            }
+        }
+        let q = (cx / 3.0 >= mid_x) as usize
+            + 2 * (cz / 3.0 >= mid_z) as usize;
+        class * 4 + q
+    };
+    let mut counts = [0u32; 9];
+    for tri in mesh.indices.chunks_exact(3) {
+        counts[bucket(tri)] += 3;
+    }
+    let start = out.len() as u32;
+    out.resize(out.len() + mesh.indices.len(), 0);
+    let mut cur = [0u32; 9];
+    let mut acc = start;
+    for k in 0..9 { cur[k] = acc; acc += counts[k]; }
+    let mut ranges = [(0u32, 0u32); 8];
+    for k in 0..8 {
+        ranges[k] = (cur[k], cur[k] + counts[k]);
+    }
+    for tri in mesh.indices.chunks_exact(3) {
+        let k = bucket(tri);
+        for &i in tri {
+            out[cur[k] as usize] = i as u32 + base;
+            cur[k] += 1;
+        }
+    }
+    // sisa indeks tak genap tiga (seharusnya tidak ada):
+    // perlakukan non-cast di ekor
+    let rem = mesh.indices.len() % 3;
+    if rem > 0 {
+        let tail = &mesh.indices[mesh.indices.len() - rem..];
+        for (j, &i) in tail.iter().enumerate() {
+            out[(start as usize) + mesh.indices.len() - rem + j] =
+                i as u32 + base;
+        }
+    }
+    ranges
+}
+/// AABB kuadran q (bit0 timur, bit1 selatan) dari bounds.
+fn quadrant_bounds(bounds: (Vec3, Vec3), q: usize)
+    -> (Vec3, Vec3) {
+    let mid = vec3((bounds.0.x + bounds.1.x) * 0.5,
+                   (bounds.0.y + bounds.1.y) * 0.5,
+                   (bounds.0.z + bounds.1.z) * 0.5);
+    let lo = vec3(if q & 1 == 1 { mid.x } else { bounds.0.x },
+                  bounds.0.y,
+                  if q & 2 == 2 { mid.z } else { bounds.0.z });
+    let hi = vec3(if q & 1 == 1 { bounds.1.x } else { mid.x },
+                  bounds.1.y,
+                  if q & 2 == 2 { bounds.1.z } else { mid.z });
+    (lo, hi)
+}
+/// Caster terlihat volume cascade? Kotak ortho setengah
+/// sisi `radius` di bidang cahaya (right/up) sekitar
+/// `center`, kedalaman eye center+ldir*(radius+35) far
+/// radius*2+80 (sama cascade_mvp). AABB diproyeksikan
+/// eksak-konservatif, bukan bola radius diagonal chunk
+/// (23 m) yang meloloskan hampir semua chunk ke semua
+/// cascade. Margin 1 m untuk snap texel + PCF.
+pub(crate) fn cascade_caster_visible(lo: Vec3, hi: Vec3,
+    center: Vec3, ldir: Vec3, radius: f32) -> bool {
+    let ldir = ldir.normalize_or_zero();
+    if ldir.length_squared() < 0.5 || !(radius > 0.5) {
+        return true;
+    }
+    let up_hint = if ldir.y.abs() > 0.92 { vec3(0.0, 0.0, 1.0) }
+                  else { Vec3::Y };
+    let right = ldir.cross(up_hint).normalize_or_zero();
+    let up = right.cross(ldir);
+    let c = (lo + hi) * 0.5 - center;
+    let half = vec3((hi.x - lo.x).abs() * 0.5,
+                    (hi.y - lo.y).abs() * 0.5,
+                    (hi.z - lo.z).abs() * 0.5);
+    let ext = |a: Vec3| half.x * a.x.abs() + half.y * a.y.abs()
+        + half.z * a.z.abs();
+    c.dot(right).abs() <= radius + ext(right) + 1.0
+        && c.dot(up).abs() <= radius + ext(up) + 1.0
+        && c.dot(ldir) <= radius + 35.0 + ext(ldir)
+        && c.dot(ldir) >= -(radius + 45.0 + ext(ldir))
 }
 struct DynBuf { buf: wgpu::Buffer, cap: usize }
 impl DynBuf {
@@ -396,6 +560,21 @@ pub(crate) struct Renderer {
     pipe2d: wgpu::RenderPipeline,
     pipe3d: wgpu::RenderPipeline,
     pipe_shadow: wgpu::RenderPipeline,
+    // caster opak: tanpa fragment (early-depth tile GPU,
+    // tanpa sample/discard); alpha-test tetap pipe_shadow
+    pipe_shadow_opaque: wgpu::RenderPipeline,
+    pipe_blit: wgpu::RenderPipeline,
+    // target render-scale + bind blit-nya (dibuat ulang
+    // hanya saat ukuran/skala berubah)
+    offscreen: Option<(u32, u32, wgpu::TextureView)>,
+    // scratch per-frame dipakai ulang (tanpa alokasi
+    // Vec baru tiap frame di jalur submit)
+    scratch_dyn_v: Vec<GpuVertex>,
+    scratch_dyn_i: Vec<u32>,
+    scratch_uniforms: Vec<[u8; UNIFORM_SIZE]>,
+    scratch_prepared: Vec<Prepared>,
+    scratch_packed: Vec<u8>,
+    cur_scale: f32,
     shadow_tex: Option<(u32, u32, wgpu::TextureView)>, // tile, cascades, view atlas
     shadow_tile: u32,
     // statistik frame terakhir (draw/tri/pass shadow) untuk
@@ -417,7 +596,7 @@ pub(crate) struct Renderer {
     tex_cache: HashMap<u32, (wgpu::TextureView, bool, wgpu::BindGroup, wgpu::BindGroup)>,
     mesh_cache: HashMap<u64, GpuMesh>,
     seen_mesh: HashMap<u64, u64>,
-    bounds_cache: HashMap<u64, (Vec3, f32)>,
+    bounds_cache: HashMap<u64, (Vec3, Vec3)>,
     shadow_format: wgpu::TextureFormat,
     shadow_supported: bool,
     shadow_cascades_actual: u32,
@@ -443,7 +622,7 @@ fn mesh_gpu_verts(mesh: &Mesh) -> Vec<GpuVertex> {
         normal: [v.normal.x, v.normal.y, v.normal.z, v.normal.w],
     }).collect()
 }
-fn mesh_bounds(mesh: &Mesh) -> (Vec3, f32) {
+fn mesh_bounds(mesh: &Mesh) -> (Vec3, Vec3) {
     let (mut lo, mut hi) = (vec3(f32::MAX, f32::MAX, f32::MAX),
                             vec3(f32::MIN, f32::MIN, f32::MIN));
     for v in &mesh.vertices {
@@ -452,9 +631,8 @@ fn mesh_bounds(mesh: &Mesh) -> (Vec3, f32) {
         hi = vec3(hi.x.max(v.position.x), hi.y.max(v.position.y),
                   hi.z.max(v.position.z));
     }
-    if lo.x > hi.x { return (Vec3::ZERO, 0.0); }
-    let c = (lo + hi) * 0.5;
-    (c, (hi - lo).length() * 0.5)
+    if lo.x > hi.x { return (Vec3::ZERO, Vec3::ZERO); }
+    (lo, hi)
 }
 pub(crate) fn camera_mvp(cam: &Camera3D, aspect: f32) -> [f32; 16] {
     let fwd = (cam.target - cam.position).normalize_or_zero();
@@ -545,14 +723,14 @@ pub(crate) fn cascade_mvp(m: &MaterialUniforms, idx: usize,
     mat_mul(ortho, view)
 }
 /// Clamp atlas ke batas device: kurangi cascade dulu
-/// sebelum tile turun di bawah 768 (Tinggi di max_dim 2048
-/// jadi 2x1024, bukan 4x512 buram).
+/// sebelum tile turun di bawah 512 (Tinggi 768x4 di
+/// max_dim 2048 jadi 3x768, bukan 4x512 buram).
 pub(crate) fn shadow_tile_clamp(want_tile: u32, cascades: u32,
                                 max_dim: u32) -> (u32, u32) {
     let mut cascades = cascades.clamp(1, MAX_CASCADES as u32);
     let max_dim = max_dim.max(1);
-    while cascades > 1 && want_tile >= 768
-        && want_tile.min(max_dim / cascades) < 768 {
+    while cascades > 1 && want_tile >= 512
+        && want_tile.min(max_dim / cascades) < 512 {
         cascades -= 1;
     }
     (want_tile.min(max_dim / cascades).min(max_dim).max(1),
@@ -713,7 +891,11 @@ impl Renderer {
         let pipe3d = mk_pipe(true, wgpu::CompareFunction::LessEqual);
         // pipeline shadow: tanpa target warna, depth saja,
         // bias hardware kecil + bias normal di shader.
-        let pipe_shadow = device.create_render_pipeline(
+        // Varian opak tanpa fragment sama sekali: tile GPU
+        // bisa early-depth/HSR dan tidak membayar sample
+        // tekstur per fragmen caster (mayoritas tri chunk).
+        let mk_shadow_pipe = |alpha: bool| {
+            device.create_render_pipeline(
             &wgpu::RenderPipelineDescriptor {
                 label: None, layout: Some(&pl_layout_shadow),
                 vertex: wgpu::VertexState { module: &shader,
@@ -728,10 +910,12 @@ impl Renderer {
                             wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 20, shader_location: 2 },
                             wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 36, shader_location: 3 },
                         ] })] },
-                fragment: Some(wgpu::FragmentState { module: &shader,
-                    entry_point: Some("fs_shadow"),
-                    compilation_options: Default::default(),
-                    targets: &[] }),
+                fragment: if alpha {
+                    Some(wgpu::FragmentState { module: &shader,
+                        entry_point: Some("fs_shadow"),
+                        compilation_options: Default::default(),
+                        targets: &[] })
+                } else { None },
                 primitive: wgpu::PrimitiveState { cull_mode: None,
                     ..Default::default() },
                 depth_stencil: Some(wgpu::DepthStencilState {
@@ -741,12 +925,40 @@ impl Renderer {
                     stencil: Default::default(),
                     bias: wgpu::DepthBiasState::default() }),
                 multisample: Default::default(),
+                multiview_mask: None, cache: None })
+        };
+        let pipe_shadow = mk_shadow_pipe(true);
+        let pipe_shadow_opaque = mk_shadow_pipe(false);
+        // blit upscale render-scale ke surface (nearest)
+        let pipe_blit = device.create_render_pipeline(
+            &wgpu::RenderPipelineDescriptor {
+                label: None, layout: Some(&pl_layout),
+                vertex: wgpu::VertexState { module: &shader,
+                    entry_point: Some("vs_blit"),
+                    compilation_options: Default::default(),
+                    buffers: &[] },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("fs_blit"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format, blend: None,
+                        write_mask: wgpu::ColorWrites::ALL })] }),
+                primitive: Default::default(),
+                depth_stencil: None,
+                multisample: Default::default(),
                 multiview_mask: None, cache: None });
         font_atlas_invalidate();
         let dyn_v = DynBuf::new(&device, wgpu::BufferUsages::VERTEX);
         let dyn_i = DynBuf::new(&device, wgpu::BufferUsages::INDEX);
         Renderer { device, queue, backend, format, pipe2d, pipe3d,
-                   pipe_shadow,
+                   pipe_shadow, pipe_shadow_opaque, pipe_blit,
+                   offscreen: None,
+                   scratch_dyn_v: Vec::new(),
+                   scratch_dyn_i: Vec::new(),
+                   scratch_uniforms: Vec::new(),
+                   scratch_prepared: Vec::new(),
+                   scratch_packed: Vec::new(), cur_scale: 1.0,
                    shadow_tex: Some((512, 1, shadow_view0)),
                    shadow_tile: 512,
                    last_stats: (0, 0, 0, 0, 0, 0, 0), layout,
@@ -961,6 +1173,7 @@ impl Renderer {
             None => { vals[0] = 1.0; vals[5] = 1.0; vals[10] = 1.0;
                       vals[15] = 1.0; }
         }
+        vals[166] = self.cur_scale;
         vals[24] = w as f32; vals[25] = h as f32;
         vals[26] = mode; vals[27] = if self.srgb() { 1.0 } else { 0.0 };
         let mut out = [0u8; UNIFORM_SIZE];
@@ -974,6 +1187,72 @@ impl Renderer {
         if w == 0 || h == 0 { return; }
         let max_dim = self.device.limits().max_texture_dimension_2d.max(1);
         let (w, h) = (w.min(max_dim), h.min(max_dim));
+        // Render-scale preset: gambar ke target kecil lalu
+        // upscale nearest. Koordinat logis (HUD/sentuh)
+        // tetap w x h; hanya piksel GPU yang menyusut.
+        let scale = platform_render_scale();
+        if scale < 0.999 {
+            let (sw, sh) = (((w as f32 * scale) as u32).max(1),
+                            ((h as f32 * scale) as u32).max(1));
+            if self.offscreen.as_ref().map(|o| (o.0, o.1))
+                != Some((sw, sh)) {
+                let t = self.device.create_texture(
+                    &wgpu::TextureDescriptor {
+                        label: None,
+                        size: wgpu::Extent3d { width: sw, height: sh,
+                            depth_or_array_layers: 1 },
+                        mip_level_count: 1, sample_count: 1,
+                        dimension: wgpu::TextureDimension::D2,
+                        format: wgpu::TextureFormat::Rgba8Unorm,
+                        usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                            | wgpu::TextureUsages::TEXTURE_BINDING,
+                        view_formats: &[],
+                        texture_binding_view_dimension: None });
+                self.offscreen = Some((sw, sh,
+                    t.create_view(&Default::default())));
+            }
+            let oview = self.offscreen.as_ref().unwrap().2.clone();
+            self.render_inner(&oview, sw, sh, w, h, scale,
+                              clear, draws);
+            // blit: uniform slot 0 ditulis ulang (srgb flag)
+            let ub = self.uniform_bytes(w, h, 0.0, None);
+            self.queue.write_buffer(&self.uniform, 0, &ub);
+            let bind = make_bind_group(&self.device, &self.layout,
+                &self.uniform, &oview, &self.sampler_nearest,
+                &self.shadow_tex.as_ref().unwrap().2);
+            let mut enc = self.device
+                .create_command_encoder(&Default::default());
+            {
+                let mut pass = enc.begin_render_pass(
+                    &wgpu::RenderPassDescriptor {
+                        label: None,
+                        color_attachments: &[Some(
+                            wgpu::RenderPassColorAttachment {
+                                view, depth_slice: None,
+                                resolve_target: None,
+                                ops: wgpu::Operations {
+                                    load: wgpu::LoadOp::Clear(
+                                        wgpu::Color::BLACK),
+                                    store: wgpu::StoreOp::Store } })],
+                        depth_stencil_attachment: None,
+                        timestamp_writes: None,
+                        occlusion_query_set: None,
+                        multiview_mask: None });
+                pass.set_pipeline(&self.pipe_blit);
+                pass.set_bind_group(0, &bind, &[0]);
+                pass.draw(0..3, 0..1);
+            }
+            self.queue.submit([enc.finish()]);
+            return;
+        }
+        self.render_inner(view, w, h, w, h, 1.0, clear, draws);
+    }
+    // tw/th = ukuran target nyata, w/h = ukuran logis
+    // (uniform screen + koordinat 2D), scale = tw/w.
+    fn render_inner(&mut self, view: &wgpu::TextureView,
+                    tw: u32, th: u32, w: u32, h: u32, scale: f32,
+                    clear: Color, draws: Vec<DrawCmd>) {
+        self.cur_scale = scale;
         self.tex_cache.retain(|id, _| platform_texture(*id).is_some());
         self.frame += 1;
         // upload glyph baru (wilayah kotor saja)
@@ -1004,10 +1283,12 @@ impl Renderer {
                 }
             }
         }
-        let mut dyn_verts: Vec<GpuVertex> = Vec::new();
-        let mut dyn_idx: Vec<u32> = Vec::new();
-        let mut uniforms: Vec<[u8; UNIFORM_SIZE]> = Vec::new();
-        let mut prepared: Vec<Prepared> = Vec::new();
+        let mut dyn_verts = std::mem::take(&mut self.scratch_dyn_v);
+        let mut dyn_idx = std::mem::take(&mut self.scratch_dyn_i);
+        let mut uniforms = std::mem::take(&mut self.scratch_uniforms);
+        let mut prepared = std::mem::take(&mut self.scratch_prepared);
+        dyn_verts.clear(); dyn_idx.clear();
+        uniforms.clear(); prepared.clear();
         // material 3D pertama dengan shadow aktif menentukan
         // shadow pass frame ini (satu matahari/bulan).
         let mut shadow_mat: Option<(Camera3D, MaterialUniforms)> = None;
@@ -1034,8 +1315,10 @@ impl Renderer {
                             continue;
                         }
                     }
-                    prepared.push(Prepared { tex: key, uniform, mesh: None, cast: false, cast_only: false, bounds: (Vec3::ZERO, 0.0),
-                        index_start: start, index_end: dyn_idx.len() as u32 });
+                    let end = dyn_idx.len() as u32;
+                    prepared.push(Prepared { tex: key, uniform, mesh: None, cast: false, cast_only: false, bounds: (Vec3::ZERO, Vec3::ZERO),
+                        index_start: start, index_end: end,
+                        shadow_ranges: [(end, end); 8] });
                 }
                 DrawCmd::Mesh { mesh, camera, material, cast, cast_only } => {
                     if mesh.indices.is_empty() { continue; }
@@ -1056,7 +1339,7 @@ impl Renderer {
                         }
                     }
                     let bounds = if !cast {
-                        (Vec3::ZERO, 0.0)
+                        (Vec3::ZERO, Vec3::ZERO)
                     } else if self.mesh_cache.contains_key(&mesh.id) {
                         if self.bounds_cache.len() > 1024 {
                             self.bounds_cache.clear();
@@ -1073,13 +1356,16 @@ impl Renderer {
                         gm.last_frame = self.frame;
                         prepared.push(Prepared { tex: key, uniform,
                             mesh: Some(mesh.id), index_start: 0,
-                            index_end: gm.index_n, cast, cast_only, bounds });
+                            index_end: gm.index_n,
+                            shadow_ranges: gm.shadow_ranges,
+                            cast, cast_only, bounds });
                     } else if self.seen_mesh.contains_key(&mesh.id) {
                         // mesh yang sama tampil lagi (chunk/room):
                         // cache buffer GPU-nya sekali.
                         let verts = mesh_gpu_verts(&mesh);
-                        let idx: Vec<u32> = mesh.indices.iter()
-                            .map(|i| *i as u32).collect();
+                        let mut idx: Vec<u32> = Vec::new();
+                        let shadow_ranges = partition_indices(
+                            &mesh, 0, bounds, &mut idx);
                         let bytes = verts.len() * 52 + idx.len() * 4;
                         let gm = GpuMesh {
                             vertex: make_buffer(&self.device, &self.queue,
@@ -1089,24 +1375,28 @@ impl Renderer {
                                 bytemuck::cast_slice(&idx),
                                 wgpu::BufferUsages::INDEX),
                             index_n: idx.len() as u32,
+                            shadow_ranges,
                             last_frame: self.frame, bytes };
                         let n = gm.index_n;
                         self.mesh_cache.insert(mesh.id, gm);
                         prepared.push(Prepared { tex: key, uniform,
                             mesh: Some(mesh.id), index_start: 0,
-                            index_end: n, cast, cast_only, bounds });
+                            index_end: n, shadow_ranges,
+                            cast, cast_only, bounds });
                     } else {
                         self.seen_mesh.insert(mesh.id, self.frame);
                         let verts = mesh_gpu_verts(&mesh);
                         let base = dyn_verts.len() as u32;
                         let start = dyn_idx.len() as u32;
                         dyn_verts.extend_from_slice(&verts);
-                        dyn_idx.extend(mesh.indices.iter()
-                            .map(|i| *i as u32 + base));
+                        let shadow_ranges = partition_indices(
+                            &mesh, base, bounds, &mut dyn_idx);
                         prepared.push(Prepared { tex: key, uniform,
                             mesh: Some(u64::MAX), // dinamis tapi 3D
                             index_start: start,
-                            index_end: dyn_idx.len() as u32, cast, cast_only, bounds });
+                            index_end: dyn_idx.len() as u32,
+                            shadow_ranges,
+                            cast, cast_only, bounds });
                     }
                 }
             }
@@ -1148,23 +1438,26 @@ impl Renderer {
                          wgpu::BufferUsages::INDEX);
         if !uniforms.is_empty() {
             self.ensure_uniform_cap(uniforms.len());
-            let mut packed = vec![0u8; uniforms.len() * UNIFORM_STRIDE];
+            let mut packed = std::mem::take(&mut self.scratch_packed);
+            packed.clear();
+            packed.resize(uniforms.len() * UNIFORM_STRIDE, 0);
             for (i, u) in uniforms.iter().enumerate() {
                 packed[i * UNIFORM_STRIDE..i * UNIFORM_STRIDE + UNIFORM_SIZE]
                     .copy_from_slice(u);
             }
             self.queue.write_buffer(&self.uniform, 0, &packed);
+            self.scratch_packed = packed;
         }
-        if self.depth.as_ref().map(|d| (d.0, d.1)) != Some((w, h)) {
+        if self.depth.as_ref().map(|d| (d.0, d.1)) != Some((tw, th)) {
             let t = self.device.create_texture(&wgpu::TextureDescriptor {
                 label: None,
-                size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+                size: wgpu::Extent3d { width: tw, height: th, depth_or_array_layers: 1 },
                 mip_level_count: 1, sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
                 format: wgpu::TextureFormat::Depth24Plus,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
                 view_formats: &[], texture_binding_view_dimension: None });
-            self.depth = Some((w, h, t.create_view(&Default::default())));
+            self.depth = Some((tw, th, t.create_view(&Default::default())));
         }
         let srgb = self.srgb();
         let conv = |c: f32| if srgb {
@@ -1192,7 +1485,6 @@ impl Renderer {
                             stencil_ops: None }),
                     timestamp_writes: None,
                     occlusion_query_set: None, multiview_mask: None });
-            pass.set_pipeline(&self.pipe_shadow);
             for (ci, su) in shadow_uniforms.iter().enumerate() {
             pass.set_viewport(
                 (ci as u32 * shadow_res) as f32, 0.0,
@@ -1205,14 +1497,14 @@ impl Renderer {
             let center = shadow_mat.as_ref().map_or(
                 Vec3::ZERO, |(_, m)| vec3(m.shadow_center[0],
                     m.shadow_center[1], m.shadow_center[2]));
+            let ldir = shadow_mat.as_ref()
+                .and_then(|(_, m)| m.light.as_ref())
+                .map_or(Vec3::Y, |r| vec3(
+                    r.directional.direction_to_light[0],
+                    r.directional.direction_to_light[1],
+                    r.directional.direction_to_light[2]));
             for p in &prepared {
-                if !p.cast || p.index_start >= p.index_end { continue; }
-                // cull caster per cascade dari bounds mesh
-                let d = (p.bounds.0.x - center.x)
-                    .hypot(p.bounds.0.z - center.z);
-                if d > cbounds[ci] + p.bounds.1 {
-                    continue;
-                }
+                if !p.cast { continue; }
                 let bind = match p.tex {
                     TexKey::White => &self.white_shadow_bind,
                     TexKey::Font => &self.font_shadow_bind,
@@ -1234,8 +1526,24 @@ impl Renderer {
                                               wgpu::IndexFormat::Uint32);
                     }
                 }
-                pass.draw_indexed(p.index_start..p.index_end, 0, 0..1);
-                sh_draws += 1; sh_tri += tri(p);
+                // rentang per kuadran yang masuk volume
+                // cascade: opak tanpa fragment, alpha-test
+                // dengan fragment; non-cast tidak masuk
+                for (ri, &(rs, re)) in
+                    p.shadow_ranges.iter().enumerate() {
+                    if rs >= re { continue; }
+                    let qb = quadrant_bounds(p.bounds, ri % 4);
+                    if !cascade_caster_visible(qb.0, qb.1,
+                            center, ldir, cbounds[ci]) {
+                        continue;
+                    }
+                    pass.set_pipeline(if ri < 4 {
+                        &self.pipe_shadow_opaque
+                    } else { &self.pipe_shadow });
+                    pass.draw_indexed(rs..re, 0, 0..1);
+                    sh_draws += 1;
+                    sh_tri += (re - rs) as usize / 3;
+                }
             }
             }
           }
@@ -1298,6 +1606,10 @@ impl Renderer {
             }
         }
         self.queue.submit([enc.finish()]);
+        self.scratch_dyn_v = dyn_verts;
+        self.scratch_dyn_i = dyn_idx;
+        self.scratch_uniforms = uniforms;
+        self.scratch_prepared = prepared;
     }
 }
 /// Format shadow dari dukungan adapter nyata: Depth32Float
@@ -1429,6 +1741,56 @@ mod tests {
         font_atlas_invalidate();
         assert!(font_atlas_dirty().is_some());
         platform_end_frame();
+    }
+    #[test]
+    fn partisi_caster_kuadran_dan_cull_cascade() {
+        // mesh 4 segitiga: opak barat, daun timur,
+        // FX selatan, air utara; bounds 32x32
+        let mk = |x: f32, z: f32, flag: f32| Vertex {
+            position: vec3(x, 0.0, z), uv: Vec2::ZERO,
+            color: [255; 4], normal: vec4(0.0, 1.0, 0.0, flag) };
+        let verts = vec![
+            mk(-10.0, -10.0, 1.0), mk(-9.0, -10.0, 1.0),
+            mk(-10.0, -9.0, 1.0),
+            mk(10.0, -10.0, 5.0), mk(11.0, -10.0, 5.0),
+            mk(10.0, -9.0, 5.0),
+            mk(-10.0, 10.0, 0.0), mk(-9.0, 10.0, 0.0),
+            mk(-10.0, 11.0, 0.0),
+            mk(10.0, 10.0, 4.0), mk(11.0, 10.0, 4.0),
+            mk(10.0, 11.0, 4.0)];
+        let mesh = Mesh::new(verts,
+            (0..12u16).collect(), None);
+        let bounds = (vec3(-16.0, 0.0, -16.0),
+                      vec3(16.0, 4.0, 16.0));
+        let mut out = Vec::new();
+        let ranges = partition_indices(&mesh, 100, bounds,
+                                       &mut out);
+        assert_eq!(out.len(), 12);
+        // opak kuadran 0 (barat-utara), daun kuadran 1
+        // (timur-utara) di rentang 4+1; FX+air ekor
+        assert_eq!(ranges[0], (0, 3));
+        assert_eq!(ranges[5], (3, 6));
+        assert!(ranges.iter().enumerate()
+            .all(|(i, r)| i == 0 || i == 5 || r.0 == r.1));
+        assert_eq!(&out[0..3], &[100, 101, 102]);
+        assert_eq!(&out[3..6], &[103, 104, 105]);
+        // cull: kuadran jauh di luar cascade kecil,
+        // kuadran pusat masuk; ldir rusak = terlihat
+        let center = Vec3::ZERO;
+        let ldir = vec3(0.5, 0.8, -0.3);
+        assert!(cascade_caster_visible(
+            vec3(-4.0, 0.0, -4.0), vec3(4.0, 4.0, 4.0),
+            center, ldir, 11.0));
+        assert!(!cascade_caster_visible(
+            vec3(60.0, 0.0, 60.0), vec3(76.0, 4.0, 76.0),
+            center, ldir, 11.0));
+        assert!(cascade_caster_visible(
+            vec3(60.0, 0.0, 60.0), vec3(76.0, 4.0, 76.0),
+            center, Vec3::ZERO, 11.0));
+        // shader: tap PCF hemat + alpha shadow flag 5/7
+        assert!(SHADER.contains("let taps = select(4, 8"));
+        assert!(SHADER.contains("flag > 6.5"));
+        assert!(SHADER.contains("vs_blit"));
     }
     #[test]
     fn uniform_tumbuh_melewati_kapasitas_awal() {
