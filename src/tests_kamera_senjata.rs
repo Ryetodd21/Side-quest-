@@ -4498,7 +4498,7 @@ fn grafik_cinematic_partikel_dan_tekstur_aaa() {
         assert!(WGSL_SHADER.contains(tok), "shader WGSL harus memuat {tok}");
     }
 
-    // 4. Tekstur partikel 64x64: TX_SMOKE multi-nada & TX_EMBER silang bintang ber-alpha
+    // 4. Tekstur partikel 32x32: TX_SMOKE multi-nada & TX_EMBER silang bintang ber-alpha
     let bytes = build_atlas_bytes();
     let sample_cell = |cell: usize| {
         let (cx, cy) = ((cell % ATLAS_COLS) * CELL, (cell / ATLAS_COLS) * CELL);

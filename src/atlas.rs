@@ -4,9 +4,9 @@
 // create-game-assets: palet terbatas, cluster disengaja, bentuk
 // bersih terbaca di zoom HP, nearest-neighbor, tanpa gradien
 // halus/speckle acak yang terbaca AI slop):
-// - Satu tekstur 512x704, 85 sel 64x64 px. Pola digambar di
-//   grid logis 16x16, lapisan detail penuh 64x64 per sel
-//   (remake 2026-12-15), cluster 2-5 px fisik.
+// - Atlas per Grafis: sel 16x16 (Rendah) atau 32x32
+//   (Sedang/Tinggi). Pola digambar di grid logis 16x16,
+//   lapisan detail 32x32 per sel, cluster 2-5 px fisik.
 // - Palet ramp terbatas per bahan (hijau 6, tanah 5, air 4,
 //   batu 4, kayu 4, genting 4, krem 3 + aksen): tiap sel <= 16
 //   warna (dites), total <= 220, seam tileable wrap (dites).
@@ -22,11 +22,11 @@
 //   mesh (render3d) memakai faktor tetap per arah muka.
 use crate::*;
 
-pub(crate) const CELL: usize = 64; // pixel padat: pola logis 16x16 + detail penuh 64
+pub(crate) const CELL: usize = 32; // sel maksimum: pola logis 16x16 + detail 32
 pub(crate) const ATLAS_COLS: usize = 8;
 pub(crate) const ATLAS_ROWS: usize = 11;
-pub(crate) const ATLAS_W: usize = CELL * ATLAS_COLS; // 512
-pub(crate) const ATLAS_H: usize = CELL * ATLAS_ROWS; // 704
+pub(crate) const ATLAS_W: usize = CELL * ATLAS_COLS; // 256
+pub(crate) const ATLAS_H: usize = CELL * ATLAS_ROWS; // 352
 
 // indeks sel atlas
 pub(crate) const TX_GRASS: usize = 0;
@@ -1437,10 +1437,9 @@ fn cell_pixel(cell: usize, x: usize, y: usize) -> [u8; 4] {
 }
 
 
-// ---- SATU GAYA Codixel + DETAIL PADAT 64 (remake semua
-// tekstur, permintaan user lebih detail lebih bagus) ----
-// Struktur authored 16x16 tetap, lapisan detail kini grid
-// penuh 64x64 per sel (dulu 32 + ekspansi 2x2): rim/shade
+// ---- SATU GAYA Codixel + DETAIL 32 ----
+// Struktur authored 16x16 tetap, lapisan detail grid
+// 32x32 per sel: rim/shade
 // pertemuan warna + guratan bahan per kategori (helai
 // vertikal, gelombang horizontal, serat kayu, anyaman kain,
 // faset diagonal, butiran cluster). Kontras detail rendah
@@ -1460,7 +1459,8 @@ fn detail_step(c: [u8;3], dir: i32) -> [u8;3] {
     if dir > 0 { [f(c[0],255), f(c[1],244), f(c[2],214)] }
     else { [f(c[0],38), f(c[1],44), f(c[2],74)] }
 }
-// guratan bahan 64x64: Some(+1/-1) dengan periode pembagi 64 (seam mulus)
+// guratan bahan: Some(+1/-1), periode pembagi 16 (seam mulus);
+// koordinat pola 2x dari piksel 32 (fase ganjil, serat tercapai)
 fn detail_dir(cell: usize, lx: usize, ly: usize) -> Option<i32> {
     let h = cl_hash(cell ^ 0xde7a, lx / 4, ly / 4);
     match cell {
@@ -1507,7 +1507,7 @@ fn detail_dir(cell: usize, lx: usize, ly: usize) -> Option<i32> {
         }
         // logam, bilah, permata, tameng, trim emas: faset spekular ganda
         TX_BLADE | TX_GEM | TX_SHIELD | TX_GOLDTRIM | TX_SLIME => {
-            let d = (lx + 64 - ly) % 16;
+            let d = (lx + 16 - ly % 16) % 16;
             if d == 0 || d == 1 { Some(1) }
             else if d == 8 { Some(-1) }
             else { None }
@@ -1525,7 +1525,7 @@ fn detail_dir(cell: usize, lx: usize, ly: usize) -> Option<i32> {
         }
         // batu, tebing, paving plaza, bata: pahat mikro & guratan cluster
         _ => {
-            let g = cl_hash(cell ^ 0x9a17, (lx % 64) / 2, (ly % 64) / 2);
+            let g = cl_hash(cell ^ 0x9a17, lx / 2, ly / 2);
             if g % 11 == 0 { Some(1) }
             else if g % 13 == 0 { Some(-1) }
             else if (lx % 8 == 0 || ly % 8 == 0) && h % 3 == 0 { Some(-1) }
@@ -1533,9 +1533,18 @@ fn detail_dir(cell: usize, lx: usize, ly: usize) -> Option<i32> {
         }
     }
 }
-// piksel detail penuh (lx,ly 0..64)
-fn cell_pixel_dense(cell: usize, lx: usize, ly: usize) -> [u8;4] {
-    let (bx, by) = (lx / 4, ly / 4);
+// piksel per resolusi Grafis: Rendah 16 authored apa
+// adanya, Sedang/Tinggi 32 detail (Tinggi hanya menaikkan
+// pengaturan grafis lain, tekstur sama Sedang). Detail
+// dari aturan bahan yang sama (bukan upscale blur):
+// rim + guratan diskalakan, nearest.
+pub(crate) fn tex_res(grafis: u8) -> usize {
+    if grafis == 0 { 16 } else { 32 }
+}
+fn cell_pixel_res(cell: usize, lx: usize, ly: usize,
+                  res: usize) -> [u8;4] {
+    let scale = (res / 16).max(1);
+    let (bx, by) = (lx / scale, ly / scale);
     let base = cell_pixel(cell, bx, by);
     if base[3] == 0 { return base; }
     let c = [base[0], base[1], base[2]];
@@ -1548,7 +1557,8 @@ fn cell_pixel_dense(cell: usize, lx: usize, ly: usize) -> [u8;4] {
         cell_pixel(cell, (bx as i32 + dx).rem_euclid(16) as usize,
                    (by as i32 + dy).rem_euclid(16) as usize)
     };
-    let (sx, sy) = (lx % 4, ly % 4);
+    if scale == 1 { return rgba(grade(c)); }
+    let (sx, sy) = (lx % scale, ly % scale);
     let lum = |n: [u8;4]| n[0] as i32 * 3 + n[1] as i32 * 6 + n[2] as i32;
     // rim kiri-atas / shade kanan-bawah berpola checker di pertemuan warna:
     // 1 px detail crisp, selective outline dari palet sel sendiri (0 warna baru)
@@ -1561,16 +1571,17 @@ fn cell_pixel_dense(cell: usize, lx: usize, ly: usize) -> [u8;4] {
             return rgba(grade([n[0], n[1], n[2]]));
         }
     }
-    if (sx == 3 || sy == 3) && (lx + ly) % 2 == 0 {
-        let nx = if sx == 3 { nb(1, 0) } else { nb(0, 1) };
-        let n = if sx == 3 && sy == 3 {
+    if (sx == scale - 1 || sy == scale - 1) && (lx + ly) % 2 == 0 {
+        let nx = if sx == scale - 1 { nb(1, 0) } else { nb(0, 1) };
+        let n = if sx == scale - 1 && sy == scale - 1 {
             if lum(nb(1, 0)) < lum(nb(0, 1)) { nb(1, 0) } else { nb(0, 1) }
         } else { nx };
         if n[3] == 255 && lum(n) < lum(base) - 260 {
             return rgba(grade([n[0], n[1], n[2]]));
         }
     }
-    if let Some(dir) = detail_dir(cell, lx, ly) {
+    // fase ganjil koordinat pola: serat kayu col ganjil tercapai
+    if let Some(dir) = detail_dir(cell, lx * 2 + 1, ly * 2 + 1) {
         // satu arah per warna dasar (gelap di bidang terang,
         // terang di bidang gelap): palet tetap terbatas
         let dir = if lum(base) > 1100 { -dir.abs() } else { dir.abs() };
@@ -1581,13 +1592,18 @@ fn cell_pixel_dense(cell: usize, lx: usize, ly: usize) -> [u8;4] {
 
 // byte RGBA atlas utuh: fungsi murni, dites tanpa GPU.
 pub(crate) fn build_atlas_bytes() -> Vec<u8> {
-    let mut bytes = vec![0u8; ATLAS_W * ATLAS_H * 4];
+    build_atlas_bytes_res(CELL)
+}
+pub(crate) fn build_atlas_bytes_res(res: usize) -> Vec<u8> {
+    let (aw, ah) = (ATLAS_COLS * res, ATLAS_ROWS * res);
+    let mut bytes = vec![0u8; aw * ah * 4];
     for cell in 0..TX_CELLS {
-        let (cx, cy) = ((cell % ATLAS_COLS) * CELL, (cell / ATLAS_COLS) * CELL);
-        for y in 0..CELL {
-            for x in 0..CELL {
-                let p = cell_pixel_dense(cell, x, y);
-                let i = ((cy + y) * ATLAS_W + cx + x) * 4;
+        let (cx, cy) = ((cell % ATLAS_COLS) * res,
+                        (cell / ATLAS_COLS) * res);
+        for y in 0..res {
+            for x in 0..res {
+                let p = cell_pixel_res(cell, x, y, res);
+                let i = ((cy + y) * aw + cx + x) * 4;
                 bytes[i..i + 4].copy_from_slice(&p);
             }
         }
@@ -1606,16 +1622,31 @@ pub(crate) fn cell_uv(cell: usize) -> (f32, f32, f32, f32) {
 
 pub(crate) struct TexAtlas {
     tex: Texture2D,
+    grafis: u8,
 }
 
 impl TexAtlas {
     // tekstur bersama mesh chunk/entitas (satu atlas untuk
     // semua draw call dunia, bukan satu draw call total)
     pub(crate) fn texture(&self) -> Texture2D { self.tex.clone() }
-    pub(crate) fn new() -> TexAtlas {
-        let bytes = build_atlas_bytes();
-        let tex = Texture2D::from_rgba8(ATLAS_W as u16, ATLAS_H as u16, &bytes);
+    pub(crate) fn new_grafis(grafis: u8) -> TexAtlas {
+        let res = tex_res(grafis);
+        let bytes = build_atlas_bytes_res(res);
+        let tex = Texture2D::from_rgba8(
+            (ATLAS_COLS * res) as u16,
+            (ATLAS_ROWS * res) as u16, &bytes);
         tex.set_filter(FilterMode::Nearest); // piksel tajam, tanpa blur
-        TexAtlas { tex }
+        TexAtlas { tex, grafis }
+    }
+    // ganti Grafis: atlas dibangun ulang langsung (tanpa
+    // restart); handle lama bebas saat clone terakhir lepas
+    pub(crate) fn reload(&mut self, grafis: u8) -> bool {
+        // Sedang<->Tinggi tekstur sama 32: tanpa rebuild atlas
+        if tex_res(grafis) == tex_res(self.grafis) {
+            self.grafis = grafis;
+            return false;
+        }
+        *self = TexAtlas::new_grafis(grafis);
+        true
     }
 }

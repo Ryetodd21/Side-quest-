@@ -972,7 +972,6 @@ impl Game {
         let dash_ghosts: Vec<(Vec2, usize, Vec2, f32)> = Vec::new();
         let sounds = load_sfx();
         let sprites = SpriteAtlas::new();
-        let tex = TexAtlas::new();
         // save dimuat sebelum musik mulai: mute/volume tersimpan
         // berlaku sejak layar judul, bukan sesudah masuk Play
         let saved = save_path().and_then(|p| save_read(&p));
@@ -1041,7 +1040,7 @@ impl Game {
             mage_cast_dir: vec2(0.0, 1.0), mage_roll_t: 0.0,
             mage_roll_armed: false,
             rel_popup_cd: 0.0,
-            cahaya_heal_cd: 0.0, tanah_volley: 0, heal_buf: 0.0, dash_t, dash_cd, dash_buf, dash_dir, dash_ghost_t, dash_ghosts, twohand: false, twohand_t: 0.0, twohand_blend: 0.0, thrust: false, block_stun_t: 0.0, stamina_flash_t: 0.0, anti_tap_t: -9.0, anti_pending: false, twohand_buf: 0.0, guard_queue: false }, settings: Settings { mirror, btn_scale, cam_sens, cam_invert, cam_mode, sounds, sprites, tex, wrap_cache, hud_cache: None, chip_cache: None, panic_note, map_open: false, panel_guard: false, map_confirm: None, map_confirm_tile: None, map_msg: String::new(), shop_open: false, shop_confirm: None, shop_msg: String::new(), social_open: None, social_msg: String::new(), social_lines: Vec::new(), minimap_tex: None, render3d: Render3d::new(),
+            cahaya_heal_cd: 0.0, tanah_volley: 0, heal_buf: 0.0, dash_t, dash_cd, dash_buf, dash_dir, dash_ghost_t, dash_ghosts, twohand: false, twohand_t: 0.0, twohand_blend: 0.0, thrust: false, block_stun_t: 0.0, stamina_flash_t: 0.0, anti_tap_t: -9.0, anti_pending: false, twohand_buf: 0.0, guard_queue: false }, settings: Settings { mirror, btn_scale, cam_sens, cam_invert, cam_mode, sounds, sprites, tex: TexAtlas::new_grafis(gfx.grafis), wrap_cache, hud_cache: None, chip_cache: None, panic_note, map_open: false, panel_guard: false, map_confirm: None, map_confirm_tile: None, map_msg: String::new(), shop_open: false, shop_confirm: None, shop_msg: String::new(), social_open: None, social_msg: String::new(), social_lines: Vec::new(), minimap_tex: None, render3d: Render3d::new(),
             perf_on, gfx, perf_sub: [0.0; 5], perf_panel_t: 0.0,
             perf_ms: 16.7, perf_t: 0.0,
             perf_samples: VecDeque::new(),
@@ -1861,6 +1860,11 @@ impl Game {
         }
     }
     // autosave atomik; gagal tulis = banner jujur, game jalan terus
+    fn reload_tex(&mut self) {
+        if self.settings.tex.reload(self.settings.gfx.grafis) {
+            self.settings.render3d.invalidate_tex_cache();
+        }
+    }
     fn autosave(&mut self) -> bool {
         if matches!(self.progress.state, State::Splash | State::Title) {
             return false;
@@ -1952,6 +1956,7 @@ impl Game {
         self.settings.muted = d.muted;
         self.settings.perf_on = d.perf_on;
         self.settings.gfx = d.gfx.clamped();
+        self.reload_tex();
         self.settings.bindings = d.keys;
         self.player.leader = d.leader;
         let pos = vec2(d.pos.0, d.pos.1);
@@ -2012,6 +2017,7 @@ impl Game {
         if let Some(g) = crate::host::HEADLESS_GFX.with(|c| c.get()) {
             self.settings.gfx = g.clamped();
         }
+        self.reload_tex();
         if crate::host::HEADLESS_SETTINGS.with(|c| c.get()) {
             self.settings.settings_open = true;
             self.settings.perf_on = true;
@@ -4297,6 +4303,9 @@ impl Game {
                     // langsung berlaku frame berikut
                     self.settings.gfx.grafis =
                         quality_next(self.settings.gfx.grafis);
+                    // tekstur dunia ikut Grafis: Rendah 16, Sedang/Tinggi 32
+                    // langsung reload, HUD smooth tetap
+                    self.reload_tex();
                     self.autosave();
                     self.play_sfx(SND_BLIP, 0.6);
                 }

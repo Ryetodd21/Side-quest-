@@ -602,3 +602,14 @@ atap dua sisi, ventilasi gable dua ujung, tiang tenda warung.
 Interior: wainscot papan, balok langit-langit, permadani
 Karawo, lentera sudut. Collision/interior/lantai dua/quest/
 shop tidak berubah; chunk rumah dites tanpa quad terbuang.
+
+## Tekstur per Grafis 16/32 (2026-12-17)
+Grafis Rendah = tekstur dunia 16 per sel, Sedang/Tinggi =
+32 per sel (`tex_res`, `build_atlas_bytes_res`): 16 authored
+apa adanya, 32 detail dari aturan bahan yang sama
+(rim+guratan diskalakan, nearest, bukan upscale blur).
+Tinggi hanya menaikkan pengaturan grafis lain. Ganti Grafis
+langsung reload atlas (tanpa restart, save tidak berubah);
+HUD smooth native tidak ikut turun. Memori atlas publik
+90.112 / 360.448 B.
+Preview skematik `art-preview/tekstur-resolusi-preview.png`.

@@ -462,7 +462,7 @@ atau waktu muat terukur jadi masalah.
 
 **Sudah** untuk skala voxel pixel:
 
-- Satu atlas tekstur prosedural (sel 64 px, grid logis 32×32, palet
+- Satu atlas tekstur prosedural (sel 16/32 px per Grafis, grid logis 16×16, palet
   terbatas, nearest-neighbor) dipakai mesh chunk + entitas: draw call
   sedikit, texel chunky terbaca.
 - Mesh chunk cache fingerprint; cap batch `dropped_quads=0` dites

@@ -3772,7 +3772,7 @@ fn pixel_art_spesies_gunung_air_dan_kepadatan() {
     eprintln!("atlas pixel: {} sel, {} warna opak total",
               TX_CELLS, total.len());
     assert!(total.len() <= 220, "palet total {} > 220", total.len());
-    assert_eq!(CELL, 64, "detail padat: sel 64px grid detail 64");
+    assert_eq!(CELL, 32, "sel maksimum 32px, tanpa jalur 64");
 
     // aset alam: spesies pohon bervariasi + aturan geografi,
     // danau/tebing/air terjun hadir, kepadatan naik
@@ -3935,6 +3935,57 @@ fn remake_rumah_identitas_desa_dan_budget() {
 // di tes biasa; jalankan: cargo test --release profil -- --ignored
 // --nocapture. Angka host BUKAN FPS HP: GPU/panas hanya overlay
 // FPS di HP user yang bisa verdict.
+#[test]
+fn tekstur_per_grafis_16_32() {
+    // Tinggi: tekstur sama Sedang (32), grafis lain tetap naik
+    assert_eq!((tex_res(0), tex_res(1), tex_res(2)), (16, 32, 32));
+    for res in [16usize, 32] {
+        let want = ATLAS_COLS * res * ATLAS_ROWS * res * 4;
+        let b = build_atlas_bytes_res(res);
+        assert_eq!(b.len(), want, "memori atlas {res}");
+        assert_eq!(b, build_atlas_bytes_res(res), "deterministik");
+    }
+    let uniq = |res: usize| {
+        let b = build_atlas_bytes_res(res);
+        let mut set = std::collections::HashSet::new();
+        for px in b.chunks_exact(4) {
+            set.insert([px[0], px[1], px[2], px[3]]);
+        }
+        set.len()
+    };
+    assert!(uniq(16) < uniq(32), "{} {}", uniq(16), uniq(32));
+    for res in [16usize, 32] {
+        let b = build_atlas_bytes_res(res);
+        let aw = ATLAS_COLS * res;
+        let alpha = |cell: usize| {
+            let (cx, cy) = ((cell % ATLAS_COLS) * res,
+                            (cell / ATLAS_COLS) * res);
+            (0..res * res).any(|i| {
+                b[((cy + i / res) * aw + cx + i % res) * 4 + 3] == 0
+            })
+        };
+        assert!(alpha(TX_FLAME) && alpha(TX_LEAF), "alpha {res}");
+        assert!(!alpha(TX_WALL_CREAM), "dinding opaque {res}");
+    }
+    // detail bahan kayu hadir di 32 (bukan polos seperti 16)
+    let cell_uniq = |res: usize, cell: usize| {
+        let b = build_atlas_bytes_res(res);
+        let aw = ATLAS_COLS * res;
+        let (cx, cy) = ((cell % ATLAS_COLS) * res,
+                        (cell / ATLAS_COLS) * res);
+        let mut set = std::collections::HashSet::new();
+        for y in 0..res { for x in 0..res {
+            let i = ((cy + y) * aw + cx + x) * 4;
+            set.insert([b[i], b[i+1], b[i+2], b[i+3]]);
+        } }
+        set.len()
+    };
+    assert!(cell_uniq(32, TX_WOOD) >= cell_uniq(16, TX_WOOD),
+            "serat kayu 32 {} vs 16 {}",
+            cell_uniq(32, TX_WOOD), cell_uniq(16, TX_WOOD));
+    assert_eq!(build_atlas_bytes(), build_atlas_bytes_res(32));
+}
+
 #[test]
 #[ignore]
 fn profil_frame_host() {
