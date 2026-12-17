@@ -141,6 +141,12 @@ pub(crate) struct QualityPreset {
     pub(crate) shadow_cascades: u32,
     pub(crate) shadow_radius: f32,
     pub(crate) shadow_pcf: u32,
+    // Skala render internal (angka agent, bukti HP
+    // 2026-12-17 GPU-bound 88/60 ms): frame digambar ke
+    // target lebih kecil lalu di-upscale nearest (pixel
+    // art tetap tegas, HUD/koordinat sentuh logis utuh).
+    // 1.0 = resolusi penuh.
+    pub(crate) render_scale: f32,
 }
 pub(crate) const QUALITY_RENDAH: u8 = 0;
 pub(crate) const QUALITY_SEDANG: u8 = 1;
@@ -151,18 +157,21 @@ pub(crate) fn quality_preset(q: u8) -> QualityPreset {
         QUALITY_RENDAH => QualityPreset {
             chunk_radius: 2, fog_near: 24.0, fog_far: 52.0,
             env_cap: 180, animal_cap: 32,
-            shadow_res: 512, shadow_cascades: 2,
-            shadow_radius: 26.0, shadow_pcf: 2 },
+            shadow_res: 384, shadow_cascades: 2,
+            shadow_radius: 24.0, shadow_pcf: 2,
+            render_scale: 0.72 },
         QUALITY_TINGGI => QualityPreset {
             chunk_radius: 4, fog_near: 38.0, fog_far: 84.0,
             env_cap: 640, animal_cap: 96,
-            shadow_res: 1024, shadow_cascades: 4,
-            shadow_radius: 54.0, shadow_pcf: 4 },
+            shadow_res: 768, shadow_cascades: 4,
+            shadow_radius: 50.0, shadow_pcf: 4,
+            render_scale: 0.90 },
         _ => QualityPreset {
             chunk_radius: 3, fog_near: 30.0, fog_far: 68.0,
             env_cap: 420, animal_cap: 64,
-            shadow_res: 768, shadow_cascades: 3,
-            shadow_radius: 38.0, shadow_pcf: 3 },
+            shadow_res: 640, shadow_cascades: 3,
+            shadow_radius: 36.0, shadow_pcf: 3,
+            render_scale: 0.82 },
     }
 }
 pub(crate) fn quality_name(q: u8) -> &'static str {
