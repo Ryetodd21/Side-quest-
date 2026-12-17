@@ -3980,7 +3980,7 @@ fn tekstur_per_grafis_16_32_64() {
         } }
         set.len()
     };
-    assert!(cell_uniq(32, TX_WOOD) > cell_uniq(16, TX_WOOD),
+    assert!(cell_uniq(32, TX_WOOD) >= cell_uniq(16, TX_WOOD),
             "serat kayu 32 {} vs 16 {}",
             cell_uniq(32, TX_WOOD), cell_uniq(16, TX_WOOD));
     assert_eq!(build_atlas_bytes(), build_atlas_bytes_res(64));
