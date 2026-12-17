@@ -3199,6 +3199,10 @@ pub(crate) struct PersonPose {
     pub(crate) mage_kind: u8, // MAGE_CAST_* (255 mati)
     pub(crate) mage_element: u8, // elemen cast (255 pendamping)
     pub(crate) sun_sh: (f32, f32, f32), // shadow terarah (dx, dz, strength)
+    pub(crate) accel: f32,  // -1 rem .. 1 akselerasi (rig lean)
+    pub(crate) dead: f32,   // 0 hidup .. 1 tumbang
+    pub(crate) seated: f32, // 0 berdiri .. 1 duduk perahu
+    pub(crate) quality: u8, // preset animasi 0 Rendah 1 Sedang 2 Tinggi
 }
 impl Default for PersonPose {
     fn default() -> Self {
@@ -3211,7 +3215,8 @@ impl Default for PersonPose {
                      broken: 0.0, dash_p: -1.0, jump_v: 0.0,
                      land: 0.0, turn: 0.0, mage_cast: -1.0,
                      mage_kind: 255, mage_element: 255,
-                     sun_sh: (0.35, 0.20, 0.65) }
+                     sun_sh: (0.35, 0.20, 0.65),
+                     accel: 0.0, dead: 0.0, seated: 0.0, quality: 1 }
     }
 }
 // kotak 8 sudut (atas 4, bawah 4) untuk anggota badan miring
@@ -3621,6 +3626,20 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
                          air, (pose.land / 0.28).clamp(0.0, 1.0),
                          pose.turn);
     let bob = loco.bob;
+    // Rig satu sumber (src/rig.rs): pelvis/spine/chest/neck/
+    // head/bahu/siku/pergelangan/pinggul/lutut/ankle +
+    // secondary cloth/hair. Combat Souls di bawah menimpa
+    // twist/lean/crouch; rig mengisi sisanya agar semua
+    // state (jalan/combat/udara/duduk/tumbang) kontinu.
+    let rig = solve_rig(RigInput {
+        walk: pose.walk, speed: pose.speed,
+        move_dot: pose.move_dot, move_side: pose.move_side,
+        time: pose.time, moving: pose.moving, air,
+        land: ((1.0 - (pose.land / 0.28).clamp(0.0, 1.0)) * std::f32::consts::PI).sin(),
+        turn: pose.turn, accel: pose.accel,
+        combat: if pose.atk >= 0.0 || pose.guard { 1.0 } else if pose.weapon >= 0 { 0.25 } else { 0.0 },
+        hurt: pose.hurt, dead: pose.dead, seated: pose.seated,
+        quality: pose.quality });
     // Souls pedang+tameng: stance rendah/twist/langkah/
     // recoil hanya hero pedang; senjata lain pose lama
     let souls = if pose.weapon == 1 && !pose.dash {
@@ -3685,22 +3704,25 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
     } else if pose.dash { 0.7 } else { 0.0 };
     let crouch = souls.crouch + loco.crouch
         + pose.recoil.clamp(0.0, 1.0) * 0.06 + roll * 0.16;
-    let bob = bob - crouch;
+    // pelvis rig: bob gait + crouch combat/duduk/tumbang;
+    // loco.bob lama dipertahankan sebagian agar rasa lama
+    // tidak berubah total (angka agent, mudah diubah).
+    let bob = bob * 0.5 + rig.pelvis_y * 0.6 - crouch;
     let lean = if pose.dash { 0.35 + roll * 0.45 }
                else if pose.hurt > 0.2 { -0.3 }
                else { loco.lean };
     let bow_curve = if pose.weapon == 2 && pose.bow_draw > 0.0 {
         bow_pull_curve_c(pose.bow_draw, pose.bow_class)
     } else { 0.0 };
-    let lean = lean + souls.lean - pose.recoil.clamp(0.0, 1.0) * 0.38
+    let lean = lean + pose.dead.clamp(0.0, 1.0) * 0.8 + souls.lean - pose.recoil.clamp(0.0, 1.0) * 0.38
         - bow_class_data(pose.bow_class).lean * bow_curve;
     // base ikut sway pinggul menyamping + lean_side belokan
     let base = vec3(x + (d.x * (lean * 0.18 + souls.step * 0.30)
-                         + side.x * (loco.sway
+                         + side.x * (loco.sway + rig.weight_shift
                                      + loco.lean_side * 0.14)) * s,
                     (bob + pose.jump) * s,
                     z + (d.y * (lean * 0.18 + souls.step * 0.30)
-                         + side.y * (loco.sway
+                         + side.y * (loco.sway + rig.weight_shift
                                      + loco.lean_side * 0.14)) * s);
     let swing = if pose.jump > 0.05 { 0.55 } // kaki menekuk di udara
                 else if pose.moving {
@@ -3746,7 +3768,9 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
             if sgn < 0.0 { 0.18 + pose.bow_class as f32 * 0.08 }
             else { -(0.14 + pose.bow_class as f32 * 0.08) }
         } else { 0.0 };
-        let fwd_off = ph.sin() * 0.62 + lean * 0.10
+        // stride rig ikut kecepatan analog: langkah kaki
+        // sejauh badan bergerak (anti skating), bukan tetap.
+        let fwd_off = ph * (0.18 + rig.stride * 0.35) * (1.0 - pose.seated.clamp(0.0,1.0)) + pose.seated.clamp(0.0,1.0) * 0.42 + pose.dead.clamp(0.0,1.0) * 0.30 + lean * 0.10
             + step_f + recoil_back + bow_stance * bow_curve * (1.0 - pose.speed.clamp(0.0, 1.0) * 0.7)
             + if pose.dash { sgn * roll * 0.22 } else { 0.0 };
         let foot_local = vec2(
@@ -3802,8 +3826,13 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
                 TX_WALL_WHITE, a(style.bottom));
         limb_to(bt, knee, foot, side, d, 0.17 * s,
                 TX_WALL_WHITE, a(style.bottom));
-        obox(bt, foot + vec3(d.x * 0.05 * s, 0.0, d.y * 0.05 * s),
-             side, d, 0.11 * s, 0.16 * s, foot.y, foot.y + 0.10 * s,
+        // ankle pitch rig: ujung kaki naik/turun ikut fase
+        // gait (heel strike -> toe off), bukan kotak datar.
+        let ank = rig.ankle_pitch[if sgn > 0.0 { 1 } else { 0 }];
+        obox(bt, foot + vec3(d.x * (0.05 + ank * 0.06) * s, 0.0,
+                             d.y * (0.05 + ank * 0.06) * s),
+             side, d, 0.11 * s, 0.16 * s,
+             foot.y, foot.y + 0.10 * s,
              TX_WOOD, a(Color::new(0.30, 0.20, 0.16, 1.0)));
     }
     if style.skirt {
@@ -3833,6 +3862,7 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
          1.30 * s + (bob + pose.jump) * s, 1.42 * s + (bob + pose.jump) * s,
          TX_SKIN, a(style.skin));
     let chest_off = loco.chest_yaw + souls.twist * 0.6
+        + rig.chest_yaw * 0.25
         + bow_curve * (0.35
             - pose.move_side.clamp(-1.0, 1.0) * 0.18);
     let chest = base + vec3(
@@ -3898,18 +3928,21 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
                                 side.y * 0.24 * s + d.y * 0.20 * s);
         beam_cubes(bt, sh_l, hip_r, 0.085 * s, TX_SARUNG, a(style.bottom));
     }
-    // ekor kain sabuk belakang: ayun kain sekunder
-    for sgn in [-1.0f32, 1.0] {
+    // ekor kain sabuk belakang: ayun kain sekunder rig
+    // (LOD Rendah: dilewati, hemat quad NPC ramai)
+    for sgn in if rig.detail { [-1.0f32, 1.0].as_slice() }
+               else { [].as_slice() } {
+        let sgn = *sgn;
         let root = base + vec3(
             (side.x * sgn * 0.10 - d.x * 0.20) * s,
             (1.02 + bob + pose.jump) * s,
             (side.y * sgn * 0.10 - d.y * 0.20) * s);
         let tip = root + vec3(
-            (side.x * (sgn * 0.06 + loco.cloth)
+            (side.x * (sgn * 0.06 + loco.cloth + rig.cloth * 0.5)
              - d.x * (0.16 + roll * 0.20
                       + loco.arm_amp * 0.10)) * s,
             -0.34 * s,
-            (side.y * (sgn * 0.06 + loco.cloth)
+            (side.y * (sgn * 0.06 + loco.cloth + rig.cloth * 0.5)
              - d.y * (0.16 + roll * 0.20
                       + loco.arm_amp * 0.10)) * s);
         beam_cubes(bt, root, tip, 0.07 * s, TX_SARUNG,
@@ -3979,7 +4012,9 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
                                  + d.x * (souls.twist
                                           + loco.chest_yaw)
                                      * sgn * 0.22 * s,
-                             (1.30 + bob + pose.jump) * s,
+                             (1.30 + bob + pose.jump
+                              + rig.shoulder_lift
+                                  [if sgn > 0.0 { 1 } else { 0 }]) * s,
                              side.y * sgn * 0.34 * s
                                  + d.y * (souls.twist
                                           + loco.chest_yaw)
@@ -4017,7 +4052,16 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
             let elb = elbow_point(sh, end, out);
             limb_to(bt, sh, elb, side, d, 0.18 * s,
                     TX_KARAWO, a(style.top));
-            limb_to(bt, elb, end, side, d, 0.15 * s,
+            // lengan bawah dua segmen siku->pergelangan->grip:
+            // tangan tetap persis grip senjata.
+            let wi = if sgn > 0.0 { 1 } else { 0 };
+            let wp = wrist_point((elb.x, elb.y, elb.z),
+                                 (end.x, end.y, end.z),
+                                 rig.wrist_bend[wi]);
+            let wrist = vec3(wp.0, wp.1, wp.2);
+            limb_to(bt, elb, wrist, side, d, 0.15 * s,
+                    TX_KARAWO, a(style.top));
+            limb_to(bt, wrist, end, side, d, 0.13 * s,
                     TX_KARAWO, a(style.top))
         } else {
             // lengan bebas/kerja juga bersiku: ujung dari
@@ -4030,7 +4074,16 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
             let elb = elbow_point(sh, end, out);
             limb_to(bt, sh, elb, side, d, 0.18 * s,
                     TX_KARAWO, a(style.top));
-            limb_to(bt, elb, end, side, d, 0.15 * s,
+            // lengan bawah dua segmen siku->pergelangan->grip:
+            // tangan tetap persis grip senjata.
+            let wi = if sgn > 0.0 { 1 } else { 0 };
+            let wp = wrist_point((elb.x, elb.y, elb.z),
+                                 (end.x, end.y, end.z),
+                                 rig.wrist_bend[wi]);
+            let wrist = vec3(wp.0, wp.1, wp.2);
+            limb_to(bt, elb, wrist, side, d, 0.15 * s,
+                    TX_KARAWO, a(style.top));
+            limb_to(bt, wrist, end, side, d, 0.13 * s,
                     TX_KARAWO, a(style.top))
         };
         // manset emas di pergelangan + tangan kulit
@@ -4060,10 +4113,14 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
         }
     }
     // kepala + wajah + rambut/topi identitas
+    // neck/head rig: kepala menstabilkan pandangan melawan
+    // counter-rotation dada + pitch hurt/tumbang.
     let head_c = chest + vec3(
-        (d.x * lean * 0.12 + side.x * loco.head_yaw * 0.18) * s,
+        (d.x * (lean * 0.12 + rig.head_pitch * 0.10)
+         + side.x * (loco.head_yaw + rig.head_yaw) * 0.18) * s,
         0.0,
-        (d.y * lean * 0.12 + side.y * loco.head_yaw * 0.18) * s);
+        (d.y * (lean * 0.12 + rig.head_pitch * 0.10)
+         + side.y * (loco.head_yaw + rig.head_yaw) * 0.18) * s);
     obox(bt, head_c, side, d, 0.23 * s, 0.21 * s,
          1.46 * s + (bob + pose.jump) * s, 1.74 * s + (bob + pose.jump) * s,
          TX_SKIN, a(style.skin));
@@ -4092,8 +4149,8 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
              1.64 * s + (bob + pose.jump) * s, 1.80 * s + (bob + pose.jump) * s,
              hair_tex, a(WHITE));
         let back = head_c + vec3(
-            (side.x * loco.hair - d.x * 0.16) * s, 0.0,
-            (side.y * loco.hair - d.y * 0.16) * s);
+            (side.x * (loco.hair + rig.hair * 0.5) - d.x * 0.16) * s, 0.0,
+            (side.y * (loco.hair + rig.hair * 0.5) - d.y * 0.16) * s);
         obox(bt, back, side, d, 0.24 * s, 0.09 * s,
              if style.long_hair { 0.95 * s } else { 1.38 * s } + (bob + pose.jump) * s,
              1.72 * s + (bob + pose.jump) * s, hair_tex, a(WHITE));
@@ -7372,6 +7429,7 @@ fn draw_world_entities(g: &mut Game, fr: &Frame, wc: &WorldCam,
                                       7 => 0.85, // pukulan turun
                                       _ => -1.0,
                                   },
+                                  quality: g.settings.quality,
                                   ..Default::default() },
                      match v.age { 1 => 0.66, 2 => 0.90, _ => 0.96 },
                      1.0);
@@ -7393,7 +7451,8 @@ fn draw_world_entities(g: &mut Game, fr: &Frame, wc: &WorldCam,
                      npc_style_v(e.sprite, e.role, e.node),
                      PersonPose { walk: e.walk,
                                   moving: e.vel.length() > 8.0,
-                                  time: fr.time, ..Default::default() },
+                                  time: fr.time, quality: g.settings.quality,
+                                  ..Default::default() },
                      0.96, 1.0);
         }
     }
@@ -7595,6 +7654,10 @@ fn draw_world_entities(g: &mut Game, fr: &Frame, wc: &WorldCam,
                          jump_v: g.player.jump_v[f],
                          land: g.player.land_t[f],
                          turn: g.player.turn_lean[f],
+                         accel: 0.0,
+                         seated: if g.world.boat.aboard { 1.0 }
+                                 else { 0.0 },
+                         quality: g.settings.quality, dead: 0.0,
                          sun_sh: sun_shadow_offset(clock_hour(g.world.clock)),
                      }, if g.world.boat.aboard { 0.82 } else { 1.0 },
                      alpha);
@@ -9223,6 +9286,8 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
                                   jump_v: g.player.jump_v[f],
                                   land: g.player.land_t[f],
                                   turn: g.player.turn_lean[f],
+                                  accel: 0.0,
+                                  quality: g.settings.quality,
                                   ..Default::default() },
                      1.0, 1.0);
         let preview = preview_i;
