@@ -1177,9 +1177,8 @@ impl Game {
             }
             py += (30.0 + (lines - 1) as f32 * 16.0) * fr.s;
         }
-        if false && self.progress.state == State::Play
-            && crosshair_ranged(self.settings.cam_mode,
-                                 self.world.boat.aboard,
+        if self.progress.state == State::Play
+            && crosshair_ranged(self.world.boat.aboard,
                                  self.progress.weapon,
                                  self.guard.bow_draw_t > 0.0
                                      || self.progress.weapon == 3) {

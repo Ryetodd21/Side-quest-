@@ -31,45 +31,45 @@ fn kamera_orbit_yaw_pitch_gerak_dan_pull_in() {
     assert!(close(cam_move_input(vec2(1.0, 0.0), -FRAC_PI_2),
                   vec2(0.0, 1.0)));
     // pitch: tepat di bawah/di atas batas + nilai rusak
-    assert_eq!(cam_clamp_pitch_mode(TPS_PITCH_MIN - 0.01, false, 0),
+    assert_eq!(cam_clamp_pitch(TPS_PITCH_MIN - 0.01),
                TPS_PITCH_MIN);
-    assert_eq!(cam_clamp_pitch_mode(TPS_PITCH_MIN + 0.01, false, 0),
+    assert_eq!(cam_clamp_pitch(TPS_PITCH_MIN + 0.01),
                TPS_PITCH_MIN + 0.01);
-    assert_eq!(cam_clamp_pitch_mode(TPS_PITCH_MAX + 0.01, false, 0),
+    assert_eq!(cam_clamp_pitch(TPS_PITCH_MAX + 0.01),
                TPS_PITCH_MAX);
-    assert_eq!(cam_clamp_pitch_mode(f32::NAN, false, 0),
+    assert_eq!(cam_clamp_pitch(f32::NAN),
                TPS_PITCH_DEFAULT);
-    assert_eq!(cam_clamp_pitch_mode(-9.0, true, 0), TPS_PITCH_MIN);
-    assert_eq!(cam_clamp_pitch_mode(9.0, true, 0), TPS_PITCH_MAX);
+    assert_eq!(cam_clamp_pitch(-9.0), TPS_PITCH_MIN);
+    assert_eq!(cam_clamp_pitch(9.0), TPS_PITCH_MAX);
     // yaw wrap: 360 = 0, lewat 180 berbalik tanda, rusak = 0
     assert!(cam_wrap_yaw(2.0 * PI).abs() < 0.001);
     assert!((cam_wrap_yaw(PI + 0.1) - (-PI + 0.1)).abs() < 0.001);
     assert!((cam_wrap_yaw(-PI - 0.1) - (PI - 0.1)).abs() < 0.001);
     assert_eq!(cam_wrap_yaw(f32::INFINITY), 0.0);
     // interior TPS: yaw bebas 360, jarak interior
-    let (y, _, d) = cam_effective_mode(PI, TPS_PITCH_DEFAULT, true, 0);
+    let (y, _, d) = cam_effective(PI, TPS_PITCH_DEFAULT, true);
     assert_eq!(y, PI);
     assert_eq!(d, TPS_INT_DIST);
-    let (y, _, _) = cam_effective_mode(-2.5, TPS_PITCH_DEFAULT, true, 0);
+    let (y, _, _) = cam_effective(-2.5, TPS_PITCH_DEFAULT, true);
     assert_eq!(y, -2.5);
-    let (y, _, d) = cam_effective_mode(PI, TPS_PITCH_DEFAULT, false, 0);
+    let (y, _, d) = cam_effective(PI, TPS_PITCH_DEFAULT, false);
     assert!((y.abs() - PI).abs() < 0.001 && d == TPS_DIST);
     // seret: kanan = yaw naik, atas = pitch naik; balik-Y
     // membalik pitch saja; sensitivitas mengskala; interior
     // seret jauh tetap di-clamp
-    let (y1, p1) = cam_drag_mode(0.0, TPS_PITCH_DEFAULT,
-                            vec2(100.0, -80.0), 1.0, false, false, 0);
+    let (y1, p1) = cam_drag(0.0, TPS_PITCH_DEFAULT,
+                            vec2(100.0, -80.0), 1.0, false);
     assert!(y1 > 0.4 && p1 > TPS_PITCH_DEFAULT + 0.3);
-    let (y2, p2) = cam_drag_mode(0.0, TPS_PITCH_DEFAULT,
-                            vec2(100.0, -80.0), 1.0, true, false, 0);
+    let (y2, p2) = cam_drag(0.0, TPS_PITCH_DEFAULT,
+                            vec2(100.0, -80.0), 1.0, true);
     assert_eq!(y1, y2);
     assert!(p2 < TPS_PITCH_DEFAULT - 0.3);
-    let (y3, _) = cam_drag_mode(0.0, TPS_PITCH_DEFAULT,
-                           vec2(100.0, 0.0), 2.0, false, false, 0);
+    let (y3, _) = cam_drag(0.0, TPS_PITCH_DEFAULT,
+                           vec2(100.0, 0.0), 2.0, false);
     assert!((y3 - 2.0 * y1).abs() < 0.001);
-    let (yi, pi) = cam_drag_mode(0.0, TPS_PITCH_DEFAULT,
+    let (yi, pi) = cam_drag(0.0, TPS_PITCH_DEFAULT,
                             vec2(10000.0, -10000.0),
-                            1.0, false, true, 0);
+                            1.0, false);
     assert!(yi.abs() <= PI);
     assert_eq!(pi, TPS_PITCH_MAX);
     // sensitivitas clamp: batas bawah/atas + rusak
@@ -282,16 +282,17 @@ fn kamera_orbit_review_r1_pull_in_pohon_chip_cull_langit() {
     // depan jauh utuh (tanpa pop-in) dan belakang terpotong
     let focus = vec3(16.0, 0.0, 16.0);
     let mut counts = [0usize; 3];
-    for (i, pitch) in [22.0f32, 39.0, 62.0].iter().enumerate() {
-        let pitch = pitch.to_radians();
+    for (i, pitch) in [TPS_PITCH_MIN, TPS_PITCH_DEFAULT,
+                       TPS_PITCH_MAX].iter().enumerate() {
+        let pitch = *pitch;
         let mut per_yaw = [0usize; 4];
         for (j, yaw) in [0.0f32, FRAC_PI_2, PI, -FRAC_PI_2]
             .iter().enumerate() {
-            let cam = focus + cam_offset(*yaw, pitch, 21.7412f32);
+            let cam = focus + cam_offset(*yaw, pitch, TPS_DIST);
             for cy in -2..=2 {
                 for cx in -2..=2 {
-                    if chunk_visible(cx, cy, cam, focus.y,
-                                     *yaw, pitch, 16.0 / 9.0, FOG_FAR) {
+                    if chunk_visible_fov(cx, cy, cam, focus.y,
+                                     *yaw, pitch, 16.0 / 9.0, FOG_FAR, TPS_FOVY) {
                         per_yaw[j] += 1;
                     }
                 }
@@ -302,22 +303,19 @@ fn kamera_orbit_review_r1_pull_in_pohon_chip_cull_langit() {
             "cull simetris berpasangan pitch {pitch}: {per_yaw:?}");
         counts[i] = per_yaw[0];
     }
-    // terukur [18, 18, 13] yaw 0 sesudah perluasan AABB
-    // bangunan + fog cull Euclidean fog_far siang: pitch 62
-    // memotong lebih banyak; pitch 22 sempit vertikal tapi
-    // baris depan jauh utuh (assert di bawah, anti pop-in)
-    assert_eq!(counts, [18, 18, 13],
-        "hitungan cull 5x5 pitch 22/39/62");
-    assert!(counts[2] < counts[0] && counts[2] < counts[1],
-        "pitch tinggi memotong lebih banyak {counts:?}");
-    let (pitch, yaw) = (22.0f32.to_radians(), 0.0f32);
-    let cam = focus + cam_offset(yaw, pitch, 21.7412f32);
+    // terukur TPS [18, 18, 18] yaw 0: FOV 58 + jarak 6 m,
+    // fog cull Euclidean siang; baris depan jauh utuh di
+    // pitch min (assert di bawah, anti pop-in)
+    assert_eq!(counts, [18, 18, 18],
+        "hitungan cull 5x5 TPS {counts:?}");
+    let (pitch, yaw) = (TPS_PITCH_MIN, 0.0f32);
+    let cam = focus + cam_offset(yaw, pitch, TPS_DIST);
     for cx in -2..=2 {
-        assert!(chunk_visible(cx, -2, cam, focus.y, yaw, pitch,
-                              16.0 / 9.0, FOG_FAR),
+        assert!(chunk_visible_fov(cx, -2, cam, focus.y, yaw, pitch,
+                              16.0 / 9.0, FOG_FAR, TPS_FOVY),
             "pitch rendah baris utara jauh {cx} tergambar");
-        assert!(!chunk_visible(cx, 2, cam, focus.y, yaw, pitch,
-                               16.0 / 9.0, FOG_FAR),
+        assert!(!chunk_visible_fov(cx, 2, cam, focus.y, yaw, pitch,
+                               16.0 / 9.0, FOG_FAR, TPS_FOVY),
             "belakang kamera {cx} terpotong");
     }
 
@@ -768,8 +766,8 @@ fn kamera_orbit_review_r4_prop_chunk_teras_fokus_pan_interior() {
     let (yaw, pitch) = (-92.0f32.to_radians(),
                         54.0f32.to_radians());
     let cam = focus + cam_offset(yaw, pitch, 21.7412f32);
-    assert!(chunk_visible(0, 0, cam, focus.y, yaw, pitch,
-                          16.0 / 9.0, FOG_FAR),
+    assert!(chunk_visible_fov(0, 0, cam, focus.y, yaw, pitch,
+                          16.0 / 9.0, FOG_FAR, TPS_FOVY),
         "chunk kampus menjorok tidak ter-cull");
 
     // 3) teras/tenda tile selatan kedua: titik z1+1,10
@@ -1080,35 +1078,36 @@ fn kamera_orbit_review_r5_prefilter_banner_perahu_chunk_aspect() {
     // (material gagal, fog_far=z_far 160) chunk sama
     // tergambar lagi; fog malam+badai lebih pendek
     // (68-14-20=34) memotong lebih banyak lagi.
-    // Hitungan 7x7 siang [18, 18, 13] jauh di bawah 49
+    // Hitungan 7x7 TPS siang [20, 20, 18] jauh di bawah 49
     let focus = vec3(16.0, 0.0, 16.0);
-    let pitch = 22.0f32.to_radians();
-    let cam = focus + cam_offset(0.0, pitch, 21.7412f32);
-    assert!(!chunk_visible(0, -3, cam, focus.y, 0.0, pitch,
-                           16.0 / 9.0, FOG_FAR),
+    let pitch = TPS_PITCH_MIN;
+    let cam = focus + cam_offset(0.0, pitch, TPS_DIST);
+    assert!(!chunk_visible_fov(0, -3, cam, focus.y, 0.0, pitch,
+                           16.0 / 9.0, FOG_FAR, TPS_FOVY),
         "cincin-3 lurus depan terpotong fog");
-    assert!(!chunk_visible(3, -2, cam, focus.y, 0.0, pitch,
-                           16.0 / 9.0, FOG_FAR),
+    assert!(!chunk_visible_fov(3, -2, cam, focus.y, 0.0, pitch,
+                           16.0 / 9.0, FOG_FAR, TPS_FOVY),
         "cincin-3 samping-depan terpotong fog Euclidean");
-    assert!(!chunk_visible(-3, -2, cam, focus.y, 0.0, pitch,
-                           16.0 / 9.0, FOG_FAR));
-    assert!(chunk_visible(3, -2, cam, focus.y, 0.0, pitch,
-                          16.0 / 9.0, 160.0),
+    assert!(!chunk_visible_fov(-3, -2, cam, focus.y, 0.0, pitch,
+                           16.0 / 9.0, FOG_FAR, TPS_FOVY));
+    assert!(chunk_visible_fov(3, -2, cam, focus.y, 0.0, pitch,
+                          16.0 / 9.0, 160.0, TPS_FOVY),
         "tanpa fog (material gagal) cincin-3 tergambar");
-    assert!(!chunk_visible(2, -2, cam, focus.y, 0.0, pitch,
-                           16.0 / 9.0, 34.0),
+    assert!(!chunk_visible_fov(2, -2, cam, focus.y, 0.0, pitch,
+                           16.0 / 9.0, 34.0, TPS_FOVY),
         "fog malam+badai 34 memotong (2,-2)");
-    assert!(chunk_visible(2, -2, cam, focus.y, 0.0, pitch,
-                          16.0 / 9.0, FOG_FAR),
+    assert!(chunk_visible_fov(2, -2, cam, focus.y, 0.0, pitch,
+                          16.0 / 9.0, FOG_FAR, TPS_FOVY),
         "fog siang (2,-2) masih tergambar");
-    for (pitch, want_max) in [(22.0f32, 18usize),
-                              (39.4, 18), (62.0, 13)] {
-        let pitch = pitch.to_radians();
-        let cam = focus + cam_offset(0.0, pitch, 21.7412f32);
+    for (pitch, want_max) in [(TPS_PITCH_MIN, 20usize),
+                              (TPS_PITCH_DEFAULT, 20),
+                              (TPS_PITCH_MAX, 18)] {
+        let cam = focus + cam_offset(0.0, pitch, TPS_DIST);
         let n = (-3..=3).flat_map(|cy| (-3..=3)
             .map(move |cx| (cx, cy)))
-            .filter(|&(cx, cy)| chunk_visible(
-                cx, cy, cam, focus.y, 0.0, pitch, 16.0 / 9.0, FOG_FAR))
+            .filter(|&(cx, cy)| chunk_visible_fov(
+                cx, cy, cam, focus.y, 0.0, pitch,
+                16.0 / 9.0, FOG_FAR, TPS_FOVY))
             .count();
         assert_eq!(n, want_max,
             "hitungan chunk 7x7 pitch {pitch}: {n}");
@@ -1129,13 +1128,13 @@ fn kamera_orbit_review_r5_prefilter_banner_perahu_chunk_aspect() {
                           TPS_PITCH_MAX, TPS_DIST,
                           cam_view_w(4.0 / 3.0)),
         "samping 180 di layar aspect 4:3");
-    let pitch = 1.0821f32;
-    let cam = focus + cam_offset(0.0, pitch, 21.7412f32);
-    assert!(chunk_visible(2, -1, cam, focus.y, 0.0, pitch,
-                          4.0 / 3.0, FOG_FAR),
+    let pitch = TPS_PITCH_MAX;
+    let cam = focus + cam_offset(0.0, pitch, TPS_DIST);
+    assert!(chunk_visible_fov(2, -1, cam, focus.y, 0.0, pitch,
+                          4.0 / 3.0, FOG_FAR, TPS_FOVY),
         "chunk samping terlihat aspect 4:3");
-    assert!(!chunk_visible(2, -1, cam, focus.y, 0.0, pitch,
-                           1.0, FOG_FAR),
+    assert!(!chunk_visible_fov(2, -1, cam, focus.y, 0.0, pitch,
+                           1.0, FOG_FAR, TPS_FOVY),
         "chunk samping terpotong aspect sempit");
     assert_eq!(sky_screen_x(-0.60, 0.0, 1000.0, 1.0), None,
         "bintang di luar FOV aspect sempit");
@@ -2608,39 +2607,39 @@ fn tps_mode_bahu_aim_save_bindings_layout() {
     assert_eq!(cam_shoulder_swap(2), 1); // 2 migrasi 0 lalu swap
     // rig TPS: jarak/pitch/FOV/fokus/bahu persis angka agent;
     // mode 2 lama bermigrasi TPS Kanan di semua fungsi
-    assert_eq!(cam_effective_mode(0.0, TPS_PITCH_DEFAULT,
-                                  false, 0),
+    assert_eq!(cam_effective(0.0, TPS_PITCH_DEFAULT,
+                                  false),
                (0.0, TPS_PITCH_DEFAULT, TPS_DIST));
-    assert_eq!(cam_effective_mode(PI, 9.0, true, 1).1,
+    assert_eq!(cam_effective(PI, 9.0, true).1,
                TPS_PITCH_MAX);
-    assert_eq!(cam_effective_mode(PI, -9.0, true, 1),
+    assert_eq!(cam_effective(PI, -9.0, true),
                (PI, TPS_PITCH_MIN, TPS_INT_DIST));
-    assert_eq!(cam_effective_mode(PI, TPS_PITCH_DEFAULT,
-                                  false, 2),
-               cam_effective_mode(PI, TPS_PITCH_DEFAULT, false, 0));
-    assert_eq!(cam_effective_mode(PI, TPS_PITCH_DEFAULT,
-                                  true, 2),
-               cam_effective_mode(PI, TPS_PITCH_DEFAULT, true, 0));
-    assert_eq!(cam_fovy(0), 58.0);
-    assert_eq!(cam_fovy(2), 58.0);
-    assert_eq!(cam_focus_h(0, false), 1.5);
-    assert_eq!(cam_focus_h(2, false), 1.5);
-    assert_eq!(cam_focus_h(2, true), 1.5);
-    assert_eq!(cam_min_dist(0, false), 0.55);
-    assert_eq!(cam_min_dist(0, true), 0.55);
-    assert_eq!(cam_pitch_default(0), TPS_PITCH_DEFAULT);
-    assert_eq!(cam_pitch_default(2), TPS_PITCH_DEFAULT);
-    assert_eq!(cam_clamp_pitch_mode(f32::NAN, false, 0),
+    assert_eq!(cam_effective(PI, TPS_PITCH_DEFAULT,
+                                  false),
+               cam_effective(PI, TPS_PITCH_DEFAULT, false));
+    assert_eq!(cam_effective(PI, TPS_PITCH_DEFAULT,
+                                  true),
+               cam_effective(PI, TPS_PITCH_DEFAULT, true));
+    assert_eq!(cam_fovy(), 58.0);
+    assert_eq!(cam_fovy(), 58.0);
+    assert_eq!(cam_focus_h(), 1.5);
+    assert_eq!(cam_focus_h(), 1.5);
+    assert_eq!(cam_focus_h(), 1.5);
+    assert_eq!(cam_min_dist(false), 0.55);
+    assert_eq!(cam_min_dist(true), 0.55);
+    assert_eq!(cam_pitch_default(), TPS_PITCH_DEFAULT);
+    assert_eq!(cam_pitch_default(), TPS_PITCH_DEFAULT);
+    assert_eq!(cam_clamp_pitch(f32::NAN),
                TPS_PITCH_DEFAULT);
     // drag TPS: pitch clamp TPS, yaw interior bebas
-    let (y, pi) = cam_drag_mode(0.0, TPS_PITCH_DEFAULT,
-        vec2(10000.0, -10000.0), 1.0, false, true, 0);
+    let (y, pi) = cam_drag(0.0, TPS_PITCH_DEFAULT,
+        vec2(10000.0, -10000.0), 1.0, false);
     assert!(y.abs() <= PI && pi == TPS_PITCH_MAX);
-    let (_, pi) = cam_drag_mode(0.0, TPS_PITCH_DEFAULT,
-        vec2(0.0, 10000.0), 1.0, false, false, 0);
+    let (_, pi) = cam_drag(0.0, TPS_PITCH_DEFAULT,
+        vec2(0.0, 10000.0), 1.0, false);
     assert_eq!(pi, TPS_PITCH_MIN);
-    let (y, _) = cam_drag_mode(0.0, TPS_PITCH_DEFAULT,
-        vec2(10000.0, 0.0), 1.0, false, true, 2);
+    let (y, _) = cam_drag(0.0, TPS_PITCH_DEFAULT,
+        vec2(10000.0, 0.0), 1.0, false);
     assert!(y.abs() <= PI);
     // bahu: kanan yaw0 = +x timur, kiri -x, mode 2 = kanan;
     // pull-in menyusut min 35%
@@ -2657,15 +2656,12 @@ fn tps_mode_bahu_aim_save_bindings_layout() {
     assert_eq!(cam_forward2(0.0), vec2(0.0, -1.0));
     assert!((cam_forward2(PI / 2.0) - vec2(-1.0, 0.0))
         .length() < 1e-6);
-    assert_eq!(cam_aim_dot(0, BOW_AIM_DOT), TPS_AIM_DOT);
-    assert_eq!(cam_aim_dot(2, BOW_AIM_DOT), TPS_AIM_DOT);
+    assert_eq!(TPS_AIM_DOT, 0.5);
     // fraksi hero TPS luar/interior dalam pita terbaca
-    let f = cam_hero_screen_frac_mode(TPS_DIST, 0);
+    let f = cam_hero_screen_frac(TPS_DIST);
     assert!((0.24..=0.30).contains(&f), "TPS frac {f}");
-    let fi = cam_hero_screen_frac_mode(TPS_INT_DIST, 0);
+    let fi = cam_hero_screen_frac(TPS_INT_DIST);
     assert!((0.46..=0.54).contains(&fi), "TPS int {fi}");
-    assert_eq!(cam_hero_screen_frac_mode(TPS_DIST, 0),
-               cam_hero_screen_frac_mode(TPS_DIST, 2));
     // crosshair: 4 segmen simetris celah di pusat
     let seg = crosshair_segments(400.0, 240.0, 7.0, 11.0);
     assert_eq!(seg[0], (vec2(382.0, 240.0), vec2(393.0, 240.0)));
@@ -2685,6 +2681,10 @@ fn tps_mode_bahu_aim_save_bindings_layout() {
         .collect::<Vec<_>>().join("\n");
     assert_eq!(save_parse(&old).unwrap().cam_mode,
                CAM_MODE_TPS_R);
+    d.cam_mode = 2;
+    assert!(save_serialize(&d).contains("cam_mode=0"),
+        "serialize mode lama menulis TPS Kanan");
+    d.cam_mode = CAM_MODE_TPS_L;
     for v in ["2", "99", "xx", "-1"] {
         let bad = save_serialize(&d)
             .replace("cam_mode=1", &format!("cam_mode={v}"));
@@ -2725,10 +2725,10 @@ fn tps_mode_bahu_aim_save_bindings_layout() {
                 && msg.1 + msg.3 <= rows[ACT_N].1);
     }
     // on-screen TPS: depan terlihat, belakang tidak
-    assert!(cam_on_screen_mode(vec2(0.0, -300.0), vec2(0.0, 0.0),
-        0.0, TPS_PITCH_DEFAULT, TPS_DIST, 853.0, 0));
-    assert!(!cam_on_screen_mode(vec2(0.0, 300.0), vec2(0.0, 0.0),
-        0.0, TPS_PITCH_DEFAULT, TPS_DIST, 853.0, 0));
+    assert!(cam_on_screen(vec2(0.0, -300.0), vec2(0.0, 0.0),
+        0.0, TPS_PITCH_DEFAULT, TPS_DIST, 853.0));
+    assert!(!cam_on_screen(vec2(0.0, 300.0), vec2(0.0, 0.0),
+        0.0, TPS_PITCH_DEFAULT, TPS_DIST, 853.0));
 }
 
 #[test]
@@ -2738,16 +2738,16 @@ fn tps_review_crosshair_pullin_settings_perahu_pendamping_strafe() {
     // -20/-15/-14 derajat (dep+half<=0 dulu membalik
     // fwd_min), belakang jauh tetap di luar, dekat di dalam
     for deg in [-20.0f32, -15.0, -14.0] {
-        assert!(cam_on_screen_mode(vec2(0.0, -300.0),
+        assert!(cam_on_screen(vec2(0.0, -300.0),
             vec2(0.0, 0.0), 0.0, deg.to_radians(), TPS_DIST,
-            853.0, 0), "depan pitch {deg}");
+            853.0), "depan pitch {deg}");
     }
-    assert!(!cam_on_screen_mode(vec2(0.0, 300.0),
+    assert!(!cam_on_screen(vec2(0.0, 300.0),
         vec2(0.0, 0.0), 0.0, TPS_PITCH_MIN, TPS_DIST,
-        853.0, 0));
-    assert!(cam_on_screen_mode(vec2(0.0, 100.0),
+        853.0));
+    assert!(cam_on_screen(vec2(0.0, 100.0),
         vec2(0.0, 0.0), 0.0, TPS_PITCH_MIN, TPS_DIST,
-        853.0, 0));
+        853.0));
 
     // 2) penghalang 0,9 m: sampel mulai 0,2 menangkap,
     // pull-in potong ke lantai 0,55 luar + interior;
@@ -2784,12 +2784,12 @@ fn tps_review_crosshair_pullin_settings_perahu_pendamping_strafe() {
     assert_eq!(hit, Some(1.0), "partisi 0,9m: {hit:?}");
     assert_eq!(cam_pull_in(TPS_INT_DIST, TPS_INT_MIN_DIST,
                            hit), 0.55);
-    assert_eq!(hero_close_alpha(0.55, 0), 0.55);
-    assert_eq!(hero_close_alpha(0.7, 0), 0.55);
-    assert!((hero_close_alpha(1.15, 0) - 0.775).abs() < 1e-6);
-    assert_eq!(hero_close_alpha(1.6, 0), 1.0);
-    assert_eq!(hero_close_alpha(TPS_DIST, 0), 1.0);
-    assert_eq!(hero_close_alpha(0.55, 2), 0.55); // mode 2 migrasi TPS
+    assert_eq!(hero_close_alpha(0.55), 0.55);
+    assert_eq!(hero_close_alpha(0.7), 0.55);
+    assert!((hero_close_alpha(1.15) - 0.775).abs() < 1e-6);
+    assert_eq!(hero_close_alpha(1.6), 1.0);
+    assert_eq!(hero_close_alpha(TPS_DIST), 1.0);
+    assert_eq!(hero_close_alpha(0.55), 0.55); // mode 2 migrasi TPS
 
     // 3) aim ikut hadap karakter semua mode: terdekat di
     // kerucut depan menang, belakang/samping >69 derajat
@@ -2799,13 +2799,13 @@ fn tps_review_crosshair_pullin_settings_perahu_pendamping_strafe() {
     let facing = vec2(1.0, 0.0);
     let near = (from + vec2(100.0, 10.0), vec2(0.0, 0.0), 1.0);
     let behind = (from + vec2(-50.0, 10.0), vec2(0.0, 0.0), 1.0);
-    let dir = aim_direction_mode(0,
+    let dir = aim_direction_facing(
         [behind, near].into_iter(), from, facing,
-        540.0, 620.0, BOW_AIM_DOT, Vec2::ZERO);
+        540.0, 620.0, BOW_AIM_DOT);
     assert!(dir.x > 0.99, "depan terdekat: {dir:?}");
-    let dir = aim_direction_mode(0,
+    let dir = aim_direction_facing(
         [behind].into_iter(), from, facing,
-        540.0, 620.0, BOW_AIM_DOT, Vec2::ZERO);
+        540.0, 620.0, BOW_AIM_DOT);
     assert_eq!(dir, facing);
     assert_eq!(cam_shoulder_off2(0.0, 2), vec2(TPS_SHOULDER * T, 0.0));
 
@@ -2820,7 +2820,7 @@ fn tps_review_crosshair_pullin_settings_perahu_pendamping_strafe() {
                          at_dot(0.49, 200.0),
                          from + vec2(-100.0, 10.0)];
     let kept = tps_cluster_filter(&positions, from, facing,
-                                  Vec2::ZERO);
+        Vec2::ZERO);
     assert_eq!(kept.len(), 2, "klaster TPS {kept:?}");
     assert_eq!(kept[0], positions[0]);
     assert_eq!(kept[1], positions[1]);
@@ -2841,17 +2841,17 @@ fn tps_review_crosshair_pullin_settings_perahu_pendamping_strafe() {
 
     // 7) perahu: crosshair sembunyi aboard, fokus buritan,
     // layar memudar hanya aboard saat segmen menembusnya
-    assert!(crosshair_visible(0, false));
-    assert!(!crosshair_visible(0, true));
-    assert!(crosshair_visible(2, false)); // mode 2 migrasi TPS
+    assert!(crosshair_visible(false));
+    assert!(!crosshair_visible(true));
+    assert!(crosshair_visible(false)); // mode 2 migrasi TPS
     assert_eq!(boat_focus_u(true, vec2(100.0, 100.0),
-        vec2(100.0, 100.0), vec2(0.0, -1.0), 0),
+        vec2(100.0, 100.0), vec2(0.0, -1.0)),
         vec2(100.0, 100.0 + T));
     assert_eq!(boat_focus_u(false, vec2(100.0, 100.0),
-        vec2(100.0, 100.0), vec2(0.0, -1.0), 0),
+        vec2(100.0, 100.0), vec2(0.0, -1.0)),
         vec2(100.0, 100.0));
     assert_eq!(boat_focus_u(true, vec2(100.0, 100.0),
-        vec2(100.0, 100.0), vec2(0.0, -1.0), 2),
+        vec2(100.0, 100.0), vec2(0.0, -1.0)),
         vec2(100.0, 100.0 + T)); // mode 2 migrasi TPS
     // kamera selatan menatap utara lewat layar (haluan utara)
     let cam = vec3(0.0, 1.5, 4.0);
@@ -2913,13 +2913,13 @@ fn tps_review_crosshair_pullin_settings_perahu_pendamping_strafe() {
     // samping jauh tidak, sangat dekat selalu
     let focus = vec2(0.0, 0.0);
     assert!(entity_on_screen(vec2(0.0, -300.0), focus, 0.0,
-        TPS_PITCH_DEFAULT, TPS_DIST, 853.0, 0));
+        TPS_PITCH_DEFAULT, TPS_DIST, 853.0));
     assert!(!entity_on_screen(vec2(0.0, 600.0), focus, 0.0,
-        TPS_PITCH_DEFAULT, TPS_DIST, 853.0, 0));
+        TPS_PITCH_DEFAULT, TPS_DIST, 853.0));
     assert!(!entity_on_screen(vec2(900.0, -300.0), focus,
-        0.0, TPS_PITCH_DEFAULT, TPS_DIST, 853.0, 0));
+        0.0, TPS_PITCH_DEFAULT, TPS_DIST, 853.0));
     assert!(entity_on_screen(vec2(0.0, 100.0), focus, 0.0,
-        TPS_PITCH_DEFAULT, TPS_DIST, 853.0, 0));
+        TPS_PITCH_DEFAULT, TPS_DIST, 853.0));
 
     // 12) hint bahu dari key_label binding nyata
     let main_src = concat!(include_str!("main.rs"),
@@ -3002,13 +3002,13 @@ fn soulslike_lock_on_framing_crosshair_ranged() {
     assert_eq!(lock_facing(from, from, facing), facing);
     // crosshair hanya ranged membidik, melee tidak,
     // aboard tidak; mode 2 lama = TPS Kanan
-    assert!(!crosshair_ranged(0, false, 0, true));
-    assert!(!crosshair_ranged(0, false, 1, true));
-    assert!(!crosshair_ranged(0, false, 2, false));
-    assert!(crosshair_ranged(0, false, 2, true));
-    assert!(crosshair_ranged(0, false, 3, true));
-    assert!(!crosshair_ranged(0, true, 2, true));
-    assert!(crosshair_ranged(2, false, 2, true));
+    assert!(!crosshair_ranged(false, 0, true));
+    assert!(!crosshair_ranged(false, 1, true));
+    assert!(!crosshair_ranged(false, 2, false));
+    assert!(crosshair_ranged(false, 2, true));
+    assert!(crosshair_ranged(false, 3, true));
+    assert!(!crosshair_ranged(true, 2, true));
+    assert!(crosshair_ranged(false, 2, true));
     // save bindings lama 23 token: lock dapat Z bawaan,
     // rebind lock tukar + roundtrip
     let old: Vec<String> = ACT_DEFAULT[..23].iter()

@@ -632,7 +632,7 @@ pub(crate) fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
         vec2(focus.x * T, focus.z * T),
         g.player.cam_yaw_s, g.player.cam_pitch_eff,
         g.player.cam_dist_s, cam_view_w(fr.aspect),
-        g.settings.cam_mode, cam_fovy_kick(g));
+        cam_fovy_kick(g));
     let lp0 = g.player.hero_pos[g.player.leader];
     let (plx, plz) = (lp0.x / T, lp0.y / T);
     let flee_r = if g.guard.dash_t > 0.0 { 4.0 } else { 2.2 };

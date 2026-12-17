@@ -2408,15 +2408,11 @@ impl NpcFanSummary {
 // satu pintu aim: kerucut hadap KARAKTER di semua mode
 // (revisi user: hit bukan menghadap kamera); bahu/
 // crosshair tidak lagi menggeser arah proyektil.
-pub(crate) fn aim_direction_mode(
-        mode: u8,
+pub(crate) fn aim_direction_facing(
         slimes: impl Iterator<Item = (Vec2, Vec2, f32)>,
         from: Vec2, facing: Vec2, speed: f32,
-        range: f32, orbit_dot: f32,
-        shoulder_off: Vec2) -> Vec2 {
-    let _ = (mode, shoulder_off);
-    auto_aim_direction(slimes, from, facing, speed,
-                       range, orbit_dot)
+        range: f32, dot: f32) -> Vec2 {
+    auto_aim_direction(slimes, from, facing, speed, range, dot)
 }
 // kandidat klaster skill mage targeted TPS: hanya yang
 // di kerucut crosshair dot >= TPS_AIM_DOT dari asal

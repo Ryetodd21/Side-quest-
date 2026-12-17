@@ -62,7 +62,7 @@ muncul di mangrove/hutan jati/bambu/dekat masjid.
 | C | Ganti karakter |
 | B / Q / Tab | Tas / equipment (ganti senjata hanya di sini) |
 | M | Peta (Tab pilih tujuan, Enter jalan, Y/N konfirmasi) |
-| P | Pengaturan (mode kamera TPS/Orbit, sensitivitas + balik Y) |
+| P | Pengaturan (mode kamera TPS Kanan/Kiri, sensitivitas + balik Y) |
 | V | Suara / volume |
 | O | Ganti pakaian |
 | 1–4 / 1–8 | Pilihan sosial / baris Tas |

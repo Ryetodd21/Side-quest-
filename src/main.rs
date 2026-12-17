@@ -1027,7 +1027,7 @@ impl Game {
                      cam_invert, quality_default(DESKTOP),
                      cam_mode),
         };
-        Game { world: TileWorld { edits, seed, visited, interior: None, shops, stocks, restock_t, escort: None, resident: None, resident_up: None, door_grace: 0.0, villagers, pois, clock, rep, boat, sim_frame: 0 }, player: Player { hero_pos, hero_dir, hero_walk, leader, vel, trail, follower_speed, follower_vel, cam, cam_yaw: 0.0, cam_pitch: cam_pitch_default(cam_mode), cam_yaw_s: 0.0, cam_pitch_s: cam_pitch_default(cam_mode), cam_dist_s: cam_effective_mode(0.0, cam_pitch_default(cam_mode), false, cam_mode).2, cam_pitch_eff: cam_pitch_default(cam_mode), last_view_w, orbit_id: None, orbit_last: vec2(0.0, 0.0), orbit2_id: None, orbit2_last: vec2(0.0, 0.0), mouse_orbit: None, mouse_last: vec2(0.0, 0.0), mouse_dragging: false, joy_id, joy_origin, joy_pos, anim_speed, hurt_t, hurt, jump_z: [0.0; 2], jump_v: [0.0; 2], jump_buf: 0.0, land_t: [0.0; 2], turn_lean: [0.0; 2], turn_prev: hero_dir }, progress: Progress { state, weapon, hp, invuln, kills, level: 1, xp: 0, inti: 0, weapon_up: [0; 4], boss_cd: 0.0, ponggo_cd: 0.0, golem_kills: 0, ponggo_kills: 0, save_t: 0.0, fear_t: 0.0, saved, title_confirm: false, popups: Vec::new(), bahan, ikan, koin, fish_state, fish_t, bobber, talk_npc, talk_line, talk_text: Vec::new(), talk_name: String::new(), quest, quest_cds, loot_claimed: Vec::new(), talk_action: TalkAction::None, outfit_sel, outfit_owned, tool_owned: tool_owned_m, tool_equipped, title_seed: seed, keypad: None, splash_t: 0.0, splash_sting: 0 }, entities: Entities { world: World::new(), spawn_timer }, combat: Combat { cooldown, slash, slash_dur, atk_buf, banner, banner_timer, banner_prio, banner_queue, trauma, hit_stop, atk_gate, cue_cd, contact_cue_cd, lock_monster: None, lock_villager: None, lock_pos: None, lock_boss: false, lock_los_t: 0.0, lock_flick: 0.0, melee_hit_t: 0.0, melee_dir: vec2(0.0, 1.0), melee_bonus: 0, melee_weapon: 0, melee_step: 0, melee_thrust: false, melee_twohand: false, melee_spear_mode: 0, input_dir: vec2(0.0, 0.0), variant: 0, melee_variant: 0, bow_variant: 0, mage_variant: 0, fov_kick_t: 0.0, fov_kick_deg: 0.0 }, companion: Companion { comp_cd, cmd_cd, comp_atk, volley, volley_t, callout, callout_t, callout_cd, low_hp_warned, dash_t: comp_dash_t, dash_cd: comp_dash_cd, dash_dir: comp_dash_dir, dash_ghost_t: comp_dash_ghost_t, target_id: u64::MAX, behind_off: vec2(0.0, 0.0) }, guard: Guard { parry_t, parry_cd, counter_t, parry_fx_t, counter_swing, block_armed, blocking, block_hit, block_brute, prev_parry_held, block_held_t, block_recover, stamina, stamina_idle, guard_break_t, combo_step, swing_step, combo_t, skill_cd, sword_buff_t, sword_skill_cd, rage_t, rage_cd, spear_dash: false, spear_dash_dmg: 0, spear_dash_hit: Vec::new(), spear_dash_npc: Vec::new(), skill_buf, skill2_buf, skill_t, bow_draw_t, bow_fire_t: 0.0, bow_gap_t: 0.0, bow_gap_max: 1.0, bow_volley_seq: 0, bow_roll_t: 0.0, bow_roll_armed: false, bow_rolling: false, bow_class: 0, mage_element: 0, mage_switch_cd: 0.0,
+        Game { world: TileWorld { edits, seed, visited, interior: None, shops, stocks, restock_t, escort: None, resident: None, resident_up: None, door_grace: 0.0, villagers, pois, clock, rep, boat, sim_frame: 0 }, player: Player { hero_pos, hero_dir, hero_walk, leader, vel, trail, follower_speed, follower_vel, cam, cam_yaw: 0.0, cam_pitch: cam_pitch_default(), cam_yaw_s: 0.0, cam_pitch_s: cam_pitch_default(), cam_dist_s: cam_effective(0.0, cam_pitch_default(), false).2, cam_pitch_eff: cam_pitch_default(), last_view_w, orbit_id: None, orbit_last: vec2(0.0, 0.0), orbit2_id: None, orbit2_last: vec2(0.0, 0.0), mouse_orbit: None, mouse_last: vec2(0.0, 0.0), mouse_dragging: false, joy_id, joy_origin, joy_pos, anim_speed, hurt_t, hurt, jump_z: [0.0; 2], jump_v: [0.0; 2], jump_buf: 0.0, land_t: [0.0; 2], turn_lean: [0.0; 2], turn_prev: hero_dir }, progress: Progress { state, weapon, hp, invuln, kills, level: 1, xp: 0, inti: 0, weapon_up: [0; 4], boss_cd: 0.0, ponggo_cd: 0.0, golem_kills: 0, ponggo_kills: 0, save_t: 0.0, fear_t: 0.0, saved, title_confirm: false, popups: Vec::new(), bahan, ikan, koin, fish_state, fish_t, bobber, talk_npc, talk_line, talk_text: Vec::new(), talk_name: String::new(), quest, quest_cds, loot_claimed: Vec::new(), talk_action: TalkAction::None, outfit_sel, outfit_owned, tool_owned: tool_owned_m, tool_equipped, title_seed: seed, keypad: None, splash_t: 0.0, splash_sting: 0 }, entities: Entities { world: World::new(), spawn_timer }, combat: Combat { cooldown, slash, slash_dur, atk_buf, banner, banner_timer, banner_prio, banner_queue, trauma, hit_stop, atk_gate, cue_cd, contact_cue_cd, lock_monster: None, lock_villager: None, lock_pos: None, lock_boss: false, lock_los_t: 0.0, lock_flick: 0.0, melee_hit_t: 0.0, melee_dir: vec2(0.0, 1.0), melee_bonus: 0, melee_weapon: 0, melee_step: 0, melee_thrust: false, melee_twohand: false, melee_spear_mode: 0, input_dir: vec2(0.0, 0.0), variant: 0, melee_variant: 0, bow_variant: 0, mage_variant: 0, fov_kick_t: 0.0, fov_kick_deg: 0.0 }, companion: Companion { comp_cd, cmd_cd, comp_atk, volley, volley_t, callout, callout_t, callout_cd, low_hp_warned, dash_t: comp_dash_t, dash_cd: comp_dash_cd, dash_dir: comp_dash_dir, dash_ghost_t: comp_dash_ghost_t, target_id: u64::MAX, behind_off: vec2(0.0, 0.0) }, guard: Guard { parry_t, parry_cd, counter_t, parry_fx_t, counter_swing, block_armed, blocking, block_hit, block_brute, prev_parry_held, block_held_t, block_recover, stamina, stamina_idle, guard_break_t, combo_step, swing_step, combo_t, skill_cd, sword_buff_t, sword_skill_cd, rage_t, rage_cd, spear_dash: false, spear_dash_dmg: 0, spear_dash_hit: Vec::new(), spear_dash_npc: Vec::new(), skill_buf, skill2_buf, skill_t, bow_draw_t, bow_fire_t: 0.0, bow_gap_t: 0.0, bow_gap_max: 1.0, bow_volley_seq: 0, bow_roll_t: 0.0, bow_roll_armed: false, bow_rolling: false, bow_class: 0, mage_element: 0, mage_switch_cd: 0.0,
             mage_heal_cd: 0.0, mage_skill_cd: [0.0; 5],
             mage_cast_t: 0.0, mage_cast_dur: 0.0,
             mage_cast_kind: MAGE_CAST_NONE, mage_cast_element: 0,
@@ -1363,7 +1363,7 @@ impl Game {
         let counter = self.guard.mage_cast_counter;
         let c = self.player.hero_pos[self.player.leader]
             - vec2(0.0, 14.0);
-        let mut dir = aim_direction_mode(self.settings.cam_mode,
+        let mut dir = aim_direction_facing(
             outdoor_candidates(self.world.interior.is_some(),
             join3(&self.entities.world.ai,
                   &self.entities.world.pos,
@@ -1379,9 +1379,7 @@ impl Game {
                     .map(|v| (v.pos, v.dir * 60.0,
                         aim_speed_factor(v.slow, v.root_t))))),
                 c, self.guard.mage_cast_dir,
-                380.0 * mst.speed_mult, 560.0, 0.35,
-                cam_shoulder_off2(self.player.cam_yaw_s,
-                                  self.settings.cam_mode));
+                380.0 * mst.speed_mult, 560.0, 0.35);
         if let Some(lp) = self.combat.lock_pos {
             dir = lock_facing(c, lp, dir);
         }
@@ -1610,7 +1608,7 @@ impl Game {
         self.player.cam_yaw = self.player.cam_yaw_s
             + cam_wrap_yaw(-self.player.cam_yaw_s);
         self.player.cam_pitch =
-            cam_pitch_default(self.settings.cam_mode);
+            cam_pitch_default();
     }
     // lompatan posisi (teleport/respawn/masuk-keluar/lantai):
     // yaw/pitch dipertahankan, jarak spring-arm di-snap ke
@@ -1633,16 +1631,15 @@ impl Game {
         self.player.cam = cam;
     }
     fn snap_camera_dist(&mut self) {
-        self.player.cam_dist_s = cam_effective_mode(
+        self.player.cam_dist_s = cam_effective(
             self.player.cam_yaw_s, self.player.cam_pitch_s,
-            self.world.interior.is_some(),
-            self.settings.cam_mode).2;
+            self.world.interior.is_some()).2;
         // elevasi fokus ikut snap: teleport ke elevasi beda
         // tidak menyeret cam_y lama melintasi lereng (frame
         // berikut draw_world mengisi dari tanah tujuan)
         self.settings.render3d.cam_y = f32::NAN;
         self.player.cam_pitch_eff =
-            cam_pitch_default(self.settings.cam_mode);
+            cam_pitch_default();
         self.player.orbit_id = None;
         self.player.orbit2_id = None;
         self.player.mouse_orbit = None;
@@ -1709,9 +1706,9 @@ impl Game {
         self.player.cam_yaw = 0.0;
         self.player.cam_yaw_s = 0.0;
         self.player.cam_pitch =
-            cam_pitch_default(self.settings.cam_mode);
+            cam_pitch_default();
         self.player.cam_pitch_s =
-            cam_pitch_default(self.settings.cam_mode);
+            cam_pitch_default();
         self.snap_camera_dist();
         self.snap_weather(); // spawn kampus, jam awal
         self.progress.weapon = 0;
@@ -1944,7 +1941,7 @@ impl Game {
         // mode save berlaku: pitch/dist snap ke mode itu
         // (start_new_game memakai mode sesi sebelum ini)
         self.player.cam_pitch =
-            cam_pitch_default(self.settings.cam_mode);
+            cam_pitch_default();
         self.player.cam_pitch_s = self.player.cam_pitch;
         self.snap_camera_dist();
         self.settings.vol = d.vol;
@@ -2085,9 +2082,8 @@ impl Game {
         self.world.interior = Some(interior);
         // masuk: yaw/pitch di-clamp ke batas interior (keluar
         // mempertahankan yaw hasil clamp), jarak snap interior
-        let (iy, ip, _) = cam_effective_mode(
-            self.player.cam_yaw_s, self.player.cam_pitch_s,
-            true, self.settings.cam_mode);
+        let (iy, ip, _) = cam_effective(
+            self.player.cam_yaw_s, self.player.cam_pitch_s, true);
         self.player.cam_yaw = iy;
         self.player.cam_yaw_s = iy;
         self.player.cam_pitch = ip;
@@ -4326,10 +4322,7 @@ impl Game {
                     self.settings.cam_mode =
                         cam_mode_next(self.settings.cam_mode);
                     self.player.cam_pitch =
-                        cam_clamp_pitch_mode(
-                            self.player.cam_pitch,
-                            self.world.interior.is_some(),
-                            self.settings.cam_mode);
+                        cam_clamp_pitch(self.player.cam_pitch);
                     self.autosave();
                     self.play_sfx(SND_BLIP, 0.6);
                 }
@@ -4999,10 +4992,8 @@ impl Game {
         if orbit_ok && self.act_pressed(ACT_SHOULDER) {
             self.settings.cam_mode =
                 cam_shoulder_swap(self.settings.cam_mode);
-            self.player.cam_pitch = cam_clamp_pitch_mode(
-                self.player.cam_pitch,
-                self.world.interior.is_some(),
-                self.settings.cam_mode);
+            self.player.cam_pitch =
+                cam_clamp_pitch(self.player.cam_pitch);
             self.show_banner(format!("Kamera {}",
                 cam_mode_name(self.settings.cam_mode)),
                 1.4, BANNER_NORMAL);
@@ -5015,12 +5006,10 @@ impl Game {
             let rs = self.settings.pad.right_stick();
             if rs.length_squared() > 0.0 {
                 let d = rs * 240.0 * raw_dt;
-                let (y, pi) = cam_drag_mode(self.player.cam_yaw,
+                let (y, pi) = cam_drag(self.player.cam_yaw,
                     self.player.cam_pitch, d,
                     self.settings.cam_sens,
-                    self.settings.cam_invert,
-                    self.world.interior.is_some(),
-                    self.settings.cam_mode);
+                    self.settings.cam_invert);
                 self.player.cam_yaw = y;
                 self.player.cam_pitch = pi;
             }
@@ -5132,12 +5121,10 @@ impl Game {
                 }
                 if self.player.mouse_dragging {
                     let d = (mp - self.player.mouse_last) / s;
-                    let (y, pi) = cam_drag_mode(self.player.cam_yaw,
+                    let (y, pi) = cam_drag(self.player.cam_yaw,
                         self.player.cam_pitch, d,
                         self.settings.cam_sens,
-                        self.settings.cam_invert,
-                        self.world.interior.is_some(),
-                        self.settings.cam_mode);
+                        self.settings.cam_invert);
                     self.player.cam_yaw = y;
                     self.player.cam_pitch = pi;
                     self.player.mouse_last = mp;
@@ -5234,12 +5221,10 @@ impl Game {
                     self.player.orbit2_id = spare.map(|a| a.0);
                 } else if t.phase != TouchPhase::Started {
                     let d = (p - self.player.orbit_last) / s;
-                    let (y, pi) = cam_drag_mode(self.player.cam_yaw,
+                    let (y, pi) = cam_drag(self.player.cam_yaw,
                         self.player.cam_pitch, d,
                         self.settings.cam_sens,
-                        self.settings.cam_invert,
-                        self.world.interior.is_some(),
-                        self.settings.cam_mode);
+                        self.settings.cam_invert);
                     self.player.cam_yaw = y;
                     self.player.cam_pitch = pi;
                     self.player.orbit_last = p;
@@ -7294,10 +7279,9 @@ impl Game {
             // menjauhi kamera, kanan selalu kanan layar. Dash,
             // block-turn, dan kemudi perahu membaca input dunia
             // ini; auto-aim tetap ruang dunia apa adanya.
-            let cam_yaw_eff = cam_effective_mode(
+            let cam_yaw_eff = cam_effective(
                 self.player.cam_yaw_s, self.player.cam_pitch_s,
-                self.world.interior.is_some(),
-                self.settings.cam_mode).0;
+                self.world.interior.is_some()).0;
             let input = cam_move_input(input, cam_yaw_eff);
             move_input = input;
             self.combat.input_dir = input;
@@ -8811,7 +8795,9 @@ impl Game {
                             vec![self.combat.lock_pos.unwrap()]
                         } else if sk.targeted {
                             tps_cluster_filter(&positions, c,
-                                dir, Vec2::ZERO)
+                                dir, cam_shoulder_off2(
+                                    self.player.cam_yaw_s,
+                                    self.settings.cam_mode))
                         } else { positions };
                         let target = if sk.targeted {
                             lightning_target_r(&positions, c, 560.0,
@@ -9194,7 +9180,7 @@ impl Game {
                     let fire = self.guard.bow_fire_t > 0.0;
                     let c = self.player.hero_pos[self.player.leader] - vec2(0.0, 14.0);
                     let speed = bow_speed_c(draw_t, self.guard.bow_class) * bst.speed_mult * vm.speed;
-                    let dir = aim_direction_mode(self.settings.cam_mode,
+                    let dir = aim_direction_facing(
                         outdoor_candidates(self.world.interior.is_some(),
                         join3(&self.entities.world.ai, &self.entities.world.pos, &self.entities.world.vel)
                             .filter(|(e, _, _, _)| self.entities.world
@@ -9206,9 +9192,7 @@ impl Game {
                                 .filter(|v| v.state >= 5)
                                 .map(|v| (v.pos, v.dir * 60.0,
                                     aim_speed_factor(v.slow, v.root_t))))), c,
-                        self.player.hero_dir[self.player.leader], speed, BOW_AIM_RANGE, BOW_AIM_DOT,
-                        cam_shoulder_off2(self.player.cam_yaw_s,
-                                          self.settings.cam_mode));
+                        self.player.hero_dir[self.player.leader], speed, BOW_AIM_RANGE, BOW_AIM_DOT);
                     let dir = self.combat.lock_pos
                         .map_or(dir, |lp| lock_facing(c, lp, dir));
                     self.player.hero_dir[self.player.leader] = dir;
@@ -9739,7 +9723,7 @@ impl Game {
                 let c = self.player.hero_pos[self.player.leader] - vec2(0.0, 14.0);
                 let mut dir = self.player.hero_dir[self.player.leader];
                 if self.progress.weapon == 3 {
-                    dir = aim_direction_mode(self.settings.cam_mode,
+                    dir = aim_direction_facing(
                         outdoor_candidates(self.world.interior.is_some(),
                         join3(&self.entities.world.ai, &self.entities.world.pos, &self.entities.world.vel)
                             .filter(|(e, _, _, _)| self.entities.world
@@ -9754,9 +9738,7 @@ impl Game {
                             c, dir,
                             380.0 * mage_step_data(
                                 self.guard.swing_step).speed_mult,
-                            560.0, 0.35,
-                            cam_shoulder_off2(self.player.cam_yaw_s,
-                                              self.settings.cam_mode));
+                            560.0, 0.35);
                 }
                 if self.progress.weapon <= 1 {
                     // melee/tombak: kerucut hadap karakter
@@ -9767,7 +9749,7 @@ impl Game {
                         spear_reach(self.guard.swing_step,
                                     spear_mode_now)
                     } + 48.0;
-                    dir = auto_aim_direction(
+                    dir = aim_direction_facing(
                         outdoor_candidates(
                             self.world.interior.is_some(),
                         join3(&self.entities.world.ai,
@@ -10719,12 +10701,12 @@ impl Game {
                     let fb0 = w.feedback.get_or_default(e);
                     let eta = slow_eta(eta, fb0.slow,
                                        fb0.root_t);
-                    let on_screen = cam_on_screen_mode(pos,
+                    let on_screen = cam_on_screen(pos,
                         self.player.hero_pos[self.player.leader],
                         self.player.cam_yaw_s,
                         self.player.cam_pitch_eff,
-                        self.player.cam_dist_s, cam_view_w(fr.aspect),
-                        self.settings.cam_mode);
+                        self.player.cam_dist_s,
+                        cam_view_w(fr.aspect));
                     // self.progress.invuln harus sudah habis saat mendarat, kalau tidak
                     // parry memang tidak bisa dan cue cuma menyesatkan.
                     // Terjangan yang sudah melewati pemain juga tidak:
@@ -10917,12 +10899,12 @@ impl Game {
                             // luar layar (dithrottle supaya tidak spam)
                             let behind = to_player.normalize_or_zero()
                                 .dot(self.player.hero_dir[self.player.leader]) < -0.15;
-                            let off_screen = !cam_on_screen_mode(pos,
+                            let off_screen = !cam_on_screen(pos,
                                 self.player.hero_pos[self.player.leader],
                                 self.player.cam_yaw_s,
                                 self.player.cam_pitch_eff,
-                                self.player.cam_dist_s, cam_view_w(fr.aspect),
-                                self.settings.cam_mode);
+                                self.player.cam_dist_s,
+                                cam_view_w(fr.aspect));
                             if self.companion.callout_cd <= 0.0 && (behind || off_screen) {
                                 self.companion.callout = if behind { "Di belakangmu!".into() }
                                     else { "Awas, musuh mendekat!".into() };

@@ -31,29 +31,6 @@ pub(crate) const FOG_FAR: f32 = 68.0;
 pub(crate) const BATCH_VERT_CAP: usize = 60_000;
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) const BATCH_INDEX_CAP: usize = 100_000;
-// kamera sebelum: H21/BACK14,5/FOV48 = pitch 55,4 derajat,
-// jarak 25,5 m. Sesudah: H13,8/BACK16,8/FOV43 = pitch 39,4
-// derajat, jarak 21,7 m: karakter/bangunan ~1,25x lebih besar
-// di layar, horizon/langit + siluet gunung terlihat.
-// tinggi/mundur kamera lama = acuan pitch/jarak bawaan orbit
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) const CAM_H: f32 = 13.8;
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) const CAM_BACK: f32 = 16.8;
-pub(crate) const CAM_FOVY: f32 = 43.0;
-// Orbit kamera (camera-systems: yaw/pitch di pivot, spring-arm
-// pull-in, smoothing eksponensial bebas frame-rate). Yaw 0 =
-// kamera di selatan fokus menatap utara (tampilan lama persis:
-// pitch atan(13,8/16,8)=39,4 derajat, jarak 21,74 m).
-// Pilihan agent: pitch luar 22..62 derajat (di bawah 22 tanah
-// horizon menelan layar, di atas 62 jadi top-down), interior
-// yaw +-70 derajat + pitch 30..58 + jarak 10,93 m (kamera lama
-// vec3(0,7,8,4)) supaya cutaway ruangan tetap terbaca.
-// lantai pull-in luar 9,0 m (screenshot 2026-12-15: 3,4 m
-// hero memenuhi layar; ayunan zoom 3,4<->21,7 m). Di 9 m
-// hero ~25% tinggi layar, di jarak penuh ~11%: pita ukuran
-// hero terbatas. Penghalang lebih dekat diatasi pitch
-// terangkat + lift terbatas, bukan mendekat lagi.
 pub(crate) const CAM_Z_NEAR: f32 = 0.5;
 // TPS soulslike (angka agent): mode 0 kanan, 1 kiri.
 // Di belakang
@@ -99,25 +76,21 @@ pub(crate) fn cam_shoulder_sign(mode: u8) -> f32 {
     if cam_mode_clamp(mode) == CAM_MODE_TPS_L { -1.0 }
     else { 1.0 }
 }
-pub(crate) fn cam_pitch_default(_mode: u8) -> f32 {
+pub(crate) fn cam_pitch_default() -> f32 {
     TPS_PITCH_DEFAULT
 }
-pub(crate) fn cam_fovy(_mode: u8) -> f32 { TPS_FOVY }
+pub(crate) fn cam_fovy() -> f32 { TPS_FOVY }
 // FOV frame ini + kick pedang cinematic (maks 3 derajat,
 // kembali 0): label/cull/kamera memakai nilai yang sama.
 pub(crate) fn cam_fovy_kick(g: &Game) -> f32 {
-    cam_fovy(g.settings.cam_mode) + sword_fov_offset(
+    cam_fovy() + sword_fov_offset(
         g.combat.fov_kick_t, g.combat.fov_kick_deg)
 }
-pub(crate) fn cam_focus_h(_mode: u8, _interior: bool) -> f32 {
+pub(crate) fn cam_focus_h() -> f32 {
     TPS_FOCUS_H
 }
-pub(crate) fn cam_min_dist(_mode: u8, interior: bool) -> f32 {
+pub(crate) fn cam_min_dist(interior: bool) -> f32 {
     if interior { TPS_INT_MIN_DIST } else { TPS_MIN_DIST }
-}
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) fn cam_aim_dot(_mode: u8, _orbit_dot: f32) -> f32 {
-    TPS_AIM_DOT
 }
 // ganti bahu: TPS kanan<->kiri
 pub(crate) fn cam_shoulder_swap(mode: u8) -> u8 {
@@ -131,7 +104,6 @@ pub(crate) fn cam_shoulder_swap(mode: u8) -> u8 {
 pub(crate) fn cam_shoulder_vec(yaw: f32, mode: u8,
                                dist: f32, desired: f32) -> Vec3 {
     let sign = cam_shoulder_sign(mode);
-    if sign == 0.0 { return Vec3::ZERO; }
     let scale = if desired > 0.0 && dist.is_finite() {
         (dist / desired).clamp(0.35, 1.0)
     } else { 1.0 };
@@ -159,24 +131,20 @@ pub(crate) fn cam_shoulder_off2(yaw: f32, mode: u8) -> Vec2 {
 // menekan kamera ke lantai 0,55 m): alpha 0,55 di
 // <=0,7 m (di atas discard shader 0,45, tetap terbaca
 // tembus), pulih penuh >=1,6 m, bukan memenuhi layar.
-pub(crate) fn hero_close_alpha(dist: f32, mode: u8) -> f32 {
-    let _ = mode;
+pub(crate) fn hero_close_alpha(dist: f32) -> f32 {
     if !dist.is_finite() { return 1.0; }
     0.55 + 0.45 * ((dist - 0.7) / 0.9).clamp(0.0, 1.0)
 }
 // crosshair hanya TPS di darat: di perahu tidak ada
 // serangan (aboard), crosshair hanya mengotori layar.
-pub(crate) fn crosshair_visible(mode: u8, aboard: bool)
-    -> bool {
-    let _ = mode;
+pub(crate) fn crosshair_visible(aboard: bool) -> bool {
     !aboard
 }
 // soulslike: crosshair hanya bidik ranged (panah ditarik /
 // mage membidik), melee/spear pakai marker lock-on saja
-pub(crate) fn crosshair_ranged(mode: u8, aboard: bool,
-                               weapon: usize,
+pub(crate) fn crosshair_ranged(aboard: bool, weapon: usize,
                                aiming: bool) -> bool {
-    crosshair_visible(mode, aboard)
+    crosshair_visible(aboard)
         && aiming && weapon >= 2
 }
 // tempur TPS: badan menghadap crosshair (cam forward)
@@ -195,19 +163,17 @@ pub(crate) fn cam_wrap_yaw(yaw: f32) -> f32 {
     if y > std::f32::consts::PI { y - std::f32::consts::TAU }
     else { y }
 }
-pub(crate) fn cam_clamp_pitch_mode(pitch: f32, _interior: bool,
-                                   _mode: u8) -> f32 {
+pub(crate) fn cam_clamp_pitch(pitch: f32) -> f32 {
     let p = if pitch.is_finite() { pitch }
             else { TPS_PITCH_DEFAULT };
     p.clamp(TPS_PITCH_MIN, TPS_PITCH_MAX)
 }
 // TPS: yaw bebas 360 juga interior (ruangan dibaca dari
 // belakang bahu, bukan cutaway)
-pub(crate) fn cam_effective_mode(yaw: f32, pitch: f32,
-                                 interior: bool, mode: u8)
+pub(crate) fn cam_effective(yaw: f32, pitch: f32,
+                            interior: bool)
     -> (f32, f32, f32) {
-    (cam_wrap_yaw(yaw),
-     cam_clamp_pitch_mode(pitch, interior, mode),
+    (cam_wrap_yaw(yaw), cam_clamp_pitch(pitch),
      if interior { TPS_INT_DIST } else { TPS_DIST })
 }
 // arah pandang + kanan kamera di bidang tanah (unit dunia:
@@ -239,14 +205,12 @@ pub(crate) fn cam_offset(yaw: f32, pitch: f32, dist: f32) -> Vec3 {
 // dunia mengikuti jari (yaw naik), seret atas menaikkan pitch
 // (kamera naik); balik-Y membalik pitch saja. Delta dalam
 // unit logis layar, sensitivitas sudah di-clamp pemanggil.
-pub(crate) fn cam_drag_mode(yaw: f32, pitch: f32, d: Vec2,
-                            sens: f32, invert_y: bool,
-                            interior: bool, mode: u8)
+pub(crate) fn cam_drag(yaw: f32, pitch: f32, d: Vec2,
+                       sens: f32, invert_y: bool)
     -> (f32, f32) {
     let k = CAM_DRAG_RAD * cam_sens_clamp(sens);
     let dy = if invert_y { d.y } else { -d.y };
-    let pitch = cam_clamp_pitch_mode(pitch + dy * k, interior,
-                                     mode);
+    let pitch = cam_clamp_pitch(pitch + dy * k);
     (cam_wrap_yaw(yaw + d.x * k), pitch)
 }
 pub(crate) fn cam_sens_clamp(sens: f32) -> f32 {
@@ -292,10 +256,9 @@ pub(crate) fn cam_dist_step_int(cur: f32, want: f32, dt: f32) -> f32 {
 // fraksi tinggi layar hero (tinggi ~1,8 m) pada jarak dist:
 // pita desain 0,10..0,28 di semua yaw/pitch/elevasi.
 #[cfg(test)]
-pub(crate) fn cam_hero_screen_frac_mode(dist: f32, mode: u8)
-    -> f32 {
+pub(crate) fn cam_hero_screen_frac(dist: f32) -> f32 {
     1.8 / (2.0 * dist.max(0.1)
-        * (cam_fovy(mode).to_radians() / 2.0).tan())
+        * (cam_fovy().to_radians() / 2.0).tan())
 }
 pub(crate) fn bilinear(h00: f32, h10: f32, h01: f32,
                        h11: f32, fx: f32, fy: f32) -> f32 {
@@ -366,12 +329,7 @@ pub(crate) fn cam_view_w(aspect: f32) -> f32 {
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn sky_screen_x(bearing: f32, yaw: f32, sw: f32,
                            aspect: f32) -> Option<f32> {
-    sky_screen_x_mode(bearing, yaw, sw, aspect, CAM_MODE_TPS_R)
-}
-pub(crate) fn sky_screen_x_mode(bearing: f32, yaw: f32,
-                                sw: f32, aspect: f32, mode: u8)
-    -> Option<f32> {
-    sky_screen_x_fov(bearing, yaw, sw, aspect, cam_fovy(mode))
+    sky_screen_x_fov(bearing, yaw, sw, aspect, cam_fovy())
 }
 pub(crate) fn sky_screen_x_fov(bearing: f32, yaw: f32,
                                sw: f32, aspect: f32, fovy: f32)
@@ -404,30 +362,23 @@ pub(crate) fn cam_north_screen(yaw: f32) -> Vec2 {
 pub(crate) fn cam_on_screen(pos: Vec2, focus: Vec2, yaw: f32,
                             pitch: f32, dist: f32,
                             view_w: f32) -> bool {
-    cam_on_screen_mode(pos, focus, yaw, pitch, dist, view_w,
-                       CAM_MODE_TPS_R)
-}
-pub(crate) fn cam_on_screen_mode(pos: Vec2, focus: Vec2,
-                                 yaw: f32, pitch: f32,
-                                 dist: f32, view_w: f32,
-                                 mode: u8) -> bool {
     cam_on_screen_fov(pos, focus, yaw, pitch, dist, view_w,
-                      mode, cam_fovy(mode))
+                      cam_fovy())
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn cam_on_screen_fov(pos: Vec2, focus: Vec2,
                                 yaw: f32, pitch: f32,
                                 dist: f32, view_w: f32,
-                                mode: u8, fovy: f32) -> bool {
+                                fovy: f32) -> bool {
     let rel = pos - focus;
     let right = rel.dot(cam_right2(yaw));
     let fwd = rel.dot(cam_forward2(yaw));
-    let pitch = cam_clamp_pitch_mode(pitch, false, mode);
-    let desired = cam_effective_mode(yaw, pitch, false, mode).2;
+    let pitch = cam_clamp_pitch(pitch);
+    let desired = cam_effective(yaw, pitch, false).2;
     let dist = if dist.is_finite() {
-        dist.clamp(cam_min_dist(mode, false), desired)
+        dist.clamp(cam_min_dist(false), desired)
     } else { desired };
-    let focus_h = cam_focus_h(mode, false);
+    let focus_h = cam_focus_h();
     // sudut turun ke target fokus+0,7, tepi atas/bawah =
     // sudut itu -/+ setengah FOVY; tanah di tepi sejauh
     // h/tan(tepi) dari kamera, dikurangi mundur kamera.
@@ -462,27 +413,27 @@ pub(crate) fn cam_on_screen_fov(pos: Vec2, focus: Vec2,
     right.abs() < side_max && fwd > fwd_min && fwd < fwd_max
 }
 // pre-cull entitas gambar (perf): pusat entitas di luar
-// cam_on_screen_mode tidak digambar (voxel_person/monster
+// cam_on_screen tidak digambar (voxel_person/monster
 // mahal), kecuali sangat dekat fokus (<128 unit: badan
 // besar/tepi layar tidak pop). Margin samping 60 +
-// belakang -160 cam_on_screen_mode menutup ukuran entitas.
+// belakang -160 cam_on_screen menutup ukuran entitas.
 #[cfg_attr(not(test), allow(dead_code))]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn entity_on_screen(pos: Vec2, focus: Vec2,
                                yaw: f32, pitch: f32,
-                               dist: f32, view_w: f32,
-                               mode: u8) -> bool {
+                               dist: f32, view_w: f32)
+    -> bool {
     entity_on_screen_fov(pos, focus, yaw, pitch, dist, view_w,
-                         mode, cam_fovy(mode))
+                         cam_fovy())
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn entity_on_screen_fov(pos: Vec2, focus: Vec2,
                                    yaw: f32, pitch: f32,
                                    dist: f32, view_w: f32,
-                                   mode: u8, fovy: f32) -> bool {
+                                   fovy: f32) -> bool {
     (pos - focus).length() < 128.0
         || cam_on_screen_fov(pos, focus, yaw, pitch, dist,
-                             view_w, mode, fovy)
+                             view_w, fovy)
 }
 // tinggi pohon per spesies (meter di atas tanah tile-nya):
 // SATU sumber dengan geometri tree() di bawah -- dulu
@@ -719,9 +670,8 @@ pub(crate) fn boat_cam_obstacle(aboard: bool, pos: Vec2,
 // pemimpin): kamera tidak menempel layar/tiang di tengah
 // perahu dan haluan+pendamping terbaca di depan.
 pub(crate) fn boat_focus_u(aboard: bool, hero: Vec2,
-                           boat_pos: Vec2, boat_dir: Vec2,
-                           mode: u8) -> Vec2 {
-    let _ = mode;
+                           boat_pos: Vec2,
+                           boat_dir: Vec2) -> Vec2 {
     if aboard {
         boat_pos - boat_dir.normalize_or_zero() * T
     } else { hero }
@@ -1624,18 +1574,6 @@ pub(crate) fn cam_first_hit_interior(interior: &Interior,
 // Murni, dites: cakupan cache/build chunk 7x7 harus
 // menutup utara/selatan ini, skirt tanah menutup sudut
 // timur/barat dan horizon sampai melewati fog far.
-#[cfg(test)]
-pub(crate) fn view_ground_extent(aspect: f32) -> (f32, f32, f32) {
-    let pitch = (CAM_H / CAM_BACK).atan(); // sudut turun kamera
-    let half = (CAM_FOVY / 2.0).to_radians();
-    let north = CAM_H / (pitch - half).tan() - CAM_BACK;
-    let south = CAM_BACK - CAM_H / (pitch + half).tan();
-    // sudut atas: ray menyamping sejauh tanah utara
-    let dist = (CAM_H * CAM_H
-        + (north + CAM_BACK) * (north + CAM_BACK)).sqrt();
-    let half_x = dist * half.tan() * aspect;
-    (half_x, north, south)
-}
 pub(crate) const SKIRT_R: f32 = 96.0; // radius skirt tanah anti-langit
 pub(crate) const SKY: Color = Color::new(0.41, 0.66, 0.84, 1.0);
 
@@ -4323,13 +4261,6 @@ pub(crate) fn chunk_build_order_radius(fcx: i32, fcy: i32,
 // jauh di depan/belakang -- dulu cull hanya sudut tanah
 // >110 derajat dari fokus, buta pitch. Cache/build tetap
 // 7x7, yang di-cull hanya gambarnya.
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) fn chunk_visible(cx: i32, cy: i32, cam_pos: Vec3,
-                            focus_y: f32, yaw: f32, pitch: f32,
-                            aspect: f32, fog_far: f32) -> bool {
-    chunk_visible_fov(cx, cy, cam_pos, focus_y, yaw, pitch,
-                      aspect, fog_far, CAM_FOVY)
-}
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn chunk_visible_fov(cx: i32, cy: i32, cam_pos: Vec3,
                                 focus_y: f32, yaw: f32,
@@ -6064,11 +5995,6 @@ pub(crate) fn slash_mesh() -> MeshData {
 
 // proyeksi titik dunia -> layar untuk label (game-ui-ux: label
 // nama/Q/callout tetap teks 2D tajam di atas render 3D)
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) fn project_point(cam: Vec3, target: Vec3, p: Vec3,
-                            w: f32, h: f32) -> Option<Vec2> {
-    project_point_fov(cam, target, p, w, h, CAM_FOVY)
-}
 pub(crate) fn project_point_fov(cam: Vec3, target: Vec3,
                                 p: Vec3, w: f32, h: f32,
                                 fovy: f32) -> Option<Vec2> {
@@ -6592,8 +6518,7 @@ fn draw_world_sky(g: &mut Game, fr: &Frame) -> WorldCam {
     // boat_focus_u)
     let focus_u = boat_focus_u(g.world.boat.aboard,
                      g.player.hero_pos[leader],
-                     g.world.boat.pos, g.world.boat.dir,
-                     cam_mode);
+                     g.world.boat.pos, g.world.boat.dir);
     // fokus mengikuti elevasi tanah (terhalus eksponensial:
     // naik lereng kamera ikut naik, tidak melompat per tile)
     // target elevasi dari tanah pemimpin bilinear (bukan
@@ -6610,16 +6535,15 @@ fn draw_world_sky(g: &mut Game, fr: &Frame) -> WorldCam {
     let shy = shake * (fr.time * 53.0).cos();
     // TPS soulslike: pivot dada 1,5 m + bahu 0,45 m, pull-in
     // min 0,55 m tanpa lift top-down.
-    let (cam_yaw, cam_pitch, cam_desired) = cam_effective_mode(
-        g.player.cam_yaw_s, g.player.cam_pitch_s, false,
-        cam_mode);
+    let (cam_yaw, cam_pitch, cam_desired) = cam_effective(
+        g.player.cam_yaw_s, g.player.cam_pitch_s, false);
     // lock-on: jarak framing adaptif (boss lebih lebar),
     // pull-in penghalang tetap memotong sesudahnya
     let cam_desired = g.combat.lock_pos.map_or(cam_desired, |lp| {
             lock_framing(g.player.hero_pos[leader], lp,
                          g.combat.lock_boss).2
         });
-    let focus_h = cam_focus_h(cam_mode, false);
+    let focus_h = cam_focus_h();
     let pivot_full = focus + vec3(0.0, focus_h, 0.0)
         + cam_shoulder_vec(cam_yaw, cam_mode,
                            cam_desired, cam_desired);
@@ -6627,7 +6551,7 @@ fn draw_world_sky(g: &mut Game, fr: &Frame) -> WorldCam {
     // pivot bahu TPS
     let ray_origin = pivot_full;
     let cam_want = cam_pull_in(cam_desired,
-        cam_min_dist(cam_mode, false),
+        cam_min_dist(false),
         with_world(|w| cam_first_hit_outdoor(w, ray_origin,
             cam_yaw, cam_pitch, cam_desired, &g.world.shops,
             &g.world.pois,
@@ -6635,7 +6559,7 @@ fn draw_world_sky(g: &mut Game, fr: &Frame) -> WorldCam {
                 g.world.boat.pos, g.world.boat.dir))));
     g.player.cam_dist_s = cam_dist_step(g.player.cam_dist_s,
         cam_want, fr.raw_dt)
-        .clamp(cam_min_dist(cam_mode, false), cam_desired);
+        .clamp(cam_min_dist(false), cam_desired);
     let cam_pitch_eff = cam_pitch;
     g.player.cam_pitch_eff = cam_pitch_eff;
     // pivot tatap ikut menyusut bahunya saat pull-in
@@ -7156,7 +7080,6 @@ fn draw_world_chunks(g: &mut Game, fr: &Frame, wc: &WorldCam,
 fn draw_world_entities(g: &mut Game, fr: &Frame, wc: &WorldCam,
                        mut bt: B) -> B {
     let leader = g.player.leader;
-    let cam_mode = cam_mode_clamp(g.settings.cam_mode);
     let (focus_u, cam_yaw, cam_pitch_eff, cam_pos, cam_target) =
         (wc.focus_u, wc.cam_yaw, wc.cam_pitch_eff, wc.cam_pos, wc.cam_target);
 
@@ -7164,7 +7087,7 @@ fn draw_world_entities(g: &mut Game, fr: &Frame, wc: &WorldCam,
     // ini tidak dibangun voxel-nya sama sekali
     let ent_vis = |pos: Vec2| entity_on_screen_fov(pos, focus_u,
         cam_yaw, cam_pitch_eff, g.player.cam_dist_s,
-        cam_view_w(fr.aspect), cam_mode, cam_fovy_kick(g));
+        cam_view_w(fr.aspect), cam_fovy_kick(g));
     // ---- entitas voxel: orang 3D + monster + proyektil ----
     // NPC hub bernama (Kakek Gen/Ibu Sari/Pak Bimo): voxel dengan
     // pose kerja khas + gestur bicara saat dialog
@@ -7394,7 +7317,7 @@ fn draw_world_entities(g: &mut Game, fr: &Frame, wc: &WorldCam,
             let step0 = combo_step_for(g.guard.combo_step,
                                        g.guard.combo_t,
                                        g.progress.level);
-            aim_direction_mode(g.settings.cam_mode,
+            aim_direction_facing(
                 outdoor_candidates(g.world.interior.is_some(),
                 join3(&g.entities.world.ai, &g.entities.world.pos,
                       &g.entities.world.vel)
@@ -7410,15 +7333,13 @@ fn draw_world_entities(g: &mut Game, fr: &Frame, wc: &WorldCam,
                                              v.root_t))))),
                 g.player.hero_pos[f] - vec2(0.0, 14.0), dir,
                 380.0 * mage_step_data(step0).speed_mult,
-                560.0, 0.35,
-                cam_shoulder_off2(cam_yaw,
-                                  g.settings.cam_mode))
+                560.0, 0.35)
         } else if is_leader && weapon == 2
             && g.guard.bow_draw_t > 0.0 {
             let step0 = combo_step_for(g.guard.combo_step,
                                        g.guard.combo_t,
                                        g.progress.level);
-            aim_direction_mode(g.settings.cam_mode,
+            aim_direction_facing(
                 outdoor_candidates(g.world.interior.is_some(),
                 join3(&g.entities.world.ai, &g.entities.world.pos,
                       &g.entities.world.vel)
@@ -7435,9 +7356,7 @@ fn draw_world_entities(g: &mut Game, fr: &Frame, wc: &WorldCam,
                 g.player.hero_pos[f] - vec2(0.0, 14.0), dir,
                 bow_speed_c(g.guard.bow_draw_t, g.guard.bow_class)
                     * bow_step_data(step0).speed_mult,
-                    BOW_AIM_RANGE, BOW_AIM_DOT,
-                cam_shoulder_off2(cam_yaw,
-                                  g.settings.cam_mode))
+                    BOW_AIM_RANGE, BOW_AIM_DOT)
         } else { dir };
         let combo_step = if is_leader && ((weapon == 2
                 && g.guard.bow_draw_t > 0.0) || preview) {
@@ -7453,8 +7372,7 @@ fn draw_world_entities(g: &mut Game, fr: &Frame, wc: &WorldCam,
             if is_leader { g.player.vel }
             else { g.player.follower_vel }, face_dir);
         // pull-in dekat: badan+senjata memudar (hero_close_alpha)
-        bt.alpha_mul = hero_close_alpha(g.player.cam_dist_s,
-                                        cam_mode);
+        bt.alpha_mul = hero_close_alpha(g.player.cam_dist_s);
         voxel_person(&mut bt, g.player.hero_pos[f], face_dir,
                      hero_style(f, g.progress.outfit_sel[f]),
                      PersonPose {
@@ -8402,7 +8320,7 @@ fn draw_world_combat_vfx(g: &mut Game, fr: &Frame, wc: &WorldCam,
             let step0 = combo_step_for(g.guard.combo_step,
                                        g.guard.combo_t,
                                        g.progress.level);
-            let aim = aim_direction_mode(g.settings.cam_mode,
+            let aim = aim_direction_facing(
                 outdoor_candidates(g.world.interior.is_some(),
                 join3(&g.entities.world.ai, &g.entities.world.pos,
                       &g.entities.world.vel)
@@ -8419,9 +8337,7 @@ fn draw_world_combat_vfx(g: &mut Game, fr: &Frame, wc: &WorldCam,
                 lpos - vec2(0.0, 14.0), ldir,
                 bow_speed_c(g.guard.bow_draw_t, g.guard.bow_class)
                     * bow_step_data(step0).speed_mult,
-                    BOW_AIM_RANGE, BOW_AIM_DOT,
-                cam_shoulder_off2(cam_yaw,
-                                  g.settings.cam_mode));
+                    BOW_AIM_RANGE, BOW_AIM_DOT);
             let ldir = attack_dir(aim, lpos - vec2(0.0, 14.0),
                                   g.combat.lock_pos);
             let f = bow_pull_curve_c(g.guard.bow_draw_t, g.guard.bow_class);
@@ -8894,22 +8810,21 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
     // pull-in dinding/perabot min 0,55 m + lift dinding +
     // potong segmen akhir sama luar ruangan.
     let cam_mode = cam_mode_clamp(g.settings.cam_mode);
-    let (cam_yaw, cam_pitch, cam_desired) = cam_effective_mode(
-        g.player.cam_yaw_s, g.player.cam_pitch_s, true,
-        cam_mode);
+    let (cam_yaw, cam_pitch, cam_desired) = cam_effective(
+        g.player.cam_yaw_s, g.player.cam_pitch_s, true);
     g.player.cam_pitch_eff = cam_pitch;
-    let focus_h = cam_focus_h(cam_mode, true);
+    let focus_h = cam_focus_h();
     let pivot_full = focus + vec3(0.0, focus_h, 0.0)
         + cam_shoulder_vec(cam_yaw, cam_mode,
                            cam_desired, cam_desired);
     let ray_origin = pivot_full;
     let cam_want = cam_pull_in(cam_desired,
-        cam_min_dist(cam_mode, true),
+        cam_min_dist(true),
         cam_first_hit_interior(&interior, ray_origin, cam_yaw,
                                cam_pitch, cam_desired, shop));
     g.player.cam_dist_s = cam_dist_step_int(g.player.cam_dist_s,
         cam_want, fr.raw_dt)
-        .clamp(cam_min_dist(cam_mode, true), cam_desired);
+        .clamp(cam_min_dist(true), cam_desired);
     let cam_target = focus + vec3(0.0, focus_h, 0.0)
         + cam_shoulder_vec(cam_yaw, cam_mode,
                            g.player.cam_dist_s, cam_desired);
@@ -9068,8 +8983,7 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
             combo_step_for(g.guard.combo_step, g.guard.combo_t,
                            g.progress.level)
         } else if f == leader { g.guard.swing_step } else { 0 };
-        bt.alpha_mul = hero_close_alpha(g.player.cam_dist_s,
-                                        cam_mode);
+        bt.alpha_mul = hero_close_alpha(g.player.cam_dist_s);
         let (move_dot, move_side) = move_dot_side(
             if f == leader { g.player.vel }
             else { g.player.follower_vel }, dir);
