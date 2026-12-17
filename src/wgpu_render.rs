@@ -531,6 +531,10 @@ struct Prepared {
     shadow_bounds: [(Vec3, Vec3); 8],
     cast: bool, // masuk shadow pass
     cast_only: bool, // tidak ke pass utama
+    // rentang opak backface-cull (chunk/interior saja;
+    // winding keluar konsisten, bidang dua sisi sudah
+    // dipasangkan/dibalik di builder)
+    cull_back: bool,
     bounds: (Vec3, Vec3), // AABB caster (lo, hi)
 }
 struct GpuMesh {
@@ -686,6 +690,9 @@ pub(crate) struct Renderer {
     // caster opak: tanpa fragment (early-depth tile GPU,
     // tanpa sample/discard); alpha-test tetap pipe_shadow
     pipe_shadow_opaque: wgpu::RenderPipeline,
+    // caster opak chunk/interior: backface-cull, depth
+    // permukaan depan sama persis (nearest menang)
+    pipe_shadow_opaque_cull: wgpu::RenderPipeline,
     pipe_shadow_clear: wgpu::RenderPipeline,
     pipe3d_cull: wgpu::RenderPipeline,
     local_view: wgpu::TextureView,
@@ -1088,7 +1095,7 @@ impl Renderer {
         // Varian opak tanpa fragment sama sekali: tile GPU
         // bisa early-depth/HSR dan tidak membayar sample
         // tekstur per fragmen caster (mayoritas tri chunk).
-        let mk_shadow_pipe = |alpha: bool| {
+        let mk_shadow_pipe = |alpha: bool, cull: bool| {
             device.create_render_pipeline(
             &wgpu::RenderPipelineDescriptor {
                 label: None, layout: Some(&pl_layout_shadow),
@@ -1110,7 +1117,9 @@ impl Renderer {
                         compilation_options: Default::default(),
                         targets: &[] })
                 } else { None },
-                primitive: wgpu::PrimitiveState { cull_mode: None,
+                primitive: wgpu::PrimitiveState {
+                    cull_mode: if cull { Some(wgpu::Face::Back) }
+                               else { None },
                     ..Default::default() },
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: shadow_format,
@@ -1121,8 +1130,9 @@ impl Renderer {
                 multisample: Default::default(),
                 multiview_mask: None, cache: None })
         };
-        let pipe_shadow = mk_shadow_pipe(true);
-        let pipe_shadow_opaque = mk_shadow_pipe(false);
+        let pipe_shadow = mk_shadow_pipe(true, false);
+        let pipe_shadow_opaque = mk_shadow_pipe(false, false);
+        let pipe_shadow_opaque_cull = mk_shadow_pipe(false, true);
         let pipe_shadow_clear = device.create_render_pipeline(
             &wgpu::RenderPipelineDescriptor {
                 label: None, layout: None,
@@ -1163,7 +1173,8 @@ impl Renderer {
         let dyn_v = DynBuf::new(&device, wgpu::BufferUsages::VERTEX);
         let dyn_i = DynBuf::new(&device, wgpu::BufferUsages::INDEX);
         Renderer { device, queue, backend, format, pipe2d, pipe3d,
-                   pipe_shadow, pipe_shadow_opaque, pipe_shadow_clear,
+                   pipe_shadow, pipe_shadow_opaque,
+                   pipe_shadow_opaque_cull, pipe_shadow_clear,
                    pipe3d_cull, local_view, cascade_last: [0; 4],
                    cascade_key: [0; 4], local_last: 0, local_key: 0,
                    pipe_blit,
@@ -1601,12 +1612,12 @@ impl Renderer {
                         }
                     }
                     let end = dyn_idx.len() as u32;
-                    prepared.push(Prepared { tex: key, uniform, mesh: None, cast: false, cast_only: false, bounds: (Vec3::ZERO, Vec3::ZERO),
+                    prepared.push(Prepared { tex: key, uniform, mesh: None, cast: false, cast_only: false, cull_back: false, bounds: (Vec3::ZERO, Vec3::ZERO),
                         index_start: start, index_end: end,
                         shadow_ranges: [(end, end); 8],
                         shadow_bounds: [(Vec3::ZERO, Vec3::ZERO); 8] });
                 }
-                DrawCmd::Mesh { mesh, camera, material, cast, cast_only } => {
+                DrawCmd::Mesh { mesh, camera, material, cast, cast_only, cull_back } => {
                     if mesh.indices.is_empty() { continue; }
                     let key = match &mesh.texture {
                         Some(t) => self.ensure_texture(t),
@@ -1650,7 +1661,7 @@ impl Renderer {
                             index_end: gm.index_n,
                             shadow_ranges: gm.shadow_ranges,
                             shadow_bounds: gm.shadow_bounds,
-                            cast, cast_only, bounds });
+                            cast, cast_only, cull_back, bounds });
                     } else if self.seen_mesh.contains_key(&mesh.id) {
                         // mesh yang sama tampil lagi (chunk/room):
                         // cache buffer GPU-nya sekali.
@@ -1675,7 +1686,7 @@ impl Renderer {
                             mesh: Some(mesh.id), index_start: 0,
                             index_end: n, shadow_ranges,
                             shadow_bounds,
-                            cast, cast_only, bounds });
+                            cast, cast_only, cull_back, bounds });
                     } else {
                         self.seen_mesh.insert(mesh.id, self.frame);
                         let verts = mesh_gpu_verts(&mesh);
@@ -1690,7 +1701,7 @@ impl Renderer {
                             index_start: start,
                             index_end: dyn_idx.len() as u32,
                             shadow_ranges, shadow_bounds,
-                            cast, cast_only, bounds });
+                            cast, cast_only, cull_back, bounds });
                     }
                 }
             }
@@ -1881,7 +1892,9 @@ impl Renderer {
                             center, ldir, cbounds[ci]) {
                         continue;
                     }
-                    pass.set_pipeline(if ri < 4 {
+                    pass.set_pipeline(if ri < 4 && p.cull_back {
+                        &self.pipe_shadow_opaque_cull
+                    } else if ri < 4 {
                         &self.pipe_shadow_opaque
                     } else { &self.pipe_shadow });
                     pass.draw_indexed(rs..re, 0, 0..1);
@@ -1951,7 +1964,10 @@ impl Renderer {
                             for (ri, &(rs, re)) in
                                 p.shadow_ranges.iter().enumerate() {
                                 if rs >= re { continue; }
-                                pass.set_pipeline(if ri < 4 {
+                                pass.set_pipeline(
+                                    if ri < 4 && p.cull_back {
+                                    &self.pipe_shadow_opaque_cull
+                                } else if ri < 4 {
                                     &self.pipe_shadow_opaque
                                 } else { &self.pipe_shadow });
                                 pass.draw_indexed(rs..re, 0, 0..1);
@@ -2012,11 +2028,15 @@ impl Renderer {
                     && p.shadow_ranges[7].1 >= p.index_end {
                     // tetap gambar ekor non-cast di fase 1
                 }
-                // Review: winding strip tanah CW + bidang
-                // tunggal opak hilang bila di-cull; cull
-                // ditunda sampai kelas bervolume terpisah.
+                // Face culling: hanya rentang opak (fase 0)
+                // mesh chunk/interior yang winding-nya
+                // keluar konsisten (strip CW dibalik di
+                // builder, bidang dua sisi dipasangkan).
+                // Alpha/billboard/FX/entitas tetap dua sisi.
                 pass.set_pipeline(if !is3d { &self.pipe2d }
-                    else { &self.pipe3d });
+                    else if phase == 0 && p.cull_back {
+                        &self.pipe3d_cull
+                    } else { &self.pipe3d });
                 let bind = match p.tex {
                     TexKey::White => &self.white_bind,
                     TexKey::Font => &self.font_bind,

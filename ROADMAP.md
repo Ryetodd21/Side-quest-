@@ -1,5 +1,26 @@
 # Muse N One — Roadmap
 
+## Face culling chunk + interior 0.6.24 (2026-12-18)
+- Rentang opak mesh chunk/interior di-backface-cull di
+  pass utama + shadow (pipeline pipe3d_cull yang dulu
+  ditunda review): winding CW strip tanah/buih/tepi jalan,
+  rangka utara, jendela samping, gable/ventilasi dibalik
+  indeksnya saja (vertex/normal/UV sama, visual persis);
+  bidang dua sisi (spanduk desa/gerbang, jemuran, tenda)
+  dipasangkan quad berlawanan. Alpha/daun/rumput silang/
+  air/partikel/HUD/entitas dinamis tetap dua sisi
+  (winding karakter CW + bidang tunggal, antrean berikut).
+- Face culling CPU muka bersama: rel pagar tile + rel
+  pagar halaman + dinding interior bersebelahan tidak
+  lagi mengirim muka berimpit di dalam tetangga.
+- Ukur host scene sama (profil_frame_host): chunk hub
+  4.660 -> 4.476 vertex (muka bersama hilang), segitiga
+  opak back-facing yang tidak lagi dirasterisasi dari
+  kamera selatan miring: hub 500/1.334, chunk terpadat
+  1.126/2.102 (vertex tetap terkirim; hemat raster/
+  overdraw + shadow, bukan klaim FPS). Visual/save/
+  gameplay/atlas tidak berubah; gate HP belum.
+
 ## Greedy meshing tanah + sisi tebing 0.6.22 (2026-12-17)
 - Permukaan atas chunk (tanah/air/aspal/plaza/sawah/batu)
   digabung persegi terbesar se-sel/tint/ketinggian; muka

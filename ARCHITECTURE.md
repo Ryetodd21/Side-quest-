@@ -497,6 +497,13 @@ atau waktu muat terukur jadi masalah.
   non-Android dianggap desktop. Notch/Back/immersive belum
   terverifikasi HP.
 
+Face culling **Sudah** (0.6.24): rentang opak chunk/
+interior backface-cull pass utama + shadow sesudah
+winding CW (strip/rangka utara/jendela samping/gable)
+dibalik indeksnya dan bidang dua sisi dipasangkan;
+muka bersama rel pagar + dinding interior tidak dikirim
+CPU. Entitas dinamis tetap dua sisi (winding campuran).
+
 Greedy meshing **Sudah** (0.6.22): permukaan atas chunk
 digabung persegi se-sel/tint/ketinggian dan muka tegak
 tebing/teras digabung run segaris, UV satuan tile diulang
