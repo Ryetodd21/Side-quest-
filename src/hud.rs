@@ -200,8 +200,11 @@ impl Game {
              if self.settings.perf_on { 1 } else { 2 },
              self.settings.perf_on),
             ("Grafis".into(),
-             "Ketajaman gambar & detail hewan",
-             quality_name(self.settings.gfx.grafis).into(), 0, false),
+             "Ketajaman, detail hewan & tekstur",
+             format!("{} {}x{}", quality_name(
+                 self.settings.gfx.grafis),
+                 tex_res(self.settings.gfx.grafis),
+                 tex_res(self.settings.gfx.grafis)), 0, false),
             ("Kamera cepat".into(),
              "Putaran kamera saat diseret",
              if self.settings.cam_sens < 0.8 { "Pelan" }

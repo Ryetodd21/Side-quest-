@@ -3936,6 +3936,41 @@ fn remake_rumah_identitas_desa_dan_budget() {
 // --nocapture. Angka host BUKAN FPS HP: GPU/panas hanya overlay
 // FPS di HP user yang bisa verdict.
 #[test]
+fn tekstur_per_grafis_16_32_64() {
+    assert_eq!((tex_res(0), tex_res(1), tex_res(2)), (16, 32, 64));
+    for res in [16usize, 32, 64] {
+        let want = ATLAS_COLS * res * ATLAS_ROWS * res * 4;
+        let b = build_atlas_bytes_res(res);
+        assert_eq!(b.len(), want, "memori atlas {res}");
+        assert_eq!(b, build_atlas_bytes_res(res), "deterministik");
+    }
+    let uniq = |res: usize| {
+        let b = build_atlas_bytes_res(res);
+        let mut set = std::collections::HashSet::new();
+        for px in b.chunks_exact(4) {
+            set.insert([px[0], px[1], px[2], px[3]]);
+        }
+        set.len()
+    };
+    assert!(uniq(16) < uniq(32) && uniq(32) <= uniq(64),
+            "{} {} {}", uniq(16), uniq(32), uniq(64));
+    for res in [16usize, 32, 64] {
+        let b = build_atlas_bytes_res(res);
+        let aw = ATLAS_COLS * res;
+        let alpha = |cell: usize| {
+            let (cx, cy) = ((cell % ATLAS_COLS) * res,
+                            (cell / ATLAS_COLS) * res);
+            (0..res * res).any(|i| {
+                b[((cy + i / res) * aw + cx + i % res) * 4 + 3] == 0
+            })
+        };
+        assert!(alpha(TX_FLAME) && alpha(TX_LEAF), "alpha {res}");
+        assert!(!alpha(TX_WALL_CREAM), "dinding opaque {res}");
+    }
+    assert_eq!(build_atlas_bytes(), build_atlas_bytes_res(64));
+}
+
+#[test]
 #[ignore]
 fn profil_frame_host() {
     let t0 = std::time::Instant::now();

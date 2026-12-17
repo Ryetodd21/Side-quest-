@@ -1534,8 +1534,17 @@ fn detail_dir(cell: usize, lx: usize, ly: usize) -> Option<i32> {
     }
 }
 // piksel detail penuh (lx,ly 0..64)
-fn cell_pixel_dense(cell: usize, lx: usize, ly: usize) -> [u8;4] {
-    let (bx, by) = (lx / 4, ly / 4);
+// piksel per resolusi Grafis: 16 authored apa adanya,
+// 32 detail menengah, 64 detail penuh. Detail dihasilkan
+// dari aturan bahan yang sama pada skala resolusi (bukan
+// upscale blur): rim + guratan diskalakan, nearest.
+pub(crate) fn tex_res(grafis: u8) -> usize {
+    match grafis { 0 => 16, 1 => 32, _ => 64 }
+}
+fn cell_pixel_res(cell: usize, lx: usize, ly: usize,
+                  res: usize) -> [u8;4] {
+    let scale = (res / 16).max(1);
+    let (bx, by) = (lx / scale, ly / scale);
     let base = cell_pixel(cell, bx, by);
     if base[3] == 0 { return base; }
     let c = [base[0], base[1], base[2]];
@@ -1548,7 +1557,8 @@ fn cell_pixel_dense(cell: usize, lx: usize, ly: usize) -> [u8;4] {
         cell_pixel(cell, (bx as i32 + dx).rem_euclid(16) as usize,
                    (by as i32 + dy).rem_euclid(16) as usize)
     };
-    let (sx, sy) = (lx % 4, ly % 4);
+    if scale == 1 { return rgba(grade(c)); }
+    let (sx, sy) = (lx % scale, ly % scale);
     let lum = |n: [u8;4]| n[0] as i32 * 3 + n[1] as i32 * 6 + n[2] as i32;
     // rim kiri-atas / shade kanan-bawah berpola checker di pertemuan warna:
     // 1 px detail crisp, selective outline dari palet sel sendiri (0 warna baru)
@@ -1561,7 +1571,7 @@ fn cell_pixel_dense(cell: usize, lx: usize, ly: usize) -> [u8;4] {
             return rgba(grade([n[0], n[1], n[2]]));
         }
     }
-    if (sx == 3 || sy == 3) && (lx + ly) % 2 == 0 {
+    if (sx == scale - 1 || sy == scale - 1) && (lx + ly) % 2 == 0 {
         let nx = if sx == 3 { nb(1, 0) } else { nb(0, 1) };
         let n = if sx == 3 && sy == 3 {
             if lum(nb(1, 0)) < lum(nb(0, 1)) { nb(1, 0) } else { nb(0, 1) }
@@ -1570,7 +1580,8 @@ fn cell_pixel_dense(cell: usize, lx: usize, ly: usize) -> [u8;4] {
             return rgba(grade([n[0], n[1], n[2]]));
         }
     }
-    if let Some(dir) = detail_dir(cell, lx, ly) {
+    if let Some(dir) = detail_dir(cell, lx * 4 / scale,
+                                  ly * 4 / scale) {
         // satu arah per warna dasar (gelap di bidang terang,
         // terang di bidang gelap): palet tetap terbatas
         let dir = if lum(base) > 1100 { -dir.abs() } else { dir.abs() };
@@ -1581,13 +1592,18 @@ fn cell_pixel_dense(cell: usize, lx: usize, ly: usize) -> [u8;4] {
 
 // byte RGBA atlas utuh: fungsi murni, dites tanpa GPU.
 pub(crate) fn build_atlas_bytes() -> Vec<u8> {
-    let mut bytes = vec![0u8; ATLAS_W * ATLAS_H * 4];
+    build_atlas_bytes_res(64)
+}
+pub(crate) fn build_atlas_bytes_res(res: usize) -> Vec<u8> {
+    let (aw, ah) = (ATLAS_COLS * res, ATLAS_ROWS * res);
+    let mut bytes = vec![0u8; aw * ah * 4];
     for cell in 0..TX_CELLS {
-        let (cx, cy) = ((cell % ATLAS_COLS) * CELL, (cell / ATLAS_COLS) * CELL);
-        for y in 0..CELL {
-            for x in 0..CELL {
-                let p = cell_pixel_dense(cell, x, y);
-                let i = ((cy + y) * ATLAS_W + cx + x) * 4;
+        let (cx, cy) = ((cell % ATLAS_COLS) * res,
+                        (cell / ATLAS_COLS) * res);
+        for y in 0..res {
+            for x in 0..res {
+                let p = cell_pixel_res(cell, x, y, res);
+                let i = ((cy + y) * aw + cx + x) * 4;
                 bytes[i..i + 4].copy_from_slice(&p);
             }
         }
@@ -1612,10 +1628,19 @@ impl TexAtlas {
     // tekstur bersama mesh chunk/entitas (satu atlas untuk
     // semua draw call dunia, bukan satu draw call total)
     pub(crate) fn texture(&self) -> Texture2D { self.tex.clone() }
-    pub(crate) fn new() -> TexAtlas {
-        let bytes = build_atlas_bytes();
-        let tex = Texture2D::from_rgba8(ATLAS_W as u16, ATLAS_H as u16, &bytes);
+    pub(crate) fn new() -> TexAtlas { TexAtlas::new_grafis(2) }
+    pub(crate) fn new_grafis(grafis: u8) -> TexAtlas {
+        let res = tex_res(grafis);
+        let bytes = build_atlas_bytes_res(res);
+        let tex = Texture2D::from_rgba8(
+            (ATLAS_COLS * res) as u16,
+            (ATLAS_ROWS * res) as u16, &bytes);
         tex.set_filter(FilterMode::Nearest); // piksel tajam, tanpa blur
         TexAtlas { tex }
+    }
+    // ganti Grafis: atlas dibangun ulang langsung (tanpa
+    // restart); handle lama bebas saat clone terakhir lepas
+    pub(crate) fn reload(&mut self, grafis: u8) {
+        *self = TexAtlas::new_grafis(grafis);
     }
 }
