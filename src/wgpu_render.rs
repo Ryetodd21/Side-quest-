@@ -29,11 +29,14 @@ struct U {
     spot_dir: vec4<f32>,
     spot_color: vec4<f32>,
     time: f32, pad_t: vec3<f32>,
+    local_mvp: array<mat4x4<f32>, 7>,
+    local_params: vec4<f32>,
 }
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var tex: texture_2d<f32>;
 @group(0) @binding(2) var samp: sampler;
 @group(0) @binding(3) var shadow_tex: texture_depth_2d;
+@group(0) @binding(4) var local_shadow_tex: texture_depth_2d;
 struct Vs {
     @builtin(position) p: vec4<f32>,
     @location(0) uv: vec2<f32>,
@@ -178,12 +181,37 @@ fn shadow_visibility(world: vec3<f32>, n: vec3<f32>,
                                 u.shadow_radius, dist_c);
     return 1.0 - u.shadow_strength * fade * (1.0 - vis);
 }
-// Atenuasi fisik Bevy: falloff range halus x 1/d^2.
+
+fn local_visibility(idx: i32, world: vec3<f32>, n: vec3<f32>,
+                    to_light: vec3<f32>, xoff: f32, res: f32) -> f32 {
+    if (res < 32.0) { return 1.0; }
+    let offset = n * 0.035 + normalize(to_light + vec3<f32>(0.0, 0.0001, 0.0)) * 0.02;
+    let clip = u.local_mvp[idx] * vec4<f32>(world + offset, 1.0);
+    if (clip.w <= 0.0) { return 1.0; }
+    let ndc = clip.xyz / clip.w;
+    let uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0
+        || ndc.z < 0.0 || ndc.z > 1.0) { return 1.0; }
+    var lit = 0.0;
+    for (var i = 0; i < 4; i++) {
+        let o = vec2<f32>(select(-0.75, 0.75, i % 2 == 1),
+                          select(-0.75, 0.75, i >= 2));
+        let local = clamp(floor(uv * res) + o, vec2<f32>(0.0),
+                          vec2<f32>(res - 1.0));
+        let d = textureLoad(local_shadow_tex,
+            vec2<i32>(vec2<f32>(xoff, 0.0) + local), 0);
+        lit += select(0.0, 1.0, ndc.z - 0.0015 <= d);
+    }
+    return 0.18 + 0.82 * (lit * 0.25);
+}
+// Atenuasi linear mulus (perintah user): 1 di sumber,
+// turun linear ke 0 di range, ujung dihaluskan smoothstep
+// tipis supaya tidak ada tepi keras/banding/petak.
 fn range_attenuation(d2: f32, range: f32) -> f32 {
     if (range <= 0.1) { return 0.0; }
-    let factor = d2 / (range * range);
-    let smooth_f = clamp(1.0 - factor * factor, 0.0, 1.0);
-    return smooth_f * smooth_f / (d2 + range * range * 0.25);
+    let d = sqrt(max(d2, 0.0));
+    let lin = clamp(1.0 - d / range, 0.0, 1.0);
+    return lin * lin * (3.0 - 2.0 * lin);
 }
 @fragment fn fs(v: Vs) -> @location(0) vec4<f32> {
     var c = textureSample(tex, samp, v.uv) * v.col;
@@ -232,8 +260,24 @@ fn range_attenuation(d2: f32, range: f32) -> f32 {
                     let att = range_attenuation(d2, pp.w);
                     let pdl = max(dot(n, pd
                         / max(dist, 0.001)), 0.0);
+                    var pvis = 1.0;
+                    if (i == 0 && u.local_params.w > 0.5) {
+                        let rel = v.world - pp.xyz;
+                        let ar = abs(rel);
+                        var face = 0;
+                        if (ar.x >= ar.y && ar.x >= ar.z) {
+                            face = select(1, 0, rel.x > 0.0);
+                        } else if (ar.y >= ar.z) {
+                            face = select(3, 2, rel.y > 0.0);
+                        } else {
+                            face = select(5, 4, rel.z > 0.0);
+                        }
+                        pvis = local_visibility(1 + face, v.world, n,
+                            pd, 256.0 + f32(face) * 128.0,
+                            u.local_params.y);
+                    }
                     light += u.point_color[i].rgb
-                        * (u.point_color[i].w * att
+                        * (u.point_color[i].w * att * pvis
                            * (0.25 + 0.75 * pdl));
                 }
             }
@@ -251,8 +295,13 @@ fn range_attenuation(d2: f32, range: f32) -> f32 {
                                       u.spot_color.w, cos_a);
                 let pdl = max(dot(n, pd / max(dist, 0.001)),
                               0.0);
+                var svis = 1.0;
+                if (u.local_params.z > 0.5 && cone > 0.0) {
+                    svis = local_visibility(0, v.world, n, pd, 0.0,
+                                            u.local_params.x);
+                }
                 light += u.spot_color.rgb
-                    * (att * cone * (0.20 + 0.80 * pdl));
+                    * (att * cone * svis * (0.20 + 0.80 * pdl));
             }
             rgb = c.rgb * light;
             // jendela/lampu (flag 6): emissive naik saat
@@ -333,6 +382,14 @@ struct BlitVs {
     o.uv = vec2<f32>((x + 1.0) * 0.5, 1.0 - (y + 1.0) * 0.5);
     return o;
 }
+@vertex fn vs_clear(@builtin(vertex_index) i: u32) -> BlitVs {
+    var o: BlitVs;
+    let x = f32(i32(i & 1u) * 4 - 1);
+    let y = f32(i32(i >> 1u) * 4 - 1);
+    o.p = vec4<f32>(x, y, 1.0, 1.0);
+    o.uv = vec2<f32>(0.0);
+    return o;
+}
 @fragment fn fs_blit(v: BlitVs) -> @location(0) vec4<f32> {
     var c = textureSample(tex, samp, v.uv);
     if (u.srgb > 0.5) {
@@ -342,8 +399,8 @@ struct BlitVs {
     return c;
 }
 "#;
-const UNIFORM_SIZE: usize = 688;
-const UNIFORM_STRIDE: usize = 768;
+const UNIFORM_SIZE: usize = 1152;
+const UNIFORM_STRIDE: usize = 1280;
 const INIT_UNIFORMS: usize = 64;
 
 fn next_uniform_cap(cur: usize, need: usize) -> usize {
@@ -362,7 +419,8 @@ fn push_uniform(uniforms: &mut Vec<[u8; UNIFORM_SIZE]>,
 fn make_bind_group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout,
                    uniform: &wgpu::Buffer, view: &wgpu::TextureView,
                    sampler: &wgpu::Sampler,
-                   shadow_view: &wgpu::TextureView) -> wgpu::BindGroup {
+                   shadow_view: &wgpu::TextureView,
+                   local_view: &wgpu::TextureView) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: None, layout, entries: &[
             wgpu::BindGroupEntry { binding: 0, resource:
@@ -375,6 +433,8 @@ fn make_bind_group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout,
                 wgpu::BindingResource::Sampler(sampler) },
             wgpu::BindGroupEntry { binding: 3, resource:
                 wgpu::BindingResource::TextureView(shadow_view) },
+            wgpu::BindGroupEntry { binding: 4, resource:
+                wgpu::BindingResource::TextureView(local_view) },
         ]})
 }
 
@@ -563,6 +623,13 @@ pub(crate) struct Renderer {
     // caster opak: tanpa fragment (early-depth tile GPU,
     // tanpa sample/discard); alpha-test tetap pipe_shadow
     pipe_shadow_opaque: wgpu::RenderPipeline,
+    pipe_shadow_clear: wgpu::RenderPipeline,
+    pipe3d_cull: wgpu::RenderPipeline,
+    local_view: wgpu::TextureView,
+    cascade_last: [u64; 4],
+    cascade_key: [u64; 4],
+    local_last: u64,
+    local_key: u64,
     pipe_blit: wgpu::RenderPipeline,
     // target render-scale + bind blit-nya (dibuat ulang
     // hanya saat ukuran/skala berubah)
@@ -722,6 +789,44 @@ pub(crate) fn cascade_mvp(m: &MaterialUniforms, idx: usize,
     ];
     mat_mul(ortho, view)
 }
+
+pub(crate) fn perspective_mvp(pos: Vec3, dir: Vec3, fovy: f32,
+                              far: f32) -> [f32; 16] {
+    let cam = Camera3D { position: pos, target: pos + dir,
+        up: if dir.y.abs() > 0.92 { vec3(0.0, 0.0, 1.0) }
+            else { Vec3::Y },
+        fovy: fovy.clamp(0.05, 3.0), aspect: Some(1.0),
+        z_near: 0.08, z_far: far.max(1.0) };
+    camera_mvp(&cam, 1.0)
+}
+fn hash_f32(mut h: u64, v: f32) -> u64 {
+    h ^= (v * 64.0).round() as i64 as u64;
+    h.wrapping_mul(1099511628211)
+}
+pub(crate) fn cascade_cache_key(m: &MaterialUniforms, idx: usize,
+                                tile: u32, count: usize) -> u64 {
+    let bounds = cascade_bounds(count, m.shadow_params[1]);
+    let radius = bounds[idx.min(3)];
+    let texel = 2.0 * radius / tile.max(1) as f32;
+    let mut h = 1469598103934665603u64 ^ tile as u64
+        ^ ((idx as u64) << 40) ^ ((count as u64) << 48);
+    for v in m.shadow_center { h = hash_f32(h, (v / texel).round() * texel); }
+    if let Some(r) = &m.light {
+        for v in r.directional.direction_to_light {
+            h = hash_f32(h, v * 16.0);
+        }
+    }
+    hash_f32(h, m.shadow_params[1])
+}
+pub(crate) fn cascade_interval(tile: u32, idx: usize) -> u64 {
+    // Rendah hemat agresif, Tinggi cascade dekat tiap frame.
+    match (tile, idx) {
+        (0..=511, 0) => 2, (0..=511, _) => 4,
+        (512..=703, 0) => 1, (512..=703, 1) => 3,
+        (512..=703, _) => 6,
+        (_, 0) => 1, (_, 1) => 2, (_, 2) => 4, _ => 8,
+    }
+}
 /// Clamp atlas ke batas device: kurangi cascade dulu
 /// sebelum tile turun di bawah 512 (Tinggi 768x4 di
 /// max_dim 2048 jadi 3x768, bukan 4x512 buram).
@@ -763,6 +868,13 @@ impl Renderer {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None },
                 wgpu::BindGroupLayoutEntry { binding: 3,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Depth,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false },
+                    count: None },
+                wgpu::BindGroupLayoutEntry { binding: 4,
                     visibility: wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Texture {
                         sample_type: wgpu::TextureSampleType::Depth,
@@ -837,14 +949,28 @@ impl Renderer {
                 | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[], texture_binding_view_dimension: None });
         let shadow_view0 = shadow0.create_view(&Default::default());
+        // Atlas shadow lokal 1024x256: spot 256 + 6 wajah
+        // point 128. Selalu ada supaya binding valid walau
+        // preset Rendah tidak mengaktifkannya di shader.
+        let local0 = device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d { width: 1024, height: 256,
+                                   depth_or_array_layers: 1 },
+            mip_level_count: 1, sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: shadow_format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[], texture_binding_view_dimension: None });
+        let local_view = local0.create_view(&Default::default());
         let white_bind = make_bind_group(
             &device, &layout, &uniform, &white_view, &sampler_nearest,
-            &shadow_view0);
+            &shadow_view0, &local_view);
         let font_tex = mk_tex(FONT_ATLAS, FONT_ATLAS);
         let font_view = font_tex.create_view(&Default::default());
         let font_bind = make_bind_group(
             &device, &layout, &uniform, &font_view, &sampler_linear,
-            &shadow_view0);
+            &shadow_view0, &local_view);
         let white_shadow_bind = make_bind_group_shadow(
             &device, &layout_shadow, &uniform, &white_view,
             &sampler_nearest);
@@ -860,7 +986,7 @@ impl Renderer {
             &wgpu::PipelineLayoutDescriptor { label: None,
                 bind_group_layouts: &[Some(&layout_shadow)],
                 immediate_size: 0 });
-        let mk_pipe = |depth_write: bool, depth_compare: wgpu::CompareFunction| {
+        let mk_pipe = |depth_write: bool, depth_compare: wgpu::CompareFunction, cull: Option<wgpu::Face>| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: None, layout: Some(&pl_layout),
                 vertex: wgpu::VertexState { module: &shader,
@@ -878,7 +1004,7 @@ impl Renderer {
                     targets: &[Some(wgpu::ColorTargetState { format,
                         blend: Some(wgpu::BlendState::ALPHA_BLENDING),
                         write_mask: wgpu::ColorWrites::ALL })] }),
-                primitive: wgpu::PrimitiveState { cull_mode: None,
+                primitive: wgpu::PrimitiveState { cull_mode: cull,
                     ..Default::default() },
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: wgpu::TextureFormat::Depth24Plus,
@@ -887,8 +1013,12 @@ impl Renderer {
                     stencil: Default::default(), bias: Default::default() }),
                 multisample: Default::default(), multiview_mask: None, cache: None })
         };
-        let pipe2d = mk_pipe(false, wgpu::CompareFunction::Always);
-        let pipe3d = mk_pipe(true, wgpu::CompareFunction::LessEqual);
+        let pipe2d = mk_pipe(false, wgpu::CompareFunction::Always, None);
+        let pipe3d = mk_pipe(true, wgpu::CompareFunction::LessEqual, None);
+        // Backface culling hanya rentang opak voxel (winding
+        // keluar konsisten); alpha/billboard tetap dua sisi.
+        let pipe3d_cull = mk_pipe(true, wgpu::CompareFunction::LessEqual,
+                                  Some(wgpu::Face::Back));
         // pipeline shadow: tanpa target warna, depth saja,
         // bias hardware kecil + bias normal di shader.
         // Varian opak tanpa fragment sama sekali: tile GPU
@@ -929,6 +1059,23 @@ impl Renderer {
         };
         let pipe_shadow = mk_shadow_pipe(true);
         let pipe_shadow_opaque = mk_shadow_pipe(false);
+        let pipe_shadow_clear = device.create_render_pipeline(
+            &wgpu::RenderPipelineDescriptor {
+                label: None, layout: None,
+                vertex: wgpu::VertexState { module: &shader,
+                    entry_point: Some("vs_clear"),
+                    compilation_options: Default::default(),
+                    buffers: &[] },
+                fragment: None,
+                primitive: Default::default(),
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: shadow_format,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(wgpu::CompareFunction::Always),
+                    stencil: Default::default(),
+                    bias: Default::default() }),
+                multisample: Default::default(),
+                multiview_mask: None, cache: None });
         // blit upscale render-scale ke surface (nearest)
         let pipe_blit = device.create_render_pipeline(
             &wgpu::RenderPipelineDescriptor {
@@ -952,7 +1099,10 @@ impl Renderer {
         let dyn_v = DynBuf::new(&device, wgpu::BufferUsages::VERTEX);
         let dyn_i = DynBuf::new(&device, wgpu::BufferUsages::INDEX);
         Renderer { device, queue, backend, format, pipe2d, pipe3d,
-                   pipe_shadow, pipe_shadow_opaque, pipe_blit,
+                   pipe_shadow, pipe_shadow_opaque, pipe_shadow_clear,
+                   pipe3d_cull, local_view, cascade_last: [0; 4],
+                   cascade_key: [0; 4], local_last: 0, local_key: 0,
+                   pipe_blit,
                    offscreen: None,
                    scratch_dyn_v: Vec::new(),
                    scratch_dyn_i: Vec::new(),
@@ -985,10 +1135,10 @@ impl Renderer {
         let shadow_view = &self.shadow_tex.as_ref().unwrap().2;
         self.white_bind = make_bind_group(&self.device, &self.layout,
             &self.uniform, &self.white_view, &self.sampler_nearest,
-            shadow_view);
+            shadow_view, &self.local_view);
         self.font_bind = make_bind_group(&self.device, &self.layout,
             &self.uniform, &self.font_view, &self.sampler_linear,
-            shadow_view);
+            shadow_view, &self.local_view);
         self.white_shadow_bind = make_bind_group_shadow(
             &self.device, &self.layout_shadow, &self.uniform,
             &self.white_view, &self.sampler_nearest);
@@ -1000,7 +1150,7 @@ impl Renderer {
                        else { &self.sampler_nearest };
             *bind = make_bind_group(
                 &self.device, &self.layout, &self.uniform, view, samp,
-                shadow_view);
+                shadow_view, &self.local_view);
             *sbind = make_bind_group_shadow(
                 &self.device, &self.layout_shadow, &self.uniform,
                 view, samp);
@@ -1070,7 +1220,7 @@ impl Renderer {
         let view = tex.create_view(&Default::default());
         let bind = make_bind_group(
             &self.device, &self.layout, &self.uniform, &view, sampler,
-            &self.shadow_tex.as_ref().unwrap().2);
+            &self.shadow_tex.as_ref().unwrap().2, &self.local_view);
         let sbind = make_bind_group_shadow(
             &self.device, &self.layout_shadow, &self.uniform,
             &view, sampler);
@@ -1151,7 +1301,10 @@ impl Renderer {
                                 vals[136 + i * 4 + c] =
                                     pt.color[c];
                             }
-                            vals[139 + i * 4] = pt.intensity;
+                            vals[139 + i * 4] = if pt.range > 0.1 {
+                                pt.intensity * 2.0
+                                    / (pt.range * pt.range)
+                            } else { 0.0 };
                         }
                         let sp = &rig.spot;
                         vals[152..155].copy_from_slice(&sp.position);
@@ -1159,14 +1312,53 @@ impl Renderer {
                         vals[156..159].copy_from_slice(&sp.direction);
                         vals[159] = sp.outer_angle.cos();
                         for c in 0..3 {
-                            vals[160 + c] =
-                                sp.color[c] * sp.intensity;
+                            vals[160 + c] = sp.color[c]
+                                * if sp.range > 0.1 {
+                                    sp.intensity * 2.0
+                                        / (sp.range * sp.range)
+                                } else { 0.0 };
                         }
                         vals[163] = sp.inner_angle.cos();
                     }
+                    if let Some(rig) = &m.light {
+                        let spot_on = self.shadow_supported
+                            && tile >= 512 && rig.spot.range > 0.1
+                            && rig.spot.shadow_enabled;
+                        let point_on = self.shadow_supported
+                            && tile >= 704 && rig.points[0].range > 0.1
+                            && rig.points[0].shadow_enabled;
+                        vals[280] = 256.0; vals[281] = 128.0;
+                        vals[282] = if spot_on { 1.0 } else { 0.0 };
+                        vals[283] = if point_on { 1.0 } else { 0.0 };
+                        let sp = &rig.spot;
+                        let sm = perspective_mvp(
+                            vec3(sp.position[0], sp.position[1], sp.position[2]),
+                            vec3(sp.direction[0], sp.direction[1], sp.direction[2]),
+                            sp.outer_angle * 2.0, sp.range);
+                        vals[168..184].copy_from_slice(&sm);
+                        let pt = &rig.points[0];
+                        let dirs = [vec3(1.0,0.0,0.0), vec3(-1.0,0.0,0.0),
+                            vec3(0.0,1.0,0.0), vec3(0.0,-1.0,0.0),
+                            vec3(0.0,0.0,1.0), vec3(0.0,0.0,-1.0)];
+                        for (i, d) in dirs.iter().enumerate() {
+                            let pm = perspective_mvp(
+                                vec3(pt.position[0], pt.position[1], pt.position[2]),
+                                *d, std::f32::consts::FRAC_PI_2, pt.range);
+                            vals[184 + i * 16..200 + i * 16]
+                                .copy_from_slice(&pm);
+                        }
+                    }
                     if let Some(i) = cascade {
+                        if i >= 10 {
+                            let li = (i - 10).min(6);
+                            let mut lm = [0.0f32; 16];
+                            lm.copy_from_slice(
+                                &vals[168 + li * 16..184 + li * 16]);
+                            vals[..16].copy_from_slice(&lm);
+                        } else {
                         let cm = cascade_mvp(m, i, tile, count);
                         vals[..16].copy_from_slice(&cm);
+                        }
                     }
                 }
             }
@@ -1191,6 +1383,12 @@ impl Renderer {
         // upscale nearest. Koordinat logis (HUD/sentuh)
         // tetap w x h; hanya piksel GPU yang menyusut.
         let scale = platform_render_scale();
+        // HUD/UI sesudah mesh terakhir = pass native smooth;
+        // dunia + langit sebelum mesh tetap render-scale pixel.
+        let split = draws.iter().rposition(|d|
+            matches!(d, DrawCmd::Mesh { .. })).map_or(0, |i| i + 1);
+        let mut draws = draws;
+        let hud_draws: Vec<DrawCmd> = draws.drain(split..).collect();
         if scale < 0.999 {
             let (sw, sh) = (((w as f32 * scale) as u32).max(1),
                             ((h as f32 * scale) as u32).max(1));
@@ -1213,13 +1411,13 @@ impl Renderer {
             }
             let oview = self.offscreen.as_ref().unwrap().2.clone();
             self.render_inner(&oview, sw, sh, w, h, scale,
-                              clear, draws);
+                              clear, draws, false);
             // blit: uniform slot 0 ditulis ulang (srgb flag)
             let ub = self.uniform_bytes(w, h, 0.0, None);
             self.queue.write_buffer(&self.uniform, 0, &ub);
             let bind = make_bind_group(&self.device, &self.layout,
                 &self.uniform, &oview, &self.sampler_nearest,
-                &self.shadow_tex.as_ref().unwrap().2);
+                &self.shadow_tex.as_ref().unwrap().2, &self.local_view);
             let mut enc = self.device
                 .create_command_encoder(&Default::default());
             {
@@ -1243,15 +1441,24 @@ impl Renderer {
                 pass.draw(0..3, 0..1);
             }
             self.queue.submit([enc.finish()]);
+            if !hud_draws.is_empty() {
+                self.render_inner(view, w, h, w, h, 1.0,
+                                  clear, hud_draws, true);
+            }
             return;
         }
-        self.render_inner(view, w, h, w, h, 1.0, clear, draws);
+        self.render_inner(view, w, h, w, h, 1.0, clear, draws, false);
+        if !hud_draws.is_empty() {
+            self.render_inner(view, w, h, w, h, 1.0,
+                              clear, hud_draws, true);
+        }
     }
     // tw/th = ukuran target nyata, w/h = ukuran logis
     // (uniform screen + koordinat 2D), scale = tw/w.
     fn render_inner(&mut self, view: &wgpu::TextureView,
                     tw: u32, th: u32, w: u32, h: u32, scale: f32,
-                    clear: Color, draws: Vec<DrawCmd>) {
+                    clear: Color, draws: Vec<DrawCmd>,
+                    overlay: bool) {
         self.cur_scale = scale;
         self.tex_cache.retain(|id, _| platform_texture(*id).is_some());
         self.frame += 1;
@@ -1412,7 +1619,8 @@ impl Renderer {
         }
         // shadow pass CSM: satu uniform per cascade,
         // caster yang sama digambar ke tiap tile atlas.
-        let mut shadow_uniforms: Vec<u32> = Vec::new();
+        let mut shadow_uniforms: Vec<(usize, u32)> = Vec::new();
+        let mut local_uniforms: Vec<(usize, u32)> = Vec::new();
         let mut shadow_res = 0u32;
         let mut shadow_cascades = 0u32;
         if let Some((cam, mat)) = &shadow_mat {
@@ -1421,11 +1629,51 @@ impl Renderer {
                 shadow_res = self.shadow_tile;
                 shadow_cascades = self.shadow_cascades_actual;
                 for i in 0..shadow_cascades as usize {
-                    let ub = self.uniform_bytes_shadow(
-                        shadow_res, shadow_res, 2.0,
-                        Some((cam, &Some(*mat))), Some(i));
-                    shadow_uniforms.push(
-                        push_uniform(&mut uniforms, ub));
+                    let key = cascade_cache_key(mat, i,
+                        shadow_res, shadow_cascades as usize);
+                    let due = self.cascade_key[i] != key
+                        || self.frame - self.cascade_last[i]
+                            >= cascade_interval(shadow_res, i);
+                    if due {
+                        self.cascade_key[i] = key;
+                        self.cascade_last[i] = self.frame;
+                        let ub = self.uniform_bytes_shadow(
+                            shadow_res, shadow_res, 2.0,
+                            Some((cam, &Some(*mat))), Some(i));
+                        shadow_uniforms.push((i,
+                            push_uniform(&mut uniforms, ub)));
+                    }
+                }
+                // Shadow lokal spot/point: update berkala atau
+                // saat lampu pindah berarti; tekstur persisten.
+                if let Some(rig) = &mat.light {
+                    let spot_on = shadow_res >= 512
+                        && rig.spot.range > 0.1
+                        && rig.spot.shadow_enabled;
+                    let point_on = shadow_res >= 704
+                        && rig.points[0].range > 0.1
+                        && rig.points[0].shadow_enabled;
+                    if spot_on || point_on {
+                        let mut key = shadow_res as u64;
+                        for v in rig.spot.position { key = hash_f32(key, v * 4.0); }
+                        for v in rig.spot.direction { key = hash_f32(key, v * 8.0); }
+                        for v in rig.points[0].position { key = hash_f32(key, v * 4.0); }
+                        let interval = if point_on { 2 } else { 3 };
+                        if key != self.local_key
+                            || self.frame - self.local_last >= interval {
+                            self.local_key = key;
+                            self.local_last = self.frame;
+                            let n = if point_on { 7 } else { 1 };
+                            for i in 0..n {
+                                let ub = self.uniform_bytes_shadow(
+                                    256, 256, 2.0,
+                                    Some((cam, &Some(*mat))),
+                                    Some(10 + i));
+                                local_uniforms.push((i,
+                                    push_uniform(&mut uniforms, ub)));
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1480,16 +1728,19 @@ impl Renderer {
                         wgpu::RenderPassDepthStencilAttachment {
                             view: sview,
                             depth_ops: Some(wgpu::Operations {
-                                load: wgpu::LoadOp::Clear(1.0),
+                                load: wgpu::LoadOp::Load,
                                 store: wgpu::StoreOp::Store }),
                             stencil_ops: None }),
                     timestamp_writes: None,
                     occlusion_query_set: None, multiview_mask: None });
-            for (ci, su) in shadow_uniforms.iter().enumerate() {
+            for &(ci, su) in shadow_uniforms.iter() {
             pass.set_viewport(
                 (ci as u32 * shadow_res) as f32, 0.0,
                 shadow_res as f32, shadow_res as f32, 0.0, 1.0);
-            let su = *su;
+            pass.set_scissor_rect(ci as u32 * shadow_res, 0,
+                                  shadow_res, shadow_res);
+            pass.set_pipeline(&self.pipe_shadow_clear);
+            pass.draw(0..3, 0..1);
             let cbounds = cascade_bounds(
                 shadow_cascades as usize,
                 shadow_mat.as_ref().map_or(38.0,
@@ -1548,19 +1799,93 @@ impl Renderer {
             }
           }
         }
-        self.last_stats = (main_draws, main_tri, sh_draws,
+
+        if !local_uniforms.is_empty() {
+            if let Some((_, mat)) = &shadow_mat {
+                if let Some(rig) = &mat.light {
+                    let mut pass = enc.begin_render_pass(
+                        &wgpu::RenderPassDescriptor {
+                            label: None, color_attachments: &[],
+                            depth_stencil_attachment: Some(
+                                wgpu::RenderPassDepthStencilAttachment {
+                                    view: &self.local_view,
+                                    depth_ops: Some(wgpu::Operations {
+                                        load: wgpu::LoadOp::Load,
+                                        store: wgpu::StoreOp::Store }),
+                                    stencil_ops: None }),
+                            timestamp_writes: None,
+                            occlusion_query_set: None,
+                            multiview_mask: None });
+                    for &(li, su) in local_uniforms.iter() {
+                        let (vx, vres, lpos, lrange) = if li == 0 {
+                            (0u32, 256u32, rig.spot.position, rig.spot.range)
+                        } else {
+                            (256 + (li as u32 - 1) * 128, 128u32,
+                             rig.points[0].position, rig.points[0].range)
+                        };
+                        pass.set_viewport(vx as f32, 0.0,
+                            vres as f32, vres as f32, 0.0, 1.0);
+                        pass.set_scissor_rect(vx, 0, vres, vres);
+                        pass.set_pipeline(&self.pipe_shadow_clear);
+                        pass.draw(0..3, 0..1);
+                        let lp = vec3(lpos[0], lpos[1], lpos[2]);
+                        for p in &prepared {
+                            if !p.cast { continue; }
+                            let c = (p.bounds.0 + p.bounds.1) * 0.5;
+                            let rad = (p.bounds.1 - p.bounds.0).length() * 0.5;
+                            if (c - lp).length() > lrange + rad { continue; }
+                            let bind = match p.tex {
+                                TexKey::White => &self.white_shadow_bind,
+                                TexKey::Font => &self.font_shadow_bind,
+                                TexKey::Id(id) => self.tex_cache.get(&id)
+                                    .map_or(&self.white_shadow_bind, |t| &t.3),
+                            };
+                            pass.set_bind_group(0, bind,
+                                &[su * UNIFORM_STRIDE as u32]);
+                            match p.mesh {
+                                Some(id) if id != u64::MAX => {
+                                    let gm = &self.mesh_cache[&id];
+                                    pass.set_vertex_buffer(0, gm.vertex.slice(..));
+                                    pass.set_index_buffer(gm.index.slice(..),
+                                        wgpu::IndexFormat::Uint32);
+                                }
+                                _ => {
+                                    pass.set_vertex_buffer(0, self.dyn_v.buf.slice(..));
+                                    pass.set_index_buffer(self.dyn_i.buf.slice(..),
+                                        wgpu::IndexFormat::Uint32);
+                                }
+                            }
+                            for (ri, &(rs, re)) in
+                                p.shadow_ranges.iter().enumerate() {
+                                if rs >= re { continue; }
+                                pass.set_pipeline(if ri < 4 {
+                                    &self.pipe_shadow_opaque
+                                } else { &self.pipe_shadow });
+                                pass.draw_indexed(rs..re, 0, 0..1);
+                                sh_draws += 1;
+                                sh_tri += (re - rs) as usize / 3;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if !overlay {
+            self.last_stats = (main_draws, main_tri, sh_draws,
                            sh_tri, shadow_res, shadow_cascades,
                            (shadow_res * shadow_cascades
                             * shadow_res * 4) as usize);
+        }
         {
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: None,
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view, depth_slice: None, resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color {
+                        load: if overlay { wgpu::LoadOp::Load }
+                        else { wgpu::LoadOp::Clear(wgpu::Color {
                             r: conv(clear.r), g: conv(clear.g),
-                            b: conv(clear.b), a: clear.a.clamp(0.0, 1.0) as f64 }),
+                            b: conv(clear.b), a: clear.a.clamp(0.0, 1.0) as f64 }) },
                         store: wgpu::StoreOp::Store } })],
                 depth_stencil_attachment: Some(
                     wgpu::RenderPassDepthStencilAttachment {
@@ -1571,16 +1896,28 @@ impl Renderer {
                         stencil_ops: None }),
                 timestamp_writes: None, occlusion_query_set: None,
                 multiview_mask: None });
-            let mut cur_pipe3d: Option<bool> = None;
-            for p in &prepared {
+            // Opak dulu (early-z, pengganti depth prepass yang
+            // menggandakan vertex) + backface culling; alpha/
+            // billboard/FX dua sisi sesudahnya. Urutan 2D sky
+            // sebelum mesh dan HUD sesudah mesh dipertahankan
+            // oleh dua fase ini.
+            let first_mesh = prepared.iter().position(|p| p.mesh.is_some())
+                .unwrap_or(usize::MAX);
+            for phase in 0..2 {
+            for (pi, p) in prepared.iter().enumerate() {
                 if p.cast_only || p.index_start >= p.index_end {
                     continue;
                 }
                 let is3d = p.mesh.is_some();
-                if cur_pipe3d != Some(is3d) {
-                    pass.set_pipeline(if is3d { &self.pipe3d } else { &self.pipe2d });
-                    cur_pipe3d = Some(is3d);
+                if phase == 0 && is3d && !p.cast { continue; }
+                if phase == 1 && is3d && p.cast
+                    && p.shadow_ranges[4].0 >= p.index_end
+                    && p.shadow_ranges[7].1 >= p.index_end {
+                    // tetap gambar ekor non-cast di fase 1
                 }
+                pass.set_pipeline(if !is3d { &self.pipe2d }
+                    else if phase == 0 { &self.pipe3d_cull }
+                    else { &self.pipe3d });
                 let bind = match p.tex {
                     TexKey::White => &self.white_bind,
                     TexKey::Font => &self.font_bind,
@@ -1602,7 +1939,32 @@ impl Renderer {
                                               wgpu::IndexFormat::Uint32);
                     }
                 }
-                pass.draw_indexed(p.index_start..p.index_end, 0, 0..1);
+                if !is3d {
+                    let want = if pi < first_mesh { 0 } else { 1 };
+                    if phase == want { pass.draw_indexed(
+                        p.index_start..p.index_end, 0, 0..1); }
+                } else if phase == 0 {
+                    for &(rs, re) in &p.shadow_ranges[..4] {
+                        if rs < re { pass.draw_indexed(rs..re, 0, 0..1); }
+                    }
+                    if !p.cast {
+                        pass.set_pipeline(&self.pipe3d);
+                        pass.draw_indexed(
+                            p.index_start..p.index_end, 0, 0..1);
+                    }
+                } else {
+                    for &(rs, re) in &p.shadow_ranges[4..] {
+                        if rs < re { pass.draw_indexed(rs..re, 0, 0..1); }
+                    }
+                    let tail = p.shadow_ranges[7].1.max(p.index_start);
+                    if tail < p.index_end {
+                        pass.draw_indexed(tail..p.index_end, 0, 0..1);
+                    }
+                    if !p.cast {
+                        // sudah digambar fase 0 utuh
+                    }
+                }
+            }
             }
         }
         self.queue.submit([enc.finish()]);

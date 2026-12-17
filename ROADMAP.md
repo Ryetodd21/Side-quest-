@@ -1,5 +1,31 @@
 # Muse N One — Roadmap
 
+## HUD smooth beranimasi + fix dilewati 0.5.9 (2026-12-17)
+- HUD/UI pass native terpisah render-scale dunia: panel/
+  kartu/badge rounded gradient, font Liberation Sans Bold
+  subset (OFL) anti-aliased, ikon smooth; dunia tetap pixel.
+  Animasi delta-time: panel masuk-keluar, tombol press/
+  ready pulse, bar HP ghost/flash + stamina/XP tween,
+  cooldown arc radial, banner pop + level burst, popup
+  slide/fade, chip siap pulse, lock pulse, joystick
+  follow/return, dialog typewriter, angka damage pop.
+  Preset Rendah mengurangi amplitudo.
+- Shadow cache/update-rate per cascade (tile persisten,
+  clear per tile), shadow lokal spot (Sedang) + point
+  cube 128 (Tinggi), opak-dulu + backface culling
+  (depth prepass ditolak: menggandakan vertex tile GPU).
+- Parser model JSON/JEM/CTM/CIT/GUI orisinal Rust
+  (tanpa aset pack di PR publik).
+- Screenshot HP Rendah FPS 31-46: cahaya pool silang
+  (quad tekstur ember) diganti cakram radial alpha
+  linear + atenuasi point/spot linear mulus; bayangan
+  kontak/arah di bawah karakter/NPC/monster/hewan;
+  render-scale naik 0,80/0,88/0,95 (pixel lebih jelas);
+  jendela lebih kecil; rumput cap sama semua preset
+  (acuan Rendah) dan membengkok di tempat (akar tetap,
+  ujung menekuk + spring) oleh hero/pendamping/NPC/
+  monster. Stacked sesudah PR #63+#64+#65.
+
 ## Optimasi GPU + refactor file besar 0.5.7 (2026-12-17)
 - Bukti HP malam desa: Tinggi FPS 11 (88 ms), Sedang
   FPS 17 (60 ms), CPU update/AI/chunk ~0, submit 6,5 ms

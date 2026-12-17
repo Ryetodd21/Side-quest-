@@ -29,6 +29,7 @@ mod pcg;
 mod render3d;
 mod render_alam;
 mod hud;
+mod ui_anim;
 mod lighting;
 mod modpack;
 mod optim;
@@ -61,6 +62,7 @@ pub(crate) use panic::*;
 pub(crate) use save::*;
 pub(crate) use sprites::*;
 pub(crate) use weather::*;
+pub(crate) use ui_anim::*;
 pub(crate) use world::*;
 
 const T: f32 = 32.0; // 32 unit = 1 tile = 1 meter
@@ -458,6 +460,7 @@ struct Settings {
     menu_sel: usize, // baris terpilih Pengaturan/Tas/Toko (keyboard)
     map_sel: usize, // tujuan terpilih peta (Tab + Enter, keyboard)
     help_open: bool, // panel bantuan kontrol keyboard (F1)
+    ui_anim: UiAnim, // animasi HUD smooth (bukan save)
     bindings: Bindings, // rebind keyboard (save `keys=`)
     pad: PadState, // gamepad Linux joydev (input.rs)
     pad_reader: PadReader,
@@ -625,6 +628,7 @@ fn hit_enemy(w: &mut World, e: Entity, dmg: i32, dir: Vec2,
     // disapu: pukulan berikutnya tidak boleh mengenai mayatnya
     if w.health.get_or_default(e).hp <= 0 { return; }
     w.health.with_mut(e, |v| v.hp -= dmg);
+    { let ep = w.pos_of(e); push_dmg(ep.x, ep.y, dmg); }
     w.feedback.with_mut(e, |fb| fb.flash = 0.15);
     let epos = w.pos_of(e);
     w.ai.with_mut(e, |a| {
@@ -1038,7 +1042,7 @@ impl Game {
             vol, muted, sound_open: false, sound_dirty: false,
             settings_open: false,
             bag_open: false, bag_msg: String::new(), sound_sel: 0,
-            menu_sel: 0, map_sel: 0, help_open: false, delete_confirm: false,
+            menu_sel: 0, map_sel: 0, help_open: false, ui_anim: UiAnim::default(), delete_confirm: false,
             bindings, pad: PadState::default(),
             pad_reader: PadReader::new(), pad_edge: 0,
             pad_down: 0, pad_nav_prev: [false; 4],
@@ -3450,6 +3454,12 @@ impl Game {
         );
         (best.0, self.world.rep.get(best.0).copied().unwrap_or(0)) }
     // satu frame: input+timer -> (Title) -> update -> draw
+    pub(crate) fn panel_begin(&mut self, kind: usize, fr: &Frame) {
+        let p = self.settings.ui_anim.tick_panel(kind, true, fr.raw_dt);
+        let amp = anim_scale(self.settings.quality);
+        ui_transform(0.0, (1.0 - p) * 18.0 * fr.s * amp,
+                     0.25 + 0.75 * p);
+    }
     fn frame(&mut self) {
         let fr = self.begin_frame();
         self.load_pending_sfx();
@@ -3779,21 +3789,21 @@ impl Game {
             if any_panel && self.progress.state == State::Play {
                 self.update_ambient(&fr, false);
                 self.draw(&fr);
-                if self.settings.map_open { self.draw_map(&fr); }
+                if self.settings.map_open { { self.panel_begin(2, &fr); self.draw_map(&fr); ui_transform_reset(); } }
                 else if self.settings.shop_open {
-                    self.draw_shop(&fr);
+                    { self.panel_begin(3, &fr); self.draw_shop(&fr); ui_transform_reset(); }
                 } else if self.settings.social_open.is_some() {
-                    self.draw_social(&fr);
+                    { self.panel_begin(4, &fr); self.draw_social(&fr); ui_transform_reset(); }
                 } else if self.settings.bind_open {
-                    self.draw_bindings(&fr);
+                    { self.panel_begin(7, &fr); self.draw_bindings(&fr); ui_transform_reset(); }
                 } else if self.settings.settings_open {
-                    self.draw_settings(&fr);
+                    { self.panel_begin(1, &fr); self.draw_settings(&fr); ui_transform_reset(); }
                 } else if self.settings.bag_open {
-                    self.draw_bag(&fr);
+                    { self.panel_begin(0, &fr); self.draw_bag(&fr); ui_transform_reset(); }
                 } else if self.settings.sound_open {
-                    self.draw_sound(&fr);
+                    { self.panel_begin(6, &fr); self.draw_sound(&fr); ui_transform_reset(); }
                 } else if self.settings.help_open {
-                    self.draw_controls(&fr);
+                    { self.panel_begin(5, &fr); self.draw_controls(&fr); ui_transform_reset(); }
                 }
                 
                 return;
@@ -3816,7 +3826,7 @@ impl Game {
                 // frame sama tidak membuka lagi
                 self.update_ambient(&fr, false);
                 self.draw(&fr);
-                if self.settings.map_open { self.draw_map(&fr); }
+                if self.settings.map_open { { self.panel_begin(2, &fr); self.draw_map(&fr); ui_transform_reset(); } }
                 
                 return;
             }
@@ -3925,7 +3935,7 @@ impl Game {
             self.update_ambient(&fr, false);
             self.draw(&fr);
             if self.settings.map_open {
-                self.draw_map(&fr);
+                { self.panel_begin(2, &fr); self.draw_map(&fr); ui_transform_reset(); }
             }
             
             return;
@@ -3943,7 +3953,7 @@ impl Game {
                 }
                 self.update_ambient(&fr, false);
                 self.draw(&fr);
-                if self.settings.shop_open { self.draw_shop(&fr); }
+                if self.settings.shop_open { { self.panel_begin(3, &fr); self.draw_shop(&fr); ui_transform_reset(); } }
                 
                 return;
             }
@@ -4001,7 +4011,7 @@ impl Game {
             self.update_ambient(&fr, false);
             self.draw(&fr);
             if self.settings.shop_open {
-                self.draw_shop(&fr);
+                { self.panel_begin(3, &fr); self.draw_shop(&fr); ui_transform_reset(); }
             }
             
             return;
@@ -4054,7 +4064,7 @@ impl Game {
             self.update_ambient(&fr, false);
             self.draw(&fr);
             if self.settings.social_open.is_some() {
-                self.draw_social(&fr);
+                { self.panel_begin(4, &fr); self.draw_social(&fr); ui_transform_reset(); }
             }
             
             return;
@@ -4221,7 +4231,7 @@ impl Game {
             }
             self.update_ambient(&fr, false);
             self.draw(&fr);
-            if self.settings.bind_open { self.draw_bindings(&fr); }
+            if self.settings.bind_open { { self.panel_begin(7, &fr); self.draw_bindings(&fr); ui_transform_reset(); } }
             
             return;
         }
@@ -4372,7 +4382,7 @@ impl Game {
             self.update_ambient(&fr, false);
             self.draw(&fr);
             if self.settings.settings_open {
-                self.draw_settings(&fr);
+                { self.panel_begin(1, &fr); self.draw_settings(&fr); ui_transform_reset(); }
             }
             
             return;
@@ -4491,7 +4501,7 @@ impl Game {
             self.update_ambient(&fr, false);
             self.draw(&fr);
             if self.settings.bag_open {
-                self.draw_bag(&fr);
+                { self.panel_begin(0, &fr); self.draw_bag(&fr); ui_transform_reset(); }
             }
             
             return;
@@ -4588,7 +4598,7 @@ impl Game {
             }
             self.update_ambient(&fr, false);
             self.draw(&fr);
-            if self.settings.sound_open { self.draw_sound(&fr); }
+            if self.settings.sound_open { { self.panel_begin(6, &fr); self.draw_sound(&fr); ui_transform_reset(); } }
             
             return;
         }
@@ -4599,7 +4609,7 @@ impl Game {
             }
             self.update_ambient(&fr, false);
             self.draw(&fr);
-            if self.settings.help_open { self.draw_controls(&fr); }
+            if self.settings.help_open { { self.panel_begin(5, &fr); self.draw_controls(&fr); ui_transform_reset(); } }
             
             return;
         }
