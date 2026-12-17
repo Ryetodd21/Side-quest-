@@ -540,6 +540,28 @@ impl Game {
                 None => (String::new(), 0.0),
             }
         };
+        // Animasi HUD delta-time nyata (jalan saat overlay):
+        // bar tween/ghost/flash, banner pop, level burst.
+        let hp_frac0 = self.progress.hp as f32
+            / max_hp(self.progress.level) as f32;
+        let xp_frac0 = if self.progress.level >= LEVEL_MAX { 1.0 }
+            else { self.progress.xp as f32
+                / xp_to_next(self.progress.level) as f32 };
+        self.settings.ui_anim.tick_bars(hp_frac0,
+            (self.guard.stamina / STAMINA_MAX).clamp(0.0, 1.0),
+            xp_frac0, self.progress.level, fr.raw_dt);
+        let (hp_show, hp_ghost, st_show, xp_show, hp_flash,
+             level_burst) = (self.settings.ui_anim.hp_show,
+            self.settings.ui_anim.hp_ghost,
+            self.settings.ui_anim.st_show,
+            self.settings.ui_anim.xp_show,
+            self.settings.ui_anim.hp_flash,
+            self.settings.ui_anim.level_burst);
+        let banner_pop = if self.combat.banner_timer > 0.0 {
+            self.settings.ui_anim.banner(&self.combat.banner.clone(),
+                                         fr.raw_dt)
+        } else { 1.0 };
+        let anim_amp = anim_scale(self.settings.quality);
         let Some(hud) = self.settings.hud_cache.as_mut() else { return };
         if hud.banner != self.combat.banner
             || hud.bs != (fr.s * 1000.0) as i32 {
@@ -582,16 +604,36 @@ impl Game {
             / max_hp(self.progress.level) as f32;
         let hp_c = if hp_frac > 0.5 { Color::new(0.38, 0.92, 0.42, 1.0) }
             else if hp_frac > 0.25 { Color::new(0.98, 0.80, 0.30, 1.0) } else { RED };
-        let hp_cells = (hp_frac.clamp(0.0, 1.0) * 10.0).ceil() as i32;
-        for i in 0..10 {
-            let cx0 = hx + 20.0 * fr.s + i as f32 * 11.0 * fr.s;
-            draw_rectangle(cx0, fr.oy + 29.0 * fr.s, 9.5 * fr.s, 7.0 * fr.s,
-                if i < hp_cells { hp_c }
-                else { Color::new(0.10, 0.12, 0.26, 0.95) });
-            if i < hp_cells {
-                draw_rectangle(cx0, fr.oy + 29.0 * fr.s, 9.5 * fr.s,
-                    2.5 * fr.s, Color::new(1.0, 1.0, 1.0, 0.35));
-            }
+        // bar HP smooth kontinu: ghost damage tertinggal,
+        // flash putih saat kena, pulse saat HP rendah.
+        let bar_x = hx + 20.0 * fr.s;
+        let bar_w = 110.0 * fr.s;
+        draw_rounded_rectangle(bar_x, fr.oy + 29.0 * fr.s,
+            bar_w, 8.0 * fr.s, 4.0 * fr.s,
+            Color::new(0.10, 0.12, 0.26, 0.95));
+        if hp_ghost > hp_show + 0.003 {
+            draw_rounded_rectangle(bar_x, fr.oy + 29.0 * fr.s,
+                bar_w * hp_ghost.clamp(0.0, 1.0), 8.0 * fr.s,
+                4.0 * fr.s, Color::new(1.0, 0.55, 0.50, 0.75));
+        }
+        let low_pulse = if hp_frac <= 0.25 {
+            0.75 + 0.25 * (fr.time * 6.0).sin() as f32
+        } else { 1.0 };
+        draw_rounded_gradient(bar_x, fr.oy + 29.0 * fr.s,
+            (bar_w * hp_show.clamp(0.0, 1.0)).max(2.0 * fr.s),
+            8.0 * fr.s, 4.0 * fr.s,
+            Color::new(hp_c.r, hp_c.g, hp_c.b, low_pulse),
+            Color::new(hp_c.r * 0.65, hp_c.g * 0.65,
+                       hp_c.b * 0.65, low_pulse));
+        if hp_flash > 0.0 {
+            draw_rounded_lines(bar_x, fr.oy + 29.0 * fr.s,
+                bar_w, 8.0 * fr.s, 4.0 * fr.s, 2.0 * fr.s,
+                Color::new(1.0, 1.0, 1.0, hp_flash * 0.9));
+        }
+        for i in 1..10 {
+            draw_rectangle(bar_x + i as f32 * 11.0 * fr.s,
+                fr.oy + 29.0 * fr.s, 1.0 * fr.s, 8.0 * fr.s,
+                Color::new(0.04, 0.06, 0.18, 0.55));
         }
         // bar self.guard.stamina di bawah HP (panel sama, layout terverifikasi utuh):
         // cyan penuh, kuning menipis, merah berkedip saat guard break
@@ -602,14 +644,14 @@ impl Game {
                 if (fr.time * 8.0) as i32 % 2 == 0 { RED } else { Color::new(0.6, 0.15, 0.15, 1.0) }
             } else if self.guard.stamina < 30.0 { Color::new(0.95, 0.75, 0.30, 1.0) }
             else { Color::new(0.42, 0.88, 0.98, 1.0) };
-        let st_cells = ((self.guard.stamina / STAMINA_MAX)
-            .clamp(0.0, 1.0) * 10.0).ceil() as i32;
-        for i in 0..10 {
-            draw_rectangle(hx + 20.0 * fr.s + i as f32 * 11.0 * fr.s,
-                fr.oy + 39.0 * fr.s, 9.5 * fr.s, 5.0 * fr.s,
-                if i < st_cells { st_c }
-                else { Color::new(0.10, 0.12, 0.26, 0.95) });
-        }
+        draw_rounded_rectangle(bar_x, fr.oy + 39.0 * fr.s,
+            bar_w, 6.0 * fr.s, 3.0 * fr.s,
+            Color::new(0.10, 0.12, 0.26, 0.95));
+        draw_rounded_gradient(bar_x, fr.oy + 39.0 * fr.s,
+            (bar_w * st_show.clamp(0.0, 1.0)).max(2.0 * fr.s),
+            6.0 * fr.s, 3.0 * fr.s, st_c,
+            Color::new(st_c.r * 0.65, st_c.g * 0.65,
+                       st_c.b * 0.65, 1.0));
         // ST disembunyikan saat XP naik ke barisnya (panel
         // sempit XP mulai x202, menimpa label ini)
         if !xp_on_bar {
@@ -626,12 +668,15 @@ impl Game {
         let xp_frac = if self.progress.level >= LEVEL_MAX { 1.0 }
             else { self.progress.xp as f32
                 / xp_to_next(self.progress.level) as f32 };
-        draw_rectangle(hx + 10.0 * fr.s, fr.oy + 62.0 * fr.s,
-            panel_w - 20.0 * fr.s, 4.0 * fr.s,
+        draw_rounded_rectangle(hx + 10.0 * fr.s, fr.oy + 62.0 * fr.s,
+            panel_w - 20.0 * fr.s, 4.5 * fr.s, 2.2 * fr.s,
             Color::new(0.10, 0.12, 0.26, 0.95));
-        draw_rectangle(hx + 10.0 * fr.s, fr.oy + 62.0 * fr.s,
-            (panel_w - 20.0 * fr.s) * xp_frac.clamp(0.0, 1.0),
-            4.0 * fr.s, Color::new(0.72, 0.45, 0.98, 1.0));
+        draw_rounded_gradient(hx + 10.0 * fr.s, fr.oy + 62.0 * fr.s,
+            ((panel_w - 20.0 * fr.s)
+                * xp_show.clamp(0.0, 1.0)).max(2.0 * fr.s),
+            4.5 * fr.s, 2.2 * fr.s,
+            Color::new(0.85, 0.60, 1.0, 1.0),
+            Color::new(0.55, 0.32, 0.90, 1.0));
         // XP rata kanan; inventaris panjang = XP baris atas
         // (73, glyph 62..73 di atas inventaris 74..86)
         // XP naik: mulai sesudah sel stamina (x202) dan
@@ -964,9 +1009,16 @@ impl Game {
                 let rect = sword_chip_layout(fr.view_w, fr.s,
                     fr.oy, self.settings.mirror, need, panel_w, notif_bottom);
                 let (cx0, cy0, cw, ch) = rect;
-                draw_rectangle(cx0, cy0, cw, ch,
-                    Color::new(0.05, 0.08, 0.30, 0.82));
-                draw_rectangle_lines(cx0, cy0, cw, ch, 2.0 * fr.s,
+                let chip_ready = line1.contains("siap")
+                    || line2.contains("siap");
+                let chip_pulse = if chip_ready {
+                    0.72 + 0.28 * (fr.time * 4.0).sin() as f32
+                } else { 1.0 };
+                draw_rounded_gradient(cx0, cy0, cw, ch, 11.0 * fr.s,
+                    Color::new(0.10, 0.16, 0.42, 0.86),
+                    Color::new(0.04, 0.07, 0.26, 0.86));
+                draw_rounded_lines(cx0, cy0, cw, ch, 11.0 * fr.s,
+                    2.0 * fr.s * chip_pulse,
                     if self.progress.weapon >= 1
                         || self.guard.rage_t > 0.0
                         || self.guard.bow_fire_t > 0.0 {
@@ -1006,12 +1058,11 @@ impl Game {
             let (cx, cw, fs) = hud_chip_layout(fr.view_w, fr.s,
                 self.settings.mirror, fr.compass, *lw,
                 16.0 * fr.s);
-            draw_rectangle(cx, fr.oy + 42.0 * fr.s,
-                cw, 16.0 * fr.s,
+            draw_rounded_rectangle(cx, fr.oy + 42.0 * fr.s,
+                cw, 16.0 * fr.s, 8.0 * fr.s,
                 Color::new(0.05, 0.08, 0.3, 0.82));
-            draw_rectangle(cx, fr.oy + 42.0 * fr.s,
-                3.0 * fr.s, 16.0 * fr.s,
-                Color::new(0.45, 0.90, 0.60, 1.0));
+            draw_circle(cx + 5.0 * fr.s, fr.oy + 50.0 * fr.s,
+                3.0 * fr.s, Color::new(0.45, 0.90, 0.60, 1.0));
             draw_text(line, cx + 7.0 * fr.s,
                 fr.oy + 54.0 * fr.s, 11.0 * fr.s * fs,
                 Color::new(0.85, 0.95, 0.85, 0.95));
@@ -1043,26 +1094,47 @@ impl Game {
             && self.progress.state == State::Play;
         let wrap = banner_on && banner_wrap.len() > 1;
         if banner_on {
-            let a = (self.combat.banner_timer / 0.6).clamp(0.0, 1.0);
+            let a = (self.combat.banner_timer / 0.6).clamp(0.0, 1.0)
+                * (0.35 + 0.65 * banner_pop.min(1.0));
             let bw = hud.bw.min(nw0 - 24.0 * fr.s);
             let bx = nx0 + (nw0 - bw) / 2.0 - 12.0 * fr.s;
-            draw_rectangle(bx, fr.oy + 8.0 * fr.s,
-                bw + 24.0 * fr.s, banner_h0 * fr.s,
-                Color::new(0.05, 0.08, 0.3, 0.90 * a));
-            draw_rectangle_lines(bx, fr.oy + 8.0 * fr.s,
-                bw + 24.0 * fr.s, banner_h0 * fr.s, 2.0 * fr.s,
-                Color::new(1.0, 0.92, 0.55, a));
+            let by = fr.oy + 8.0 * fr.s
+                - (1.0 - banner_pop.min(1.0)) * 12.0 * fr.s * anim_amp;
+            draw_rounded_gradient(bx, by,
+                bw + 24.0 * fr.s, banner_h0 * fr.s, 12.0 * fr.s,
+                Color::new(0.10, 0.16, 0.42, 0.92 * a),
+                Color::new(0.04, 0.07, 0.26, 0.92 * a));
+            draw_rounded_lines(bx, by,
+                bw + 24.0 * fr.s, banner_h0 * fr.s, 12.0 * fr.s,
+                2.0 * fr.s, Color::new(1.0, 0.92, 0.55, a));
+            if level_burst > 0.0 {
+                let rr = (1.0 - level_burst) * 70.0 * fr.s * anim_amp
+                    + 18.0 * fr.s;
+                draw_circle_lines(bx + (bw + 24.0 * fr.s) / 2.0,
+                    by + banner_h0 * fr.s / 2.0, rr, 3.0 * fr.s,
+                    Color::new(1.0, 0.85, 0.35,
+                               level_burst * 0.8));
+                for k in 0..10 {
+                    let ang = k as f32 * std::f32::consts::TAU / 10.0
+                        + fr.time as f32 * 1.5;
+                    draw_circle(bx + (bw + 24.0 * fr.s) / 2.0
+                            + ang.cos() * rr,
+                        by + banner_h0 * fr.s / 2.0 + ang.sin() * rr * 0.45,
+                        2.5 * fr.s,
+                        Color::new(1.0, 0.92, 0.55, level_burst));
+                }
+            }
             let col = Color::new(1.0, 0.96, 0.75, a);
             if wrap {
                 for (li, line) in banner_wrap.iter().enumerate() {
                     draw_text_fit(line,
                         bx + 12.0 * fr.s,
-                        fr.oy + (27.0 + li as f32 * 18.0) * fr.s,
+                        by + (19.0 + li as f32 * 18.0) * fr.s,
                         14.5 * fr.s, bw, col);
                 }
             } else {
                 draw_text_fit(&self.combat.banner,
-                    bx + 12.0 * fr.s, fr.oy + 30.0 * fr.s,
+                    bx + 12.0 * fr.s, by + 22.0 * fr.s,
                     16.0 * fr.s, bw, col);
             }
         }
@@ -1080,19 +1152,27 @@ impl Game {
             // greedy terukur, bukan terpotong "..."
             let ph = 28.0 + (lines - 1) as f32 * 16.0;
             let px = nx0 + (nw0 - tw) / 2.0 - 12.0 * fr.s;
-            draw_rectangle(px, py - 20.0 * fr.s,
-                tw + 24.0 * fr.s, ph * fr.s,
-                Color::new(0.05, 0.08, 0.3, 0.82 * a));
+            let age = (2.6 - t).clamp(0.0, 2.6);
+            let pin = ease_out_cubic((age / 0.22).min(1.0));
+            let py2 = py - (1.0 - pin) * 10.0 * fr.s * anim_amp;
+            draw_rounded_gradient(px, py2 - 20.0 * fr.s,
+                tw + 24.0 * fr.s, ph * fr.s, 11.0 * fr.s,
+                Color::new(0.10, 0.16, 0.42, 0.86 * a * pin),
+                Color::new(0.04, 0.07, 0.26, 0.86 * a * pin));
+            draw_rounded_lines(px, py2 - 20.0 * fr.s,
+                tw + 24.0 * fr.s, ph * fr.s, 11.0 * fr.s,
+                1.2 * fr.s,
+                Color::new(1.0, 1.0, 1.0, 0.35 * a * pin));
             let col = Color::new(1.0, 0.96, 0.75, a);
             if lines > 1 {
                 for (li, line) in wrap_text.iter().enumerate() {
                     draw_text_fit(line,
                         px + 12.0 * fr.s,
-                        py + li as f32 * 16.0 * fr.s,
+                        py2 + li as f32 * 16.0 * fr.s,
                         14.5 * fr.s, tw, col);
                 }
             } else {
-                draw_text_fit(text, px + 12.0 * fr.s, py,
+                draw_text_fit(text, px + 12.0 * fr.s, py2,
                     19.0 * fr.s, tw, col);
             }
             py += (30.0 + (lines - 1) as f32 * 16.0) * fr.s;
@@ -1123,16 +1203,14 @@ impl Game {
             // (Kidal/FPS/Tombol/Suara/grinding di panel Pengaturan)
             for (i, label) in ["Peta", "Pengaturan"].iter().enumerate() {
                 let r = fr.top_btns[i];
-                draw_rectangle(r.0 + 2.0 * fr.s, r.1 + 3.0 * fr.s,
-                    r.2, r.3, Color::new(0.02, 0.03, 0.10, 0.40));
-                draw_rectangle(r.0, r.1, r.2, r.3,
-                    Color::new(0.06, 0.11, 0.38, 0.82));
-                draw_rectangle(r.0, r.1, r.2, 4.0 * fr.s,
-                    Color::new(0.20, 0.34, 0.70, 0.82));
-                draw_rectangle_lines(r.0, r.1, r.2, r.3, 2.0 * fr.s,
-                    Color::new(1.0, 1.0, 1.0, 0.65));
-                draw_rectangle(r.0, r.1, 5.0 * fr.s, 5.0 * fr.s,
-                    Color::new(0.91, 0.71, 0.30, 1.0));
+                draw_rounded_rectangle(r.0 + 2.0 * fr.s,
+                    r.1 + 3.0 * fr.s, r.2, r.3, 11.0 * fr.s,
+                    Color::new(0.02, 0.03, 0.10, 0.40));
+                draw_rounded_gradient(r.0, r.1, r.2, r.3, 11.0 * fr.s,
+                    Color::new(0.14, 0.24, 0.56, 0.88),
+                    Color::new(0.06, 0.11, 0.36, 0.88));
+                draw_rounded_lines(r.0, r.1, r.2, r.3, 11.0 * fr.s,
+                    1.6 * fr.s, Color::new(1.0, 1.0, 1.0, 0.65));
                 if i == 1 {
                     pixel_icon(11, r.0 + 12.0 * fr.s,
                                r.1 + r.3 / 2.0, fr.s * 0.48, WHITE);
@@ -1176,9 +1254,10 @@ impl Game {
                 // worst = frame terburuk jendela tetap 1 detik
                 let (px, py, pw, ph) =
                     perf_rect(fr.view_w, fr.s, fr.oy, self.settings.mirror);
-                draw_rectangle(px, py, pw, ph,
+                draw_rounded_rectangle(px, py, pw, ph, 10.0 * fr.s,
                     Color::new(0.02, 0.05, 0.10, 0.82));
-                draw_rectangle_lines(px, py, pw, ph, 2.0 * fr.s,
+                draw_rounded_lines(px, py, pw, ph, 10.0 * fr.s,
+                    1.6 * fr.s,
                     Color::new(0.45, 0.95, 0.65, 0.9));
                 let fps = if self.settings.perf_ms > 0.01 {
                     1000.0 / self.settings.perf_ms } else { 0.0 };
@@ -1253,8 +1332,8 @@ impl Game {
                 let hw = hw0 * hfs / (16.0 * fr.s);
                 let hx2 = (fr.view_w * fr.s - hw) / 2.0;
                 let hy = fr.oy + VIEW_H * fr.s - 34.0 * fr.s;
-                draw_rectangle(hx2 - 14.0 * fr.s, hy - 20.0 * fr.s,
-                    hw + 28.0 * fr.s, 28.0 * fr.s,
+                draw_rounded_rectangle(hx2 - 14.0 * fr.s, hy - 20.0 * fr.s,
+                    hw + 28.0 * fr.s, 28.0 * fr.s, 12.0 * fr.s,
                     Color::new(0.05, 0.08, 0.30, 0.78));
                 draw_text(&hint, hx2, hy, hfs,
                           Color::new(0.88, 0.93, 1.0, 0.95));
@@ -1270,12 +1349,12 @@ impl Game {
                     let cw = measure_text(&ctx, None,
                         (20.0 * fr.s) as u16, 1.0).width;
                     let cx2 = (fr.view_w * fr.s - cw) / 2.0;
-                    draw_rectangle(cx2 - 14.0 * fr.s, hy - 62.0 * fr.s,
-                        cw + 28.0 * fr.s, 32.0 * fr.s,
+                    draw_rounded_rectangle(cx2 - 14.0 * fr.s, hy - 62.0 * fr.s,
+                        cw + 28.0 * fr.s, 32.0 * fr.s, 12.0 * fr.s,
                         Color::new(0.14, 0.42, 0.26, 0.92));
-                    draw_rectangle_lines(cx2 - 14.0 * fr.s,
+                    draw_rounded_lines(cx2 - 14.0 * fr.s,
                         hy - 62.0 * fr.s, cw + 28.0 * fr.s, 32.0 * fr.s,
-                        2.0 * fr.s, Color::new(1.0, 0.92, 0.55, 1.0));
+                        12.0 * fr.s, 2.0 * fr.s, Color::new(1.0, 0.92, 0.55, 1.0));
                     draw_text(&ctx, cx2, hy - 40.0 * fr.s,
                               20.0 * fr.s, WHITE);
                 }
@@ -1287,17 +1366,20 @@ impl Game {
             draw_circle_lines(base.x, base.y, fr.joy_r * 0.55, 2.0 * fr.s, Color::new(1.0, 1.0, 1.0, base_a * 0.7));
             for k in 0..4 { // tick arah mata angin joystick
                 let ta = k as f32 * std::f32::consts::FRAC_PI_2;
-                draw_rectangle(base.x + ta.cos() * fr.joy_r * 0.86
-                                   - 3.0 * fr.s,
-                               base.y + ta.sin() * fr.joy_r * 0.86
-                                   - 3.0 * fr.s,
-                               6.0 * fr.s, 6.0 * fr.s,
+                draw_circle(base.x + ta.cos() * fr.joy_r * 0.86,
+                               base.y + ta.sin() * fr.joy_r * 0.86,
+                               3.0 * fr.s,
                                Color::new(0.91, 0.71, 0.30,
                                           base_a + 0.30));
             }
-            let knob = if self.player.joy_id.is_some() {
+            let knob_target = if self.player.joy_id.is_some() {
                 base + (self.player.joy_pos - self.player.joy_origin).clamp_length_max(fr.joy_r)
             } else { base };
+            let (kx, ky) = self.settings.ui_anim.joy_knob;
+            let knob = if kx == 0.0 && ky == 0.0 { knob_target }
+                else { vec2(approach(kx, knob_target.x, fr.raw_dt, 26.0),
+                            approach(ky, knob_target.y, fr.raw_dt, 26.0)) };
+            self.settings.ui_anim.joy_knob = (knob.x, knob.y);
             draw_circle(knob.x, knob.y, 26.0 * fr.s * self.settings.btn_scale, Color::new(0.16, 0.28, 0.70, 0.62));
             draw_circle_lines(knob.x, knob.y, 26.0 * fr.s * self.settings.btn_scale, 2.5 * fr.s,
                 Color::new(1.0, 1.0, 1.0, 0.80));
@@ -1326,7 +1408,14 @@ impl Game {
             for i in 0..12 {
                 if i == 1 && fr.labels[1].is_empty() { continue; }
                 let (bx, by) = fr.btns[i];
-                let r = fr.btn_r[i] * fr.s * if fr.held[i] { 0.92 } else { 1.0 };
+                let ready_btn = i == 6 || i == 9 || i == 10;
+                let (press, ready_pulse) = self.settings.ui_anim
+                    .button(i, fr.held[i], ready_btn
+                        && self.guard.skill_cd.iter().all(|&c| c <= 0.0),
+                        fr.raw_dt);
+                let r = fr.btn_r[i] * fr.s
+                    * (1.0 - 0.09 * press * anim_amp)
+                    * (1.0 + 0.05 * ready_pulse * anim_amp);
                 // cast mage ditolak (perahu/mancing/udara, Heal
                 // HP penuh): tombol digelapkan + cakram "—" di
                 // bawah, sama jujurnya dengan chip HUD
@@ -1338,10 +1427,16 @@ impl Game {
                     max_hp(self.progress.level),
                     self.guard.stamina);
                 let a = if cast_blocked { 0.20 }
-                    else if fr.held[i] { 0.68 } else { 0.44 };
+                    else { 0.44 + 0.26 * press };
                 draw_circle(bx + 3.0 * fr.s, by + 4.0 * fr.s, r,
                     Color::new(0.02, 0.03, 0.10, 0.35));
+                draw_circle(bx, by, r * (1.0 + 0.10 * press),
+                    Color::new(btn_col[i].r, btn_col[i].g,
+                               btn_col[i].b, 0.16 * press
+                                   + 0.22 * ready_pulse));
                 draw_circle(bx, by, r, Color::new(0.06, 0.11, 0.38, a));
+                draw_circle(bx - r * 0.28, by - r * 0.34, r * 0.42,
+                    Color::new(1.0, 1.0, 1.0, 0.10 + 0.10 * press));
                 draw_circle_lines(bx, by, r, 3.5 * fr.s,
                     Color::new(btn_col[i].r, btn_col[i].g,
                                btn_col[i].b, a + 0.45));
@@ -1439,17 +1534,8 @@ impl Game {
                         let frac = (cd / cd_max).clamp(0.0, 1.0);
                         draw_circle(bx, by, r * frac,
                             Color::new(0.02, 0.03, 0.10, 0.55));
-                        for k in 0..28 {
-                            if k as f32 / 28.0 >= frac { break; }
-                            let a = -std::f32::consts::FRAC_PI_2
-                                + k as f32 / 28.0
-                                    * std::f32::consts::TAU;
-                            draw_rectangle(
-                                bx + a.cos() * r * 1.06 - 2.5 * fr.s,
-                                by + a.sin() * r * 1.06 - 2.5 * fr.s,
-                                5.0 * fr.s, 5.0 * fr.s,
-                                Color::new(1.0, 0.92, 0.55, 0.95));
-                        }
+                        draw_arc(bx, by, r * 1.10, 4.5 * fr.s,
+                            frac, Color::new(1.0, 0.92, 0.55, 0.95));
                         let t = format!("{}", timer_label(cd));
                         let tw = measure_text(&t, None,
                             (17.0 * fr.s) as u16, 1.0).width;
@@ -1545,8 +1631,18 @@ impl Game {
             }
             let empty_lines: Vec<String> = Vec::new();
             let lines = self.settings.wrap_cache.as_ref().map_or(&empty_lines, |c| &c.1);
+            let shown = self.settings.ui_anim.dialog(panel_text,
+                                                     fr.raw_dt);
+            let mut remain = shown;
             for (i, l) in lines.iter().enumerate() {
-                draw_text(l, 52.0 * fr.s, box_y + (74.0 + i as f32 * 30.0) * fr.s, 24.0 * fr.s, WHITE);
+                let take = remain.min(l.chars().count());
+                remain -= take;
+                let part: String = l.chars().take(take).collect();
+                if !part.is_empty() {
+                    draw_text(&part, 52.0 * fr.s,
+                        box_y + (74.0 + i as f32 * 30.0) * fr.s,
+                        24.0 * fr.s, WHITE);
+                }
             }
             let at_choice = self.progress.state == State::Talk
                 && self.progress.talk_action != TalkAction::None
@@ -1557,20 +1653,57 @@ impl Game {
                     self.quest_choice_labels() {
                     let (yes, no) = self.quest_choice_rects(fr);
                     for (r, label) in [(yes, yes_label), (no, no_label)] {
-                        draw_rectangle(r.0, r.1, r.2, r.3,
-                            Color::new(0.10, 0.30, 0.55, 0.95));
-                        draw_rectangle_lines(r.0, r.1, r.2, r.3,
-                            2.5 * fr.s, Color::new(1.0, 0.92, 0.55, 1.0));
+                        draw_rounded_gradient(r.0, r.1, r.2, r.3,
+                            12.0 * fr.s,
+                            Color::new(0.16, 0.42, 0.72, 0.95),
+                            Color::new(0.08, 0.24, 0.48, 0.95));
+                        draw_rounded_lines(r.0, r.1, r.2, r.3,
+                            12.0 * fr.s, 2.0 * fr.s,
+                            Color::new(1.0, 0.92, 0.55, 1.0));
                         let tw = measure_text(label, None,
                             (20.0 * fr.s) as u16, 1.0).width;
                         draw_text(label, r.0 + (r.2 - tw) / 2.0,
                             r.1 + r.3 / 2.0 + 7.0 * fr.s, 20.0 * fr.s, WHITE);
                     }
                 }
-            } else if (fr.time * 2.0) as i32 % 2 == 0 {
+            } else {
+                let ha = 0.55 + 0.45 * (fr.time * 3.0).sin() as f32;
                 draw_text("Ketuk untuk lanjut >",
                     fr.view_w * fr.s - 252.0 * fr.s, box_y + 118.0 * fr.s, 20.0 * fr.s,
-                    Color::new(0.8, 0.88, 1.0, 1.0));
+                    Color::new(0.8, 0.88, 1.0, ha));
+            }
+        }
+        // Panel keluar: bool sudah false (input dunia hidup),
+        // visual fade/slide mundur <=0,22 dtk tanpa memblokir.
+        if self.progress.state == State::Play {
+            let opens = [self.settings.bag_open,
+                self.settings.settings_open, self.settings.map_open,
+                self.settings.shop_open,
+                self.settings.social_open.is_some(),
+                self.settings.help_open, self.settings.sound_open,
+                self.settings.bind_open];
+            for kind in 0..8 {
+                if opens[kind] { continue; }
+                if self.settings.ui_anim.panel[kind] <= 0.01 {
+                    self.settings.ui_anim.panel[kind] = 0.0;
+                    continue;
+                }
+                let p = self.settings.ui_anim.tick_panel(
+                    kind, false, fr.raw_dt);
+                ui_transform(0.0,
+                    (1.0 - p) * 18.0 * fr.s * anim_amp,
+                    0.15 + 0.85 * p);
+                match kind {
+                    0 => self.draw_bag(fr),
+                    1 => self.draw_settings(fr),
+                    2 => self.draw_map(fr),
+                    3 => self.draw_shop(fr),
+                    4 => self.draw_social(fr),
+                    5 => self.draw_controls(fr),
+                    6 => self.draw_sound(fr),
+                    _ => self.draw_bindings(fr),
+                }
+                ui_transform_reset();
             }
         }
     }

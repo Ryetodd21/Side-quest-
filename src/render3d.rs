@@ -1919,17 +1919,84 @@ impl B {
     }
 }
 impl B {
-    // Shadow palsu lama (quad gelap di tanah) DIHAPUS:
-    // bayangan sekarang shadow map directional sungguhan
-    // (wgpu_render). Fungsi dipertahankan sebagai no-op
-    // supaya pemanggil lama tidak perlu diubah massal;
-    // contact grounding tidak diperlukan karena shadow map
-    // + ambient hemisphere sudah menambatkan kaki.
-    pub(crate) fn shadow_dir(&mut self, _cx: f32, _cz: f32, _rx: f32,
-                  _rz: f32, _dx: f32, _dz: f32,
-                  _strength: f32) {}
-    pub(crate) fn contact(&mut self, _cx: f32, _cz: f32, _rx: f32,
-               _rz: f32) {}
+    // Cakram radial alpha linear (pusat pekat -> tepi 0):
+    // pool cahaya/bayangan kontak mulus, bukan quad silang
+    // tekstur ember (bug screenshot malam) dan bukan petak.
+    pub(crate) fn radial_disc(&mut self, cx: f32, y: f32, cz: f32,
+                  rx: f32, rz: f32, tint: Color) {
+        let seg = 16usize;
+        let rings = [(0.0f32, 1.0f32), (0.55, 0.45),
+                     (1.0, 0.0)];
+        for w in rings.windows(2) {
+            for i in 0..seg {
+                let a0 = i as f32 / seg as f32 * std::f32::consts::TAU;
+                let a1 = (i + 1) as f32 / seg as f32
+                    * std::f32::consts::TAU;
+                let pt = |a: f32, f: f32, al: f32| {
+                    (vec3(cx + a.cos() * rx * f, y,
+                          cz + a.sin() * rz * f),
+                     Color::new(tint.r, tint.g, tint.b,
+                                tint.a * al))
+                };
+                let (p0, c0) = pt(a0, w[0].0, w[0].1);
+                let (p1, c1) = pt(a1, w[0].0, w[0].1);
+                let (p2, c2) = pt(a1, w[1].0, w[1].1);
+                let (p3, c3) = pt(a0, w[1].0, w[1].1);
+                self.quad_tints([p0, p1, p2, p3], [c0, c1, c2, c3]);
+            }
+        }
+    }
+    pub(crate) fn quad_tints(&mut self, p: [Vec3; 4],
+                  tints: [Color; 4]) {
+        if self.v.len() + 4 > BATCH_VERT_CAP {
+            self.dropped += 1; return;
+        }
+        let base = self.v.len() as u16;
+        let uv = cell_uv(TX_WALL_WHITE);
+        let (cu, cv) = ((uv.0 + uv.2) * 0.5, (uv.1 + uv.3) * 0.5);
+        for k in 0..4 {
+            let q = vec3(p[k].x, p[k].y + self.y_off, p[k].z);
+            let t = Color::new(tints[k].r, tints[k].g, tints[k].b,
+                               tints[k].a * self.alpha_mul);
+            let mut vtx = Vertex::new2(q, vec2(cu, cv), t);
+            vtx.normal = vec4(0.0, 1.0, 0.0, 0.0);
+            self.v.push(vtx);
+        }
+        self.i.extend_from_slice(&[base, base + 1, base + 2,
+                                   base, base + 2, base + 3]);
+    }
+    // Bayangan kontak + arah matahari: melengkapi shadow
+    // map (preset Rendah cascade kasar) supaya kaki karakter/
+    // NPC/monster terbaca menempel tanah siang hari.
+    pub(crate) fn shadow_dir(&mut self, cx: f32, cz: f32, rx: f32,
+                  rz: f32, dx: f32, dz: f32, strength: f32) {
+        let a = (0.42 * strength).clamp(0.0, 0.5);
+        if a < 0.02 { return; }
+        self.radial_disc(cx + dx * 0.45, 0.035, cz + dz * 0.45,
+            rx + dx.abs() * 0.55, rz + dz.abs() * 0.55,
+            Color::new(0.04, 0.06, 0.14, a));
+    }
+    pub(crate) fn contact(&mut self, cx: f32, cz: f32, rx: f32,
+               rz: f32) {
+        self.radial_disc(cx, 0.03, cz, rx, rz,
+            Color::new(0.04, 0.06, 0.14, 0.34));
+    }
+    // Rumput membengkok di tempat: akar tetap, ujung menekuk
+    // (bend) lalu spring kembali oleh pemanggil; posisi
+    // rumpun tidak pernah berpindah.
+    pub(crate) fn cross_bend(&mut self, cx: f32, y0: f32, cz: f32,
+                  w: f32, h: f32, cell: usize, tint: Color,
+                  bend: (f32, f32)) {
+        let hw = w / 2.0;
+        self.quad([vec3(cx - hw, y0, cz), vec3(cx + hw, y0, cz),
+                   vec3(cx + hw + bend.0, y0 + h, cz + bend.1),
+                   vec3(cx - hw + bend.0, y0 + h, cz + bend.1)],
+                  cell, tint);
+        self.quad([vec3(cx, y0, cz - hw), vec3(cx, y0, cz + hw),
+                   vec3(cx + bend.0, y0 + h, cz + hw + bend.1),
+                   vec3(cx + bend.0, y0 + h, cz - hw + bend.1)],
+                  cell, shade(tint, 0.86));
+    }
     // kotak satu sel semua sisi
     pub(crate) fn cube(&mut self, x0: f32, y0: f32, z0: f32, x1: f32, y1: f32,
             z1: f32, cell: usize, tint: Color) {
@@ -2039,7 +2106,7 @@ fn ground_cell(biome: usize, tx: i32, ty: i32, level: i32)
     // Lantai hutan gelap vs padang terang beda jelas; transisi
     // biome dibantu strip tepi + scatter per biome.
     let patch = hash2(tx.div_euclid(16), ty.div_euclid(16)) % 100;
-    let tintf = [0.97f32, 1.0, 1.03, 0.99]
+    let tintf = [0.99f32, 1.0, 1.01, 1.0]
         [(hash2(tx.div_euclid(24), ty.div_euclid(24)) % 4) as usize];
     let band = elev_band_tint(level);
     let tint = |c: Color| Color::new(c.r * tintf * band.r,
@@ -2515,16 +2582,16 @@ fn building(b: &mut B, bd: &Building, is_shop: bool) {
                     TK_CAMPUS => TX_WINDOW,
                     _ => TX_WINDOW_SHUTTER,
                 };
-                b.quad([vec3(wx - 0.44, wy - 0.55, z1 + 0.025),
-                        vec3(wx + 0.44, wy - 0.55, z1 + 0.025),
-                        vec3(wx + 0.44, wy + 0.55, z1 + 0.025),
-                        vec3(wx - 0.44, wy + 0.55, z1 + 0.025)],
+                b.quad([vec3(wx - 0.36, wy - 0.48, z1 + 0.025),
+                        vec3(wx + 0.36, wy - 0.48, z1 + 0.025),
+                        vec3(wx + 0.36, wy + 0.48, z1 + 0.025),
+                        vec3(wx - 0.36, wy + 0.48, z1 + 0.025)],
                        wcell, WHITE);
                 // jendela utara sejajar (orbit segala yaw)
-                b.quad([vec3(wx + 0.44, wy - 0.55, z0 - 0.025),
-                        vec3(wx - 0.44, wy - 0.55, z0 - 0.025),
-                        vec3(wx - 0.44, wy + 0.55, z0 - 0.025),
-                        vec3(wx + 0.44, wy + 0.55, z0 - 0.025)],
+                b.quad([vec3(wx + 0.36, wy - 0.48, z0 - 0.025),
+                        vec3(wx - 0.36, wy - 0.48, z0 - 0.025),
+                        vec3(wx - 0.36, wy + 0.48, z0 - 0.025),
+                        vec3(wx + 0.36, wy + 0.48, z0 - 0.025)],
                        wcell, shade(WHITE, 0.8));
             }
         }
@@ -6055,8 +6122,8 @@ fn label_at(cam: Vec3, target: Vec3, fovy: f32, p: Vec3,
                                 fovy)
     else { return };
     let tw = measure_text(text, None, size as u16, 1.0).width;
-    draw_rectangle(s.x - tw / 2.0 - 7.0, s.y - size * 0.95,
-                   tw + 14.0, size * 1.28, bg);
+    draw_rounded_rectangle(s.x - tw / 2.0 - 7.0, s.y - size * 0.95,
+                   tw + 14.0, size * 1.28, size * 0.42, bg);
     draw_text(text, s.x - tw / 2.0, s.y, size, fg);
 }
 
@@ -8845,18 +8912,40 @@ fn draw_world_overlays(g: &mut Game, fr: &Frame, wc: &WorldCam) {
                     cam_pos, cam_target,
                     p, screen_width(), screen_height(),
                     cam_fovy_kick(g)) {
+                let pulse = 1.0 + 0.16 * (fr.time * 6.0).sin() as f32
+                    * anim_scale(g.settings.quality);
                 let r = ls * if g.combat.lock_boss {
-                    0.85 } else { 0.6 };
-                let col = Color::new(1.0, 0.85, 0.35, 1.0);
-                draw_line(sp.x, sp.y - r, sp.x + r * 0.7, sp.y,
-                          3.0, col);
-                draw_line(sp.x + r * 0.7, sp.y, sp.x, sp.y + r,
-                          3.0, col);
-                draw_line(sp.x, sp.y + r, sp.x - r * 0.7, sp.y,
-                          3.0, col);
-                draw_line(sp.x - r * 0.7, sp.y, sp.x, sp.y - r,
-                          3.0, col);
-                draw_circle(sp.x, sp.y, 3.0, col);
+                    0.85 } else { 0.6 } * pulse;
+                let col = if g.combat.lock_boss {
+                    Color::new(1.0, 0.45, 0.30, 1.0)
+                } else { Color::new(1.0, 0.85, 0.35, 1.0) };
+                draw_arc(sp.x, sp.y, r * 1.25, 3.0,
+                         ((fr.time * 0.7) % 1.0) as f32, col);
+                draw_smooth_line(vec2(sp.x, sp.y - r),
+                    vec2(sp.x + r * 0.7, sp.y), 3.5, col);
+                draw_smooth_line(vec2(sp.x + r * 0.7, sp.y),
+                    vec2(sp.x, sp.y + r), 3.5, col);
+                draw_smooth_line(vec2(sp.x, sp.y + r),
+                    vec2(sp.x - r * 0.7, sp.y), 3.5, col);
+                draw_smooth_line(vec2(sp.x - r * 0.7, sp.y),
+                    vec2(sp.x, sp.y - r), 3.5, col);
+                draw_circle(sp.x, sp.y, 3.5, col);
+            }
+        }
+        // angka damage pop: naik + membesar lalu fade
+        {
+            let cap = match g.settings.quality {
+                0 => 12, 1 => 24, _ => 40 };
+            for (dx, dy, val, age) in tick_dmg(fr.dt, cap) {
+                let t = (age / 0.75).clamp(0.0, 1.0);
+                let pop = ease_out_back((age / 0.18).min(1.0));
+                label_at(cam_pos, cam_target, cam_fovy_kick(g),
+                    vec3(dx / T, ground_y(vec2(dx, dy)) + 2.1
+                        + ease_out_cubic(t) * 0.7, dy / T),
+                    &format!("{}", val), ls * 1.15 * pop,
+                    Color::new(1.0, 0.96, 0.80, 1.0 - t * t),
+                    Color::new(0.30, 0.10, 0.08,
+                               0.72 * (1.0 - t)));
             }
         }
         if g.guard.parry_fx_t > 0.0 { // kilat parry (waktu nyata)

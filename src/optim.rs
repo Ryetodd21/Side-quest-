@@ -159,19 +159,19 @@ pub(crate) fn quality_preset(q: u8) -> QualityPreset {
             env_cap: 180, animal_cap: 32,
             shadow_res: 384, shadow_cascades: 2,
             shadow_radius: 24.0, shadow_pcf: 2,
-            render_scale: 0.72 },
+            render_scale: 0.80 },
         QUALITY_TINGGI => QualityPreset {
             chunk_radius: 4, fog_near: 38.0, fog_far: 84.0,
             env_cap: 640, animal_cap: 96,
             shadow_res: 768, shadow_cascades: 4,
             shadow_radius: 50.0, shadow_pcf: 4,
-            render_scale: 0.90 },
+            render_scale: 0.95 },
         _ => QualityPreset {
             chunk_radius: 3, fog_near: 30.0, fog_far: 68.0,
             env_cap: 420, animal_cap: 64,
             shadow_res: 640, shadow_cascades: 3,
             shadow_radius: 36.0, shadow_pcf: 3,
-            render_scale: 0.82 },
+            render_scale: 0.88 },
     }
 }
 pub(crate) fn quality_name(q: u8) -> &'static str {

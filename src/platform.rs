@@ -454,9 +454,19 @@ fn push_tri2(tex: Option<TexRef>, verts: Vec<GpuVertex>, indices: Vec<u32>) {
     if indices.is_empty() { return; }
     STATE.with(|s| s.borrow_mut().draws.push(DrawCmd::Tri2 { tex, verts, indices }));
 }
-fn gv(x: f32, y: f32, u: f32, v: f32, c: Color) -> GpuVertex {
-    GpuVertex { pos: [x, y, 0.0], uv: [u, v], color: [c.r, c.g, c.b, c.a], normal: [0.0; 4] }
+thread_local! {
+    static UI_XFORM: std::cell::Cell<(f32, f32, f32)> =
+        const { std::cell::Cell::new((0.0, 0.0, 1.0)) };
 }
+fn gv(x: f32, y: f32, u: f32, v: f32, c: Color) -> GpuVertex {
+    let (dx, dy, a) = UI_XFORM.with(|t| t.get());
+    GpuVertex { pos: [x + dx, y + dy, 0.0], uv: [u, v],
+        color: [c.r, c.g, c.b, c.a * a], normal: [0.0; 4] }
+}
+pub(crate) fn ui_transform(dx: f32, dy: f32, alpha: f32) {
+    UI_XFORM.with(|t| t.set((dx, dy, alpha.clamp(0.0, 1.0))));
+}
+pub(crate) fn ui_transform_reset() { ui_transform(0.0, 0.0, 1.0); }
 fn quad2(tex: Option<TexRef>, pts: [(f32, f32); 4], uvs: [(f32, f32); 4], c: Color) {
     let verts = (0..4).map(|i| gv(pts[i].0, pts[i].1, uvs[i].0, uvs[i].1, c)).collect();
     push_tri2(tex, verts, vec![0, 1, 2, 0, 2, 3]);
@@ -466,6 +476,7 @@ pub(crate) fn clear_background(c: Color) {
         let mut st = s.borrow_mut();
         st.clear = c;
         st.draws.clear();
+        UI_XFORM.with(|t| t.set((0.0, 0.0, 1.0)));
     });
 }
 pub(crate) fn draw_rectangle(x: f32, y: f32, w: f32, h: f32, c: Color) {
@@ -554,6 +565,94 @@ pub(crate) fn draw_ellipse_lines(cx: f32, cy: f32, rx: f32, ry: f32, rot: f32,
 pub(crate) fn draw_circle_lines(cx: f32, cy: f32, r: f32, t: f32, c: Color) {
     draw_ellipse_lines(cx, cy, r, r, 0.0, t, c);
 }
+
+// Primitif HUD smooth: rounded/arc vector-like di pass
+// native, anti-alias dari resolusi + fringe alpha 1px.
+fn rounded_pts(x: f32, y: f32, w: f32, h: f32, r: f32)
+    -> Vec<(f32, f32)> {
+    let r = r.min(w * 0.5).min(h * 0.5).max(0.0);
+    let centers = [(x + w - r, y + r), (x + w - r, y + h - r),
+                   (x + r, y + h - r), (x + r, y + r)];
+    let mut pts = Vec::with_capacity(36);
+    for (ci, (cx, cy)) in centers.iter().enumerate() {
+        for i in 0..=8 {
+            let a = (ci as f32 + i as f32 / 8.0)
+                * std::f32::consts::FRAC_PI_2
+                - std::f32::consts::FRAC_PI_2;
+            pts.push((cx + a.cos() * r, cy + a.sin() * r));
+        }
+    }
+    pts
+}
+pub(crate) fn draw_rounded_rectangle(x: f32, y: f32, w: f32,
+    h: f32, r: f32, c: Color) {
+    draw_rounded_gradient(x, y, w, h, r, c, c);
+}
+pub(crate) fn draw_rounded_gradient(x: f32, y: f32, w: f32,
+    h: f32, r: f32, top: Color, bottom: Color) {
+    if w <= 0.0 || h <= 0.0 { return; }
+    let pts = rounded_pts(x, y, w, h, r);
+    let mut verts = vec![gv(x + w * 0.5, y + h * 0.5, 0.0, 0.0,
+        Color::new((top.r + bottom.r) * 0.5,
+                   (top.g + bottom.g) * 0.5,
+                   (top.b + bottom.b) * 0.5,
+                   (top.a + bottom.a) * 0.5))];
+    for &(px, py) in &pts {
+        let t = ((py - y) / h).clamp(0.0, 1.0);
+        verts.push(gv(px, py, 0.0, 0.0, Color::new(
+            top.r + (bottom.r - top.r) * t,
+            top.g + (bottom.g - top.g) * t,
+            top.b + (bottom.b - top.b) * t,
+            top.a + (bottom.a - top.a) * t)));
+    }
+    let idx: Vec<u32> = (1..verts.len() as u32 - 1)
+        .flat_map(|i| [0, i, i + 1]).collect();
+    push_tri2(None, verts, idx);
+}
+pub(crate) fn draw_rounded_lines(x: f32, y: f32, w: f32,
+    h: f32, r: f32, t: f32, c: Color) {
+    let outer = rounded_pts(x, y, w, h, r);
+    let inner = rounded_pts(x + t, y + t, (w - 2.0 * t).max(0.0),
+                            (h - 2.0 * t).max(0.0), (r - t).max(0.0));
+    let mut verts = Vec::new();
+    let mut idx = Vec::new();
+    for i in 0..outer.len() {
+        verts.push(gv(outer[i].0, outer[i].1, 0.0, 0.0, c));
+        verts.push(gv(inner[i].0, inner[i].1, 0.0, 0.0, c));
+        let n = (i + 1) % outer.len();
+        let b = (i * 2) as u32;
+        idx.extend_from_slice(&[b, b + 1, (n * 2) as u32,
+            b + 1, (n * 2 + 1) as u32, (n * 2) as u32]);
+    }
+    push_tri2(None, verts, idx);
+}
+// Busur cincin smooth untuk cooldown radial/lock pulse.
+// frac 0..1 dari atas searah jarum jam.
+pub(crate) fn draw_arc(cx: f32, cy: f32, r: f32, t: f32,
+                       frac: f32, c: Color) {
+    let frac = frac.clamp(0.0, 1.0);
+    if frac <= 0.0 || r <= 0.0 { return; }
+    let seg = ((frac * 48.0).ceil() as usize).max(2);
+    let mut verts = Vec::new();
+    let mut idx = Vec::new();
+    for i in 0..=seg {
+        let a = -std::f32::consts::FRAC_PI_2
+            + frac * std::f32::consts::TAU * i as f32 / seg as f32;
+        verts.push(gv(cx + a.cos() * r, cy + a.sin() * r, 0.0, 0.0, c));
+        verts.push(gv(cx + a.cos() * (r - t),
+                      cy + a.sin() * (r - t), 0.0, 0.0, c));
+        if i < seg {
+            let b = (i * 2) as u32;
+            idx.extend_from_slice(&[b, b + 1, b + 2, b + 1, b + 3, b + 2]);
+        }
+    }
+    push_tri2(None, verts, idx);
+}
+pub(crate) fn draw_smooth_line(a: Vec2, b: Vec2, t: f32, c: Color) {
+    draw_line(a.x, a.y, b.x, b.y, t, c);
+    draw_circle(a.x, a.y, t * 0.5, c);
+    draw_circle(b.x, b.y, t * 0.5, c);
+}
 pub(crate) fn draw_texture_ex(tex: &Texture2D, x: f32, y: f32, tint: Color,
                               params: DrawTextureParams) {
     let (tw, th) = (tex.width(), tex.height());
@@ -574,7 +673,7 @@ pub(crate) fn draw_texture_ex(tex: &Texture2D, x: f32, y: f32, tint: Color,
           [(u0, v0), (u1, v0), (u1, v1), (u0, v1)], tint);
 }
 
-// ---------- font (ProggyClean + fontdue, sama seperti lama) ----------
+// ---------- font smooth HUD (Liberation Sans subset + fontdue) ----------
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct TextDimensions {
     pub(crate) width: f32, pub(crate) height: f32, pub(crate) offset_y: f32,
@@ -620,7 +719,7 @@ impl FontState {
         let bytes = b64_decode(crate::font_data::FONT_B64);
         let font = fontdue::Font::from_bytes(bytes,
             fontdue::FontSettings::default())
-            .expect("font ProggyClean ter-embed rusak");
+            .expect("font smooth HUD ter-embed rusak");
         FontState { font, glyphs: HashMap::new(),
                     atlas: vec![0; (FONT_ATLAS * FONT_ATLAS * 4) as usize],
                     shelf_x: 1, shelf_y: 1, shelf_h: 0, dirty: None, atlas_full: false }
@@ -759,6 +858,7 @@ struct Platform {
     mouse_pressed: HashSet<MouseButton>,
     touches: Vec<Touch>,
     draws: Vec<DrawCmd>,
+    ui_offset: (f32, f32), ui_alpha: f32,
     camera: Option<Camera3D>,
     material: Option<Material>,
     clear: Color,
@@ -777,6 +877,7 @@ thread_local! {
         chars: VecDeque::new(), mouse: Vec2::ZERO,
         mouse_down: HashSet::new(), mouse_pressed: HashSet::new(),
         touches: Vec::new(), draws: Vec::new(),
+        ui_offset: (0.0, 0.0), ui_alpha: 1.0,
         camera: None, material: None, clear: BLACK,
         fullscreen_req: None,
         rng: 0x2545F4914F6CDD1D

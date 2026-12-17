@@ -95,23 +95,19 @@ pub(crate) fn shadow(cx: f32, gy: f32, rx: f32, s: f32, a: f32) {
 // bingkai pixel ganda putih-emas, stud sudut, bayangan bawah.
 // Kontras teks >= 4.5:1 di atas biru tua (game-ui-ux).
 pub(crate) fn ff_panel(x: f32, y: f32, w: f32, h: f32, s: f32) {
-    draw_rectangle(x + 3.0 * s, y + 4.0 * s, w, h,
-        Color::new(0.02, 0.03, 0.10, 0.45));
-    draw_rectangle(x, y, w, h, Color::new(0.06, 0.10, 0.34, 0.94));
-    draw_rectangle(x, y, w, 5.0 * s,
-        Color::new(0.14, 0.24, 0.58, 0.94)); // band atas terang
-    draw_rectangle(x, y + h - 5.0 * s, w, 5.0 * s,
-        Color::new(0.04, 0.06, 0.22, 0.94)); // band bawah gelap
-    draw_rectangle_lines(x, y, w, h, 3.0 * s, WHITE);
-    draw_rectangle_lines(x + 5.0 * s, y + 5.0 * s,
-        w - 10.0 * s, h - 10.0 * s, 1.5 * s,
-        Color::new(0.91, 0.71, 0.30, 0.85));
-    for (cx, cy) in [(x, y), (x + w - 7.0 * s, y),
-                     (x, y + h - 7.0 * s),
-                     (x + w - 7.0 * s, y + h - 7.0 * s)] {
-        draw_rectangle(cx, cy, 7.0 * s, 7.0 * s,
-            Color::new(0.91, 0.71, 0.30, 1.0));
-    }
+    // Panel HUD smooth modern: rounded gradient + glow tipis,
+    // bukan pixel. Kontras teks >= 4.5:1 di biru tua.
+    let r = 18.0 * s;
+    draw_rounded_rectangle(x + 3.0 * s, y + 5.0 * s, w, h, r,
+        Color::new(0.01, 0.02, 0.08, 0.42));
+    draw_rounded_gradient(x, y, w, h, r,
+        Color::new(0.10, 0.17, 0.42, 0.96),
+        Color::new(0.04, 0.07, 0.24, 0.96));
+    draw_rounded_lines(x, y, w, h, r, 2.0 * s,
+        Color::new(1.0, 1.0, 1.0, 0.78));
+    draw_rounded_lines(x + 5.0 * s, y + 5.0 * s,
+        w - 10.0 * s, h - 10.0 * s, (r - 5.0 * s).max(4.0 * s),
+        1.2 * s, Color::new(0.95, 0.78, 0.38, 0.55));
 }
 // penanda peta belah ketupat pixel (cluster rect, bukan
 // lingkaran halus): outline gelap + isi + titik terang
@@ -154,8 +150,7 @@ fn pixel_disc(cx: f32, cy: f32, r: f32, col: Color) {
                        hw * 2.0, 2.0 * r / rows as f32 + 1.0, col);
     }
 }
-// ikon pixel kecil untuk tombol/HUD (rect cluster, satu bahasa
-// dengan preview Codixel): 0 katana 1 tombak 2 busur 3 tongkat
+// ikon HUD smooth vector-like (rounded/capsule, pass native): 0 katana 1 tombak 2 busur 3 tongkat
 // 4 parry 5 skill 6 dash 7 bantu 8 gali 9 karakter 10 tas 11 gigi
 // 12 lompat 13 tameng 14 anti-sihir 15 Terjang 16 Rage 17 Api
 // panah 18 heal (salib hijau) 19 ganti elemen (5 titik siklus)
@@ -163,7 +158,8 @@ fn pixel_disc(cx: f32, cy: f32, r: f32, col: Color) {
 pub(crate) fn pixel_icon(kind: usize, cx: f32, cy: f32, s: f32,
                          col: Color) {
     let r = |dx: f32, dy: f32, w: f32, h: f32, c: Color| {
-        draw_rectangle(cx + dx * s, cy + dy * s, w * s, h * s, c);
+        draw_rounded_rectangle(cx + dx * s, cy + dy * s, w * s, h * s,
+            (w.min(h) * 0.42 * s).max(0.8), c);
     };
     let gold = Color::new(0.95, 0.78, 0.38, 1.0);
     match kind {
@@ -1295,27 +1291,25 @@ pub(crate) fn ui_text_fit(text: &str, x: f32, y: f32, size: f32,
 // state: 0 biasa, 1 aktif/dipakai, 2 belum punya (redup),
 // 3 bahaya (hapus). Aktif juga berlabel teks, bukan warna saja.
 pub(crate) fn ui_card(r: (f32, f32, f32, f32), s: f32, state: u8) {
-    let (fill, band, line) = match state {
-        1 => (Color::new(0.11, 0.40, 0.24, 0.98),
-              Color::new(0.22, 0.62, 0.36, 0.98),
+    let (top, bottom, line) = match state {
+        1 => (Color::new(0.16, 0.52, 0.30, 0.98),
+              Color::new(0.08, 0.34, 0.20, 0.98),
               Color::new(0.55, 1.0, 0.65, 1.0)),
-        2 => (Color::new(0.10, 0.14, 0.30, 0.92),
-              Color::new(0.16, 0.22, 0.42, 0.92),
+        2 => (Color::new(0.14, 0.19, 0.38, 0.92),
+              Color::new(0.08, 0.11, 0.26, 0.92),
               Color::new(0.65, 0.72, 0.88, 0.55)),
-        3 => (Color::new(0.42, 0.14, 0.16, 0.98),
-              Color::new(0.62, 0.22, 0.24, 0.98),
+        3 => (Color::new(0.55, 0.18, 0.20, 0.98),
+              Color::new(0.36, 0.11, 0.14, 0.98),
               Color::new(1.0, 0.62, 0.55, 1.0)),
-        _ => (Color::new(0.09, 0.22, 0.50, 0.96),
-              Color::new(0.17, 0.36, 0.68, 0.96),
+        _ => (Color::new(0.13, 0.28, 0.58, 0.96),
+              Color::new(0.07, 0.16, 0.40, 0.96),
               Color::new(1.0, 0.92, 0.55, 0.90)),
     };
-    draw_rectangle(r.0 + 2.0 * s, r.1 + 3.0 * s, r.2, r.3,
-        Color::new(0.02, 0.03, 0.10, 0.40));
-    draw_rectangle(r.0, r.1, r.2, r.3, fill);
-    draw_rectangle(r.0, r.1, r.2, 4.0 * s, band);
-    draw_rectangle_lines(r.0, r.1, r.2, r.3, 2.0 * s, line);
-    draw_rectangle(r.0, r.1, 6.0 * s, 6.0 * s,
-        Color::new(0.91, 0.71, 0.30, 1.0));
+    let rad = 12.0 * s;
+    draw_rounded_rectangle(r.0 + 2.0 * s, r.1 + 3.0 * s, r.2, r.3,
+        rad, Color::new(0.02, 0.03, 0.10, 0.38));
+    draw_rounded_gradient(r.0, r.1, r.2, r.3, rad, top, bottom);
+    draw_rounded_lines(r.0, r.1, r.2, r.3, rad, 1.8 * s, line);
 }
 // badge pill rata kanan di (x_right, cy); kind 0 emas,
 // 1 hijau aktif, 2 abu mati/belum, 3 merah. Lebar terukur.
@@ -1332,22 +1326,24 @@ pub(crate) fn ui_badge(x_right: f32, cy: f32, text: &str,
         _ => (Color::new(0.91, 0.71, 0.30, 1.0),
               Color::new(0.16, 0.10, 0.02, 1.0)),
     };
-    draw_rectangle(x_right - w, cy - 11.0 * s, w, 22.0 * s, fill);
-    draw_rectangle_lines(x_right - w, cy - 11.0 * s, w, 22.0 * s,
-        1.5 * s, Color::new(1.0, 1.0, 1.0, 0.55));
+    draw_rounded_rectangle(x_right - w, cy - 11.0 * s, w, 22.0 * s,
+        11.0 * s, fill);
+    draw_rounded_lines(x_right - w, cy - 11.0 * s, w, 22.0 * s,
+        11.0 * s, 1.2 * s, Color::new(1.0, 1.0, 1.0, 0.55));
     draw_text(text, x_right - w + 8.0 * s, cy + 4.5 * s, fs, fg);
     w
 }
 pub(crate) fn ui_section(x: f32, y: f32, text: &str, s: f32) {
-    draw_rectangle(x, y - 11.0 * s, 8.0 * s, 8.0 * s,
-        Color::new(0.91, 0.71, 0.30, 1.0));
+    draw_circle(x + 4.0 * s, y - 5.0 * s, 4.5 * s,
+        Color::new(0.95, 0.78, 0.38, 1.0));
     draw_text(text, x + 14.0 * s, y, 15.0 * s,
         Color::new(1.0, 0.92, 0.65, 1.0));
 }
 pub(crate) fn ui_close(r: (f32, f32, f32, f32), s: f32) {
-    draw_rectangle(r.0, r.1, r.2, r.3,
-        Color::new(0.42, 0.16, 0.18, 0.96));
-    draw_rectangle_lines(r.0, r.1, r.2, r.3, 2.0 * s,
+    draw_rounded_gradient(r.0, r.1, r.2, r.3, 12.0 * s,
+        Color::new(0.58, 0.20, 0.22, 0.96),
+        Color::new(0.38, 0.13, 0.16, 0.96));
+    draw_rounded_lines(r.0, r.1, r.2, r.3, 12.0 * s, 1.8 * s,
         Color::new(1.0, 0.75, 0.65, 0.95));
     let label = "Tutup X";
     let tw = measure_text(label, None, (15.0 * s) as u16, 1.0).width;
