@@ -1,5 +1,22 @@
 # Muse N One — Roadmap
 
+## Optimasi GPU + refactor file besar 0.5.7 (2026-12-17)
+- Bukti HP malam desa: Tinggi FPS 11 (88 ms), Sedang
+  FPS 17 (60 ms), CPU update/AI/chunk ~0, submit 6,5 ms
+  (CPU draw dunia) -> bottleneck GPU/shadow, bukan
+  gameplay. Stacked sesudah PR #63+#64; merge berurutan.
+- Preset (angka agent): render-scale internal nearest
+  Rendah 0,72 / Sedang 0,82 / Tinggi 0,90; shadow tile
+  384x2 / 640x3 / 768x4; PCF nyata 4/4/8 tap (dari
+  4/9/16, overlap cascade tetap blend). Partisi indeks
+  caster opak/alpha-test x kuadran chunk + pipeline
+  shadow opak tanpa fragment + culling AABB bidang
+  cahaya. Shadow realistis + pixel nearest dipertahankan.
+- Refactor behavior-preserving: combat_mage,
+  combat_tombak_panah, render_alam, hud, tests_lanjutan,
+  tests_kamera_senjata. Gate HP: FPS Rendah/Sedang/Tinggi
+  scene malam desa yang sama + ketajaman HUD.
+
 ## Padanan orisinal kategori mod/resource pack 0.5.4 (2026-12-17)
 - ZIP "Minecraft Reimagined" v1.63.7 (Reijvi) diinspeksi REA:
   14.929 file, tanpa berkas lisensi di dalam ZIP; credits

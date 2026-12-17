@@ -785,6 +785,20 @@ thread_local! {
         font: FontState::new(),
     });
 }
+// Skala render internal preset kualitas: game menulis
+// tiap frame, host/renderer membaca saat present.
+// Koordinat logis (HUD/sentuh) tidak berubah.
+static RENDER_SCALE_BITS: std::sync::atomic::AtomicU32 =
+    std::sync::atomic::AtomicU32::new(0x3F80_0000); // 1.0
+pub(crate) fn platform_set_render_scale(s: f32) {
+    let s = if s.is_finite() { s.clamp(0.5, 1.0) } else { 1.0 };
+    RENDER_SCALE_BITS.store(s.to_bits(),
+        std::sync::atomic::Ordering::Relaxed);
+}
+pub(crate) fn platform_render_scale() -> f32 {
+    f32::from_bits(RENDER_SCALE_BITS.load(
+        std::sync::atomic::Ordering::Relaxed))
+}
 pub(crate) fn platform_set_size(w: u32, h: u32) {
     STATE.with(|s| {
         let mut st = s.borrow_mut();
