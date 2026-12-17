@@ -1,5 +1,26 @@
 # Muse N One — Roadmap
 
+## LOD jauh chunk 0.6.26 (2026-12-18)
+- Segitiga chunk bertier: base selalu (tanah greedy,
+  dinding+atap rumah, jendela emissive, landmark),
+  detail dekat saja (scatter flag-8, cakram kontak pohon/
+  bangunan, prop, pagar, fasad/rangka/teras rumah,
+  pohon penuh), sederhana jauh saja (pohon batang+satu
+  kubus kanopi se-siluet). Partisi indeks per tier x
+  caster x kuadran: chunk jauh tidak mengirim tier
+  detail ke GPU sama sekali (bukan dither saja), pass
+  utama + shadow memilih tier yang sama.
+- Ambang titik terdekat chunk per Grafis (angka agent):
+  Rendah 36 m, Sedang 44 m, Tinggi 52 m. Density dekat
+  patokan sedikit tidak berubah; bend rumput in place
+  tetap (dinamis, bukan chunk).
+- Ukur host scene sama (profil_frame_host): vertex
+  terkirim dekat -> jauh chunk terpadat 33.000 -> 6.644,
+  hub 4.476 -> 1.080, gunung 5.968 -> 1.152, 9 chunk
+  terpadat jauh 25.680. Buffer GPU chunk naik (tier
+  sederhana ikut ter-upload sekali), draw jauh turun.
+  Visual dekat/save/gameplay tidak berubah; gate HP belum.
+
 ## Face culling chunk + interior 0.6.24 (2026-12-18)
 - Rentang opak mesh chunk/interior di-backface-cull di
   pass utama + shadow (pipeline pipe3d_cull yang dulu

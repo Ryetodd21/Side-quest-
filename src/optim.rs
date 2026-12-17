@@ -213,6 +213,19 @@ pub(crate) fn person_lod(d_m: f32, fog_far: f32) -> u8 {
 /// LOD orang per Grafis: jarak rig penuh Rendah lebih
 /// pendek (siluet lebih awal), Tinggi lebih jauh; hilang
 /// tetap sesudah fog menelan (person_lod).
+/// Chunk LOD jauh: jarak titik terdekat chunk ke kamera
+/// melewati ambang Grafis -> tier detail (scatter, cakram
+/// kontak, prop, pohon/rumah penuh) tidak dikirim ke GPU,
+/// diganti tier sederhana se-siluet. Angka agent: Rendah
+/// lebih awal; scatter dither sudah memudar 38-52 m jadi
+/// transisi di ambang ini nyaris tak terlihat, density
+/// dekat (patokan sedikit) tidak berubah sama sekali.
+pub(crate) fn chunk_lod_far(nearest_m: f32, grafis: u8) -> bool {
+    let t = match quality_clamp(grafis) {
+        QUALITY_RENDAH => 36.0, QUALITY_TINGGI => 52.0,
+        _ => 44.0 };
+    nearest_m.is_finite() && nearest_m > t
+}
 pub(crate) fn person_lod_grafis(d_m: f32, fog_far: f32,
                                 grafis: u8) -> u8 {
     let full = match quality_clamp(grafis) {

@@ -188,6 +188,9 @@ static NEXT_MESH: AtomicU64 = AtomicU64::new(1);
 pub(crate) struct MeshInner {
     pub(crate) vertices: Vec<Vertex>,
     pub(crate) indices: Vec<u16>,
+    // tier LOD per segitiga (render3d MeshData); kosong =
+    // semua base. 0 base, 1 detail dekat, 2 sederhana jauh.
+    pub(crate) tri_tier: Vec<u8>,
     pub(crate) texture: Option<Texture2D>,
 }
 // Mesh = handle Arc: clone murah untuk antrean perintah, id
@@ -200,8 +203,22 @@ pub(crate) struct Mesh {
 impl Mesh {
     pub(crate) fn new(vertices: Vec<Vertex>, indices: Vec<u16>,
                       texture: Option<Texture2D>) -> Mesh {
+        Mesh::with_tiers(vertices, indices, Vec::new(), texture)
+    }
+    pub(crate) fn with_tiers(vertices: Vec<Vertex>,
+            indices: Vec<u16>, tri_tier: Vec<u8>,
+            texture: Option<Texture2D>) -> Mesh {
         Mesh { id: NEXT_MESH.fetch_add(1, Ordering::Relaxed),
-               inner: Arc::new(MeshInner { vertices, indices, texture }) }
+               inner: Arc::new(MeshInner { vertices, indices,
+                                           tri_tier, texture }) }
+    }
+    // vertex yang benar-benar digambar pada tier ini
+    // (overlay titik jujur: detail jauh tidak terkirim)
+    pub(crate) fn drawn_verts(&self, lod_far: bool) -> usize {
+        if self.tri_tier.is_empty() { return self.vertices.len(); }
+        let want = if lod_far { 2 } else { 1 };
+        self.tri_tier.iter()
+            .filter(|&&t| t == 0 || t == want).count() * 2
     }
     // ambil kembali buffer builder bila handle ini satu-satunya
     // (skirt/entitas per-frame); bila masih di antrean, clone.
@@ -321,6 +338,20 @@ pub(crate) fn draw_mesh(mesh: &Mesh) { draw_mesh_cast(mesh, true, false); }
 pub(crate) fn draw_mesh_cull(mesh: &Mesh) {
     draw_mesh_cast(mesh, true, true);
 }
+// Chunk LOD jauh: tier detail (scatter/cakram/prop/pohon
+// penuh) tidak masuk draw sama sekali, diganti tier
+// sederhana; bukan dither shader saja.
+pub(crate) fn draw_mesh_cull_lod(mesh: &Mesh, lod_far: bool) {
+    STATE.with(|s| {
+        let mut st = s.borrow_mut();
+        let camera = st.camera.unwrap_or_default();
+        let material = st.material.as_ref().map(|m| m.uniforms());
+        st.draws.push(DrawCmd::Mesh { mesh: mesh.clone(), camera,
+                                      material, cast: true,
+                                      cast_only: false,
+                                      cull_back: true, lod_far });
+    });
+}
 // Mesh yang tidak boleh masuk shadow map (skirt horizon,
 // VFX): tetap menerima lighting per-vertex flag-nya.
 pub(crate) fn draw_mesh_no_cast(mesh: &Mesh) {
@@ -328,7 +359,7 @@ pub(crate) fn draw_mesh_no_cast(mesh: &Mesh) {
 }
 // Hanya masuk shadow pass (caster di luar frustum kamera
 // yang shadow-nya masuk area terlihat).
-pub(crate) fn draw_mesh_cast_only(mesh: &Mesh) {
+pub(crate) fn draw_mesh_cast_only(mesh: &Mesh, lod_far: bool) {
     STATE.with(|s| {
         let mut st = s.borrow_mut();
         let camera = st.camera.unwrap_or_default();
@@ -336,7 +367,7 @@ pub(crate) fn draw_mesh_cast_only(mesh: &Mesh) {
         st.draws.push(DrawCmd::Mesh { mesh: mesh.clone(), camera,
                                       material, cast: true,
                                       cast_only: true,
-                                      cull_back: true });
+                                      cull_back: true, lod_far });
     });
 }
 fn draw_mesh_cast(mesh: &Mesh, cast: bool, cull_back: bool) {
@@ -346,7 +377,8 @@ fn draw_mesh_cast(mesh: &Mesh, cast: bool, cull_back: bool) {
         let material = st.material.as_ref().map(|m| m.uniforms());
         st.draws.push(DrawCmd::Mesh { mesh: mesh.clone(), camera,
                                       material, cast,
-                                      cast_only: false, cull_back });
+                                      cast_only: false, cull_back,
+                                      lod_far: false });
     });
 }
 
@@ -463,7 +495,7 @@ pub(crate) enum TexRef { Font, Tex(Texture2D) }
 pub(crate) enum DrawCmd {
     // segitiga 2D piksel layar; tex None = putih polos.
     Tri2 { tex: Option<TexRef>, verts: Vec<GpuVertex>, indices: Vec<u32> },
-    Mesh { mesh: Mesh, camera: Camera3D, material: Option<MaterialUniforms>, cast: bool, cast_only: bool, cull_back: bool },
+    Mesh { mesh: Mesh, camera: Camera3D, material: Option<MaterialUniforms>, cast: bool, cast_only: bool, cull_back: bool, lod_far: bool },
 }
 fn push_tri2(tex: Option<TexRef>, verts: Vec<GpuVertex>, indices: Vec<u32>) {
     if indices.is_empty() { return; }
