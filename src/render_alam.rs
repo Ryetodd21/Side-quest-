@@ -588,9 +588,10 @@ pub(crate) fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
     let wi = g.settings.weather_i;
     let wind = weather_wind(wi, gust);
     let rain_amt = rain_amount(wi);
-    // cap preset kualitas Fase 2 (Sedang = 420/64 lama)
-    let preset = quality_preset(g.settings.quality);
-    let env_cap = preset.env_cap;
+    // kategori terpisah: cap lingkungan dari Partikel,
+    // cap hewan dari Grafis (Sedang = 420/64 lama)
+    let env_cap = partikel_env_cap(g.settings.gfx.partikel);
+    let animal_cap = grafis_preset(g.settings.gfx.grafis).1;
     let mut n = 0usize; // partikel bersama vs env_cap
     // sub-cap sendiri, TIDAK makan n: cipratan SPLASH_CAP +
     // overlay kanopi CANOPY_OVERLAY_CAP; total pindai ini
@@ -668,7 +669,7 @@ pub(crate) fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
         let mut na = 0usize;
         for ty in fz - ENV_RADIUS..=fz + ENV_RADIUS {
             for tx in fx - ENV_RADIUS..=fx + ENV_RADIUS {
-                if na >= preset.animal_cap { return; }
+                if na >= animal_cap { return; }
                 let d2 = (tx - fx).pow(2) + (ty - fz).pow(2);
                 if d2 > ENV_RADIUS * ENV_RADIUS
                     || !tile_vis(tx, ty) { continue; }
@@ -1238,10 +1239,13 @@ pub(crate) fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                                     bz2 = dz / d * k;
                                 }
                             }
+                            // kecil + terang: cluster pixel
+                            // terbaca, bukan blob silang
+                            // raksasa foreground; akar tetap
                             b.cross_bend(gx, 0.0, gz,
-                                    0.85, 0.62, TX_TUFT,
-                                    Color::new(1.08, 1.28, 0.88, 1.0),
-                                    (bx2, bz2));
+                                    0.55, 0.40, TX_TUFT,
+                                    Color::new(1.12, 1.32, 0.92, 1.0),
+                                    (bx2 * 0.55, bz2 * 0.55));
                             n += 1;
                         }
                         // bunga mengangguk angin

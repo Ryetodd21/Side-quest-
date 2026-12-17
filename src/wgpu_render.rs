@@ -219,9 +219,10 @@ fn range_attenuation(d2: f32, range: f32) -> f32 {
     // tile / berkedip goyangan), keep = scatter_lod_keep.
     if (u.mode > 0.5 && v.normal.w > 7.5) {
         let d = distance(v.world, u.cam_pos);
-        if (d > 14.0) {
-            let t = clamp((d - 14.0) / 24.0, 0.0, 1.0);
-            var keep = 1.0 - 0.92 * t * t * (3.0 - 2.0 * t);
+        if (d > 7.0) {
+            // keep = 7/d: okupansi layar jauh = patokan
+            // dekat yang sedikit (bukan dekat ditambah)
+            var keep = 7.0 / d;
             if (d > 38.0) { keep *= clamp((52.0 - d) / 14.0, 0.0, 1.0); }
             let ign = fract(52.9829189 * fract(dot(
                 v.p.xy, vec2<f32>(0.06711056, 0.00583715))));
@@ -326,7 +327,10 @@ fn range_attenuation(d2: f32, range: f32) -> f32 {
             if (flag > 5.5 && flag < 6.5) {
                 let amb_lum = dot(hemi,
                     vec3<f32>(0.299, 0.587, 0.114));
-                rgb += c.rgb * max(
+                // pad_t.z = skala emissive kategori Cahaya
+                // (0 = belum diset = penuh)
+                let ek = select(1.0, u.pad_t.z, u.pad_t.z > 0.01);
+                rgb += c.rgb * ek * max(
                     clamp((0.35 - amb_lum) * 3.0, 0.0, 0.7),
                     u.pad_t.x * 0.55);
             }
@@ -1279,7 +1283,11 @@ impl Renderer {
                 if let Some(m) = mat {
                     let tile = self.shadow_tile;
                     vals[31] = m.shadow_params[1];
-                    vals[35] = if self.shadow_supported {
+                    // shadow Mati (res/strength 0): shader
+                    // tidak men-sample atlas basi sama sekali
+                    vals[35] = if self.shadow_supported
+                        && m.shadow_params[0] > 0.05
+                        && m.shadow_params[2] >= 128.0 {
                         tile as f32 } else { 0.0 };
                     vals[39] = m.shadow_params[3];
                     vals[44..47].copy_from_slice(&m.shadow_center);
@@ -1287,6 +1295,7 @@ impl Renderer {
                         m.shadow_params[0] } else { 0.0 };
                     vals[164] = m.time.rem_euclid(6283.185);
                     vals[165] = m.night;
+                    vals[167] = m.emissive_scale;
                     vals[48..52].copy_from_slice(&m.cascade_params);
                     let count = (m.cascade_params[0] as usize)
                         .clamp(1, MAX_CASCADES)
@@ -1344,13 +1353,15 @@ impl Renderer {
                         vals[163] = sp.inner_angle.cos();
                     }
                     if let Some(rig) = &m.light {
+                        // gerbang eksplisit kategori Shadow
+                        // (bukan lagi tebakan ukuran tile)
                         let spot_on = self.shadow_supported
-                            && m.shadow_params[0] > 0.05
-                            && tile >= 512 && rig.spot.range > 0.1
+                            && m.local_shadow[0]
+                            && rig.spot.range > 0.1
                             && rig.spot.shadow_enabled;
                         let point_on = self.shadow_supported
-                            && m.shadow_params[0] > 0.05
-                            && tile >= 704 && rig.points[0].range > 0.1
+                            && m.local_shadow[1]
+                            && rig.points[0].range > 0.1
                             && rig.points[0].shadow_enabled;
                         vals[280] = 256.0; vals[281] = 128.0;
                         vals[282] = if spot_on { 1.0 } else { 0.0 };
@@ -1560,12 +1571,17 @@ impl Renderer {
                     };
                     if shadow_mat.is_none() {
                         if let Some(m) = &material {
-                            if m.shadow_params[0] > 0.05
-                                && m.shadow_params[1] > 0.5
-                                && self.shadow_supported
-                                && m.light.as_ref().map_or(false,
-                                    |r| r.directional
-                                        .shadow_enabled) {
+                            if self.shadow_supported
+                                && m.light.is_some()
+                                && ((m.shadow_params[0] > 0.05
+                                    && m.shadow_params[1] > 0.5
+                                    && m.light.as_ref().map_or(
+                                        false, |r| r.directional
+                                            .shadow_enabled))
+                                    // shadow lokal interior jalan
+                                    // walau directional mati
+                                    || m.local_shadow[0]
+                                    || m.local_shadow[1]) {
                                 shadow_mat = Some((camera, *m));
                             }
                         }
@@ -1669,17 +1685,22 @@ impl Renderer {
                             push_uniform(&mut uniforms, ub)));
                     }
                 }
-                // Shadow lokal spot/point: update berkala atau
+            }
+            // Shadow lokal spot/point: di luar gerbang cascade
+            // (interior directional mati, lokal tetap jalan);
+            // update berkala atau
                 // saat lampu pindah berarti; tekstur persisten.
                 if let Some(rig) = &mat.light {
-                    let spot_on = shadow_res >= 512
+                    let spot_on = mat.local_shadow[0]
                         && rig.spot.range > 0.1
                         && rig.spot.shadow_enabled;
-                    let point_on = shadow_res >= 704
+                    let point_on = mat.local_shadow[1]
                         && rig.points[0].range > 0.1
                         && rig.points[0].shadow_enabled;
                     if spot_on || point_on {
-                        let mut key = shadow_res as u64;
+                        let mut key = shadow_res as u64
+                            ^ (spot_on as u64) << 60
+                            ^ (point_on as u64) << 61;
                         for v in rig.spot.position { key = hash_f32(key, v * 4.0); }
                         for v in rig.spot.direction { key = hash_f32(key, v * 8.0); }
                         for v in rig.points[0].position { key = hash_f32(key, v * 4.0); }
@@ -1700,7 +1721,6 @@ impl Renderer {
                         }
                     }
                 }
-            }
         }
         // upload dinamis + uniform
         let vbytes: &[u8] = bytemuck::cast_slice(&dyn_verts);

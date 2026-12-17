@@ -50,7 +50,7 @@ pub(crate) struct SaveData {
     pub(crate) vol: [f32; 4],
     pub(crate) muted: bool,
     pub(crate) perf_on: bool,
-    pub(crate) quality: u8, // preset kualitas 0..2 (save lama: default platform)
+    pub(crate) gfx: GfxSettings, // chunk/grafis/partikel/shadow/cahaya terpisah (save lama quality= dimigrasi)
     pub(crate) keys: Bindings, // rebind (save lama: bawaan)
     pub(crate) quest: Option<SideQuest>,
     pub(crate) quest_cds: Vec<((i32, i32), f32)>,
@@ -75,7 +75,7 @@ impl Default for SaveData {
             cam_mode: CAM_MODE_TPS_R,
             vol: [1.0; 4], muted: false,
             perf_on: false,
-            quality: quality_default(!cfg!(target_os = "android")),
+            gfx: GfxSettings::default_platform(!cfg!(target_os = "android")),
             keys: Bindings::default(),
             quest: None, quest_cds: Vec::new(),
             social: Vec::new(), loot: Vec::new(),
@@ -113,7 +113,7 @@ pub(crate) fn save_serialize(d: &SaveData) -> String {
          tool_equipped={}\nrep={}\nvisited={}\n\
          boat={:.1},{:.1},{}\nboss_cd={:.1}\nponggo_cd={:.1}\n\
          golem_kills={}\nponggo_kills={}\nclock={:.1}\n\
-         mirror={}\nbtn_scale={:.3}\ncam_sens={:.3}\ncam_invert={}\ncam_mode={}\nvol={}\nmuted={}\nperf={}\nquality={}\n\
+         mirror={}\nbtn_scale={:.3}\ncam_sens={:.3}\ncam_invert={}\ncam_mode={}\nvol={}\nmuted={}\nperf={}\nquality={}\nchunk={}\ngrafis={}\npartikel={}\nshadow={}\ncahaya={}\n\
          quest={}\nquest_cds={}\nsocial={}\nloot={}\nkeys={}\n",
         SAVE_VERSION, d.seed, d.level, d.xp, d.hp, d.kills,
         d.koin, d.bahan, d.ikan, d.inti, d.weapon,
@@ -131,7 +131,13 @@ pub(crate) fn save_serialize(d: &SaveData) -> String {
         d.mirror as i32, d.btn_scale, cam_sens_clamp(d.cam_sens),
         d.cam_invert as i32, cam_mode_clamp(d.cam_mode),
         csv_f32(&d.vol),
-        d.muted as i32, d.perf_on as i32, quality_clamp(d.quality),
+        d.muted as i32, d.perf_on as i32,
+        // quality= tetap ditulis (= grafis) supaya build lama
+        // membaca save baru dengan tingkat setara
+        quality_clamp(d.gfx.grafis),
+        quality_clamp(d.gfx.chunk), quality_clamp(d.gfx.grafis),
+        quality_clamp(d.gfx.partikel), d.gfx.shadow.min(3),
+        quality_clamp(d.gfx.cahaya),
         quest, quest_cds, social, loot,
         d.keys.serialize())
 }
@@ -143,6 +149,12 @@ pub(crate) fn save_parse(text: &str) -> Option<SaveData> {
     let mut d = SaveData::default();
     let (mut have_version, mut have_seed, mut have_level) =
         (false, false, false);
+    // pengaturan grafis: kumpulkan dulu, terapkan sesudah
+    // loop (urutan field di file tidak boleh menentukan
+    // hasil). Field baru menang; yang hilang/rusak jatuh
+    // ke migrasi quality= lama, bukan default platform.
+    let mut legacy_quality: Option<u8> = None;
+    let mut gfx_new: [Option<u8>; 5] = [None; 5];
     for line in text.lines().take(96) {
         let Some((k, v)) = line.split_once('=') else { continue };
         let (k, v) = (k.trim(), v.trim());
@@ -289,13 +301,20 @@ pub(crate) fn save_parse(text: &str) -> Option<SaveData> {
             }
             "muted" => d.muted = i(v).unwrap_or(0) != 0,
             "perf" => d.perf_on = i(v).unwrap_or(0) != 0,
-            // preset kualitas: rusak/ekstrem di-clamp 0..2,
-            // field hilang (save lama) = default platform
-            "quality" => d.quality = match i(v) {
-                Some(n) => quality_clamp(n.clamp(0, 2) as u8),
-                None => quality_default(
-                    !cfg!(target_os = "android")),
-            },
+            // preset lama: rusak non-angka diabaikan (default
+            // platform), ekstrem di-clamp 0..2
+            "quality" => legacy_quality = i(v).map(
+                |n| quality_clamp(n.clamp(0, 2) as u8)),
+            "chunk" => gfx_new[0] = i(v).map(
+                |n| quality_clamp(n.clamp(0, 2) as u8)),
+            "grafis" => gfx_new[1] = i(v).map(
+                |n| quality_clamp(n.clamp(0, 2) as u8)),
+            "partikel" => gfx_new[2] = i(v).map(
+                |n| quality_clamp(n.clamp(0, 2) as u8)),
+            "shadow" => gfx_new[3] = i(v).map(
+                |n| n.clamp(0, 3) as u8),
+            "cahaya" => gfx_new[4] = i(v).map(
+                |n| quality_clamp(n.clamp(0, 2) as u8)),
             // parse tepat per posisi: satu token rusak menolak
             // entri utuh, bukan menggeser field berikutnya jadi
             // quest/hari lain (filter_map lama melakukan itu)
@@ -368,6 +387,17 @@ pub(crate) fn save_parse(text: &str) -> Option<SaveData> {
             _ => {} // field tak dikenal: abaikan (kompatibel maju)
         }
     }
+    // terapkan pengaturan grafis: migrasi quality lama
+    // (atau default platform), lalu field baru menimpa
+    // per kategori yang ada dan valid saja
+    d.gfx = GfxSettings::migrate(legacy_quality.unwrap_or_else(
+        || quality_default(!cfg!(target_os = "android"))));
+    if let Some(v) = gfx_new[0] { d.gfx.chunk = v; }
+    if let Some(v) = gfx_new[1] { d.gfx.grafis = v; }
+    if let Some(v) = gfx_new[2] { d.gfx.partikel = v; }
+    if let Some(v) = gfx_new[3] { d.gfx.shadow = v; }
+    if let Some(v) = gfx_new[4] { d.gfx.cahaya = v; }
+    d.gfx = d.gfx.clamped();
     if have_version && have_seed && have_level {
         // normalisasi XP save lama/rusak ke kurva level
         let (lv, xp, _) = gain_xp(d.level, d.xp, 0);

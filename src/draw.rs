@@ -1352,26 +1352,37 @@ pub(crate) fn ui_close(r: (f32, f32, f32, f32), s: f32) {
 }
 
 
-// urutan visual Pengaturan: kolom kiri, kolom kanan, hapus
-pub(crate) const SETTINGS_ORDER: [usize; 11] =
-    [0, 1, 4, 5, 6, 3, 2, 8, 7, 9, 10];
+// urutan visual Pengaturan: kontrol | grafis terpisah |
+// lainnya, hapus. Indeks lama tetap; 11 chunk, 3 grafis,
+// 12 partikel, 13 shadow, 14 cahaya (kategori sendiri).
+pub(crate) const SETTINGS_N: usize = 15;
+pub(crate) const SETTINGS_COLS: [&[usize]; 3] = [
+    &[0, 1, 4, 5, 6], &[11, 3, 12, 13, 14], &[2, 8, 7, 9]];
+pub(crate) const SETTINGS_ORDER: [usize; 15] =
+    [0, 1, 4, 5, 6, 11, 3, 12, 13, 14, 2, 8, 7, 9, 10];
 // navigasi spasial kartu: dir 0 atas 1 bawah 2 kiri 3 kanan
 pub(crate) fn settings_nav(sel: usize, dir: usize) -> usize {
-    let left = [0usize, 1, 4, 5, 6];
-    let right = [3usize, 2, 8, 7, 9];
     if sel == 10 {
         return if dir == 0 { 9 } else { 10 };
     }
-    let (col, row) = if let Some(r) = left.iter().position(|&i| i == sel) {
-        (0, r)
-    } else if let Some(r) = right.iter().position(|&i| i == sel) {
-        (1, r)
-    } else { return 0 };
+    let mut pos = None;
+    for (col, idxs) in SETTINGS_COLS.iter().enumerate() {
+        if let Some(row) = idxs.iter().position(|&i| i == sel) {
+            pos = Some((col, row));
+        }
+    }
+    let Some((col, row)) = pos else { return 0 };
     match dir {
-        0 => if row > 0 { [left, right][col][row - 1] } else { sel },
-        1 => if row < 4 { [left, right][col][row + 1] } else { 10 },
-        2 => if col == 1 { left[row] } else { sel },
-        _ => if col == 0 { right[row] } else { sel },
+        0 => if row > 0 { SETTINGS_COLS[col][row - 1] }
+             else { sel },
+        1 => if row + 1 < SETTINGS_COLS[col].len() {
+                 SETTINGS_COLS[col][row + 1] } else { 10 },
+        2 => if col > 0 {
+                 let c = SETTINGS_COLS[col - 1];
+                 c[row.min(c.len() - 1)] } else { sel },
+        _ => if col < 2 {
+                 let c = SETTINGS_COLS[col + 1];
+                 c[row.min(c.len() - 1)] } else { sel },
     }
 }
 pub(crate) fn bag_nav(sel: usize, dir: usize) -> usize {
@@ -1407,36 +1418,31 @@ pub(crate) fn map_layout(view_w: f32, s: f32, oy: f32)
      (mx + bw + 12.0 * s, by, bw, 40.0 * s))
 }
 
-// Panel Pengaturan (modal pause lembut): info grinding di kepala
-// panel + 11 baris Kidal/Tombol/FPS/Kualitas/kamera/mode TPS/
-// Kontrol/Suara/simpan/hapus. Murni, dites layout.
+// Panel Pengaturan (modal pause lembut): tiga kolom kartu
+// berketerangan bahasa sederhana. Kiri Kontrol & kamera,
+// tengah Grafis terpisah (Chunk/Grafis/Partikel/Shadow/
+// Cahaya, perintah user), kanan Lainnya; hapus full-width.
+// Murni, dites layout semua aspek.
 pub(crate) struct SettingsLayout {
     pub(crate) panel: (f32, f32, f32, f32),
     pub(crate) header: (f32, f32, f32, f32),
-    pub(crate) rows: [(f32, f32, f32, f32); 11],
-    pub(crate) cats: [(f32, f32); 2], // judul kategori kolom
+    pub(crate) rows: [(f32, f32, f32, f32); 15],
+    pub(crate) cats: [(f32, f32); 3],
     pub(crate) close: (f32, f32, f32, f32),
     pub(crate) hint: (f32, f32, f32, f32),
 }
-// Dua kolom kartu besar berketerangan (dulu 11 baris tipis
-// 28 unit tanpa penjelasan): kiri Kontrol & kamera
-// (0 kidal,1 tombol,4 sens,5 balik Y,6 mode), kanan
-// Tampilan, suara & data (3 kualitas,2 FPS,8 suara,
-// 7 kontrol,9 simpan), hapus save full-width bawah.
-// Indeks aksi tidak berubah; hanya posisi visual.
 pub(crate) fn settings_layout(view_w: f32, s: f32, oy: f32)
     -> SettingsLayout {
-    let w = (680.0 * s).min(view_w * s - 56.0 * s);
+    let w = (760.0 * s).min(view_w * s - 56.0 * s);
     let x = (view_w * s - w) / 2.0;
     let y = oy + 8.0 * s;
     let h = 464.0 * s;
-    let cw = (w - 44.0 * s) / 2.0;
-    let left = [0usize, 1, 4, 5, 6];
-    let right = [3usize, 2, 8, 7, 9];
-    let mut rows = [(0.0, 0.0, 0.0, 0.0); 11];
-    for (col, idxs) in [left, right].iter().enumerate() {
+    let cw = (w - 56.0 * s) / 3.0;
+    let mut rows = [(0.0, 0.0, 0.0, 0.0); 15];
+    for (col, idxs) in SETTINGS_COLS.iter().enumerate() {
         for (row, &i) in idxs.iter().enumerate() {
-            rows[i] = (x + 16.0 * s + col as f32 * (cw + 12.0 * s),
+            rows[i] = (x + 16.0 * s
+                + col as f32 * (cw + 12.0 * s),
                 y + (104.0 + row as f32 * 56.0) * s, cw, 52.0 * s);
         }
     }
@@ -1445,7 +1451,8 @@ pub(crate) fn settings_layout(view_w: f32, s: f32, oy: f32)
         header: (x + 16.0 * s, y, w - 32.0 * s, 80.0 * s),
         rows,
         cats: [(x + 16.0 * s, y + 96.0 * s),
-               (x + 28.0 * s + cw, y + 96.0 * s)],
+               (x + 28.0 * s + cw, y + 96.0 * s),
+               (x + 40.0 * s + cw * 2.0, y + 96.0 * s)],
         close: (x + w - 108.0 * s, y + 12.0 * s, 92.0 * s, 38.0 * s),
         hint: (x + 16.0 * s, y + 436.0 * s, w - 32.0 * s, 20.0 * s) }
 }

@@ -175,20 +175,30 @@ pub(crate) fn quality_preset(q: u8) -> QualityPreset {
     }
 }
 /// Fraksi scatter kecil (rumput/bunga/semak/padi chunk)
-/// yang dipertahankan pada jarak kamera d meter: penuh
-/// <=14 m (posisi dekat benar, jangan diubah), turun
-/// monoton smoothstep ke 0,08 di 38 m, nol >=52 m.
-/// Tanpa ini kepadatan per tile yang sama terkompresi
-/// perspektif di jauh = blob padat, dekat terlihat sedikit
-/// (bug video 2026-12-17). Shader wgpu_render meniru
-/// angka ini persis + hash per tile (dither fade).
+/// yang dipertahankan pada jarak kamera d meter.
+/// Koreksi user: jauh terlihat BANYAK, dekat SEDIKIT, dan
+/// patokannya yang sedikit (dekat) -- density jauh
+/// diturunkan menyamai dekat, BUKAN dekat ditambah.
+/// Okupansi layar tuft ~ keep(d) * d (area tanah per
+/// piksel layar tumbuh ~d^3 di bidang miring, area tuft
+/// menyusut 1/d^2), jadi keep lama (penuh s/d 14 m)
+/// membuat jauh 2-3x lebih padat di layar daripada
+/// dekat 6 m. Kurva baru keep = 7/d sesudah 7 m membuat
+/// okupansi layar rata ~konstan = patokan dekat, lalu
+/// memudar ke nol di 52 m. Shader meniru persis + dither
+/// per piksel layar (tanaman larut, tidak pop).
 pub(crate) fn scatter_lod_keep(d: f32) -> f32 {
-    if !d.is_finite() || d <= 14.0 { return 1.0; }
+    if !d.is_finite() || d <= 7.0 { return 1.0; }
     if d >= 52.0 { return 0.0; }
-    let t = ((d - 14.0) / 24.0).clamp(0.0, 1.0);
-    let s = t * t * (3.0 - 2.0 * t);
-    let keep = 1.0 - 0.92 * s;
+    let keep = 7.0 / d;
     if d > 38.0 { keep * (52.0 - d) / 14.0 } else { keep }
+}
+/// Okupansi layar relatif scatter pada jarak d terhadap
+/// patokan dekat 6 m (model keep*d di atas): tes
+/// memastikan jauh tidak lebih padat dari dekat.
+pub(crate) fn scatter_screen_density(d: f32) -> f32 {
+    if !d.is_finite() || d <= 0.0 { return 1.0; }
+    scatter_lod_keep(d) * d / 6.0
 }
 /// Tier LOD entitas orang: 0 penuh <=30 m, 1 siluet
 /// sederhana 30-55 m, 2 tidak digambar >55 m (dulu voxel
@@ -199,6 +209,17 @@ pub(crate) fn person_lod(d_m: f32, fog_far: f32) -> u8 {
     let far = (fog_far * 0.85).max(55.0);
     if d_m.is_nan() || d_m <= 30.0 { 0 }
     else if d_m <= far { 1 } else { 2 }
+}
+/// LOD orang per Grafis: jarak rig penuh Rendah lebih
+/// pendek (siluet lebih awal), Tinggi lebih jauh; hilang
+/// tetap sesudah fog menelan (person_lod).
+pub(crate) fn person_lod_grafis(d_m: f32, fog_far: f32,
+                                grafis: u8) -> u8 {
+    let full = match quality_clamp(grafis) {
+        QUALITY_RENDAH => 22.0, QUALITY_TINGGI => 38.0,
+        _ => 30.0 };
+    if d_m.is_nan() || d_m <= full { 0 }
+    else if person_lod(d_m, fog_far) == 2 { 2 } else { 1 }
 }
 pub(crate) fn quality_name(q: u8) -> &'static str {
     match quality_clamp(q) {
@@ -215,6 +236,98 @@ pub(crate) fn quality_default(desktop: bool) -> u8 {
 }
 pub(crate) fn quality_next(q: u8) -> u8 {
     (quality_clamp(q) + 1) % 3
+}
+
+// ---- Pengaturan terpisah (perintah user 2026-12-17) ----
+// Dulu satu preset `quality` mengikat chunk+grafis+
+// partikel+shadow+cahaya. Kini tiap kategori sendiri:
+// chunk/grafis/partikel/cahaya 0 Rendah 1 Sedang 2 Tinggi,
+// shadow 0 Mati 1 Rendah 2 Sedang 3 Tinggi. Angka tiap
+// kategori = potongan preset lama yang setara, jadi
+// migrasi save lama (quality=q) menghasilkan perilaku
+// PERSIS sama: semua kategori q, shadow q+1.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct GfxSettings {
+    pub(crate) chunk: u8,
+    pub(crate) grafis: u8,
+    pub(crate) partikel: u8,
+    pub(crate) shadow: u8, // 0 Mati .. 3 Tinggi
+    pub(crate) cahaya: u8,
+}
+impl GfxSettings {
+    pub(crate) fn migrate(quality: u8) -> GfxSettings {
+        let q = quality_clamp(quality);
+        GfxSettings { chunk: q, grafis: q, partikel: q,
+                      shadow: q + 1, cahaya: q }
+    }
+    pub(crate) fn clamped(self) -> GfxSettings {
+        GfxSettings {
+            chunk: quality_clamp(self.chunk),
+            grafis: quality_clamp(self.grafis),
+            partikel: quality_clamp(self.partikel),
+            shadow: self.shadow.min(3),
+            cahaya: quality_clamp(self.cahaya),
+        }
+    }
+    pub(crate) fn default_platform(desktop: bool) -> GfxSettings {
+        GfxSettings::migrate(quality_default(desktop))
+    }
+}
+pub(crate) fn shadow_name(s: u8) -> &'static str {
+    match s.min(3) {
+        0 => "Mati", 1 => "Rendah", 3 => "Tinggi",
+        _ => "Sedang",
+    }
+}
+pub(crate) fn shadow_next(s: u8) -> u8 { (s.min(3) + 1) % 4 }
+/// Chunk saja: radius + fog. Fog far selalu < jarak tepi
+/// chunk terluar (radius*32+16) supaya horizon tidak
+/// berlubang di kombinasi mana pun; skirt menutup sisanya.
+pub(crate) fn chunk_preset(q: u8) -> (i32, f32, f32) {
+    let p = quality_preset(q);
+    (p.chunk_radius, p.fog_near, p.fog_far)
+}
+/// Grafis saja: skala render + cap hewan tergambar.
+/// (Detail rig/animasi memakai nilai grafis langsung;
+/// kepadatan rumput/scatter TIDAK ikut grafis: sama
+/// semua preset acuan Rendah, perintah user.)
+pub(crate) fn grafis_preset(q: u8) -> (f32, usize) {
+    let p = quality_preset(q);
+    (p.render_scale, p.animal_cap)
+}
+/// Partikel saja: cap partikel lingkungan (FX tempur
+/// memakai nilai partikel langsung di sword_fx_*).
+pub(crate) fn partikel_env_cap(q: u8) -> usize {
+    quality_preset(q).env_cap
+}
+/// Shadow saja: None = mati total (renderer tidak
+/// menggambar shadow pass dan shader tidak men-sample
+/// atlas basi). Some = (res tile, cascade, radius, PCF)
+/// setara preset lama shadow-1.
+pub(crate) fn shadow_preset(s: u8)
+    -> Option<(u32, u32, f32, u32)> {
+    if s == 0 { return None; }
+    let p = quality_preset(s.min(3) - 1);
+    Some((p.shadow_res, p.shadow_cascades,
+          p.shadow_radius, p.shadow_pcf))
+}
+/// Shadow lokal (spot/point) hanya bila shadow kategori
+/// cukup tinggi: spot >= Sedang, point = Tinggi saja
+/// (dulu gerbang tile 512/704 setara itu).
+pub(crate) fn local_shadow_on(shadow: u8) -> (bool, bool) {
+    (shadow >= 2, shadow >= 3)
+}
+/// Cahaya saja (angka agent): (jumlah point maks,
+/// spot nyala, skala range point/spot, skala emissive).
+/// Atenuasi radial linear smooth di shader TIDAK berubah
+/// di tingkat mana pun (perintah user); yang berubah
+/// hanya berapa lampu dihitung + jangkauannya.
+pub(crate) fn cahaya_preset(q: u8) -> (usize, bool, f32, f32) {
+    match quality_clamp(q) {
+        QUALITY_RENDAH => (1, false, 0.75, 0.6),
+        QUALITY_TINGGI => (4, true, 1.15, 1.0),
+        _ => (2, true, 1.0, 0.85),
+    }
 }
 
 // ---- Budget subsystem (Fase 2) ----

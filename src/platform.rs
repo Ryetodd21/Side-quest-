@@ -255,6 +255,10 @@ pub(crate) struct MaterialUniforms {
     pub(crate) cascade_params: [f32; 4],
     pub(crate) time: f32,
     pub(crate) night: f32,
+    // skala emissive kategori Cahaya (0 = belum diset = 1)
+    pub(crate) emissive_scale: f32,
+    // shadow lokal spot/point dari kategori Shadow
+    pub(crate) local_shadow: [bool; 2],
 }
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Material {
@@ -278,6 +282,9 @@ impl UniformValue for [f32; 3] {
         match name { "cam_pos" => m.cam_pos = self,
                      "fog_color" => m.fog_color = self,
                      "shadow_center" => m.shadow_center = self,
+                     "emissive" => m.emissive_scale = self[0],
+                     "local_shadow" => m.local_shadow =
+                         [self[0] > 0.5, self[1] > 0.5],
                      _ => {} }
     }
 }
@@ -936,6 +943,16 @@ pub(crate) fn platform_set_render_scale(s: f32) {
 pub(crate) fn platform_render_scale() -> f32 {
     f32::from_bits(RENDER_SCALE_BITS.load(
         std::sync::atomic::Ordering::Relaxed))
+}
+// Shadow kategori Mati: bayangan kontak palsu juga mati
+// (bukan hanya shadow map), ditulis tiap frame dari draw.
+static SHADOW_ON: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(true);
+pub(crate) fn platform_set_shadow_on(on: bool) {
+    SHADOW_ON.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+pub(crate) fn platform_shadow_on() -> bool {
+    SHADOW_ON.load(std::sync::atomic::Ordering::Relaxed)
 }
 pub(crate) fn platform_set_size(w: u32, h: u32) {
     STATE.with(|s| {
