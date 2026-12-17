@@ -3284,7 +3284,7 @@ pub(crate) fn keypad_seed(buf: &str) -> Option<u64> {
 // sama, tanpa mengubah grid/save). POI = titik kumpul warga:
 // plaza kampus, kolam pancing, halaman masjid, pasar/alun-alun
 // tiap desa, deretan warung, sawah. Label tampil saat dekat,
-// warga aktif berjalan ke sini sesuai jadwal (content.rs).
+// warga aktif berjalan ke sini sesuai jadwal (karakter/).
 pub(crate) const POI_PLAZA: u8 = 0;
 pub(crate) const POI_MARKET: u8 = 1;
 pub(crate) const POI_MOSQUE: u8 = 2;

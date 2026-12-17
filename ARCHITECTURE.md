@@ -97,7 +97,7 @@ pekerjaan tanpa manfaat terukur.
 
 | Lapisan rancangan | Isi di Muse N One | Modul |
 |---|---|---|
-| Gameplay | aturan sandbox, pemain, senjata/combo/skill, inventaris/Tas, quest, toko, sosial, perahu, memancing/memasak | `main.rs`, `combat.rs`, `content.rs`, `grind.rs`, `nonhuman/<spesies>.rs` (satu file per monster/hewan: definisi/tabel otak/render/suara; registry tipis `nonhuman/mod.rs`) |
+| Gameplay | aturan sandbox, pemain, senjata/combo/skill, inventaris/Tas, quest, toko, sosial, perahu, memancing/memasak | `main.rs`, `combat.rs`, `content.rs`, `grind.rs`, `nonhuman/<spesies>.rs` (satu file per monster/hewan), `karakter/<nama>.rs` (satu file per karakter human/peran warga: definisi/penampilan/dialog/AI murni; registry tipis `karakter/mod.rs`, rig/combat/suara bersama tetap bersama) |
 | World system | PCG, chunk mesh + streaming, cuaca, persistensi | `pcg.rs`, `world.rs`, `render3d.rs` (chunk), `weather.rs`, `save.rs` |
 | Engine core | ECS minimal, atlas/render voxel, HUD/gambar 2D, audio, sprite, panic hook | `ecs.rs`, `atlas.rs`, `render3d.rs`, `draw.rs`, `audio.rs`, `sprites.rs`, `sfx_data.rs`, `panic.rs` |
 | Platform abstraction | wgpu/winit/audio-FFI (window, input, audio, Vulkan/GLES), keyboard/gamepad, MainActivity immersive, build APK manual, save path per platform | `platform.rs`, `wgpu_render.rs`, `host.rs`, `audio_backend.rs`, `input.rs`, `tools/build-apk.sh`, `tools/android/MainActivity.java`, `save.rs` |
