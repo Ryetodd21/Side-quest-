@@ -2218,6 +2218,34 @@ fn optim_batas_lod_prioritas_budget_mesh() {
 }
 
 #[test]
+fn lod_jauh_monoton_tidak_lebih_padat_dari_dekat() {
+    // bug video: jauh blob padat, dekat sedikit. Fraksi
+    // scatter dipertahankan penuh di dekat, monoton turun.
+    assert_eq!(scatter_lod_keep(0.0), 1.0);
+    assert_eq!(scatter_lod_keep(14.0), 1.0);
+    let mut prev = 1.0f32;
+    for d in (14..=70).step_by(2) {
+        let k = scatter_lod_keep(d as f32);
+        assert!(k <= prev + 1e-6, "naik di {d} m: {k} > {prev}");
+        assert!((0.0..=1.0).contains(&k));
+        prev = k;
+    }
+    assert!((scatter_lod_keep(38.0) - 0.08).abs() < 0.01);
+    assert_eq!(scatter_lod_keep(52.0), 0.0);
+    assert_eq!(scatter_lod_keep(f32::NAN), 1.0);
+    // tier orang: penuh/siluet/hilang berurutan jarak
+    assert_eq!(person_lod(30.0, 68.0), 0);
+    assert_eq!(person_lod(30.1, 68.0), 1);
+    assert_eq!(person_lod(57.0, 68.0), 1);
+    assert_eq!(person_lod(60.0, 68.0), 2);
+    assert_eq!(person_lod(70.0, 84.0), 1);
+    assert!(WGSL_SHADER.contains("flag 8")
+        || WGSL_SHADER.contains("normal.w > 7.5"));
+    // flag 8 scatter LOD diteruskan material_flag
+    assert_eq!(material_flag(8.0, TX_TUFT, WHITE), 8.0);
+    assert_eq!(material_flag(1.0, TX_TUFT, WHITE), 5.0);
+}
+#[test]
 fn fase2_preset_kualitas_dan_budget() {
     // Sedang = perilaku sebelum preset persis (default
     // Android): HP yang sudah jalan tidak berubah

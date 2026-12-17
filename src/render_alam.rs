@@ -627,12 +627,21 @@ pub(crate) fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
     let (fx, fz) = (focus.x as i32, focus.z as i32);
     // pre-cull tile efek/hewan di belakang kamera (perf +
     // cap tidak habis untuk yang tidak terlihat)
-    let tile_vis = |tx: i32, ty: i32| entity_on_screen_fov(
-        vec2((tx as f32 + 0.5) * T, (ty as f32 + 0.5) * T),
-        vec2(focus.x * T, focus.z * T),
-        g.player.cam_yaw_s, g.player.cam_pitch_eff,
-        g.player.cam_dist_s, cam_view_w(fr.aspect),
-        cam_fovy_kick(g));
+    // cull tile murah: dot maju/kanan sekali per tile,
+    // bukan trigonometri cam_on_screen per tile (3721 tile
+    // x2 pindai = biaya submit). Margin lebar anti pop:
+    // belakang 10 m + samping frustum kasar aspect nyata.
+    let (cam_fwd, cam_right) = (cam_forward2(g.player.cam_yaw_s),
+                                cam_right2(g.player.cam_yaw_s));
+    let tan_h = (cam_fovy_kick(g) / 2.0).to_radians().tan()
+        * fr.aspect.max(0.5);
+    let tile_vis = |tx: i32, ty: i32| {
+        let rel = vec2(tx as f32 + 0.5 - focus.x,
+                       ty as f32 + 0.5 - focus.z);
+        let fwd = rel.dot(cam_fwd);
+        fwd > -14.0
+            && rel.dot(cam_right).abs() < 18.0 + fwd.max(0.0) * tan_h
+    };
     let lp0 = g.player.hero_pos[g.player.leader];
     let (plx, plz) = (lp0.x / T, lp0.y / T);
     let flee_r = if g.guard.dash_t > 0.0 { 4.0 } else { 2.2 };
@@ -1239,9 +1248,11 @@ pub(crate) fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                         if h % 13 == 0 {
                             let bob = (t * 3.1 + h as f32).sin() * 0.06
                                 * (0.4 + wind);
+                            b.flag = 8.0;
                             b.cross_bend(tx as f32 + 0.5, 0.0,
                                     ty as f32 + 0.5, 0.5, 0.55,
                                     TX_FLOWER, WHITE, (bob, 0.0));
+                            b.flag = 1.0;
                             n += 1;
                         }
                         // kupu-kupu di atas rumput/bunga siang

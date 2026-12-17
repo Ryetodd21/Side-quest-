@@ -174,6 +174,32 @@ pub(crate) fn quality_preset(q: u8) -> QualityPreset {
             render_scale: 0.88 },
     }
 }
+/// Fraksi scatter kecil (rumput/bunga/semak/padi chunk)
+/// yang dipertahankan pada jarak kamera d meter: penuh
+/// <=14 m (posisi dekat benar, jangan diubah), turun
+/// monoton smoothstep ke 0,08 di 38 m, nol >=52 m.
+/// Tanpa ini kepadatan per tile yang sama terkompresi
+/// perspektif di jauh = blob padat, dekat terlihat sedikit
+/// (bug video 2026-12-17). Shader wgpu_render meniru
+/// angka ini persis + hash per tile (dither fade).
+pub(crate) fn scatter_lod_keep(d: f32) -> f32 {
+    if !d.is_finite() || d <= 14.0 { return 1.0; }
+    if d >= 52.0 { return 0.0; }
+    let t = ((d - 14.0) / 24.0).clamp(0.0, 1.0);
+    let s = t * t * (3.0 - 2.0 * t);
+    let keep = 1.0 - 0.92 * s;
+    if d > 38.0 { keep * (52.0 - d) / 14.0 } else { keep }
+}
+/// Tier LOD entitas orang: 0 penuh <=30 m, 1 siluet
+/// sederhana 30-55 m, 2 tidak digambar >55 m (dulu voxel
+/// penuh sampai 70 m: jauh padat + mahal).
+pub(crate) fn person_lod(d_m: f32, fog_far: f32) -> u8 {
+    // hilang hanya sesudah 55 m DAN fog sudah menelan
+    // sebagian besar siluet (Tinggi fog 84: sampai 71 m)
+    let far = (fog_far * 0.85).max(55.0);
+    if d_m.is_nan() || d_m <= 30.0 { 0 }
+    else if d_m <= far { 1 } else { 2 }
+}
 pub(crate) fn quality_name(q: u8) -> &'static str {
     match quality_clamp(q) {
         QUALITY_RENDAH => "Rendah",

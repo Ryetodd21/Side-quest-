@@ -214,6 +214,20 @@ fn range_attenuation(d2: f32, range: f32) -> f32 {
     return lin * lin * (3.0 - 2.0 * lin);
 }
 @fragment fn fs(v: Vs) -> @location(0) vec4<f32> {
+    // LOD scatter (flag 8) sebelum sample: dither per
+    // piksel layar (tanaman larut, tidak teriris batas
+    // tile / berkedip goyangan), keep = scatter_lod_keep.
+    if (u.mode > 0.5 && v.normal.w > 7.5) {
+        let d = distance(v.world, u.cam_pos);
+        if (d > 14.0) {
+            let t = clamp((d - 14.0) / 24.0, 0.0, 1.0);
+            var keep = 1.0 - 0.92 * t * t * (3.0 - 2.0 * t);
+            if (d > 38.0) { keep *= clamp((52.0 - d) / 14.0, 0.0, 1.0); }
+            let ign = fract(52.9829189 * fract(dot(
+                v.p.xy, vec2<f32>(0.06711056, 0.00583715))));
+            if (ign >= keep) { discard; }
+        }
+    }
     var c = textureSample(tex, samp, v.uv) * v.col;
     if (u.mode > 0.5) {
         let flag = v.normal.w;
@@ -359,12 +373,12 @@ fn range_attenuation(d2: f32, range: f32) -> f32 {
 // berbentuk, bukan kotak penuh.
 @fragment fn fs_shadow(v: Vs) {
     let flag = v.normal.w;
-    if (flag < 0.5 || (flag > 2.5 && flag < 4.5)) { discard; }
+    if (flag < 0.5 || (flag > 2.5 && flag < 4.5) || flag > 7.5) { discard; }
     // alpha-test hanya daun/semak (5) + awning (7);
     // caster opak tidak membayar sample tekstur.
     // Jalur utama caster opak memakai pipeline tanpa
     // fragment sama sekali (early-depth tile GPU).
-    if ((flag > 4.5 && flag < 5.5) || flag > 6.5) {
+    if ((flag > 4.5 && flag < 5.5) || (flag > 6.5 && flag < 7.5)) {
         let c = textureSample(tex, samp, v.uv) * v.col;
         if (c.a < 0.45) { discard; }
     }
@@ -492,7 +506,7 @@ struct GpuMesh {
 fn caster_class(flag: f32) -> usize {
     if (flag > 0.5 && flag < 2.5)
         || (flag > 5.5 && flag < 6.5) { 0 }
-    else if (flag > 4.5 && flag < 5.5) || flag > 6.5 { 1 }
+    else if (flag > 4.5 && flag < 5.5) || (flag > 6.5 && flag < 7.5) { 1 }
     else { 2 }
 }
 /// Tulis indeks mesh terpartisi (kelas caster x kuadran

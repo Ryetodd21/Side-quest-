@@ -1602,6 +1602,9 @@ pub(crate) struct MeshData {
 pub(crate) fn material_flag(forced: f32, cell: usize,
                             tint: Color) -> f32 {
     if forced < 0.5 { return 0.0; }
+    // flag 8 = scatter kecil chunk ber-LOD jarak (shader
+    // dither fade + tidak cast shadow); dipaksa pemanggil
+    if forced > 7.5 { return 8.0; }
     if tint.a < 0.99 || tint.r.max(tint.g).max(tint.b) > 1.45 {
         return 0.0;
     }
@@ -3454,6 +3457,41 @@ pub(crate) fn hand_anchors_mage(atk: f32, skill: f32,
 // gambar satu orang voxel; pos unit game (kaki), dir hadap,
 // scale 1 = 1,7 m. alpha <1 untuk afterimage dash/kedip kebal.
 #[allow(clippy::too_many_arguments)]
+/// LOD jauh orang (30-55 m): siluet 4 kotak (kaki/badan/
+/// kepala/rambut-topi) + bayangan kontak, bukan rig penuh
+/// puluhan quad. Warna gaya sama supaya identitas terbaca.
+fn voxel_person_far(bt: &mut B, pos: Vec2, dir: Vec2,
+                    style: PersonStyle, scale: f32,
+                    walk: f32, moving: bool) {
+    bt.y_off = ground_y(pos);
+    let (x, z) = (pos.x / T, pos.y / T);
+    let s = scale;
+    let d = dir.normalize_or_zero();
+    let d = if d == Vec2::ZERO { vec2(0.0, 1.0) } else { d };
+    let side = vec2(-d.y, d.x);
+    bt.contact(x, z, 0.38 * s, 0.30 * s);
+    let bob = if moving { (walk * 2.0).sin().abs() * 0.05 } else { 0.0 };
+    let leg = if moving { (walk * 2.0).sin() * 0.10 } else { 0.0 };
+    // kotak axis-aligned dengan pusat/extent mengikuti
+    // basis dir/side: orientasi jalan terbaca dari jauh
+    let bx = |bt: &mut B, off: Vec2, hw: f32, hd: f32,
+              y0: f32, y1: f32, tint: Color| {
+        let c = vec2(x, z) + side * off.x + d * off.y;
+        let hx = (hw * side.x.abs() + hd * d.x.abs()) * s;
+        let hz = (hw * side.y.abs() + hd * d.y.abs()) * s;
+        bt.cube(c.x - hx, y0 * s, c.y - hz,
+                c.x + hx, y1 * s, c.y + hz, TX_WALL_WHITE, tint);
+    };
+    bx(bt, vec2(-0.11, leg), 0.085, 0.13, 0.0, 0.72, style.bottom);
+    bx(bt, vec2(0.11, -leg), 0.085, 0.13, 0.0, 0.72, style.bottom);
+    bx(bt, vec2(0.0, 0.0), 0.27, 0.17, 0.68 + bob / s, 1.32 + bob / s,
+       style.top);
+    bx(bt, vec2(0.0, 0.0), 0.21, 0.21, 1.32 + bob / s, 1.74 + bob / s,
+       style.skin);
+    bx(bt, vec2(0.0, 0.0), 0.23, 0.23, 1.62 + bob / s, 1.82 + bob / s,
+       if style.hat == 0 { style.hair } else { style.accent });
+    bt.y_off = 0.0;
+}
 fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
                            style: PersonStyle, pose: PersonPose,
                            scale: f32, alpha: f32) {
@@ -4595,11 +4633,13 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                     // 8 vertex menggantikan kubus 20
                     let h = hash2(tx, ty);
                     if h % 3 != 0 && ty.rem_euclid(2) == 0 {
+                        b.flag = 8.0;
                         b.cross(tx as f32 + 0.5, 0.04,
                                 ty as f32 + 0.5, 0.85, 0.62,
                                 TX_CROP,
                                 if gold { shade(WHITE, 1.1) }
                                 else { WHITE });
+                        b.flag = 1.0;
                     }
                 }
                 TK_ROCK => {
@@ -4646,9 +4686,11 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                                Color::new(1.35, 1.55, 1.7, 1.0));
                     }
                     if hgt < 5.0 && hash2(tx, ty) % 6 == 0 {
+                        b.flag = 8.0;
                         b.cross(tx as f32 + 0.5, 0.0,
                                 ty as f32 + 0.5, 0.8, 0.7,
                                 TX_TUFT, WHITE);
+                        b.flag = 1.0;
                     }
                 }
                 TK_TREE => {
@@ -4717,6 +4759,7 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                                 + ((h >> 8) % 5) as f32 * 0.09 - 0.18,
                                 ty as f32 + 0.5
                                 + ((h >> 12) % 5) as f32 * 0.09 - 0.18);
+                            b.flag = 8.0; // scatter kecil: LOD jarak shader
                             // 7 variasi tanaman & objek tanah organik per biome (tanpa neon AI slop)
                             let var_sc = 0.72 + ((h >> 16) % 5) as f32 * 0.14;
                             match biome as u8 {
@@ -4815,6 +4858,7 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                                 }
                                 _ => {}
                             }
+                            b.flag = 1.0;
                         }
                     }
                 }
@@ -7108,8 +7152,9 @@ fn draw_world_entities(g: &mut Game, fr: &Frame, wc: &WorldCam,
     }
     // warga aktif luar ruangan (jadwal pasar/masjid/sawah/kampus)
     for v in &g.world.villagers {
-        if (v.pos - g.player.hero_pos[leader]).length() > 70.0 * T
-            || !ent_vis(v.pos) {
+        let vdist_m = (vec2(cam_pos.x, cam_pos.z) * T - v.pos)
+            .length() / T;
+        if person_lod(vdist_m, wc.fog_far) == 2 || !ent_vis(v.pos) {
             continue;
         }
         let mut style = npc_style_v(v.variant, v.role, v.node);
@@ -7128,6 +7173,20 @@ fn draw_world_entities(g: &mut Game, fr: &Frame, wc: &WorldCam,
             style.top = Color::new(2.0, 2.0, 2.0, 1.0);
         } else if slow_remaining(v.slow) > 0.0 { // tint slow biru seperti monster
             style.top = Color::new(0.8, 1.25, 1.6, 1.0);
+        }
+        if person_lod(vdist_m, wc.fog_far) == 1 {
+            voxel_person_far(&mut bt, v.pos, v.dir, style,
+                match v.age { 1 => 0.66, 2 => 0.90, _ => 0.96 },
+                v.walk, v.moving);
+            if v.state == 4 || v.state == 6 || v.mood <= -2 {
+                bt.y_off = ground_y(v.pos);
+                bang_cubes(&mut bt, v.pos.x / T, v.pos.y / T, 2.0,
+                           if v.mood <= -2 && v.state < 4 { 0.8 }
+                           else { 1.0 },
+                           Color::new(2.0, 0.45, 0.25, 1.0));
+                bt.y_off = 0.0;
+            }
+            continue;
         }
         if v.root_t > 0.0 { // akar Tanah mencengkeram kaki NPC
             bt.y_off = ground_y(v.pos);
