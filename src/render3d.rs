@@ -1697,11 +1697,16 @@ pub(crate) struct B {
     // pemakai wajib mengembalikan ke 0 sesudah objeknya.
     pub(crate) tier: u8,
     pub(crate) tri_tier: Vec<u8>,
+    // mode instancing kubus dinamis (entitas/FX per frame):
+    // cube() jadi satu CubeInstance, bukan 20 vertex.
+    // Builder chunk/interior statis tetap false.
+    pub(crate) instanced: bool,
+    pub(crate) inst: Vec<CubeInstance>,
 }
 
 impl B {
-    pub(crate) fn new() -> B { B { v: Vec::new(), i: Vec::new(), y_off: 0.0, alpha_mul: 1.0, dropped: 0, flag: 1.0, rev_next: false, tier: 0, tri_tier: Vec::new() } }
-    pub(crate) fn clear(&mut self) { self.v.clear(); self.i.clear(); self.y_off = 0.0; self.alpha_mul = 1.0; self.dropped = 0; self.flag = 1.0; self.rev_next = false; self.tier = 0; self.tri_tier.clear(); }
+    pub(crate) fn new() -> B { B { v: Vec::new(), i: Vec::new(), y_off: 0.0, alpha_mul: 1.0, dropped: 0, flag: 1.0, rev_next: false, tier: 0, tri_tier: Vec::new(), instanced: false, inst: Vec::new() } }
+    pub(crate) fn clear(&mut self) { self.v.clear(); self.i.clear(); self.y_off = 0.0; self.alpha_mul = 1.0; self.dropped = 0; self.flag = 1.0; self.rev_next = false; self.tier = 0; self.tri_tier.clear(); self.inst.clear(); self.instanced = false; }
     // quad 4 sudut urutan melingkar; uv sel atlas (flip = cermin
     // horizontal untuk hadap kiri billboard)
     pub(crate) fn quad(&mut self, p: [Vec3; 4], cell: usize, tint: Color) {
@@ -1977,6 +1982,21 @@ impl B {
     // kotak satu sel semua sisi
     pub(crate) fn cube(&mut self, x0: f32, y0: f32, z0: f32, x1: f32, y1: f32,
             z1: f32, cell: usize, tint: Color) {
+        if self.instanced {
+            let tint = Color::new(tint.r, tint.g, tint.b,
+                                  tint.a * self.alpha_mul);
+            let uv = cell_uv(cell);
+            let q = |c: f32| c.clamp(0.0, 1.0);
+            self.inst.push(CubeInstance {
+                center_flag: [(x0 + x1) * 0.5,
+                    (y0 + y1) * 0.5 + self.y_off, (z0 + z1) * 0.5,
+                    material_flag(self.flag, cell, tint)],
+                scale: [x1 - x0, y1 - y0, z1 - z0, 0.0],
+                uv: [uv.0, uv.1, uv.2, uv.3],
+                color: [q(tint.r), q(tint.g), q(tint.b), q(tint.a)],
+            });
+            return;
+        }
         self.bx(x0, y0, z0, x1, y1, z1, [cell; 6], tint);
     }
     // bidang atas datar satu tile (tanah)
@@ -6938,6 +6958,7 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
     let mut bt = std::mem::replace(&mut g.settings.render3d.scratch_bt, B::new());
     bt.clear();
     bt = draw_world_chunks(g, fr, &wc, bt);
+    bt.instanced = true; // kubus entitas/FX = GPU instancing
     bt = draw_world_entities(g, fr, &wc, bt);
     draw_world_combat_vfx(g, fr, &wc, bt);
     draw_world_overlays(g, fr, &wc);
@@ -8715,7 +8736,7 @@ fn draw_world_combat_vfx(g: &mut Game, fr: &Frame, wc: &WorldCam,
     // satu mesh entitas atlas tekstur (orang voxel + efek +
     // skirt): renderer menggabungkan batch se-texture sampai
     // kapasitas Conf, depth test menentukan urutan gambar
-    g.settings.render3d.last_verts += bt.v.len();
+    g.settings.render3d.last_verts += bt.v.len() + bt.inst.len() * 20;
     if !bt.v.is_empty() {
         let mesh = Mesh::new(std::mem::take(&mut bt.v),
                           std::mem::take(&mut bt.i),
@@ -8723,6 +8744,8 @@ fn draw_world_combat_vfx(g: &mut Game, fr: &Frame, wc: &WorldCam,
         draw_mesh(&mesh);
         (bt.v, bt.i) = mesh.into_buffers();
     }
+    draw_instanced_cubes(&tex, std::mem::take(&mut bt.inst));
+    bt.instanced = false;
     g.settings.render3d.scratch_bt = bt;
     if wc.mat.is_some() { gl_use_default_material(); }
     set_default_camera();
@@ -9138,6 +9161,7 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
     }
     let mut bt = std::mem::replace(&mut g.settings.render3d.scratch_bt, B::new());
     bt.clear();
+    bt.instanced = true;
     if let Some(r) = resident {
         let rt = if interior.floor == 1 {
             interior.upper_resident_tile()
@@ -9481,10 +9505,12 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
     if !bt.v.is_empty() {
         let mesh = Mesh::new(std::mem::take(&mut bt.v),
                           std::mem::take(&mut bt.i),
-                          Some(tex));
+                          Some(tex.clone()));
         draw_mesh(&mesh);
         (bt.v, bt.i) = mesh.into_buffers();
     }
+    draw_instanced_cubes(&tex, std::mem::take(&mut bt.inst));
+    bt.instanced = false;
     g.settings.render3d.scratch_bt = bt;
     if mat.is_some() { gl_use_default_material(); }
     set_default_camera();
