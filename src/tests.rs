@@ -13108,3 +13108,35 @@ fn cascade_mvp_pusat_dan_clamp_tile_device() {
         assert!(o[2] > 0.0 && o[2] < 1.0);
     }
 }
+
+#[test]
+fn material_flag_daun_air_jendela() {
+    assert_eq!(material_flag(1.0, TX_LEAF, WHITE), 5.0);
+    assert_eq!(material_flag(1.0, TX_BUSH, WHITE), 5.0);
+    assert_eq!(material_flag(1.0, TX_WATER, WHITE), 4.0);
+    assert_eq!(material_flag(1.0, TX_WINDOW, WHITE), 6.0);
+    assert_eq!(material_flag(1.0, TX_WOOD, WHITE), 1.0);
+    assert_eq!(material_flag(0.0, TX_LEAF, WHITE), 0.0);
+}
+
+#[test]
+fn modpack_properties_parser_rust() {
+    let t = parse_properties(
+        "# komentar\nleaf = 5\nwindow:6\nrusak\n=tanpa-kunci\nleaf=4\n\n! juga komentar\n");
+    assert_eq!(t.get("leaf").map(|s| s.as_str()), Some("4"));
+    assert_eq!(t.get("window").map(|s| s.as_str()), Some("6"));
+    assert_eq!(t.len(), 2);
+    assert_eq!(flag_for_name("leaf"), Some(5.0));
+    assert_eq!(flag_for_name("tidak-ada"), None);
+}
+
+#[test]
+fn emissive_siang_mati_malam_nyala() {
+    assert_eq!(emissive_strength(0.37, 0.0), 0.0);
+    assert!(emissive_strength(0.10, 1.0) >= 0.55);
+    assert!(emissive_strength(0.46, 1.0) >= 0.55);
+    assert_eq!(emissive_strength(f32::NAN, f32::NAN), 0.0);
+    assert_eq!(material_flag(1.0, TX_WINDOW_SHUTTER, WHITE), 6.0);
+    assert_eq!(material_flag(1.0, TX_WINDOW_ARCH, WHITE), 6.0);
+    assert_eq!(material_flag(1.0, TX_FALLS, WHITE), 4.0);
+}

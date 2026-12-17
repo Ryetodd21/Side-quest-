@@ -253,6 +253,8 @@ pub(crate) struct MaterialUniforms {
     pub(crate) shadow_center: [f32; 3],
     pub(crate) shadow_params: [f32; 4],
     pub(crate) cascade_params: [f32; 4],
+    pub(crate) time: f32,
+    pub(crate) night: f32,
 }
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Material {
@@ -281,7 +283,8 @@ impl UniformValue for [f32; 3] {
 }
 impl UniformValue for [f32; 2] {
     fn apply(self, name: &str, m: &mut MaterialUniforms) {
-        if name == "fog_range" { m.fog_range = self; }
+        match name { "fog_range" => m.fog_range = self,
+                     "time" => { m.time = self[0]; m.night = self[1]; } _ => {} }
     }
 }
 impl UniformValue for [f32; 4] {

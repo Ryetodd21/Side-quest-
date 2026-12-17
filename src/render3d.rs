@@ -1748,21 +1748,36 @@ pub(crate) struct MeshData {
 // Flag material per quad (normal.w ke GPU): 0 unlit/tidak
 // cast (FX, glow, api), 1 lit+cast, 2 lit+cast+specular
 // (logam/gem/slime), 3 lit tanpa cast, 4 lit+specular
-// tanpa cast (air). Tint transparan/HDR = efek, bukan
-// permukaan: tidak menerima dan tidak melempar shadow.
+// tanpa cast (air, kilau animasi), 5 lit+cast+go yang
+// angin (daun/semak/bunga), 6 lit+cast+emissive malam
+// (jendela/lampu). Teknik padanan orisinal terinspirasi
+// kategori shader resource pack (waving foliage/emissive/
+// fancier water); tidak ada aset/kode pack yang dipakai
+// (lisensi pack tidak disertakan di ZIP). Tint
+// transparan/HDR = efek, bukan permukaan.
 pub(crate) fn material_flag(forced: f32, cell: usize,
                             tint: Color) -> f32 {
     if forced < 0.5 { return 0.0; }
     if tint.a < 0.99 || tint.r.max(tint.g).max(tint.b) > 1.45 {
         return 0.0;
     }
-    match cell {
-        TX_FLAME | TX_EMBER => 0.0,
-        TX_WATER | TX_FALLS => 4.0,
-        TX_BLADE | TX_GEM | TX_SHIELD | TX_GOLDTRIM
-            | TX_SLIME => 2.0,
-        _ => 1.0,
-    }
+    let name = match cell {
+        TX_FLAME => "flame", TX_EMBER => "ember",
+        TX_WATER => "water", TX_FALLS => "falls",
+        TX_BLADE => "blade", TX_GEM => "gem",
+        TX_SHIELD => "shield", TX_GOLDTRIM => "goldtrim",
+        TX_SLIME => "slime", TX_LEAF => "leaf",
+        TX_LEAF_LIGHT => "leaf_light",
+        TX_TEAK_LEAF => "teak_leaf", TX_PINE_LEAF => "pine_leaf",
+        TX_MANGO_LEAF => "mango_leaf",
+        TX_BAMBOO_LEAF => "bamboo_leaf", TX_BUSH => "bush",
+        TX_FLOWER => "flower", TX_TUFT => "tuft",
+        TX_CROP => "crop", TX_WINDOW => "window",
+        TX_WINDOW_SHUTTER => "window_shutter",
+        TX_WINDOW_ARCH => "window_arch",
+        _ => return 1.0,
+    };
+    flag_for_name(name).unwrap_or(1.0)
 }
 struct B {
     v: Vec<Vertex>,
@@ -8297,6 +8312,7 @@ fn draw_world_sky(g: &mut Game, fr: &Frame) -> WorldCam {
         let sun = sun_light(hour, wi);
         m.set_uniform("shadow_center",
                       [focus.x, focus.y, focus.z]);
+        m.set_uniform("time", [fr.time, nf]);
         m.set_uniform("shadow_params",
                       [sun.shadow_strength, preset.shadow_radius,
                        preset.shadow_res as f32,
@@ -10449,6 +10465,7 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
         let nf_i = night_factor(hour_i);
         let win = 0.38 * (1.0 - nf_i) + 0.05;
         m.set_uniform("shadow_center", [focus.x, focus.y, focus.z]);
+        m.set_uniform("time", [fr.time, nf_i]);
         m.set_uniform("shadow_params", [0.0, 1.0, 512.0, 2.0]);
         m.set_uniform("cascade_params",
                       [1.0, CASCADE_OVERLAP, SHADOW_DEPTH_BIAS,

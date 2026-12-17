@@ -1,5 +1,14 @@
 # Muse N One — Roadmap
 
+## Padanan orisinal kategori mod/resource pack 0.5.4 (2026-12-17)
+- ZIP "Minecraft Reimagined" v1.63.7 (Reijvi) diinspeksi REA:
+  14.929 file, tanpa berkas lisensi di dalam ZIP; credits
+  menyebut shader/suara pihak ketiga berizin untuk pack itu,
+  bukan untuk redistribusi. Karena itu TIDAK ada aset/kode
+  pack yang di-embed. Padanan orisinal: daun/semak/bunga
+  bergoyang angin (flag 5, shadow ikut), kilau air animasi
+  (flag 4), emissive jendela/lampu malam (flag 6).
+
 ## Lighting/shadow adaptasi Bevy 0.5.3 (2026-12-17, belum cek HP)
 - Rig cahaya eksplisit Directional/Ambient/Point x4/Spot +
   cascaded shadow map (Rendah 2x512, Sedang 3x768, Tinggi

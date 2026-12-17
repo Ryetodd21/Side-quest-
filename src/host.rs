@@ -469,6 +469,6 @@ pub(crate) fn run_headless(frames: u32, path: &str, play: bool,
     render_headless_ppm(&mut renderer, 1280, 720, clear, draws, path)?;
     let (draws_n, tri, sh_draws, sh_tri, sh_res, sh_casc,
          sh_bytes) = renderer.last_stats;
-    Ok(format!("headless {frames} frame backend={backend}         draw={draws_n} tri={tri} shadow_draw={sh_draws}         shadow_tri={sh_tri} shadow_tile={sh_res}         cascades={sh_casc} shadow_kib={} -> {path}",
+    Ok(format!("headless {frames} frame backend={backend}         draw={draws_n} tri={tri} shadow_draw={sh_draws}         shadow_tri_submitted={sh_tri} shadow_tile={sh_res}         cascades={sh_casc} shadow_kib={} -> {path}",
         sh_bytes / 1024))
 }

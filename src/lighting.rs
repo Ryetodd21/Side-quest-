@@ -171,3 +171,14 @@ pub(crate) fn exposure_from_ev100(ev100: f32) -> f32 {
     if !ev100.is_finite() { return 1.0; }
     (2.0f32).powf(15.0 - ev100).clamp(0.55, 1.30)
 }
+
+/// Kekuatan emissive jendela: 0 di siang (ambient terang),
+/// naik tajam saat ambient gelap, lantai dari faktor malam
+/// eksplisit supaya interior ikut menyala malam hari.
+/// Cermin rumus shader WGSL flag 6.
+pub(crate) fn emissive_strength(amb_lum: f32, night: f32) -> f32 {
+    let a = if amb_lum.is_finite() { amb_lum } else { 1.0 };
+    let n = if night.is_finite() { night.clamp(0.0, 1.0) }
+            else { 0.0 };
+    ((0.35 - a) * 3.0).clamp(0.0, 0.7).max(n * 0.55)
+}
