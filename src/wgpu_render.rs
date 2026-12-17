@@ -526,10 +526,13 @@ struct Prepared {
     // membayar vertex seluruh chunk.
     // per tier LOD (0 base, 1 detail dekat, 2 sederhana
     // jauh) x 8 rentang caster di atas
-    shadow_ranges: [(u32, u32); 24],
-    shadow_bounds: [(Vec3, Vec3); 24],
-    // ekor non-cast per tier LOD
-    tails: [(u32, u32); 3],
+    shadow_ranges: [(u32, u32); 32],
+    shadow_bounds: [(Vec3, Vec3); 32],
+    // ekor non-cast per tier LOD x kuadran (tier 3 =
+    // scatter flag-8, digerbang jarak kamera 52 m)
+    tails: [(u32, u32); 16],
+    tail_bounds: [(Vec3, Vec3); 16],
+    cam_pos: Vec3,
     lod_far: bool,
     cast: bool, // masuk shadow pass
     cast_only: bool, // tidak ke pass utama
@@ -541,9 +544,10 @@ struct Prepared {
 }
 struct GpuMesh {
     vertex: wgpu::Buffer, index: wgpu::Buffer, index_n: u32,
-    shadow_ranges: [(u32, u32); 24],
-    shadow_bounds: [(Vec3, Vec3); 24],
-    tails: [(u32, u32); 3],
+    shadow_ranges: [(u32, u32); 32],
+    shadow_bounds: [(Vec3, Vec3); 32],
+    tails: [(u32, u32); 16],
+    tail_bounds: [(Vec3, Vec3); 16],
     last_frame: u64, bytes: usize,
 }
 // Kelas caster satu segitiga dari flag material vertex
@@ -564,19 +568,30 @@ fn caster_class(flag: f32) -> usize {
 /// `base`); non-cast di ekor. Return 8 rentang absolut
 /// di `out`: 0..4 opak, 4..8 alpha-test. Urutan dalam
 /// rentang dipertahankan.
+/// Kuadran scatter masih punya piksel tampil? Jarak
+/// titik terdekat AABB kuadran ke kamera <= 52 m
+/// (scatter_lod_keep = 0 sesudahnya). AABB kosong = tidak.
+pub(crate) fn scatter_quad_visible(b: (Vec3, Vec3),
+                                   cam: Vec3) -> bool {
+    if b.0.x > b.1.x { return false; }
+    let dx = (b.0.x - cam.x).max(cam.x - b.1.x).max(0.0);
+    let dz = (b.0.z - cam.z).max(cam.z - b.1.z).max(0.0);
+    dx.hypot(dz) <= 52.0
+}
 fn partition_indices(mesh: &Mesh, base: u32, bounds: (Vec3, Vec3),
                      out: &mut Vec<u32>)
-    -> ([(u32, u32); 24], [(Vec3, Vec3); 24],
-        [(u32, u32); 3]) {
+    -> ([(u32, u32); 32], [(Vec3, Vec3); 32],
+        [(u32, u32); 16], [(Vec3, Vec3); 16]) {
     let mid_x = (bounds.0.x + bounds.1.x) * 0.5;
     let mid_z = (bounds.0.z + bounds.1.z) * 0.5;
+    // bucket per tier: 0..8 caster, 8..12 ekor non-cast
+    // per kuadran (scatter tier 3 digerbang per kuadran)
     let bucket = |ti: usize, tri: &[u16]| -> usize {
         let tier = mesh.tri_tier.get(ti).copied()
-            .unwrap_or(0).min(2) as usize;
+            .unwrap_or(0).min(3) as usize;
         let f = mesh.vertices.get(tri[0] as usize)
             .map_or(0.0, |v| v.normal.w);
         let class = caster_class(f);
-        if class == 2 { return tier * 9 + 8; }
         let (mut cx, mut cz) = (0.0f32, 0.0f32);
         for &i in tri {
             if let Some(v) = mesh.vertices.get(i as usize) {
@@ -585,43 +600,49 @@ fn partition_indices(mesh: &Mesh, base: u32, bounds: (Vec3, Vec3),
         }
         let q = (cx / 3.0 >= mid_x) as usize
             + 2 * (cz / 3.0 >= mid_z) as usize;
-        tier * 9 + class * 4 + q
+        if class == 2 { tier * 12 + 8 + q }
+        else { tier * 12 + class * 4 + q }
     };
-    let mut counts = [0u32; 27];
+    let mut counts = [0u32; 48];
     let mut rb = [(vec3(f32::MAX, f32::MAX, f32::MAX),
-                   vec3(f32::MIN, f32::MIN, f32::MIN)); 24];
+                   vec3(f32::MIN, f32::MIN, f32::MIN)); 32];
+    let mut tb = [(vec3(f32::MAX, f32::MAX, f32::MAX),
+                   vec3(f32::MIN, f32::MIN, f32::MIN)); 16];
     for (ti, tri) in mesh.indices.chunks_exact(3).enumerate() {
         let k = bucket(ti, tri);
         counts[k] += 3;
-        if k % 9 < 8 {
-            let k = (k / 9) * 8 + k % 9;
-            for &i in tri {
-                if let Some(v) = mesh.vertices.get(i as usize) {
-                    let q = v.position;
-                    rb[k].0 = vec3(rb[k].0.x.min(q.x),
-                                   rb[k].0.y.min(q.y),
-                                   rb[k].0.z.min(q.z));
-                    rb[k].1 = vec3(rb[k].1.x.max(q.x),
-                                   rb[k].1.y.max(q.y),
-                                   rb[k].1.z.max(q.z));
-                }
+        let slot = if k % 12 < 8 { Some((k / 12) * 8 + k % 12) }
+            else { None };
+        for &i in tri {
+            if let Some(v) = mesh.vertices.get(i as usize) {
+                let q = v.position;
+                let b = match slot {
+                    Some(r) => &mut rb[r],
+                    None => &mut tb[(k / 12) * 4 + k % 12 - 8],
+                };
+                b.0 = vec3(b.0.x.min(q.x), b.0.y.min(q.y),
+                           b.0.z.min(q.z));
+                b.1 = vec3(b.1.x.max(q.x), b.1.y.max(q.y),
+                           b.1.z.max(q.z));
             }
         }
     }
     let start = out.len() as u32;
     out.resize(out.len() + mesh.indices.len(), 0);
-    let mut cur = [0u32; 27];
+    let mut cur = [0u32; 48];
     let mut acc = start;
-    for k in 0..27 { cur[k] = acc; acc += counts[k]; }
-    let mut ranges = [(0u32, 0u32); 24];
-    let mut tails = [(0u32, 0u32); 3];
-    for t in 0..3 {
+    for k in 0..48 { cur[k] = acc; acc += counts[k]; }
+    let mut ranges = [(0u32, 0u32); 32];
+    let mut tails = [(0u32, 0u32); 16];
+    for t in 0..4 {
         for k in 0..8 {
-            ranges[t * 8 + k] = (cur[t * 9 + k],
-                                 cur[t * 9 + k] + counts[t * 9 + k]);
+            ranges[t * 8 + k] = (cur[t * 12 + k],
+                                 cur[t * 12 + k] + counts[t * 12 + k]);
         }
-        tails[t] = (cur[t * 9 + 8],
-                    cur[t * 9 + 8] + counts[t * 9 + 8]);
+        for q in 0..4 {
+            tails[t * 4 + q] = (cur[t * 12 + 8 + q],
+                cur[t * 12 + 8 + q] + counts[t * 12 + 8 + q]);
+        }
     }
     for (ti, tri) in mesh.indices.chunks_exact(3).enumerate() {
         let k = bucket(ti, tri);
@@ -630,8 +651,6 @@ fn partition_indices(mesh: &Mesh, base: u32, bounds: (Vec3, Vec3),
             cur[k] += 1;
         }
     }
-    // sisa indeks tak genap tiga (seharusnya tidak ada):
-    // perlakukan non-cast di ekor
     let rem = mesh.indices.len() % 3;
     if rem > 0 {
         let tail = &mesh.indices[mesh.indices.len() - rem..];
@@ -640,7 +659,7 @@ fn partition_indices(mesh: &Mesh, base: u32, bounds: (Vec3, Vec3),
                 i as u32 + base;
         }
     }
-    (ranges, rb, tails)
+    (ranges, rb, tails, tb)
 }
 /// Caster terlihat volume cascade? Kotak ortho setengah
 /// sisi `radius` di bidang cahaya (right/up) sekitar
@@ -1627,9 +1646,11 @@ impl Renderer {
                     let end = dyn_idx.len() as u32;
                     prepared.push(Prepared { tex: key, uniform, mesh: None, cast: false, cast_only: false, cull_back: false, bounds: (Vec3::ZERO, Vec3::ZERO),
                         index_start: start, index_end: end,
-                        shadow_ranges: [(end, end); 24],
-                        shadow_bounds: [(Vec3::ZERO, Vec3::ZERO); 24],
-                        tails: [(end, end); 3], lod_far: false });
+                        shadow_ranges: [(end, end); 32],
+                        shadow_bounds: [(Vec3::ZERO, Vec3::ZERO); 32],
+                        tails: [(end, end); 16],
+                        tail_bounds: [(Vec3::ZERO, Vec3::ZERO); 16],
+                        cam_pos: Vec3::ZERO, lod_far: false });
                 }
                 DrawCmd::Mesh { mesh, camera, material, cast, cast_only, cull_back, lod_far } => {
                     if mesh.indices.is_empty() { continue; }
@@ -1675,14 +1696,17 @@ impl Renderer {
                             index_end: gm.index_n,
                             shadow_ranges: gm.shadow_ranges,
                             shadow_bounds: gm.shadow_bounds,
-                            tails: gm.tails, lod_far,
+                            tails: gm.tails,
+                            tail_bounds: gm.tail_bounds,
+                            cam_pos: camera.position, lod_far,
                             cast, cast_only, cull_back, bounds });
                     } else if self.seen_mesh.contains_key(&mesh.id) {
                         // mesh yang sama tampil lagi (chunk/room):
                         // cache buffer GPU-nya sekali.
                         let verts = mesh_gpu_verts(&mesh);
                         let mut idx: Vec<u32> = Vec::new();
-                        let (shadow_ranges, shadow_bounds, tails) =
+                        let (shadow_ranges, shadow_bounds, tails,
+                             tail_bounds) =
                             partition_indices(&mesh, 0, bounds, &mut idx);
                         let bytes = verts.len() * 52 + idx.len() * 4;
                         let gm = GpuMesh {
@@ -1694,13 +1718,14 @@ impl Renderer {
                                 wgpu::BufferUsages::INDEX),
                             index_n: idx.len() as u32,
                             shadow_ranges, shadow_bounds, tails,
-                            last_frame: self.frame, bytes };
+                            tail_bounds, last_frame: self.frame, bytes };
                         let n = gm.index_n;
                         self.mesh_cache.insert(mesh.id, gm);
                         prepared.push(Prepared { tex: key, uniform,
                             mesh: Some(mesh.id), index_start: 0,
                             index_end: n, shadow_ranges,
-                            shadow_bounds, tails, lod_far,
+                            shadow_bounds, tails, tail_bounds,
+                            cam_pos: camera.position, lod_far,
                             cast, cast_only, cull_back, bounds });
                     } else {
                         self.seen_mesh.insert(mesh.id, self.frame);
@@ -1708,15 +1733,16 @@ impl Renderer {
                         let base = dyn_verts.len() as u32;
                         let start = dyn_idx.len() as u32;
                         dyn_verts.extend_from_slice(&verts);
-                        let (shadow_ranges, shadow_bounds, tails) =
+                        let (shadow_ranges, shadow_bounds, tails,
+                             tail_bounds) =
                             partition_indices(&mesh, base, bounds,
                                               &mut dyn_idx);
                         prepared.push(Prepared { tex: key, uniform,
                             mesh: Some(u64::MAX), // dinamis tapi 3D
                             index_start: start,
                             index_end: dyn_idx.len() as u32,
-                            shadow_ranges, shadow_bounds, tails,
-                            lod_far,
+                            shadow_ranges, shadow_bounds, tails, tail_bounds,
+                            cam_pos: camera.position, lod_far,
                             cast, cast_only, cull_back, bounds });
                     }
                 }
@@ -1845,7 +1871,19 @@ impl Renderer {
                 for &(rs, re) in &p.shadow_ranges[t * 8..t * 8 + 8] {
                     n += (re - rs) as usize;
                 }
-                n += (p.tails[t].1 - p.tails[t].0) as usize;
+                for q in 0..4 {
+                    let (ts, te) = p.tails[t * 4 + q];
+                    n += (te - ts) as usize;
+                }
+            }
+            if !p.lod_far {
+                for q in 0..4 {
+                    if scatter_quad_visible(p.tail_bounds[12 + q],
+                                            p.cam_pos) {
+                        let (ts, te) = p.tails[12 + q];
+                        n += (te - ts) as usize;
+                    }
+                }
             }
             n / 3
         };
@@ -2111,6 +2149,11 @@ impl Renderer {
                             }
                         }
                     }
+                } else if !p.cast {
+                    // non-cast (skirt/air/FX) utuh fase 1 saja:
+                    // rentang/ekor tidak digambar lagi (dobel)
+                    pass.draw_indexed(
+                        p.index_start..p.index_end, 0, 0..1);
                 } else {
                     let want = if p.lod_far { 2 } else { 1 };
                     for t in [0usize, want] {
@@ -2120,17 +2163,24 @@ impl Renderer {
                                 pass.draw_indexed(rs..re, 0, 0..1);
                             }
                         }
-                        let (ts, te) = p.tails[t];
-                        if ts < te {
-                            pass.draw_indexed(ts..te, 0, 0..1);
+                        for q in 0..4 {
+                            let (ts, te) = p.tails[t * 4 + q];
+                            if ts < te {
+                                pass.draw_indexed(ts..te, 0, 0..1);
+                            }
                         }
                     }
-                    if !p.cast {
-                        // non-cast (skirt/air/FX) utuh fase 1:
-                        // fase 0 melewatinya, jangan hilang.
-                        pass.set_pipeline(&self.pipe3d);
-                        pass.draw_indexed(
-                            p.index_start..p.index_end, 0, 0..1);
+                    // scatter tier 3: kuadran yang titik
+                    // terdekatnya >52 m (keep dither = 0)
+                    // tidak dikirim ke GPU sama sekali
+                    if !p.lod_far {
+                        for q in 0..4 {
+                            let (ts, te) = p.tails[12 + q];
+                            if ts < te && scatter_quad_visible(
+                                p.tail_bounds[12 + q], p.cam_pos) {
+                                pass.draw_indexed(ts..te, 0, 0..1);
+                            }
+                        }
                     }
                 }
             }
@@ -2283,7 +2333,7 @@ mod tests {
         let mut verts = Vec::new();
         let mut idx = Vec::new();
         let mut tiers = Vec::new();
-        for t in 0..3u8 {
+        for t in 0..4u8 {
             for flag in [1.0f32, 5.0, 0.0] {
                 let base = verts.len() as u16;
                 verts.extend([mk(flag), mk(flag), mk(flag)]);
@@ -2293,24 +2343,36 @@ mod tests {
         }
         let mesh = Mesh::with_tiers(verts, idx, tiers, None);
         let mut out = Vec::new();
-        let (ranges, _rb, tails) = partition_indices(&mesh, 0,
+        let (ranges, _rb, tails, _tb) = partition_indices(&mesh, 0,
             (vec3(0.0, 0.0, 0.0), vec3(32.0, 2.0, 32.0)),
             &mut out);
         let mut seen: Vec<u32> = Vec::new();
-        for t in 0..3 {
+        for t in 0..4 {
             // opak + alpha di rentang tier, non-cast di tail
             assert_eq!(ranges[t * 8].1 - ranges[t * 8].0, 3);
             assert_eq!(ranges[t * 8 + 4].1
                        - ranges[t * 8 + 4].0, 3);
-            assert_eq!(tails[t].1 - tails[t].0, 3);
+            assert_eq!((0..4).map(|q| tails[t*4+q].1
+                - tails[t*4+q].0).sum::<u32>(), 3);
             for &(rs, re) in &ranges[t * 8..t * 8 + 8] {
                 seen.extend_from_slice(&out[rs as usize..re as usize]);
             }
-            seen.extend_from_slice(
-                &out[tails[t].0 as usize..tails[t].1 as usize]);
+            for q in 0..4 {
+                seen.extend_from_slice(&out[tails[t*4+q].0
+                    as usize..tails[t*4+q].1 as usize]);
+            }
         }
         seen.sort_unstable();
-        assert_eq!(seen, (0..27).collect::<Vec<u32>>());
+        assert_eq!(seen, (0..36).collect::<Vec<u32>>());
+    }
+    #[test]
+    fn scatter_kuadran_lewat_52_tidak_terkirim() {
+        let b = (vec3(60.0, 0.0, 0.0), vec3(76.0, 1.0, 16.0));
+        assert!(!scatter_quad_visible(b, Vec3::ZERO));
+        assert!(scatter_quad_visible(b, vec3(10.0, 0.0, 8.0)));
+        assert!(!scatter_quad_visible(
+            (vec3(f32::MAX, 0.0, 0.0), vec3(f32::MIN, 0.0, 0.0)),
+            Vec3::ZERO));
     }
     #[test]
     fn partisi_caster_kuadran_dan_cull_cascade() {
@@ -2333,7 +2395,7 @@ mod tests {
         let bounds = (vec3(-16.0, 0.0, -16.0),
                       vec3(16.0, 4.0, 16.0));
         let mut out = Vec::new();
-        let (ranges, rb, _tails) = partition_indices(&mesh, 100, bounds,
+        let (ranges, rb, _tails, _tb) = partition_indices(&mesh, 100, bounds,
                                        &mut out);
         assert_eq!(out.len(), 12);
         // opak kuadran 0 (barat-utara), daun kuadran 1
@@ -2357,7 +2419,7 @@ mod tests {
             mk(0.0, 32.0, 16.0 + 128.0 + 6.0)],
             vec![0, 1, 2], None);
         let mut out2 = Vec::new();
-        let (r2, rb2, _t2) = partition_indices(&big, 0,
+        let (r2, rb2, _t2, _tb2) = partition_indices(&big, 0,
             (vec3(0.0, 0.0, 0.0), vec3(32.0, 2.0, 32.0)),
             &mut out2);
         let ri = r2.iter().position(|r| r.1 > r.0).unwrap();

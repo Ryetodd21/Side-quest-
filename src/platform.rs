@@ -218,7 +218,8 @@ impl Mesh {
         if self.tri_tier.is_empty() { return self.vertices.len(); }
         let want = if lod_far { 2 } else { 1 };
         self.tri_tier.iter()
-            .filter(|&&t| t == 0 || t == want).count() * 2
+            .filter(|&&t| t == 0 || t == want
+                || (!lod_far && t == 3)).count() * 2
     }
     // ambil kembali buffer builder bila handle ini satu-satunya
     // (skirt/entitas per-frame); bila masih di antrean, clone.

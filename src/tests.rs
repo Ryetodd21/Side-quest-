@@ -4766,7 +4766,10 @@ fn lod_jauh_tier_scatter_pohon_rumah() {
         for (ti, tri) in m.indices.chunks_exact(3).enumerate() {
             let f = m.vertices[tri[0] as usize].normal.w;
             if (f - 8.0).abs() < 0.01 {
-                assert_eq!(m.tri_tier[ti], 1, "scatter tier detail");
+                assert_eq!(m.tri_tier[ti], 3, "scatter tier gerbang kuadran");
+            }
+            if m.tri_tier[ti] == 3 {
+                assert!((f - 8.0).abs() < 0.01, "tier 3 hanya scatter");
             }
         }
     }

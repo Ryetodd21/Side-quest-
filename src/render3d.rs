@@ -4881,7 +4881,7 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                     // 8 vertex menggantikan kubus 20
                     let h = hash2(tx, ty);
                     if h % 3 != 0 && ty.rem_euclid(2) == 0 {
-                        b.flag = 8.0; b.tier = 1;
+                        b.flag = 8.0; b.tier = 3; // scatter: gerbang kuadran 52 m
                         b.cross(tx as f32 + 0.5, 0.04,
                                 ty as f32 + 0.5, 0.85, 0.62,
                                 TX_CROP,
@@ -4934,11 +4934,11 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                                Color::new(1.35, 1.55, 1.7, 1.0));
                     }
                     if hgt < 5.0 && hash2(tx, ty) % 6 == 0 {
-                        b.flag = 8.0; b.tier = 1;
+                        b.flag = 8.0; b.tier = 3; // scatter: gerbang kuadran 52 m
                         b.cross(tx as f32 + 0.5, 0.0,
                                 ty as f32 + 0.5, 0.56, 0.46,
                                 TX_TUFT, WHITE);
-                        b.flag = 1.0;
+                        b.flag = 1.0; b.tier = 0;
                     }
                 }
                 TK_TREE => {
@@ -5018,7 +5018,7 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                                 + ((h >> 8) % 5) as f32 * 0.09 - 0.18,
                                 ty as f32 + 0.5
                                 + ((h >> 12) % 5) as f32 * 0.09 - 0.18);
-                            b.flag = 8.0; b.tier = 1; // scatter kecil: LOD jarak shader
+                            b.flag = 8.0; b.tier = 3; // scatter: gerbang kuadran 52 m // scatter kecil: LOD jarak shader
                             // 7 variasi tanaman & objek tanah organik per biome (tanpa neon AI slop)
                             let var_sc = 0.72 + ((h >> 16) % 5) as f32 * 0.14;
                             match biome as u8 {
@@ -5117,7 +5117,7 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                                 }
                                 _ => {}
                             }
-                            b.flag = 1.0;
+                            b.flag = 1.0; b.tier = 0;
                         }
                     }
                 }
