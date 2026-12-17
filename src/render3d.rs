@@ -1685,15 +1685,40 @@ pub(crate) struct B {
     // flag material paksa untuk quad berikut (0 unlit/FX);
     // 1 = otomatis dari sel+tint di quad_uv/tri.
     pub(crate) flag: f32,
+    // balik urutan indeks quad/tri berikut saja (winding
+    // CW -> CCW) tanpa mengubah vertex/normal/UV/tint:
+    // face culling aman, visual+lighting persis sama.
+    rev_next: bool,
 }
 
 impl B {
-    pub(crate) fn new() -> B { B { v: Vec::new(), i: Vec::new(), y_off: 0.0, alpha_mul: 1.0, dropped: 0, flag: 1.0 } }
-    pub(crate) fn clear(&mut self) { self.v.clear(); self.i.clear(); self.y_off = 0.0; self.alpha_mul = 1.0; self.dropped = 0; self.flag = 1.0; }
+    pub(crate) fn new() -> B { B { v: Vec::new(), i: Vec::new(), y_off: 0.0, alpha_mul: 1.0, dropped: 0, flag: 1.0, rev_next: false } }
+    pub(crate) fn clear(&mut self) { self.v.clear(); self.i.clear(); self.y_off = 0.0; self.alpha_mul = 1.0; self.dropped = 0; self.flag = 1.0; self.rev_next = false; }
     // quad 4 sudut urutan melingkar; uv sel atlas (flip = cermin
     // horizontal untuk hadap kiri billboard)
     pub(crate) fn quad(&mut self, p: [Vec3; 4], cell: usize, tint: Color) {
         self.quad_uv_cell(p, cell_uv(cell), tint, cell);
+    }
+    // quad yang urutan sudutnya CW dari sisi terlihatnya
+    // (strip tanah, rangka utara, jendela samping, gable):
+    // indeks dibalik supaya front-face, vertex sama persis.
+    pub(crate) fn quad_rev(&mut self, p: [Vec3; 4], cell: usize,
+                           tint: Color) {
+        self.rev_next = true;
+        self.quad(p, cell, tint);
+    }
+    pub(crate) fn tri_rev(&mut self, p: [Vec3; 3], cell: usize,
+                          tint: Color) {
+        self.rev_next = true;
+        self.tri(p, cell, tint);
+    }
+    // bidang tunggal yang memang terlihat dua sisi (spanduk,
+    // jemuran, tenda): pasangan quad berlawanan, culling
+    // menggambar tepat satu dari tiap arah pandang.
+    pub(crate) fn quad_both(&mut self, p: [Vec3; 4], cell: usize,
+                            tint: Color) {
+        self.quad(p, cell, tint);
+        self.quad_rev(p, cell, tint);
     }
     pub(crate) fn quad_uv(&mut self, p: [Vec3; 4], uv: (f32, f32, f32, f32),
                tint: Color) {
@@ -1706,6 +1731,7 @@ impl B {
         // batch lama memotong mesh di tengah
         if self.v.len() + 4 > BATCH_VERT_CAP {
             self.dropped += 1;
+            self.rev_next = false;
             return;
         }
         let tint = Color::new(tint.r, tint.g, tint.b,
@@ -1725,8 +1751,13 @@ impl B {
             vtx.normal = vec4(n.x, n.y, n.z, flag);
             self.v.push(vtx);
         }
-        self.i.extend_from_slice(&[base, base + 1, base + 2,
-                                   base, base + 2, base + 3]);
+        if std::mem::take(&mut self.rev_next) {
+            self.i.extend_from_slice(&[base, base + 2, base + 1,
+                                       base, base + 3, base + 2]);
+        } else {
+            self.i.extend_from_slice(&[base, base + 1, base + 2,
+                                       base, base + 2, base + 3]);
+        }
     }
     // Quad greedy: uv dalam satuan tile (0..w, 0..h), shader
     // mengulang sel atlas per tile (fract) supaya tekstur
@@ -1760,6 +1791,7 @@ impl B {
     pub(crate) fn tri(&mut self, p: [Vec3; 3], cell: usize, tint: Color) {
         if self.v.len() + 3 > BATCH_VERT_CAP {
             self.dropped += 1;
+            self.rev_next = false;
             return;
         }
         let tint = Color::new(tint.r, tint.g, tint.b,
@@ -1776,7 +1808,11 @@ impl B {
             vtx.normal = vec4(n.x, n.y, n.z, flag);
             self.v.push(vtx);
         }
-        self.i.extend_from_slice(&[base, base + 1, base + 2]);
+        if std::mem::take(&mut self.rev_next) {
+            self.i.extend_from_slice(&[base, base + 2, base + 1]);
+        } else {
+            self.i.extend_from_slice(&[base, base + 1, base + 2]);
+        }
     }
     // kotak voxel: sel per sisi (atas, selatan, utara, timur,
     // barat, bawah) + arsiran cahaya kiri-atas konsisten ART.md
@@ -2100,7 +2136,7 @@ fn edge_strips(b: &mut B, w: &PcgWorld, tx: i32, ty: i32) {
             (-1, 0) => (x, z, x + wd, z + 1.0),
             _ => (x + 1.0 - wd, z, x + 1.0, z + 1.0),
         };
-        b.quad([vec3(x0, 0.008, z0), vec3(x1, 0.008, z0),
+        b.quad_rev([vec3(x0, 0.008, z0), vec3(x1, 0.008, z0),
                 vec3(x1, 0.008, z1), vec3(x0, 0.008, z1)],
                cell, shade(WHITE, 0.96));
     }
@@ -2453,22 +2489,25 @@ fn building(b: &mut B, bd: &Building, is_shop: bool, vk: u8) {
                 [(x0, dcx_f - 1.0), (dcx_f + 1.0, x1)]
             } else { [(x0, x1), (x1, x1)] };
             for (ax, bx) in segs { if bx > ax {
-                b.quad([vec3(ax, wh * 0.52, zz),
+                let p = [vec3(ax, wh * 0.52, zz),
                         vec3(bx, wh * 0.52, zz),
                         vec3(bx, wh * 0.52 + 0.16, zz),
-                        vec3(ax, wh * 0.52 + 0.16, zz)],
-                       TX_WOOD, shade(WHITE, sh));
+                        vec3(ax, wh * 0.52 + 0.16, zz)];
+                // rangka utara urutan sama = CW dari utara
+                if zz > z1 { b.quad(p, TX_WOOD, shade(WHITE, sh)); }
+                else { b.quad_rev(p, TX_WOOD, shade(WHITE, sh)); }
             } }
             let mut sx = x0 + 1.0;
             while sx < x1 - 0.5 {
                 if zz > z1 && (sx - dcx_f).abs() < 1.1 {
                     sx += 2.0; continue;
                 }
-                b.quad([vec3(sx - 0.07, 0.52, zz),
+                let p = [vec3(sx - 0.07, 0.52, zz),
                         vec3(sx + 0.07, 0.52, zz),
                         vec3(sx + 0.07, wh - 0.22, zz),
-                        vec3(sx - 0.07, wh - 0.22, zz)],
-                       TX_WOOD, shade(WHITE, sh));
+                        vec3(sx - 0.07, wh - 0.22, zz)];
+                if zz > z1 { b.quad(p, TX_WOOD, shade(WHITE, sh)); }
+                else { b.quad_rev(p, TX_WOOD, shade(WHITE, sh)); }
                 sx += 2.0;
             }
         }
@@ -2505,7 +2544,7 @@ fn building(b: &mut B, bd: &Building, is_shop: bool, vk: u8) {
                      vec3(sx, wh * 0.42, czm + 0.45 * flip),
                      vec3(sx, wh * 0.42 + 1.05, czm + 0.45 * flip),
                      vec3(sx, wh * 0.42 + 1.05, czm - 0.45 * flip)];
-            b.quad(p, TX_WINDOW_SHUTTER, shade(WHITE, 0.9));
+            b.quad_rev(p, TX_WINDOW_SHUTTER, shade(WHITE, 0.9));
         }
         // cerobong bata sebagian rumah + tutup batu
         if let Some((cx0, cx1, cz0, cz1, ct)) =
@@ -2681,8 +2720,15 @@ fn building(b: &mut B, bd: &Building, is_shop: bool, vk: u8) {
                 if (fx + 0.5 - dcx).abs() > 1.15 {
                     b.cube(fx, 0.0, z1 + 1.15, fx + 0.14, 0.72,
                            z1 + 1.29, TX_WOOD, WHITE);
-                    b.cube(fx, 0.48, z1 + 1.18, fx + 1.0, 0.60,
-                           z1 + 1.26, TX_WOOD, shade(WHITE, 0.9));
+                    // rel segmen bersebelahan: muka timur/barat
+                    // berimpit di dalam rel tetangga, tidak
+                    // digambar (face culling CPU)
+                    let rail = |x: f32| x < x1 - 0.5
+                        && (x + 0.5 - dcx).abs() > 1.15;
+                    b.bx_faces(fx, 0.48, z1 + 1.18, fx + 1.0, 0.60,
+                           z1 + 1.26, [TX_WOOD; 6], shade(WHITE, 0.9),
+                           [true, true, true,
+                            !rail(fx + 1.0), !rail(fx - 1.0)]);
                 }
                 fx += 1.0;
             }
@@ -2809,16 +2855,16 @@ fn building(b: &mut B, bd: &Building, is_shop: bool, vk: u8) {
                        roof_cell, shade(WHITE, 0.70));
                 // ujung barat + timur (segitiga pelana / trapesium perisai)
                 if shape == 1 {
-                    b.quad([vec3(x0 - ov, wh, z1 + ov), vec3(rx0, peak, cz),
+                    b.quad_rev([vec3(x0 - ov, wh, z1 + ov), vec3(rx0, peak, cz),
                             vec3(rx0, peak, cz), vec3(x0 - ov, wh, z0 - ov)],
                            roof_cell, shade(WHITE, 0.78));
-                    b.quad([vec3(x1 + ov, wh, z0 - ov), vec3(rx1, peak, cz),
+                    b.quad_rev([vec3(x1 + ov, wh, z0 - ov), vec3(rx1, peak, cz),
                             vec3(rx1, peak, cz), vec3(x1 + ov, wh, z1 + ov)],
                            roof_cell, shade(WHITE, 0.84));
                 } else {
-                    b.tri([vec3(x0 - ov, wh, z1 + ov), vec3(x0 - ov, wh, z0 - ov),
+                    b.tri_rev([vec3(x0 - ov, wh, z1 + ov), vec3(x0 - ov, wh, z0 - ov),
                            vec3(x0 - ov, peak, cz)], wall, shade(WHITE, 0.80));
-                    b.tri([vec3(x1 + ov, wh, z0 - ov), vec3(x1 + ov, wh, z1 + ov),
+                    b.tri_rev([vec3(x1 + ov, wh, z0 - ov), vec3(x1 + ov, wh, z1 + ov),
                            vec3(x1 + ov, peak, cz)], wall, shade(WHITE, 0.86));
                 }
                 // bubungan + fascia eave selatan (bayangan lis)
@@ -2839,13 +2885,13 @@ fn building(b: &mut B, bd: &Building, is_shop: bool, vk: u8) {
                 // ventilasi gable kedua ujung pelana
                 if shape == 0 {
                     let gx = x0 - ov - 0.02;
-                    b.quad([vec3(gx, wh + 0.18, cz + 0.42),
+                    b.quad_rev([vec3(gx, wh + 0.18, cz + 0.42),
                             vec3(gx, wh + 0.18, cz - 0.42),
                             vec3(gx, peak - 0.22, cz - 0.42),
                             vec3(gx, peak - 0.22, cz + 0.42)],
                            TX_GABLE, shade(WHITE, 0.92));
                     let gx = x1 + ov + 0.02;
-                    b.quad([vec3(gx, wh + 0.18, cz - 0.42),
+                    b.quad_rev([vec3(gx, wh + 0.18, cz - 0.42),
                             vec3(gx, wh + 0.18, cz + 0.42),
                             vec3(gx, peak - 0.22, cz + 0.42),
                             vec3(gx, peak - 0.22, cz - 0.42)],
@@ -3013,7 +3059,7 @@ fn village_prop(b: &mut B, w: &PcgWorld, shops: &[Building],
                 b.cube(x + 0.44, 0.0, z + 0.44, x + 0.56,
                        VILLAGE_BANNER_TOP, z + 0.56,
                        TX_WOOD, WHITE);
-                b.quad([vec3(x + 0.56, VILLAGE_BANNER_BAND.0,
+                b.quad_both([vec3(x + 0.56, VILLAGE_BANNER_BAND.0,
                              z + 0.5),
                         vec3(bx, VILLAGE_BANNER_BAND.0, z + 0.5),
                         vec3(bx, VILLAGE_BANNER_BAND.1, z + 0.5),
@@ -3056,7 +3102,7 @@ fn village_prop(b: &mut B, w: &PcgWorld, shops: &[Building],
                 VK_PETANI => TX_FIELD_GOLD,
                 _ => TX_LAUNDRY,
             };
-            b.quad([vec3(x + 0.18, 0.72, z + 0.52),
+            b.quad_both([vec3(x + 0.18, 0.72, z + 0.52),
                     vec3(x + 0.82, 0.72, z + 0.52),
                     vec3(x + 0.82, 1.28, z + 0.52),
                     vec3(x + 0.18, 1.28, z + 0.52)], cell, col);
@@ -4540,7 +4586,7 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                             (-1, 0) => (x, z, x + fw, z + 1.0),
                             _ => (x + 1.0 - fw, z, x + 1.0, z + 1.0),
                         };
-                        b.quad([vec3(x0, 0.012, z0), vec3(x1, 0.012, z0),
+                        b.quad_rev([vec3(x0, 0.012, z0), vec3(x1, 0.012, z0),
                                 vec3(x1, 0.012, z1), vec3(x0, 0.012, z1)],
                                TX_WALL_WHITE,
                                Color::new(1.22, 1.42, 1.52, 1.0));
@@ -4583,7 +4629,7 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                                 (-1, 0) => (x, z, x + 0.10, z + 1.0),
                                 _ => (x + 0.90, z, x + 1.0, z + 1.0),
                             };
-                            b.quad([vec3(x0, 0.032, z0),
+                            b.quad_rev([vec3(x0, 0.032, z0),
                                     vec3(x1, 0.032, z0),
                                     vec3(x1, 0.032, z1),
                                     vec3(x0, 0.032, z1)],
@@ -4849,10 +4895,20 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                     let (x, z) = (tx as f32, ty as f32);
                     b.cube(x + 0.42, 0.0, z + 0.42, x + 0.58, 0.85,
                            z + 0.58, TX_WOOD, WHITE);
-                    b.cube(x, 0.55, z + 0.44, x + 1.0, 0.68, z + 0.56,
-                           TX_WOOD, shade(WHITE, 0.9));
-                    b.cube(x, 0.25, z + 0.44, x + 1.0, 0.36, z + 0.56,
-                           TX_WOOD, shade(WHITE, 0.85));
+                    // rel pagar bersebelahan sama elevasi:
+                    // muka timur/barat berimpit di dalam rel
+                    // tetangga, tidak digambar (face culling)
+                    let rail = |dx: i32| w.tile(tx + dx, ty)
+                        == TK_FENCE
+                        && w.height_at(tx + dx, ty) == hgt;
+                    let faces = [true, true, true,
+                                 !rail(1), !rail(-1)];
+                    b.bx_faces(x, 0.55, z + 0.44, x + 1.0, 0.68,
+                           z + 0.56, [TX_WOOD; 6],
+                           shade(WHITE, 0.9), faces);
+                    b.bx_faces(x, 0.25, z + 0.44, x + 1.0, 0.36,
+                           z + 0.56, [TX_WOOD; 6],
+                           shade(WHITE, 0.85), faces);
                 }
                 TK_WELL => {
                     top!(tx, ty, 0.0, TX_PLAZA, WHITE);
@@ -5102,7 +5158,7 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
             b.cube(px - 0.12, 3.4, z + 0.3, px + 0.34, GATE_TOP,
                    z + 0.72, TX_THATCH, WHITE);
         }
-        b.quad([vec3(x - 1.38, 2.45, z + 0.51),
+        b.quad_both([vec3(x - 1.38, 2.45, z + 0.51),
                 vec3(x + 2.4, 2.45, z + 0.51),
                 vec3(x + 2.4, 3.3, z + 0.51),
                 vec3(x - 1.38, 3.3, z + 0.51)], TX_BANNER, col);
@@ -5119,7 +5175,7 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
         match kind {
             IP_KEMAH => {
                 // tenda segitiga + api unggun + kayu duduk
-                b.quad([vec3(x - 1.8, 0.0, z - 2.2),
+                b.quad_both([vec3(x - 1.8, 0.0, z - 2.2),
                         vec3(x + 0.2, 0.0, z - 2.2),
                         vec3(x - 0.8, CAMP_TENT_TOP, z - 2.2),
                         vec3(x - 0.8, CAMP_TENT_TOP, z - 2.2)], TX_BANNER,
@@ -6299,7 +6355,29 @@ pub(crate) fn interior_mesh(interior: &Interior, shop: bool) -> MeshData {
                     let hh = if ty == 0 { IN_WALL_NORTH_H }
                         else if ty == h - 1 { IN_WALL_SOUTH_H }
                         else { IN_WALL_SIDE_H };
-                    b.cube(x, 0.0, z, x + 1.0, hh, z + 1.0, wall, WHITE);
+                    // muka bersama dinding tetangga setinggi/
+                    // lebih tinggi tertutup penuh: tidak
+                    // digambar (face culling CPU); tetangga
+                    // lebih rendah mukanya tetap (terlihat di
+                    // atas dinding rendah itu)
+                    let nh = |nx: i32, ny: i32| -> f32 {
+                        // luar grid bukan dinding nyata (muka
+                        // eksterior cutaway tetap digambar)
+                        if !(0..w).contains(&nx)
+                            || !(0..h).contains(&ny)
+                            || interior.tile(nx, ny) != IN_WALL {
+                            return 0.0;
+                        }
+                        if ny == 0 { IN_WALL_NORTH_H }
+                        else if ny == h - 1 { IN_WALL_SOUTH_H }
+                        else { IN_WALL_SIDE_H }
+                    };
+                    b.bx_faces(x, 0.0, z, x + 1.0, hh, z + 1.0,
+                        [wall; 6], WHITE,
+                        [true, nh(tx, ty + 1) < hh,
+                         nh(tx, ty - 1) < hh,
+                         nh(tx + 1, ty) < hh,
+                         nh(tx - 1, ty) < hh]);
                     if ty == 0 && tx % 3 == 1 { // jendela dinding utara
                         b.quad([vec3(x + 0.22, 1.25, z + 1.02),
                                 vec3(x + 0.78, 1.25, z + 1.02),
@@ -7372,7 +7450,7 @@ fn draw_world_chunks(g: &mut Game, fr: &Frame, wc: &WorldCam,
                 if visible {
                     n_chunks += 1;
                     n_verts += mesh.vertices.len();
-                    draw_mesh(mesh);
+                    draw_mesh_cull(mesh);
                 } else {
                     // caster di belakang kamera tetap melempar
                     // shadow ke area terlihat (matahari rendah):
@@ -8988,7 +9066,7 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
     g.settings.render3d.last_chunks = 1;
     if let Some((_, room)) = &g.settings.render3d.room {
         g.settings.render3d.last_verts = room.vertices.len();
-        draw_mesh(room);
+        draw_mesh_cull(room);
     }
     let mut bt = std::mem::replace(&mut g.settings.render3d.scratch_bt, B::new());
     bt.clear();

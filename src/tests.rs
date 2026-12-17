@@ -4028,6 +4028,33 @@ fn profil_frame_host() {
                   t.elapsed().as_secs_f32() * 1e3 / 300.0);
         m.vertices.len()
     };
+    // face culling: segitiga opak chunk yang back-facing
+    // dari arah kamera miring selatan (dirasterisasi GPU
+    // sebelum culling, dibuang pipeline sesudahnya;
+    // vertex tetap terkirim, ini hemat raster/overdraw)
+    for (name, cx, cy) in [("terpadat", dense.0, dense.1),
+                           ("hub", 0, 0)] {
+        let m = build_chunk(&w, &edits, &shops, &[], cx, cy);
+        let (mut opaque, mut culled) = (0usize, 0usize);
+        let to_cam = vec3(0.0, 0.72, 0.69).normalize();
+        for tri in m.indices.chunks_exact(3) {
+            let f = m.vertices[tri[0] as usize].normal.w;
+            let f = if f > 15.5 { ((f - 16.0) / 128.0).floor() }
+                    else { f };
+            if !((f > 0.5 && f < 2.5) || (f > 5.5 && f < 6.5)) {
+                continue;
+            }
+            opaque += 1;
+            let a = m.vertices[tri[0] as usize].position;
+            let b = m.vertices[tri[1] as usize].position;
+            let c = m.vertices[tri[2] as usize].position;
+            if (b - a).cross(c - b).dot(to_cam) <= 0.0 {
+                culled += 1;
+            }
+        }
+        eprintln!("face culling {name}: {culled}/{opaque} segitiga \
+                   opak back-facing dari kamera selatan miring");
+    }
     let dv = bench("terpadat", dense.0, dense.1);
     bench("hutan terrapat", forest.0, forest.1);
     bench("gunung terbanyak", mountain.0, mountain.1);
@@ -4690,3 +4717,102 @@ fn elevasi_slope_tebing_dan_jalur_puncak() {
     assert!(ground_y(spawn_pos()) > 0.5);
 }
 
+
+
+#[test]
+fn face_culling_winding_chunk_interior_dan_dua_sisi() {
+    // Kelas opak (flag 1/2/6, termasuk greedy terkemas)
+    // chunk/interior di-backface-cull renderer: tidak boleh
+    // ada muka opak menghadap bawah (strip CW lama hilang
+    // dari atas) dan tidak ada pasangan quad berimpit
+    // berlawanan (muka bersama pagar/dinding tertutup).
+    let opaque = |f: f32| {
+        let f = if f > 15.5 { ((f - 16.0) / 128.0).floor() }
+                else { f };
+        (f > 0.5 && f < 2.5) || (f > 5.5 && f < 6.5)
+    };
+    // normal geometris dari winding indeks (yang dilihat
+    // culling GPU), bukan normal tersimpan untuk lighting
+    let down_opaque = |m: &MeshData| m.indices.chunks_exact(3)
+        .filter(|tri| {
+            let v = &m.vertices[tri[0] as usize];
+            if !opaque(v.normal.w) { return false; }
+            let a = v.position;
+            let b = m.vertices[tri[1] as usize].position;
+            let c = m.vertices[tri[2] as usize].position;
+            let n = (b - a).cross(c - b).normalize_or_zero();
+            n.y < -0.9
+        }).count();
+    let coincident_pairs = |m: &MeshData| {
+        use std::collections::HashMap;
+        let mut quads: HashMap<(i64, i64, i64, i64, i64, i64, i64),
+                               usize> = HashMap::new();
+        let mut pairs = 0usize;
+        for q in 0..m.vertices.len() / 4 {
+            let vs = &m.vertices[q * 4..q * 4 + 4];
+            let n = vs[0].normal;
+            if !opaque(n.w) { continue; }
+            let mut pts: Vec<(i64, i64, i64)> = vs.iter()
+                .map(|v| ((v.position.x * 1000.0) as i64,
+                          (v.position.y * 1000.0) as i64,
+                          (v.position.z * 1000.0) as i64))
+                .collect();
+            pts.sort();
+            let dir = ((n.x * 10.0) as i64) * 100
+                + ((n.y * 10.0) as i64) * 10
+                + ((n.z * 10.0) as i64);
+            let key = (pts[0].0, pts[0].1, pts[0].2,
+                       pts[3].0, pts[3].1, pts[3].2, dir);
+            let rev = (key.0, key.1, key.2, key.3, key.4, key.5,
+                       -key.6);
+            if let Some(c) = quads.get_mut(&rev) {
+                if *c > 0 { *c -= 1; pairs += 1; continue; }
+            }
+            *quads.entry(key).or_default() += 1;
+        }
+        pairs
+    };
+    let w = generate(DEFAULT_SEED);
+    let edits: HashSet<(i32, i32)> = HashSet::new();
+    let shops: Vec<Building> = Vec::new();
+    for (cx, cy) in [(0, 0), (-15, -3), (-16, -16)] {
+        let m = build_chunk(&w, &edits, &shops, &[], cx, cy);
+        assert_eq!(down_opaque(&m), 0,
+                   "chunk ({cx},{cy}) muka opak CW ke bawah");
+        assert_eq!(coincident_pairs(&m), 0,
+                   "chunk ({cx},{cy}) muka bersama berimpit");
+    }
+    let house = w.buildings.iter().find(|b| b.kind == TK_HOUSE)
+        .expect("ada rumah").clone();
+    let interior = make_interior(DEFAULT_SEED, house, &w);
+    let room = interior_mesh(&interior, false);
+    assert_eq!(down_opaque(&room), 0, "interior muka CW");
+    assert_eq!(coincident_pairs(&room), 0,
+               "interior muka bersama dinding");
+    // muka eksterior selatan cutaway tetap ada (tidak ikut
+    // ter-cull oleh tetangga luar grid)
+    assert!(room.vertices.iter().any(|v|
+        (v.position.z - interior.h as f32).abs() < 0.01
+        && v.normal.z > 0.9),
+        "muka selatan eksterior interior tetap digambar");
+    // quad_rev: vertex/normal sama, winding berbalik;
+    // quad_both: pasangan berlawanan untuk bidang dua sisi
+    let p = [vec3(0.0, 0.0, 0.0), vec3(1.0, 0.0, 0.0),
+             vec3(1.0, 0.0, 1.0), vec3(0.0, 0.0, 1.0)];
+    let geo_y = |b: &B, t: usize| {
+        let a = b.v[b.i[t] as usize].position;
+        let c = b.v[b.i[t + 1] as usize].position;
+        let d = b.v[b.i[t + 2] as usize].position;
+        (c - a).cross(d - c).y
+    };
+    let mut b = B::new();
+    b.quad_rev(p, TX_WALL_WHITE, WHITE);
+    assert!(geo_y(&b, 0) > 0.0, "quad_rev front dari atas");
+    assert!(b.v.iter().all(|v| v.normal.y < -0.9),
+            "normal asal dipertahankan (lighting sama)");
+    let mut b = B::new();
+    b.quad_both(p, TX_BANNER, WHITE);
+    assert_eq!(b.i.len(), 12);
+    assert!(geo_y(&b, 0) * geo_y(&b, 6) < 0.0,
+            "quad_both pasangan berlawanan arah");
+}

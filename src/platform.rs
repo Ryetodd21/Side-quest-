@@ -313,11 +313,18 @@ pub(crate) fn set_camera(cam: &Camera3D) {
 pub(crate) fn set_default_camera() {
     STATE.with(|s| s.borrow_mut().camera = None);
 }
-pub(crate) fn draw_mesh(mesh: &Mesh) { draw_mesh_cast(mesh, true); }
+pub(crate) fn draw_mesh(mesh: &Mesh) { draw_mesh_cast(mesh, true, false); }
+// Mesh statis bervolume dengan winding keluar konsisten
+// (chunk dunia + interior): rentang opak di-backface-cull
+// di pass utama + shadow. Entitas dinamis tetap dua sisi
+// (winding campuran: karakter CW, bidang tunggal, HP bar).
+pub(crate) fn draw_mesh_cull(mesh: &Mesh) {
+    draw_mesh_cast(mesh, true, true);
+}
 // Mesh yang tidak boleh masuk shadow map (skirt horizon,
 // VFX): tetap menerima lighting per-vertex flag-nya.
 pub(crate) fn draw_mesh_no_cast(mesh: &Mesh) {
-    draw_mesh_cast(mesh, false);
+    draw_mesh_cast(mesh, false, false);
 }
 // Hanya masuk shadow pass (caster di luar frustum kamera
 // yang shadow-nya masuk area terlihat).
@@ -328,17 +335,18 @@ pub(crate) fn draw_mesh_cast_only(mesh: &Mesh) {
         let material = st.material.as_ref().map(|m| m.uniforms());
         st.draws.push(DrawCmd::Mesh { mesh: mesh.clone(), camera,
                                       material, cast: true,
-                                      cast_only: true });
+                                      cast_only: true,
+                                      cull_back: true });
     });
 }
-fn draw_mesh_cast(mesh: &Mesh, cast: bool) {
+fn draw_mesh_cast(mesh: &Mesh, cast: bool, cull_back: bool) {
     STATE.with(|s| {
         let mut st = s.borrow_mut();
         let camera = st.camera.unwrap_or_default();
         let material = st.material.as_ref().map(|m| m.uniforms());
         st.draws.push(DrawCmd::Mesh { mesh: mesh.clone(), camera,
                                       material, cast,
-                                      cast_only: false });
+                                      cast_only: false, cull_back });
     });
 }
 
@@ -455,7 +463,7 @@ pub(crate) enum TexRef { Font, Tex(Texture2D) }
 pub(crate) enum DrawCmd {
     // segitiga 2D piksel layar; tex None = putih polos.
     Tri2 { tex: Option<TexRef>, verts: Vec<GpuVertex>, indices: Vec<u32> },
-    Mesh { mesh: Mesh, camera: Camera3D, material: Option<MaterialUniforms>, cast: bool, cast_only: bool },
+    Mesh { mesh: Mesh, camera: Camera3D, material: Option<MaterialUniforms>, cast: bool, cast_only: bool, cull_back: bool },
 }
 fn push_tri2(tex: Option<TexRef>, verts: Vec<GpuVertex>, indices: Vec<u32>) {
     if indices.is_empty() { return; }
