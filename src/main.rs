@@ -4303,7 +4303,7 @@ impl Game {
                     // langsung berlaku frame berikut
                     self.settings.gfx.grafis =
                         quality_next(self.settings.gfx.grafis);
-                    // tekstur dunia ikut Grafis: 16/32/64
+                    // tekstur dunia ikut Grafis: Rendah 16, Sedang/Tinggi 32
                     // langsung reload, HUD smooth tetap
                     self.reload_tex();
                     self.autosave();

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Preview skematik tekstur per Grafis 16/32/64 (bukan render
+"""Preview skematik tekstur per Grafis 16/32 (bukan render
 wgpu; atlas asli dihasilkan build_atlas_bytes_res)."""
 from PIL import Image, ImageDraw
 
@@ -22,8 +22,6 @@ def tile(res, seed):
                 c = (228, 218, 200)
                 if res >= 32 and (x + y) % (res // 8) == 0:
                     c = (205, 192, 168)
-                if res >= 64 and (x * 7 + y * 13 + seed) % 29 == 0:
-                    c = (240, 232, 214)
             else:
                 c = (86, 160, 76) if (x + seed) % 3 else (66, 132, 60)
                 if res >= 32 and (x * 3 + y) % 11 == 0:
@@ -34,9 +32,8 @@ def tile(res, seed):
 
 for i, (res, name, mem) in enumerate([
         (16, "RENDAH 16x16", "atlas 90 KB"),
-        (32, "SEDANG 32x32", "atlas 360 KB"),
-        (64, "TINGGI 64x64", "atlas 1,44 MB")]):
-    x = 40 + i * 420
+        (32, "SEDANG/TINGGI 32x32", "atlas 360 KB")]):
+    x = 180 + i * 460
     im.paste(tile(res, i), (x, 90))
     d.text((x, 55), name, fill=(240, 244, 255))
     d.text((x, 425), mem + " - nearest, detail asli",

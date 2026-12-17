@@ -3772,7 +3772,7 @@ fn pixel_art_spesies_gunung_air_dan_kepadatan() {
     eprintln!("atlas pixel: {} sel, {} warna opak total",
               TX_CELLS, total.len());
     assert!(total.len() <= 220, "palet total {} > 220", total.len());
-    assert_eq!(CELL, 64, "detail padat: sel 64px grid detail 64");
+    assert_eq!(CELL, 32, "sel maksimum 32px, tanpa jalur 64");
 
     // aset alam: spesies pohon bervariasi + aturan geografi,
     // danau/tebing/air terjun hadir, kepadatan naik
@@ -3936,9 +3936,10 @@ fn remake_rumah_identitas_desa_dan_budget() {
 // --nocapture. Angka host BUKAN FPS HP: GPU/panas hanya overlay
 // FPS di HP user yang bisa verdict.
 #[test]
-fn tekstur_per_grafis_16_32_64() {
-    assert_eq!((tex_res(0), tex_res(1), tex_res(2)), (16, 32, 64));
-    for res in [16usize, 32, 64] {
+fn tekstur_per_grafis_16_32() {
+    // Tinggi: tekstur sama Sedang (32), grafis lain tetap naik
+    assert_eq!((tex_res(0), tex_res(1), tex_res(2)), (16, 32, 32));
+    for res in [16usize, 32] {
         let want = ATLAS_COLS * res * ATLAS_ROWS * res * 4;
         let b = build_atlas_bytes_res(res);
         assert_eq!(b.len(), want, "memori atlas {res}");
@@ -3952,9 +3953,8 @@ fn tekstur_per_grafis_16_32_64() {
         }
         set.len()
     };
-    assert!(uniq(16) < uniq(32) && uniq(32) <= uniq(64),
-            "{} {} {}", uniq(16), uniq(32), uniq(64));
-    for res in [16usize, 32, 64] {
+    assert!(uniq(16) < uniq(32), "{} {}", uniq(16), uniq(32));
+    for res in [16usize, 32] {
         let b = build_atlas_bytes_res(res);
         let aw = ATLAS_COLS * res;
         let alpha = |cell: usize| {
@@ -3983,7 +3983,7 @@ fn tekstur_per_grafis_16_32_64() {
     assert!(cell_uniq(32, TX_WOOD) >= cell_uniq(16, TX_WOOD),
             "serat kayu 32 {} vs 16 {}",
             cell_uniq(32, TX_WOOD), cell_uniq(16, TX_WOOD));
-    assert_eq!(build_atlas_bytes(), build_atlas_bytes_res(64));
+    assert_eq!(build_atlas_bytes(), build_atlas_bytes_res(32));
 }
 
 #[test]
