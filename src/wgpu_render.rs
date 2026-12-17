@@ -122,7 +122,7 @@ fn sample_cascade(idx: i32, world: vec3<f32>, n: vec3<f32>,
     for (var i = 0; i < 8; i++) {
         if (i >= taps) { break; }
         let o = offs[i];
-        let local = clamp(base + o,
+        let local = clamp(floor(base + o + 0.5),
                           vec2<f32>(0.0),
                           vec2<f32>(tile - 1.0));
         let c = vec2<i32>(vec2<f32>(
@@ -216,9 +216,12 @@ fn range_attenuation(d2: f32, range: f32) -> f32 {
 @fragment fn fs(v: Vs) -> @location(0) vec4<f32> {
     var c = textureSample(tex, samp, v.uv) * v.col;
     if (u.mode > 0.5) {
-        if (c.a < 0.45) { discard; }
-        var rgb = c.rgb;
         let flag = v.normal.w;
+        // flag 0 = FX alpha lembut (pool radial linear,
+        // bayangan kontak): jangan discard, alpha rendah
+        // memang gradasi mulus ke tepi.
+        if (flag > 0.5 && c.a < 0.45) { discard; }
+        var rgb = c.rgb;
         if (flag > 0.5) {
             var n = v.normal.xyz;
             if (dot(n, n) < 0.01) { n = vec3<f32>(0.0, 1.0, 0.0); }
@@ -669,6 +672,7 @@ pub(crate) struct Renderer {
     shadow_cascades_actual: u32,
     dyn_v: DynBuf, dyn_i: DynBuf,
     depth: Option<(u32, u32, wgpu::TextureView)>,
+    depth_hud: Option<(u32, u32, wgpu::TextureView)>,
     frame: u64,
 }
 fn make_buffer(device: &wgpu::Device, queue: &wgpu::Queue, data: &[u8],
@@ -1120,7 +1124,7 @@ impl Renderer {
                    seen_mesh: HashMap::new(), bounds_cache: HashMap::new(),
                    shadow_format, shadow_supported,
                    shadow_cascades_actual: 1, dyn_v, dyn_i,
-                   depth: None, frame: 0 }
+                   depth: None, depth_hud: None, frame: 0 }
     }
     fn ensure_uniform_cap(&mut self, need: usize) {
         if need <= self.uniform_cap { return; }
@@ -1171,6 +1175,11 @@ impl Renderer {
             == Some((tile, cascades)) {
             return;
         }
+        // Atlas baru kosong: paksa semua cascade digambar.
+        self.cascade_key = [0; 4];
+        self.cascade_last = [0; 4];
+        self.local_key = 0;
+        self.local_last = 0;
         let t = self.device.create_texture(&wgpu::TextureDescriptor {
             label: None,
             size: wgpu::Extent3d { width: tile * cascades,
@@ -1322,9 +1331,11 @@ impl Renderer {
                     }
                     if let Some(rig) = &m.light {
                         let spot_on = self.shadow_supported
+                            && m.shadow_params[0] > 0.05
                             && tile >= 512 && rig.spot.range > 0.1
                             && rig.spot.shadow_enabled;
                         let point_on = self.shadow_supported
+                            && m.shadow_params[0] > 0.05
                             && tile >= 704 && rig.points[0].range > 0.1
                             && rig.points[0].shadow_enabled;
                         vals[280] = 256.0; vals[281] = 128.0;
@@ -1377,6 +1388,7 @@ impl Renderer {
     pub(crate) fn render(&mut self, view: &wgpu::TextureView,
                          w: u32, h: u32, clear: Color, draws: Vec<DrawCmd>) {
         if w == 0 || h == 0 { return; }
+        self.frame += 1; // sekali per frame nyata (dunia+HUD)
         let max_dim = self.device.limits().max_texture_dimension_2d.max(1);
         let (w, h) = (w.min(max_dim), h.min(max_dim));
         // Render-scale preset: gambar ke target kecil lalu
@@ -1401,7 +1413,7 @@ impl Renderer {
                             depth_or_array_layers: 1 },
                         mip_level_count: 1, sample_count: 1,
                         dimension: wgpu::TextureDimension::D2,
-                        format: wgpu::TextureFormat::Rgba8Unorm,
+                        format: self.format,
                         usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                             | wgpu::TextureUsages::TEXTURE_BINDING,
                         view_formats: &[],
@@ -1461,7 +1473,6 @@ impl Renderer {
                     overlay: bool) {
         self.cur_scale = scale;
         self.tex_cache.retain(|id, _| platform_texture(*id).is_some());
-        self.frame += 1;
         // upload glyph baru (wilayah kotor saja)
         if let Some((x, y, gw, gh, rgba)) = font_atlas_dirty() {
             self.queue.write_texture(
@@ -1696,7 +1707,9 @@ impl Renderer {
             self.queue.write_buffer(&self.uniform, 0, &packed);
             self.scratch_packed = packed;
         }
-        if self.depth.as_ref().map(|d| (d.0, d.1)) != Some((tw, th)) {
+        let depth_slot = if overlay { &mut self.depth_hud }
+            else { &mut self.depth };
+        if depth_slot.as_ref().map(|d| (d.0, d.1)) != Some((tw, th)) {
             let t = self.device.create_texture(&wgpu::TextureDescriptor {
                 label: None,
                 size: wgpu::Extent3d { width: tw, height: th, depth_or_array_layers: 1 },
@@ -1705,7 +1718,7 @@ impl Renderer {
                 format: wgpu::TextureFormat::Depth24Plus,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
                 view_formats: &[], texture_binding_view_dimension: None });
-            self.depth = Some((tw, th, t.create_view(&Default::default())));
+            *depth_slot = Some((tw, th, t.create_view(&Default::default())));
         }
         let srgb = self.srgb();
         let conv = |c: f32| if srgb {
@@ -1889,7 +1902,11 @@ impl Renderer {
                         store: wgpu::StoreOp::Store } })],
                 depth_stencil_attachment: Some(
                     wgpu::RenderPassDepthStencilAttachment {
-                        view: &self.depth.as_ref().unwrap().2,
+                        view: if overlay {
+                            &self.depth_hud.as_ref().unwrap().2
+                        } else {
+                            &self.depth.as_ref().unwrap().2
+                        },
                         depth_ops: Some(wgpu::Operations {
                             load: wgpu::LoadOp::Clear(1.0),
                             store: wgpu::StoreOp::Store }),
@@ -1915,8 +1932,10 @@ impl Renderer {
                     && p.shadow_ranges[7].1 >= p.index_end {
                     // tetap gambar ekor non-cast di fase 1
                 }
+                // Review: winding strip tanah CW + bidang
+                // tunggal opak hilang bila di-cull; cull
+                // ditunda sampai kelas bervolume terpisah.
                 pass.set_pipeline(if !is3d { &self.pipe2d }
-                    else if phase == 0 { &self.pipe3d_cull }
                     else { &self.pipe3d });
                 let bind = match p.tex {
                     TexKey::White => &self.white_bind,
@@ -1947,11 +1966,6 @@ impl Renderer {
                     for &(rs, re) in &p.shadow_ranges[..4] {
                         if rs < re { pass.draw_indexed(rs..re, 0, 0..1); }
                     }
-                    if !p.cast {
-                        pass.set_pipeline(&self.pipe3d);
-                        pass.draw_indexed(
-                            p.index_start..p.index_end, 0, 0..1);
-                    }
                 } else {
                     for &(rs, re) in &p.shadow_ranges[4..] {
                         if rs < re { pass.draw_indexed(rs..re, 0, 0..1); }
@@ -1961,7 +1975,11 @@ impl Renderer {
                         pass.draw_indexed(tail..p.index_end, 0, 0..1);
                     }
                     if !p.cast {
-                        // sudah digambar fase 0 utuh
+                        // non-cast (skirt/air/FX) utuh fase 1:
+                        // fase 0 melewatinya, jangan hilang.
+                        pass.set_pipeline(&self.pipe3d);
+                        pass.draw_indexed(
+                            p.index_start..p.index_end, 0, 0..1);
                     }
                 }
             }

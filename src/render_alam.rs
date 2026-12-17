@@ -1204,7 +1204,9 @@ pub(crate) fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                         // aktor terdekat + spring osilasi,
                         // kembali tegak saat aktor menjauh.
                         // Cap sama semua preset (Rendah).
-                        if h % 4 == 0 && n_grass < GRASS_CAP {
+                        if h % 4 == 0 && n_grass < GRASS_CAP
+                            && (tx - fx).abs() < 14
+                            && (ty - fz).abs() < 14 {
                             n_grass += 1;
                             let (gx, gz) = (tx as f32 + 0.5,
                                             ty as f32 + 0.5);
@@ -1223,8 +1225,8 @@ pub(crate) fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                                     let k = (1.0 - d / 1.45)
                                         * (0.42 + 0.10
                                             * (t * 9.0 - d * 5.0).sin());
-                                    bx2 += dx / d * k;
-                                    bz2 += dz / d * k;
+                                    bx2 = sway + dx / d * k;
+                                    bz2 = dz / d * k;
                                 }
                             }
                             b.cross_bend(gx, 0.0, gz,
