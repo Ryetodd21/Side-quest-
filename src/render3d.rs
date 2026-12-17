@@ -1625,6 +1625,10 @@ pub(crate) const SKY: Color = Color::new(0.41, 0.66, 0.84, 1.0);
 pub(crate) struct MeshData {
     pub(crate) vertices: Vec<Vertex>,
     pub(crate) indices: Vec<u16>,
+    // tier LOD per segitiga: 0 base selalu, 1 detail dekat
+    // saja, 2 pengganti sederhana jauh saja (chunk saja;
+    // mesh lain kosong = semua base)
+    pub(crate) tri_tier: Vec<u8>,
     // quad yang dibuang cap batch: tes chunk wajib 0, cap tidak
     // boleh memotong mesh diam-diam (hanya dibaca tes)
     #[cfg_attr(not(test), allow(dead_code))]
@@ -1689,11 +1693,15 @@ pub(crate) struct B {
     // CW -> CCW) tanpa mengubah vertex/normal/UV/tint:
     // face culling aman, visual+lighting persis sama.
     rev_next: bool,
+    // tier LOD geometri berikut (lihat MeshData::tri_tier);
+    // pemakai wajib mengembalikan ke 0 sesudah objeknya.
+    pub(crate) tier: u8,
+    pub(crate) tri_tier: Vec<u8>,
 }
 
 impl B {
-    pub(crate) fn new() -> B { B { v: Vec::new(), i: Vec::new(), y_off: 0.0, alpha_mul: 1.0, dropped: 0, flag: 1.0, rev_next: false } }
-    pub(crate) fn clear(&mut self) { self.v.clear(); self.i.clear(); self.y_off = 0.0; self.alpha_mul = 1.0; self.dropped = 0; self.flag = 1.0; self.rev_next = false; }
+    pub(crate) fn new() -> B { B { v: Vec::new(), i: Vec::new(), y_off: 0.0, alpha_mul: 1.0, dropped: 0, flag: 1.0, rev_next: false, tier: 0, tri_tier: Vec::new() } }
+    pub(crate) fn clear(&mut self) { self.v.clear(); self.i.clear(); self.y_off = 0.0; self.alpha_mul = 1.0; self.dropped = 0; self.flag = 1.0; self.rev_next = false; self.tier = 0; self.tri_tier.clear(); }
     // quad 4 sudut urutan melingkar; uv sel atlas (flip = cermin
     // horizontal untuk hadap kiri billboard)
     pub(crate) fn quad(&mut self, p: [Vec3; 4], cell: usize, tint: Color) {
@@ -1758,6 +1766,7 @@ impl B {
             self.i.extend_from_slice(&[base, base + 1, base + 2,
                                        base, base + 2, base + 3]);
         }
+        self.tri_tier.extend_from_slice(&[self.tier; 2]);
     }
     // Quad greedy: uv dalam satuan tile (0..w, 0..h), shader
     // mengulang sel atlas per tile (fract) supaya tekstur
@@ -1787,6 +1796,7 @@ impl B {
         }
         self.i.extend_from_slice(&[base, base + 1, base + 2,
                                    base, base + 2, base + 3]);
+        self.tri_tier.extend_from_slice(&[self.tier; 2]);
     }
     pub(crate) fn tri(&mut self, p: [Vec3; 3], cell: usize, tint: Color) {
         if self.v.len() + 3 > BATCH_VERT_CAP {
@@ -1813,6 +1823,7 @@ impl B {
         } else {
             self.i.extend_from_slice(&[base, base + 1, base + 2]);
         }
+        self.tri_tier.push(self.tier);
     }
     // kotak voxel: sel per sisi (atas, selatan, utara, timur,
     // barat, bawah) + arsiran cahaya kiri-atas konsisten ART.md
@@ -1921,6 +1932,7 @@ impl B {
         }
         self.i.extend_from_slice(&[base, base + 1, base + 2,
                                    base, base + 2, base + 3]);
+        self.tri_tier.extend_from_slice(&[self.tier; 2]);
     }
     // Bayangan kontak + arah matahari: melengkapi shadow
     // map (preset Rendah cascade kasar) supaya kaki karakter/
@@ -1930,15 +1942,21 @@ impl B {
         if !platform_shadow_on() { return; }
         let a = (0.42 * strength).clamp(0.0, 0.5);
         if a < 0.02 { return; }
+        // cakram 32 quad: tier detail, chunk jauh dibuang
+        // (shadow map tetap memberi bayangan arah)
+        let t = self.tier; self.tier = 1;
         self.radial_disc(cx + dx * 0.45, 0.035, cz + dz * 0.45,
             rx + dx.abs() * 0.55, rz + dz.abs() * 0.55,
             Color::new(0.04, 0.06, 0.14, a));
+        self.tier = t;
     }
     pub(crate) fn contact(&mut self, cx: f32, cz: f32, rx: f32,
                rz: f32) {
         if !platform_shadow_on() { return; }
+        let t = self.tier; self.tier = 1;
         self.radial_disc(cx, 0.03, cz, rx, rz,
             Color::new(0.04, 0.06, 0.14, 0.34));
+        self.tier = t;
     }
     // Rumput membengkok di tempat: akar tetap, ujung menekuk
     // (bend) lalu spring kembali oleh pemanggil; posisi
@@ -2268,6 +2286,24 @@ fn tree(b: &mut B, w: &PcgWorld, shops: &[Building],
     let r = tree_canopy_r(sp, h);
     let top_h = tree_top(sp, h);
     b.contact(cx, cz, (r * 0.82).max(0.85), (r * 0.62).max(0.65));
+    // LOD jauh: pohon penuh tier detail; pengganti jauh
+    // batang + satu kubus kanopi se-siluet (top/r sama)
+    b.tier = 2;
+    {
+        let leaf = match sp {
+            SP_BAMBOO => TX_BAMBOO_LEAF, SP_TEAK | SP_BANYAN =>
+                TX_TEAK_LEAF, SP_PINE => TX_PINE_LEAF,
+            SP_RAIN => TX_MANGO_LEAF, SP_COCONUT => TX_FOREST,
+            _ => TX_MANGO_LEAF,
+        };
+        let hw = 0.22 * sc;
+        b.cube(cx - hw, 0.0, cz - hw, cx + hw,
+               top_h * 0.55, cz + hw, TX_WOOD, WHITE);
+        let rr = (r * 0.88).max(0.5);
+        b.cube(cx - rr, top_h * 0.45, cz - rr, cx + rr,
+               top_h, cz + rr, leaf, WHITE);
+    }
+    b.tier = 1;
     match sp {
         SP_BAMBOO => {
             for k in 0..5 {
@@ -2409,6 +2445,7 @@ fn tree(b: &mut B, w: &PcgWorld, shops: &[Building],
                    leaf, shade(WHITE, 1.18));
         }
     }
+    b.tier = 0;
 }
 
 // gedung voxel dari data tinggi Fase 2: dinding kotak per meter
@@ -2457,6 +2494,9 @@ fn building(b: &mut B, bd: &Building, is_shop: bool, vk: u8) {
     b.bx_faces(x0, 0.0, z0, x1, wh, z1,
                [wall, wall, wall, wall, wall, wall], WHITE,
                [true, false, true, true, true]);
+    // LOD jauh rumah: kotak dinding + atap = base;
+    // fasad per-meter, rangka, jendela, teras, prop = detail
+    b.tier = 1;
     for c in 0..bd.w {
         let sx = x0 + c as f32;
         b.quad([vec3(sx, 0.38, z1 + 0.01), vec3(sx + 1.0, 0.38, z1 + 0.01),
@@ -2627,6 +2667,8 @@ fn building(b: &mut B, bd: &Building, is_shop: bool, vk: u8) {
                    TX_WORN, shade(WHITE, 0.96));
         }
     }
+    // jendela tetap base: emissive malam terbaca dari jauh
+    b.tier = 0;
     // jendela muka selatan tiap ~2 m, dua baris gedung dua lantai
     if !gudang {
         let rows: &[f32] = if wh > 5.0 { &[0.78, 0.38] } else { &[0.66] };
@@ -2675,6 +2717,7 @@ fn building(b: &mut B, bd: &Building, is_shop: bool, vk: u8) {
             }
         }
     }
+    b.tier = 1;
     // prop halaman depan rumah: gerobak/peti/papan/lampu/pagar
     // deterministik dari koordinat (visual saja, tanpa tabrakan
     // baru: diletakkan di tepi footprint, pintu tetap bebas)
@@ -2764,6 +2807,7 @@ fn building(b: &mut B, bd: &Building, is_shop: bool, vk: u8) {
                    z1 + oz + 0.62, TX_WOOD, WHITE);
         }
     }
+    b.tier = 0; // atap/kubah/slab = siluet jauh
     match bd.kind {
         TK_LANDMARK => {
             // atap slab + drum + kubah voxel bertingkat + sabit
@@ -3010,6 +3054,7 @@ pub(crate) fn bridge_at(w: &PcgWorld, tx: i32, ty: i32) -> bool {
 // prop membingkai jalan, bukan menghalangi golden path)
 fn prop_path(b: &mut B, w: &PcgWorld, tx: i32, ty: i32,
              edge: bool) {
+    b.tier = 1; // prop kecil: detail dekat saja
     if !edge { return; }
     let h = hash2(tx * 7 + 3, ty * 11 + 5);
     let (edx, edy) = edge_dir(w, tx, ty);
@@ -3044,6 +3089,7 @@ fn prop_path(b: &mut B, w: &PcgWorld, tx: i32, ty: i32,
 // tumpukan kayu bakar, rak jemur hasil, petak bunga/pagar bambu
 fn village_prop(b: &mut B, w: &PcgWorld, shops: &[Building],
                 tx: i32, ty: i32) {
+    b.tier = 1; // prop kecil: detail dekat saja
     let Some(i) = node_at(w, tx, ty) else { return };
     let kind = village_kind(w, i, shops);
     let h = hash2(tx * 19 + 7, ty * 23 + 3);
@@ -3122,6 +3168,7 @@ fn village_prop(b: &mut B, w: &PcgWorld, shops: &[Building],
 }
 fn prop_plaza(b: &mut B, w: &PcgWorld, tx: i32, ty: i32,
               edge: bool) {
+    b.tier = 1; // prop kecil: detail dekat saja
     // lapak/lampu/peti hanya membingkai tepi plaza; tengah
     // alun-alun/pasar terbuka untuk gerak + label POI
     if !edge { return; }
@@ -4328,7 +4375,7 @@ pub(crate) fn person_mesh() -> MeshData {
                  PersonPose { time: 1.0, ground_off: -ground_y(vec2(0.0, 0.0)),
                               ..Default::default() },
                  1.0, 1.0);
-    MeshData { vertices: b.v, indices: b.i, dropped_quads: b.dropped }
+    MeshData { vertices: b.v, indices: b.i, tri_tier: b.tri_tier, dropped_quads: b.dropped }
 }
 
 // bangun mesh satu chunk dari grid PCG (murni: dites tanpa GPU).
@@ -4559,6 +4606,7 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
             let hgt = w.height_at(tx, ty);
             b.y_off = if kind == TK_WATER { w.water_y(tx, ty) }
                       else { hgt };
+            b.tier = 0; // prop/scatter tile lalu tidak bocor
             match kind {
                 TK_WATER => {
                     // pita kedalaman: laut dari garis pantai, air
@@ -4826,13 +4874,13 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                     // 8 vertex menggantikan kubus 20
                     let h = hash2(tx, ty);
                     if h % 3 != 0 && ty.rem_euclid(2) == 0 {
-                        b.flag = 8.0;
+                        b.flag = 8.0; b.tier = 1;
                         b.cross(tx as f32 + 0.5, 0.04,
                                 ty as f32 + 0.5, 0.85, 0.62,
                                 TX_CROP,
                                 if gold { shade(WHITE, 1.1) }
                                 else { WHITE });
-                        b.flag = 1.0;
+                        b.flag = 1.0; b.tier = 0; b.tier = 0; b.tier = 0;
                     }
                 }
                 TK_ROCK => {
@@ -4879,7 +4927,7 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                                Color::new(1.35, 1.55, 1.7, 1.0));
                     }
                     if hgt < 5.0 && hash2(tx, ty) % 6 == 0 {
-                        b.flag = 8.0;
+                        b.flag = 8.0; b.tier = 1;
                         b.cross(tx as f32 + 0.5, 0.0,
                                 ty as f32 + 0.5, 0.56, 0.46,
                                 TX_TUFT, WHITE);
@@ -4892,6 +4940,7 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                 }
                 TK_FENCE => {
                     top!(tx, ty, 0.0, gcell, gtint);
+                    b.tier = 1; // pagar: detail dekat saja
                     let (x, z) = (tx as f32, ty as f32);
                     b.cube(x + 0.42, 0.0, z + 0.42, x + 0.58, 0.85,
                            z + 0.58, TX_WOOD, WHITE);
@@ -4962,7 +5011,7 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                                 + ((h >> 8) % 5) as f32 * 0.09 - 0.18,
                                 ty as f32 + 0.5
                                 + ((h >> 12) % 5) as f32 * 0.09 - 0.18);
-                            b.flag = 8.0; // scatter kecil: LOD jarak shader
+                            b.flag = 8.0; b.tier = 1; // scatter kecil: LOD jarak shader
                             // 7 variasi tanaman & objek tanah organik per biome (tanpa neon AI slop)
                             let var_sc = 0.72 + ((h >> 16) % 5) as f32 * 0.14;
                             match biome as u8 {
@@ -5072,7 +5121,7 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
         }
     }
     b.y_off = 0.0;
-    b.flag = 1.0;
+    b.flag = 1.0; b.tier = 0;
     // emit persegi greedy permukaan atas (lebar dulu, lalu
     // tinggi se-lebar): uv satuan tile diulang shader.
     {
@@ -5302,7 +5351,7 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                    TX_ROOF_BROWN, shade(WHITE, 0.6));
         }
     }
-    MeshData { vertices: b.v, indices: b.i, dropped_quads: b.dropped }
+    MeshData { vertices: b.v, indices: b.i, tri_tier: b.tri_tier, dropped_quads: b.dropped }
 }
 
 // ---- Fase 3: job system chunk ----
@@ -6293,7 +6342,7 @@ pub(crate) fn weapon_mesh_tier(weapon: usize, tier: i32)
              -1.0, 255, tier, VAR_NEUTRAL, [0.0, 0.0], 0.0);
     let gy = ground_y(vec2(0.0, 0.0));
     for v in &mut b.v { v.position.y -= gy; }
-    MeshData { vertices: b.v, indices: b.i, dropped_quads: b.dropped }
+    MeshData { vertices: b.v, indices: b.i, tri_tier: b.tri_tier, dropped_quads: b.dropped }
 }
 // mesh busur slash murni untuk tes
 #[cfg(test)]
@@ -6301,7 +6350,7 @@ pub(crate) fn slash_mesh() -> MeshData {
     let mut b = B::new();
     arc_cubes(&mut b, vec2(0.0, 0.0), 1.0, 2.0, 0.0, 1.3, 0.16,
               TX_ACCENT_TEAL, WHITE, 14);
-    MeshData { vertices: b.v, indices: b.i, dropped_quads: b.dropped }
+    MeshData { vertices: b.v, indices: b.i, tri_tier: b.tri_tier, dropped_quads: b.dropped }
 }
 
 // proyeksi titik dunia -> layar untuk label (game-ui-ux: label
@@ -6560,7 +6609,7 @@ pub(crate) fn interior_mesh(interior: &Interior, shop: bool) -> MeshData {
                     0.34, TX_WALL_WHITE, gc);
         }
     }
-    MeshData { vertices: b.v, indices: b.i, dropped_quads: b.dropped }
+    MeshData { vertices: b.v, indices: b.i, tri_tier: b.tri_tier, dropped_quads: b.dropped }
 }
 
 // gambar dunia 3D + entitas dasar; HUD/dialog digambar pemanggil
@@ -7337,8 +7386,8 @@ fn draw_world_chunks(g: &mut Game, fr: &Frame, wc: &WorldCam,
                 rest.push(done); continue;
             }
             if let Some(data) = done.data {
-                let mesh = Mesh::new(data.vertices,
-                    data.indices,
+                let mesh = Mesh::with_tiers(data.vertices,
+                    data.indices, data.tri_tier,
                     Some(tex.clone()));
                 g.settings.render3d.chunks
                     .insert((done.cx, done.cy), (done.fp, mesh));
@@ -7372,8 +7421,8 @@ fn draw_world_chunks(g: &mut Game, fr: &Frame, wc: &WorldCam,
                 let data = with_world(|w| build_chunk(
                     w, &g.world.edits, &g.world.shops,
                     &g.progress.loot_claimed, cx, cy));
-                let mesh = Mesh::new(data.vertices,
-                                  data.indices,
+                let mesh = Mesh::with_tiers(data.vertices,
+                                  data.indices, data.tri_tier,
                                   Some(tex.clone()));
                 g.settings.render3d.chunks
                     .insert((cx, cy), (fp, mesh));
@@ -7449,8 +7498,18 @@ fn draw_world_chunks(g: &mut Game, fr: &Frame, wc: &WorldCam,
             if let Some((_, mesh)) = g.settings.render3d.chunks.get(&(cx, cy)) {
                 if visible {
                     n_chunks += 1;
-                    n_verts += mesh.vertices.len();
-                    draw_mesh_cull(mesh);
+                    // LOD jauh per Grafis: jarak titik
+                    // terdekat chunk ke kamera
+                    let (x0, z0) = ((cx * CHUNK) as f32,
+                                    (cy * CHUNK) as f32);
+                    let dx = (x0 - cam_pos.x).max(
+                        cam_pos.x - (x0 + CHUNK as f32)).max(0.0);
+                    let dz = (z0 - cam_pos.z).max(
+                        cam_pos.z - (z0 + CHUNK as f32)).max(0.0);
+                    let lod_far = chunk_lod_far(dx.hypot(dz),
+                        g.settings.gfx.grafis);
+                    n_verts += mesh.drawn_verts(lod_far);
+                    draw_mesh_cull_lod(mesh, lod_far);
                 } else {
                     // caster di belakang kamera tetap melempar
                     // shadow ke area terlihat (matahari rendah):

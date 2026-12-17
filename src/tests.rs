@@ -4055,6 +4055,28 @@ fn profil_frame_host() {
         eprintln!("face culling {name}: {culled}/{opaque} segitiga \
                    opak back-facing dari kamera selatan miring");
     }
+    // LOD jauh: vertex terkirim dekat (base+detail) vs
+    // jauh (base+sederhana) scene sama
+    for (name, cx, cy) in [("terpadat", dense.0, dense.1),
+                           ("hub", 0, 0),
+                           ("gunung", mountain.0, mountain.1)] {
+        let m = build_chunk(&w, &edits, &shops, &[], cx, cy);
+        let tier_v = |want: u8| m.tri_tier.iter()
+            .filter(|&&t| t == 0 || t == want).count() * 2;
+        eprintln!("LOD {name}: dekat {} vertex, jauh {} vertex \
+                   (detail {}, sederhana {})",
+                  tier_v(1), tier_v(2),
+                  m.tri_tier.iter().filter(|&&t| t == 1).count() * 2,
+                  m.tri_tier.iter().filter(|&&t| t == 2).count() * 2);
+    }
+    let mut far9 = 0usize;
+    for dy in -1..=1 { for dx in -1..=1 {
+        let m = build_chunk(&w, &edits, &shops, &[],
+                            dense.0 + dx, dense.1 + dy);
+        far9 += m.tri_tier.iter()
+            .filter(|&&t| t == 0 || t == 2).count() * 2;
+    } }
+    eprintln!("LOD 9 chunk terpadat jauh: {far9} vertex terkirim");
     let dv = bench("terpadat", dense.0, dense.1);
     bench("hutan terrapat", forest.0, forest.1);
     bench("gunung terbanyak", mountain.0, mountain.1);
@@ -4718,6 +4740,41 @@ fn elevasi_slope_tebing_dan_jalur_puncak() {
 }
 
 
+
+#[test]
+fn lod_jauh_tier_scatter_pohon_rumah() {
+    // ambang per Grafis monoton: Rendah paling awal
+    assert!(chunk_lod_far(37.0, 0) && !chunk_lod_far(37.0, 1));
+    assert!(chunk_lod_far(45.0, 1) && !chunk_lod_far(45.0, 2));
+    assert!(chunk_lod_far(53.0, 2) && !chunk_lod_far(10.0, 0));
+    assert!(!chunk_lod_far(f32::NAN, 0));
+    let w = generate(DEFAULT_SEED);
+    let shops: Vec<Building> = Vec::new();
+    // chunk hutan terpadat + hub: tier lengkap, jauh < dekat
+    for (cx, cy) in [(-15, -3), (0, 0)] {
+        let m = build_chunk(&w, &HashSet::new(), &shops, &[], cx, cy);
+        assert_eq!(m.tri_tier.len(), m.indices.len() / 3,
+                   "tiap segitiga bertier");
+        let count = |t: u8| m.tri_tier.iter()
+            .filter(|&&x| x == t).count();
+        assert!(count(0) > 0 && count(1) > 0,
+                "base+detail ada di chunk {cx},{cy}");
+        assert!(count(0) + count(2) < count(0) + count(1),
+                "jauh mengirim lebih sedikit dari dekat");
+        // scatter flag 8 selalu tier detail: jauh tidak
+        // terkirim, bukan dither saja
+        for (ti, tri) in m.indices.chunks_exact(3).enumerate() {
+            let f = m.vertices[tri[0] as usize].normal.w;
+            if (f - 8.0).abs() < 0.01 {
+                assert_eq!(m.tri_tier[ti], 1, "scatter tier detail");
+            }
+        }
+    }
+    // hutan: pengganti pohon sederhana ada (tier 2)
+    let m = build_chunk(&w, &HashSet::new(), &shops, &[], -15, -3);
+    assert!(m.tri_tier.iter().any(|&t| t == 2),
+            "pohon sederhana jauh ada");
+}
 
 #[test]
 fn face_culling_winding_chunk_interior_dan_dua_sisi() {
