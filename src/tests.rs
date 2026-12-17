@@ -3898,6 +3898,38 @@ fn preview_atlas_pixel() {
     std::fs::write("/tmp/atlas-preview.ppm", ppm).unwrap();
 }
 
+#[test]
+fn remake_rumah_identitas_desa_dan_budget() {
+    // tiap identitas desa punya palet dinding/atap sendiri,
+    // deterministik, sel valid; nelayan != petani != gunung
+    let styles: Vec<_> = [VK_NELAYAN, VK_PETANI, VK_HUTAN,
+        VK_GUNUNG, VK_PASAR, VK_KAMPUS].iter()
+        .map(|&vk| house_style(vk, 0)).collect();
+    for (wall, roof, _) in &styles {
+        assert!(*wall < TX_CELLS && *roof < TX_CELLS);
+    }
+    assert_ne!(styles[0].0, styles[1].0);
+    assert_ne!(styles[0].1, styles[3].1);
+    assert_eq!(house_style(VK_PETANI, 5), house_style(VK_PETANI, 5));
+    // chunk berisi rumah: mesh valid, tanpa quad terbuang,
+    // vertex dalam cap batch (performa remake terukur)
+    let w = generate(DEFAULT_SEED);
+    let shops = shop_buildings(&w);
+    let house = w.buildings.iter()
+        .find(|b| b.kind == TK_HOUSE).expect("ada rumah");
+    let (cx, cy) = ((house.x + house.w / 2).div_euclid(CHUNK),
+                    (house.y + house.h / 2).div_euclid(CHUNK));
+    let m = build_chunk(&w, &HashSet::new(), &shops, &[], cx, cy);
+    assert_eq!(m.dropped_quads, 0);
+    assert!(m.vertices.len() < BATCH_VERT_CAP);
+    assert!(m.indices.iter().all(|&i| (i as usize) < m.vertices.len()));
+    // interior rumah: mesh valid sesudah remake dekorasi
+    let interior = make_interior(DEFAULT_SEED, *house, &w);
+    let im = interior_mesh(&interior, false);
+    assert_eq!(im.dropped_quads, 0);
+    assert!(!im.vertices.is_empty());
+}
+
 // Profiling host kasus terberat (skill performance-optimization:
 // budget 16,67 ms, ukur scene terburuk, laporkan angka). Diabaikan
 // di tes biasa; jalankan: cargo test --release profil -- --ignored

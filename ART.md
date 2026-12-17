@@ -588,3 +588,17 @@ gen_world_revisi.js (pixel.js), diinspeksi 2 ronde.
 - **Tombak Dragonslayer Tier 0..3 & Skill** (`art-preview/tombak-darksouls.png`, `src/combat.rs`, `src/render3d.rs`, `src/main.rs`):
   - **Model Tier (`weapon == 1`)**: Tombak Dragonslayer bertumbuh dengan poros obsidian mulai Tier 2, counterweight butt-spike, mata daun lebar + sayap berkait ganda (`tier >= 2`), rumbai crimson perang, cincin & rune `TX_GEM`, serta kilau bara/petir (`TX_FLAME`/`TX_EMBER` pada `tier >= 2` atau `Rage` aktif). Tangan kiri memakai `draw_kite_shield` terpadu.
   - **Skill & VFX**: `Terjang` (*Dragonslayer Charge*): dash kapsul dengan stagger (`hit_enemy(..., true)`), cincin kejut lintasan ganda, ember spiral, + trauma & FOV kick; `Rage` (*Warcry*): raungan radius `104` (stagger + knockback monster & bandit `state >= 5`), aura terpadu `draw_rage_aura` di luar/interior, + partikel warcry merah-emas; *Finisher Naga Petir* & *Counter Riposte*: cincin petir emas, semburan tembus `FX_SPARK`, trauma terukur `<= 0.30`, dan FOV kick `<= 3.0°`.
+
+## Remake rumah identitas desa (2026-12-17)
+Preview `art-preview/remake-rumah-preview.png` (skematik, generator
+`gen_remake_rumah.py`): enam identitas desa (nelayan panggung
+biru/teal, petani krem/genting/rumbia, hutan papan/cokelat,
+gunung bata/biru + lis salju bubungan, pasar putih/merah,
+kampus biru/teal) lewat `house_style(vk, variant)` murni.
+Geometri: pondasi dua undak, rangka fasad balok+tiang, kusen
+pintu aksen desa + lentera + tanah aus ke jalan, bingkai/
+ambang/kotak bunga jendela, dek+pagar+lentera teras, fascia
+atap dua sisi, ventilasi gable dua ujung, tiang tenda warung.
+Interior: wainscot papan, balok langit-langit, permadani
+Karawo, lentera sudut. Collision/interior/lantai dua/quest/
+shop tidak berubah; chunk rumah dites tanpa quad terbuang.
