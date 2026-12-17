@@ -788,6 +788,12 @@ fn env_map(cell: usize, x: usize, y: usize) -> Option<Option<[u8; 3]>> {
                     TX_MANGO_LEAF => (GRN[1], GRN[3], GRN[4]),
                     _ => (GRN[2], GRN[4], GRN[5]),
                 };
+                // '.' = lubang siluet CANOPY_P; hanya LEAF_LIGHT
+                // sel alpha (cross anakan + kanopi trembesi),
+                // kanopi kubus lain tetap opak penuh
+                if ch == b'.' && cell == TX_LEAF_LIGHT {
+                    return None;
+                }
                 Some(match ch {
                     b'l' => GRN[5], b'd' => dark,
                     b'L' => light, _ => base,
