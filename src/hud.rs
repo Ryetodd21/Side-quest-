@@ -212,9 +212,9 @@ impl Game {
              if self.settings.cam_invert { 1 } else { 2 },
              self.settings.cam_invert),
             ("Mode kamera".into(),
-             "TPS di belakang karakter, atau Orbit lama",
+             "TPS di belakang bahu kanan atau kiri",
              cam_mode_name(self.settings.cam_mode).into(), 0,
-             cam_is_tps(self.settings.cam_mode)),
+             true),
             ("Tombol & gamepad".into(),
              if !DESKTOP { "Lihat daftar tombol (pad tetap)" }
              else if self.settings.pad.connected {

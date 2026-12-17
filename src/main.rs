@@ -421,7 +421,7 @@ struct Settings {
     btn_scale: f32,
     cam_sens: f32, // sensitivitas orbit 0,3..2,0 (save)
     cam_invert: bool, // balik Y orbit (save)
-    cam_mode: u8, // 0 TPS kanan 1 TPS kiri 2 Orbit Lama (save)
+    cam_mode: u8, // 0 TPS kanan 1 TPS kiri (save 2 lama -> 0)
     sounds: Vec<Option<Sound>>,
     sprites: SpriteAtlas, // atlas pixel-data karakter/NPC (startup)
     tex: TexAtlas, // atlas tekstur tanah/bangunan Fase 2 (siap mesh 3D)
@@ -1641,7 +1641,6 @@ impl Game {
         // tidak menyeret cam_y lama melintasi lereng (frame
         // berikut draw_world mengisi dari tanah tujuan)
         self.settings.render3d.cam_y = f32::NAN;
-        self.settings.render3d.cam_lift_y = f32::NAN;
         self.player.cam_pitch_eff =
             cam_pitch_default(self.settings.cam_mode);
         self.player.orbit_id = None;
@@ -4321,8 +4320,8 @@ impl Game {
                     self.play_sfx(SND_BLIP, 0.6);
                 }
                 else if rect_hit(lay.rows[6], tap) {
-                    // mode kamera siklus TPS Kanan/Kiri/Orbit
-                    // Lama; pitch target di-clamp mode baru
+                    // mode kamera siklus TPS Kanan/Kiri;
+                    // pitch target di-clamp mode baru
                     // (terhalus), jarak menyesuaikan spring-arm
                     self.settings.cam_mode =
                         cam_mode_next(self.settings.cam_mode);
@@ -4995,8 +4994,8 @@ impl Game {
             self.play_sfx(SND_BLIP, 0.7);
         }
         // ganti bahu TPS (X bawaan, rebindable; pad tidak ada
-        // tombol bebas): kanan<->kiri, dari Orbit masuk TPS
-        // Kanan. Tersimpan autosave seperti Pengaturan.
+        // tombol bebas): kanan<->kiri.
+        // Tersimpan autosave seperti Pengaturan.
         if orbit_ok && self.act_pressed(ACT_SHOULDER) {
             self.settings.cam_mode =
                 cam_shoulder_swap(self.settings.cam_mode);
@@ -7165,8 +7164,7 @@ impl Game {
                             // bebas kembali saat unlock)
                             // target switch baru dipakai
                             // framing frame berikut
-                            if cam_is_tps(
-                                    self.settings.cam_mode) {
+                            {
                                 let (fyaw, fpitch, _) =
                                     lock_framing(leader_pos,
                                                  pos, boss);
@@ -7761,11 +7759,9 @@ impl Game {
             // kamera (38 unit, pilihan agent) supaya tidak
             // berdiri di antara kamera dan pemimpin/crosshair
             let behind_target =
-                if cam_is_tps(self.settings.cam_mode) {
-                    cam_right2(self.player.cam_yaw_s)
-                        * (-cam_shoulder_sign(
-                            self.settings.cam_mode) * 38.0)
-                } else { vec2(0.0, 0.0) };
+                cam_right2(self.player.cam_yaw_s)
+                    * (-cam_shoulder_sign(
+                        self.settings.cam_mode) * 38.0);
             // hysteresis: offset menyusul halus, ganti
             // bahu/yaw cepat tidak melompatkan target
             self.companion.behind_off = companion_behind_step(
@@ -10724,12 +10720,7 @@ impl Game {
                     let eta = slow_eta(eta, fb0.slow,
                                        fb0.root_t);
                     let on_screen = cam_on_screen_mode(pos,
-                        if cam_is_tps(self.settings.cam_mode) {
-                            self.player.hero_pos[self.player.leader]
-                        } else {
-                            self.player.cam
-                                + vec2(fr.view_w, VIEW_H) / 2.0
-                        },
+                        self.player.hero_pos[self.player.leader],
                         self.player.cam_yaw_s,
                         self.player.cam_pitch_eff,
                         self.player.cam_dist_s, cam_view_w(fr.aspect),
@@ -10927,12 +10918,7 @@ impl Game {
                             let behind = to_player.normalize_or_zero()
                                 .dot(self.player.hero_dir[self.player.leader]) < -0.15;
                             let off_screen = !cam_on_screen_mode(pos,
-                                if cam_is_tps(self.settings.cam_mode) {
-                                    self.player.hero_pos[self.player.leader]
-                                } else {
-                                    self.player.cam
-                                        + vec2(fr.view_w, VIEW_H) / 2.0
-                                },
+                                self.player.hero_pos[self.player.leader],
                                 self.player.cam_yaw_s,
                                 self.player.cam_pitch_eff,
                                 self.player.cam_dist_s, cam_view_w(fr.aspect),

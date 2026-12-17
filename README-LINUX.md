@@ -45,7 +45,7 @@ muncul di mangrove/hutan jati/bambu/dekat masjid.
 | Tombol | Aksi |
 |---|---|
 | WASD / Panah | Gerak relatif kamera / kemudi perahu |
-| Seret mouse (dunia kosong) | Kamera TPS (yaw 360, pitch -20..55 derajat; Pengaturan: TPS Kanan/Kiri/Orbit Lama) |
+| Seret mouse (dunia kosong) | Kamera TPS (yaw 360, pitch -20..55 derajat; Pengaturan: TPS Kanan/Kiri) |
 | X | Ganti bahu TPS kanan/kiri (rebindable; gamepad tidak ada tombol bebas) |
 | Home / ketuk kompas HUD | Reset kamera ke utara (terhalus) |
 | Shift | Sprint |

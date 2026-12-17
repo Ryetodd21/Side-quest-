@@ -49,24 +49,14 @@ pub(crate) const CAM_FOVY: f32 = 43.0;
 // horizon menelan layar, di atas 62 jadi top-down), interior
 // yaw +-70 derajat + pitch 30..58 + jarak 10,93 m (kamera lama
 // vec3(0,7,8,4)) supaya cutaway ruangan tetap terbaca.
-pub(crate) const CAM_DIST: f32 = 21.7412;
-pub(crate) const CAM_PITCH_DEFAULT: f32 = 0.6877; // 39,4 derajat
-pub(crate) const CAM_PITCH_MIN: f32 = 0.3840; // 22 derajat
-pub(crate) const CAM_PITCH_MAX: f32 = 1.0821; // 62 derajat
-pub(crate) const CAM_INT_DIST: f32 = 10.9343;
-pub(crate) const CAM_INT_YAW_MAX: f32 = 1.2217; // 70 derajat
-pub(crate) const CAM_INT_PITCH_MIN: f32 = 0.5236; // 30 derajat
-pub(crate) const CAM_INT_PITCH_MAX: f32 = 1.0123; // 58 derajat
 // lantai pull-in luar 9,0 m (screenshot 2026-12-15: 3,4 m
 // hero memenuhi layar; ayunan zoom 3,4<->21,7 m). Di 9 m
 // hero ~25% tinggi layar, di jarak penuh ~11%: pita ukuran
 // hero terbatas. Penghalang lebih dekat diatasi pitch
 // terangkat + lift terbatas, bukan mendekat lagi.
 pub(crate) const CAM_Z_NEAR: f32 = 0.5;
-pub(crate) const CAM_MIN_DIST: f32 = 9.0;
-pub(crate) const CAM_INT_MIN_DIST: f32 = 0.55;
-// TPS soulslike bawaan (angka agent): mode 0 kanan, 1 kiri,
-// 2 Orbit Lama (fallback persis perilaku lama). Di belakang
+// TPS soulslike (angka agent): mode 0 kanan, 1 kiri.
+// Di belakang
 // karakter, jarak 6,0 m luar / 3,2 m interior, FOV 58,
 // pitch -20..55 bawaan 12 derajat, fokus dada 1,5 m, bahu
 // halus 0,45 m, orbit bebas + lock-on, pull-in min 0,55 m
@@ -75,7 +65,6 @@ pub(crate) const CAM_INT_MIN_DIST: f32 = 0.55;
 // dalam penghalang; hero memudar saat sedekat itu).
 pub(crate) const CAM_MODE_TPS_R: u8 = 0;
 pub(crate) const CAM_MODE_TPS_L: u8 = 1;
-pub(crate) const CAM_MODE_ORBIT: u8 = 2;
 pub(crate) const TPS_DIST: f32 = 6.0;
 pub(crate) const TPS_INT_DIST: f32 = 3.2;
 pub(crate) const TPS_MIN_DIST: f32 = 0.55;
@@ -89,55 +78,48 @@ pub(crate) const TPS_SHOULDER: f32 = 0.45;
 // kerucut assist auto-aim TPS dari crosshair: dot >= 0,5
 // (60 derajat), bukan kerucut lebar orbit -0,5 (pilihan agent)
 pub(crate) const TPS_AIM_DOT: f32 = 0.5;
-pub(crate) fn cam_mode_clamp(mode: u8) -> u8 { mode.min(2) }
+// Orbit Lama dimatikan (user 2026-12-17): hanya TPS
+// Kanan/Kiri. Nilai save lama 2 (Orbit) dan nilai rusak
+// lain bermigrasi aman ke TPS Kanan di sini, satu pintu.
+pub(crate) fn cam_mode_clamp(mode: u8) -> u8 {
+    if mode == CAM_MODE_TPS_L { CAM_MODE_TPS_L }
+    else { CAM_MODE_TPS_R }
+}
 pub(crate) fn cam_mode_next(mode: u8) -> u8 {
-    (cam_mode_clamp(mode) + 1) % 3
+    (cam_mode_clamp(mode) + 1) % 2
 }
 pub(crate) fn cam_mode_name(mode: u8) -> &'static str {
     match cam_mode_clamp(mode) {
-        CAM_MODE_TPS_R => "TPS Kanan",
         CAM_MODE_TPS_L => "TPS Kiri",
-        _ => "Orbit Lama",
+        _ => "TPS Kanan",
     }
-}
-pub(crate) fn cam_is_tps(mode: u8) -> bool {
-    cam_mode_clamp(mode) != CAM_MODE_ORBIT
 }
 // tanda bahu: kanan = kamera di kanan hero (hero kiri layar)
 pub(crate) fn cam_shoulder_sign(mode: u8) -> f32 {
-    match cam_mode_clamp(mode) {
-        CAM_MODE_TPS_R => 1.0,
-        CAM_MODE_TPS_L => -1.0,
-        _ => 0.0,
-    }
+    if cam_mode_clamp(mode) == CAM_MODE_TPS_L { -1.0 }
+    else { 1.0 }
 }
-pub(crate) fn cam_pitch_default(mode: u8) -> f32 {
-    if cam_is_tps(mode) { TPS_PITCH_DEFAULT }
-    else { CAM_PITCH_DEFAULT }
+pub(crate) fn cam_pitch_default(_mode: u8) -> f32 {
+    TPS_PITCH_DEFAULT
 }
-pub(crate) fn cam_fovy(mode: u8) -> f32 {
-    if cam_is_tps(mode) { TPS_FOVY } else { CAM_FOVY }
-}
+pub(crate) fn cam_fovy(_mode: u8) -> f32 { TPS_FOVY }
 // FOV frame ini + kick pedang cinematic (maks 3 derajat,
 // kembali 0): label/cull/kamera memakai nilai yang sama.
 pub(crate) fn cam_fovy_kick(g: &Game) -> f32 {
     cam_fovy(g.settings.cam_mode) + sword_fov_offset(
         g.combat.fov_kick_t, g.combat.fov_kick_deg)
 }
-pub(crate) fn cam_focus_h(mode: u8, interior: bool) -> f32 {
-    if cam_is_tps(mode) { TPS_FOCUS_H }
-    else if interior { 0.5 } else { 0.7 }
+pub(crate) fn cam_focus_h(_mode: u8, _interior: bool) -> f32 {
+    TPS_FOCUS_H
 }
-pub(crate) fn cam_min_dist(mode: u8, interior: bool) -> f32 {
-    if cam_is_tps(mode) {
-        if interior { TPS_INT_MIN_DIST } else { TPS_MIN_DIST }
-    } else if interior { CAM_INT_MIN_DIST } else { CAM_MIN_DIST }
+pub(crate) fn cam_min_dist(_mode: u8, interior: bool) -> f32 {
+    if interior { TPS_INT_MIN_DIST } else { TPS_MIN_DIST }
 }
 #[cfg_attr(not(test), allow(dead_code))]
-pub(crate) fn cam_aim_dot(mode: u8, orbit_dot: f32) -> f32 {
-    if cam_is_tps(mode) { TPS_AIM_DOT } else { orbit_dot }
+pub(crate) fn cam_aim_dot(_mode: u8, _orbit_dot: f32) -> f32 {
+    TPS_AIM_DOT
 }
-// ganti bahu: TPS kanan<->kiri; dari Orbit masuk TPS Kanan
+// ganti bahu: TPS kanan<->kiri
 pub(crate) fn cam_shoulder_swap(mode: u8) -> u8 {
     match cam_mode_clamp(mode) {
         CAM_MODE_TPS_R => CAM_MODE_TPS_L,
@@ -178,14 +160,16 @@ pub(crate) fn cam_shoulder_off2(yaw: f32, mode: u8) -> Vec2 {
 // <=0,7 m (di atas discard shader 0,45, tetap terbaca
 // tembus), pulih penuh >=1,6 m, bukan memenuhi layar.
 pub(crate) fn hero_close_alpha(dist: f32, mode: u8) -> f32 {
-    if !cam_is_tps(mode) || !dist.is_finite() { return 1.0; }
+    let _ = mode;
+    if !dist.is_finite() { return 1.0; }
     0.55 + 0.45 * ((dist - 0.7) / 0.9).clamp(0.0, 1.0)
 }
 // crosshair hanya TPS di darat: di perahu tidak ada
 // serangan (aboard), crosshair hanya mengotori layar.
 pub(crate) fn crosshair_visible(mode: u8, aboard: bool)
     -> bool {
-    cam_is_tps(mode) && !aboard
+    let _ = mode;
+    !aboard
 }
 // soulslike: crosshair hanya bidik ranged (panah ditarik /
 // mage membidik), melee/spear pakai marker lock-on saja
@@ -211,49 +195,20 @@ pub(crate) fn cam_wrap_yaw(yaw: f32) -> f32 {
     if y > std::f32::consts::PI { y - std::f32::consts::TAU }
     else { y }
 }
-pub(crate) fn cam_clamp_pitch(pitch: f32, interior: bool) -> f32 {
+pub(crate) fn cam_clamp_pitch_mode(pitch: f32, _interior: bool,
+                                   _mode: u8) -> f32 {
     let p = if pitch.is_finite() { pitch }
-            else { CAM_PITCH_DEFAULT };
-    if interior {
-        p.clamp(CAM_INT_PITCH_MIN, CAM_INT_PITCH_MAX)
-    } else {
-        p.clamp(CAM_PITCH_MIN, CAM_PITCH_MAX)
-    }
-}
-// (yaw, pitch, jarak) efektif: interior membatasi orbit,
-// luar ruangan yaw bebas 360 derajat
-pub(crate) fn cam_effective(yaw: f32, pitch: f32, interior: bool)
-    -> (f32, f32, f32) {
-    let yaw = cam_wrap_yaw(yaw);
-    if interior {
-        (yaw.clamp(-CAM_INT_YAW_MAX, CAM_INT_YAW_MAX),
-         cam_clamp_pitch(pitch, true), CAM_INT_DIST)
-    } else {
-        (yaw, cam_clamp_pitch(pitch, false), CAM_DIST)
-    }
-}
-pub(crate) fn cam_clamp_pitch_mode(pitch: f32, interior: bool,
-                                   mode: u8) -> f32 {
-    if cam_is_tps(mode) {
-        let p = if pitch.is_finite() { pitch }
-                else { TPS_PITCH_DEFAULT };
-        p.clamp(TPS_PITCH_MIN, TPS_PITCH_MAX)
-    } else {
-        cam_clamp_pitch(pitch, interior)
-    }
+            else { TPS_PITCH_DEFAULT };
+    p.clamp(TPS_PITCH_MIN, TPS_PITCH_MAX)
 }
 // TPS: yaw bebas 360 juga interior (ruangan dibaca dari
-// belakang bahu, bukan cutaway); Orbit: cam_effective lama
+// belakang bahu, bukan cutaway)
 pub(crate) fn cam_effective_mode(yaw: f32, pitch: f32,
                                  interior: bool, mode: u8)
     -> (f32, f32, f32) {
-    if cam_is_tps(mode) {
-        (cam_wrap_yaw(yaw),
-         cam_clamp_pitch_mode(pitch, interior, mode),
-         if interior { TPS_INT_DIST } else { TPS_DIST })
-    } else {
-        cam_effective(yaw, pitch, interior)
-    }
+    (cam_wrap_yaw(yaw),
+     cam_clamp_pitch_mode(pitch, interior, mode),
+     if interior { TPS_INT_DIST } else { TPS_DIST })
 }
 // arah pandang + kanan kamera di bidang tanah (unit dunia:
 // x timur, y selatan). Yaw 0: pandang utara, kanan timur.
@@ -284,13 +239,6 @@ pub(crate) fn cam_offset(yaw: f32, pitch: f32, dist: f32) -> Vec3 {
 // dunia mengikuti jari (yaw naik), seret atas menaikkan pitch
 // (kamera naik); balik-Y membalik pitch saja. Delta dalam
 // unit logis layar, sensitivitas sudah di-clamp pemanggil.
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) fn cam_drag(yaw: f32, pitch: f32, d: Vec2,
-                       sens: f32, invert_y: bool, interior: bool)
-    -> (f32, f32) {
-    cam_drag_mode(yaw, pitch, d, sens, invert_y, interior,
-                  CAM_MODE_ORBIT)
-}
 pub(crate) fn cam_drag_mode(yaw: f32, pitch: f32, d: Vec2,
                             sens: f32, invert_y: bool,
                             interior: bool, mode: u8)
@@ -299,15 +247,7 @@ pub(crate) fn cam_drag_mode(yaw: f32, pitch: f32, d: Vec2,
     let dy = if invert_y { d.y } else { -d.y };
     let pitch = cam_clamp_pitch_mode(pitch + dy * k, interior,
                                      mode);
-    if interior && !cam_is_tps(mode) {
-        // clamp sebelum wrap: seret raksasa satu frame tidak
-        // boleh memutar yaw melewati batas lalu mendarat di
-        // dalam rentang dari sisi lain
-        ((yaw + d.x * k).clamp(-CAM_INT_YAW_MAX,
-                               CAM_INT_YAW_MAX), pitch)
-    } else {
-        (cam_wrap_yaw(yaw + d.x * k), pitch)
-    }
+    (cam_wrap_yaw(yaw + d.x * k), pitch)
 }
 pub(crate) fn cam_sens_clamp(sens: f32) -> f32 {
     if sens.is_finite() { sens.clamp(0.3, 2.0) } else { 1.0 }
@@ -339,7 +279,7 @@ pub(crate) fn cam_pull_in(desired: f32, min: f32,
 // keluar rate 2,2 pulih ke jarak bawaan tanpa ayunan zoom
 // snap. NaN = want (teleport/snap fokus).
 pub(crate) fn cam_dist_step(cur: f32, want: f32, dt: f32) -> f32 {
-    if !want.is_finite() { return if cur.is_finite() { cur } else { CAM_DIST }; }
+    if !want.is_finite() { return if cur.is_finite() { cur } else { TPS_DIST }; }
     if !cur.is_finite() { return want; }
     let rate = if want < cur { 10.0 } else { 2.2 };
     cam_smooth(cur, want, if dt.is_finite() { dt } else { 0.0 }, rate)
@@ -352,45 +292,10 @@ pub(crate) fn cam_dist_step_int(cur: f32, want: f32, dt: f32) -> f32 {
 // fraksi tinggi layar hero (tinggi ~1,8 m) pada jarak dist:
 // pita desain 0,10..0,28 di semua yaw/pitch/elevasi.
 #[cfg(test)]
-pub(crate) fn cam_hero_screen_frac(dist: f32) -> f32 {
-    cam_hero_screen_frac_mode(dist, CAM_MODE_ORBIT)
-}
-#[cfg(test)]
 pub(crate) fn cam_hero_screen_frac_mode(dist: f32, mode: u8)
     -> f32 {
     1.8 / (2.0 * dist.max(0.1)
         * (cam_fovy(mode).to_radians() / 2.0).tan())
-}
-// penghalang menekan spring-arm: pitch terangkat smoothstep
-// want 13 m -> lantai 9 m ke >=50 derajat (bukan 55: hero
-// tidak jadi mungil top-down) melewati pohon/tebing.
-pub(crate) fn cam_blocked_pitch(pitch: f32, want: f32) -> f32 {
-    if !want.is_finite() { return pitch; }
-    let t = ((13.0 - want) / (13.0 - CAM_MIN_DIST))
-        .clamp(0.0, 1.0);
-    let t = t * t * (3.0 - 2.0 * t);
-    pitch + (pitch.max(0.87) - pitch) * t
-}
-// kamera akhir di dalam/di bawah penghalang (lantai
-// jarak menahan pull-in): angkat ke atas puncak+0,5
-// (margin > shake 0,4), sama pola interior_cam_lift.
-pub(crate) fn outdoor_cam_lift(cam_pos: Vec3, top: f32,
-                               band: Option<(f32, f32)>)
-    -> Vec3 {
-    let mut y = cam_pos.y;
-    if y < top + CAM_RAY_MARGIN { y = top + 0.5; }
-    if let Some((lo, hi)) = band {
-        if y > lo - CAM_RAY_MARGIN && y < hi + CAM_RAY_MARGIN {
-            y = hi + 0.5;
-        }
-    }
-    vec3(cam_pos.x, y, cam_pos.z)
-}
-// lift naik snap (aman), turun terhalus; NaN = snap
-pub(crate) fn cam_lift_step(cur: f32, want: f32, dt: f32)
-    -> f32 {
-    if !cur.is_finite() || want >= cur { want }
-    else { cam_smooth(cur, want, dt, 2.2) }
 }
 pub(crate) fn bilinear(h00: f32, h10: f32, h01: f32,
                        h11: f32, fx: f32, fy: f32) -> f32 {
@@ -461,7 +366,7 @@ pub(crate) fn cam_view_w(aspect: f32) -> f32 {
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn sky_screen_x(bearing: f32, yaw: f32, sw: f32,
                            aspect: f32) -> Option<f32> {
-    sky_screen_x_mode(bearing, yaw, sw, aspect, CAM_MODE_ORBIT)
+    sky_screen_x_mode(bearing, yaw, sw, aspect, CAM_MODE_TPS_R)
 }
 pub(crate) fn sky_screen_x_mode(bearing: f32, yaw: f32,
                                 sw: f32, aspect: f32, mode: u8)
@@ -500,7 +405,7 @@ pub(crate) fn cam_on_screen(pos: Vec2, focus: Vec2, yaw: f32,
                             pitch: f32, dist: f32,
                             view_w: f32) -> bool {
     cam_on_screen_mode(pos, focus, yaw, pitch, dist, view_w,
-                       CAM_MODE_ORBIT)
+                       CAM_MODE_TPS_R)
 }
 pub(crate) fn cam_on_screen_mode(pos: Vec2, focus: Vec2,
                                  yaw: f32, pitch: f32,
@@ -816,7 +721,8 @@ pub(crate) fn boat_cam_obstacle(aboard: bool, pos: Vec2,
 pub(crate) fn boat_focus_u(aboard: bool, hero: Vec2,
                            boat_pos: Vec2, boat_dir: Vec2,
                            mode: u8) -> Vec2 {
-    if aboard && cam_is_tps(mode) {
+    let _ = mode;
+    if aboard {
         boat_pos - boat_dir.normalize_or_zero() * T
     } else { hero }
 }
@@ -5349,7 +5255,6 @@ pub(crate) struct Render3d {
     pub(crate) job_inflight: usize,
     pub(crate) job_pending: usize,
     pub(crate) cam_y: f32, // elevasi fokus terhalus
-    pub(crate) cam_lift_y: f32, // lift penghalang terhalus turun
 }
 
 impl Render3d {
@@ -5361,7 +5266,7 @@ impl Render3d {
                    build_ms: 0.0, jobs: None, jobs_tried: false,
                    shops_arc: None, job_workers: 0,
                    job_inflight: 0, job_pending: 0,
-                   cam_y: f32::NAN, cam_lift_y: f32::NAN }
+                   cam_y: f32::NAN }
     }
     fn material(&mut self) -> Option<Material> {
         // fog WGSL selalu ada di renderer wgpu; Material kini
@@ -6683,15 +6588,12 @@ pub(crate) fn draw_world_3d(g: &mut Game, fr: &Frame) {
 fn draw_world_sky(g: &mut Game, fr: &Frame) -> WorldCam {
     let leader = g.player.leader;
     let cam_mode = cam_mode_clamp(g.settings.cam_mode);
-    let tps = cam_is_tps(cam_mode);
     // TPS fokus = pemimpin persis (aboard: digeser buritan
-    // boat_focus_u); Orbit Lama fokus terhalus + look-ahead
-    let focus_u = if tps {
-        boat_focus_u(g.world.boat.aboard,
+    // boat_focus_u)
+    let focus_u = boat_focus_u(g.world.boat.aboard,
                      g.player.hero_pos[leader],
                      g.world.boat.pos, g.world.boat.dir,
-                     cam_mode)
-    } else { g.player.cam + vec2(fr.view_w, VIEW_H) / 2.0 };
+                     cam_mode);
     // fokus mengikuti elevasi tanah (terhalus eksponensial:
     // naik lereng kamera ikut naik, tidak melompat per tile)
     // target elevasi dari tanah pemimpin bilinear (bukan
@@ -6707,26 +6609,23 @@ fn draw_world_sky(g: &mut Game, fr: &Frame) -> WorldCam {
     let shx = shake * (fr.time * 47.0).sin();
     let shy = shake * (fr.time * 53.0).cos();
     // TPS soulslike: pivot dada 1,5 m + bahu 0,45 m, pull-in
-    // min 0,55 m tanpa lift top-down. Orbit Lama: persis lama
-    // (fokus +0,7, lantai 9 m, blocked pitch + lift).
+    // min 0,55 m tanpa lift top-down.
     let (cam_yaw, cam_pitch, cam_desired) = cam_effective_mode(
         g.player.cam_yaw_s, g.player.cam_pitch_s, false,
         cam_mode);
     // lock-on: jarak framing adaptif (boss lebih lebar),
     // pull-in penghalang tetap memotong sesudahnya
-    let cam_desired = if tps {
-        g.combat.lock_pos.map_or(cam_desired, |lp| {
+    let cam_desired = g.combat.lock_pos.map_or(cam_desired, |lp| {
             lock_framing(g.player.hero_pos[leader], lp,
                          g.combat.lock_boss).2
-        })
-    } else { cam_desired };
+        });
     let focus_h = cam_focus_h(cam_mode, false);
     let pivot_full = focus + vec3(0.0, focus_h, 0.0)
         + cam_shoulder_vec(cam_yaw, cam_mode,
                            cam_desired, cam_desired);
-    // sinar pull-in dari asal jalur kamera sungguhan: TPS
-    // pivot bahu, Orbit focus tanah (bukan tatap +0,7)
-    let ray_origin = if tps { pivot_full } else { focus };
+    // sinar pull-in dari asal jalur kamera sungguhan:
+    // pivot bahu TPS
+    let ray_origin = pivot_full;
     let cam_want = cam_pull_in(cam_desired,
         cam_min_dist(cam_mode, false),
         with_world(|w| cam_first_hit_outdoor(w, ray_origin,
@@ -6737,9 +6636,7 @@ fn draw_world_sky(g: &mut Game, fr: &Frame) -> WorldCam {
     g.player.cam_dist_s = cam_dist_step(g.player.cam_dist_s,
         cam_want, fr.raw_dt)
         .clamp(cam_min_dist(cam_mode, false), cam_desired);
-    let cam_pitch_eff = if tps { cam_pitch }
-        else { cam_blocked_pitch(cam_pitch,
-                                 g.player.cam_dist_s) };
+    let cam_pitch_eff = cam_pitch;
     g.player.cam_pitch_eff = cam_pitch_eff;
     // pivot tatap ikut menyusut bahunya saat pull-in
     let cam_target = focus + vec3(0.0, focus_h, 0.0)
@@ -6748,52 +6645,13 @@ fn draw_world_sky(g: &mut Game, fr: &Frame) -> WorldCam {
     let cam_pos0 = cam_target
         + cam_offset(cam_yaw, cam_pitch_eff,
                      g.player.cam_dist_s)
-        + vec3(cam_yaw.cos() * shx, shy, -cam_yaw.sin() * shx)
-        - if tps { Vec3::ZERO } else { vec3(0.0, 0.7, 0.0) };
+        + vec3(cam_yaw.cos() * shx, shy, -cam_yaw.sin() * shx);
     // TPS pitch -20 tidak boleh menembus tanah di belakang
-    let cam_pos0 = if tps {
-        vec3(cam_pos0.x, cam_pos0.y.max(focus.y + 0.35),
-             cam_pos0.z)
-    } else { cam_pos0 };
-    // lantai jarak Orbit bisa mendaratkan kamera di dalam
-    // pohon/tebing/bangunan: angkat di atas puncaknya. TPS
-    // tidak lift (ayunan top-down): segmen di bawah memotong
-    // jarak ke sebelum penghalang (lantai 0,55 m). Sampel
-    // sinar mulai 0,2 m: penghalang sedekat 0,9 m tertangkap.
-    // shortcut: aproksimasi tile sampel 0,4 m, bukan raycast
-    // mesh persis; naikkan ke raycast mesh bila clip terasa
-    // di HP.
-    let cam_pos = if tps { cam_pos0 } else { with_world(|w| {
-        let side = vec2(cam_yaw.cos(), -cam_yaw.sin());
-        let c = vec2(cam_pos0.x, cam_pos0.z);
-        let (buildings, gates, interest, market, lighthouse) =
-            cam_ray_lists(w, &g.world.shops, &g.world.pois,
-                          c - side * 1.2, c + side * 1.2);
-        let boat = boat_cam_obstacle(g.world.boat.aboard,
-            g.world.boat.pos, g.world.boat.dir);
-        let mut cache: Vec<(i32, i32, f32, f32)> = Vec::new();
-        let (mut top, mut band) = (0.0f32, None);
-        for off in [0.0f32, 0.6, -0.6, 1.2, -1.2] {
-            let q = c + side * off;
-            let (t, bd) = cam_obstacle_lists(w, &buildings,
-                &gates, &interest, &market, lighthouse, boat,
-                &g.world.shops, q.x, q.y, &mut cache);
-            top = top.max(t);
-            if let Some((lo, hi)) = bd {
-                band = band_merge(band, lo, hi);
-            }
-        }
-        outdoor_cam_lift(cam_pos0, top, band)
-    }) };
-    let ly = &mut g.settings.render3d.cam_lift_y;
-    *ly = cam_lift_step(*ly, cam_pos.y, fr.raw_dt);
-    // cap lift hanya di atas posisi dasar (pitch user tinggi
-    // tidak dipotong): lift maks fokus+14, dasar bebas
-    let mut cam_pos = if tps { cam_pos } else { vec3(cam_pos.x,
-        cam_pos0.y.max((*ly).max(cam_pos.y).min(focus.y + 14.0)),
-        cam_pos.z) };
+    let cam_pos0 = vec3(cam_pos0.x,
+        cam_pos0.y.max(focus.y + 0.35), cam_pos0.z);
+    let mut cam_pos = cam_pos0;
     // segmen pivot->kamera masih tertutup penghalang dekat:
-    // Orbit angkat melewati puncak; TPS potong jarak ke
+    // TPS potong jarak ke
     // sebelum penghalang (min 0,55 m, di atas near 0,5)
     let seg = cam_pos - ray_origin;
     let seg_len = seg.length();
@@ -6805,29 +6663,10 @@ fn draw_world_sky(g: &mut Game, fr: &Frame) -> WorldCam {
                 g.world.boat.pos, g.world.boat.dir)));
         if let Some(h) = hit {
             if h < seg_len - CAM_RAY_MARGIN {
-                if tps {
                     let d = (h - CAM_RAY_MARGIN)
                         .clamp(0.55, seg_len);
                     cam_pos = ray_origin + seg * (d / seg_len);
                     cam_pos.y = cam_pos.y.max(focus.y + 0.35);
-                } else {
-                    let hp = focus + seg * (h / seg_len);
-                    let top = with_world(|w| {
-                        let mut cache = Vec::new();
-                        cam_obstacle_top(w, &g.world.shops,
-                            &g.world.pois,
-                            boat_cam_obstacle(
-                                g.world.boat.aboard,
-                                g.world.boat.pos,
-                                g.world.boat.dir),
-                            hp.x, hp.z, &mut cache).0
-                    });
-                    let t = (h / seg_len).max(0.05);
-                    let need = focus.y
-                        + (top + 0.5 - focus.y) / t;
-                    cam_pos.y = cam_pos.y
-                        .max(need.min(focus.y + 20.0));
-                }
             }
         }
     }
@@ -9054,9 +8893,7 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
     // TPS interior: yaw bebas, jarak 3,2 m, pivot dada+bahu,
     // pull-in dinding/perabot min 0,55 m + lift dinding +
     // potong segmen akhir sama luar ruangan.
-    // Orbit Lama interior: yaw +-70, pitch 30..58, 10,93 m.
     let cam_mode = cam_mode_clamp(g.settings.cam_mode);
-    let tps = cam_is_tps(cam_mode);
     let (cam_yaw, cam_pitch, cam_desired) = cam_effective_mode(
         g.player.cam_yaw_s, g.player.cam_pitch_s, true,
         cam_mode);
@@ -9065,7 +8902,7 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
     let pivot_full = focus + vec3(0.0, focus_h, 0.0)
         + cam_shoulder_vec(cam_yaw, cam_mode,
                            cam_desired, cam_desired);
-    let ray_origin = if tps { pivot_full } else { focus };
+    let ray_origin = pivot_full;
     let cam_want = cam_pull_in(cam_desired,
         cam_min_dist(cam_mode, true),
         cam_first_hit_interior(&interior, ray_origin, cam_yaw,
@@ -9077,21 +8914,17 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
         + cam_shoulder_vec(cam_yaw, cam_mode,
                            g.player.cam_dist_s, cam_desired);
     let cam_pos = interior_cam_lift(&interior, cam_target
-        + cam_offset(cam_yaw, cam_pitch, g.player.cam_dist_s)
-        - if tps { Vec3::ZERO } else { vec3(0.0, 0.5, 0.0) },
+        + cam_offset(cam_yaw, cam_pitch, g.player.cam_dist_s),
         shop);
     // TPS pitch rendah tidak menembus lantai ruangan
-    let cam_pos = if tps {
-        vec3(cam_pos.x, cam_pos.y.max(focus.y + 0.35),
-             cam_pos.z)
-    } else { cam_pos };
+    let cam_pos = vec3(cam_pos.x,
+        cam_pos.y.max(focus.y + 0.35), cam_pos.z);
     // segmen pivot->kamera akhir (sesudah lift lantai)
     // masih menembus dinding/perabot dekat: potong ke
     // sebelum penghalang lantai 0,55 m, sama luar ruangan
     // (dulu interior hanya pull-in awal + lift, kamera
-    // bisa berakhir di dalam partisi). Orbit Lama: lift
-    // dinding lama dipertahankan apa adanya.
-    let cam_pos = if tps {
+    // bisa berakhir di dalam partisi).
+    let cam_pos = {
         let seg = cam_pos - ray_origin;
         let seg_len = seg.length();
         if seg_len > 0.6 {
@@ -9109,7 +8942,7 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
                 _ => cam_pos,
             }
         } else { cam_pos }
-    } else { cam_pos };
+    };
     clear_background(Color::new(0.10, 0.08, 0.14, 1.0));
     set_camera(&Camera3D {
         position: cam_pos,
