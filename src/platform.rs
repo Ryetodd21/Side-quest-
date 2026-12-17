@@ -512,7 +512,7 @@ pub(crate) fn draw_triangle(a: Vec2, b: Vec2, c3: Vec2, c: Color) {
 }
 fn ellipse_verts(cx: f32, cy: f32, rx: f32, ry: f32, rot: f32, c: Color)
     -> Vec<GpuVertex> {
-    let seg = 40usize;
+    let seg = 28usize;
     let (sr, cr) = rot.to_radians().sin_cos(); // rot derajat, paritas lama
     let mut verts = vec![gv(cx, cy, 0.0, 0.0, c)];
     for i in 0..=seg {
@@ -538,7 +538,7 @@ pub(crate) fn draw_circle(cx: f32, cy: f32, r: f32, c: Color) {
 }
 pub(crate) fn draw_ellipse_lines(cx: f32, cy: f32, rx: f32, ry: f32, rot: f32,
                                  t: f32, c: Color) {
-    let seg = 40usize;
+    let seg = 28usize;
     let (sr, cr) = rot.to_radians().sin_cos();
     let pt = |a: f32, s: f32| {
         let (ex, ey) = (a.cos() * rx * s, a.sin() * ry * s);
@@ -575,8 +575,8 @@ fn rounded_pts(x: f32, y: f32, w: f32, h: f32, r: f32)
                    (x + r, y + h - r), (x + r, y + r)];
     let mut pts = Vec::with_capacity(36);
     for (ci, (cx, cy)) in centers.iter().enumerate() {
-        for i in 0..=8 {
-            let a = (ci as f32 + i as f32 / 8.0)
+        for i in 0..=6 {
+            let a = (ci as f32 + i as f32 / 6.0)
                 * std::f32::consts::FRAC_PI_2
                 - std::f32::consts::FRAC_PI_2;
             pts.push((cx + a.cos() * r, cy + a.sin() * r));
@@ -591,22 +591,41 @@ pub(crate) fn draw_rounded_rectangle(x: f32, y: f32, w: f32,
 pub(crate) fn draw_rounded_gradient(x: f32, y: f32, w: f32,
     h: f32, r: f32, top: Color, bottom: Color) {
     if w <= 0.0 || h <= 0.0 { return; }
-    let pts = rounded_pts(x, y, w, h, r);
-    let mut verts = vec![gv(x + w * 0.5, y + h * 0.5, 0.0, 0.0,
-        Color::new((top.r + bottom.r) * 0.5,
-                   (top.g + bottom.g) * 0.5,
-                   (top.b + bottom.b) * 0.5,
-                   (top.a + bottom.a) * 0.5))];
-    for &(px, py) in &pts {
+    // Strip horizontal: warna hanya fungsi y (gradient vertikal
+    // sejati). Fan dari pusat lama membuat segitiga envelope.
+    let r = r.min(w * 0.5).min(h * 0.5).max(0.0);
+    let mut ys = vec![y, y + h];
+    if r > 0.5 {
+        for i in 1..4 {
+            ys.push(y + r * i as f32 / 4.0);
+            ys.push(y + h - r * i as f32 / 4.0);
+        }
+        ys.push(y + r); ys.push(y + h - r);
+    }
+    ys.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    ys.dedup_by(|a, b| (*a - *b).abs() < 0.01);
+    let mut verts = Vec::with_capacity(ys.len() * 2);
+    let mut idx = Vec::with_capacity(ys.len() * 6);
+    for &py in &ys {
+        let dy = if py < y + r { y + r - py }
+                 else if py > y + h - r { py - (y + h - r) }
+                 else { 0.0 };
+        let inset = if r > 0.0 {
+            r - (r * r - dy * dy).max(0.0).sqrt()
+        } else { 0.0 };
         let t = ((py - y) / h).clamp(0.0, 1.0);
-        verts.push(gv(px, py, 0.0, 0.0, Color::new(
-            top.r + (bottom.r - top.r) * t,
+        let c = Color::new(top.r + (bottom.r - top.r) * t,
             top.g + (bottom.g - top.g) * t,
             top.b + (bottom.b - top.b) * t,
-            top.a + (bottom.a - top.a) * t)));
+            top.a + (bottom.a - top.a) * t);
+        verts.push(gv(x + inset, py, 0.0, 0.0, c));
+        verts.push(gv(x + w - inset, py, 0.0, 0.0, c));
+        if verts.len() > 2 {
+            let b = (verts.len() - 4) as u32;
+            idx.extend_from_slice(&[b, b + 1, b + 2,
+                                    b + 1, b + 3, b + 2]);
+        }
     }
-    let idx: Vec<u32> = (1..verts.len() as u32 - 1)
-        .flat_map(|i| [0, i, i + 1]).collect();
     push_tri2(None, verts, idx);
 }
 pub(crate) fn draw_rounded_lines(x: f32, y: f32, w: f32,
@@ -688,6 +707,7 @@ struct Glyph {
 struct FontState {
     font: fontdue::Font,
     glyphs: HashMap<(char, u16), Glyph>,
+    measure_cache: HashMap<(String, u16), TextDimensions>,
     atlas: Vec<u8>, // RGBA putih, alpha = coverage
     shelf_x: u32, shelf_y: u32, shelf_h: u32,
     dirty: Option<(u32, u32, u32, u32)>,
@@ -721,6 +741,7 @@ impl FontState {
             fontdue::FontSettings::default())
             .expect("font smooth HUD ter-embed rusak");
         FontState { font, glyphs: HashMap::new(),
+                    measure_cache: HashMap::new(),
                     atlas: vec![0; (FONT_ATLAS * FONT_ATLAS * 4) as usize],
                     shelf_x: 1, shelf_y: 1, shelf_h: 0, dirty: None, atlas_full: false }
     }
@@ -775,28 +796,44 @@ impl FontState {
 }
 pub(crate) fn measure_text(text: &str, _font: Option<&Font>, size: u16,
                            scale: f32) -> TextDimensions {
+    if text.is_empty() { return TextDimensions::default(); }
     STATE.with(|s| {
         let mut st = s.borrow_mut();
         let size = size.max(1);
+        // Cache ukuran teks: label HUD/panel yang sama diukur
+        // tiap frame; tanpa ini ui lewat budget di HP.
+        if let Some(d) = st.font.measure_cache
+            .get(&(text.to_string(), size)) {
+            let d = *d;
+            return TextDimensions { width: d.width * scale,
+                height: d.height * scale, offset_y: d.offset_y * scale };
+        }
         let (mut width, mut min_y, mut max_y) = (0.0f32, f32::MAX, f32::MIN);
         let mut prev: Option<char> = None;
         for ch in text.chars() {
             let kern = prev.map(|p| st.font.kern(p, ch, size)).unwrap_or(0.0);
             prev = Some(ch);
             let g = st.font.glyph(ch, size);
-            width += (g.advance + kern) * scale;
-            min_y = min_y.min(g.ymin as f32 * scale);
-            max_y = max_y.max((g.h as f32 + g.ymin as f32) * scale);
+            width += g.advance + kern;
+            min_y = min_y.min(g.ymin as f32);
+            max_y = max_y.max(g.h as f32 + g.ymin as f32);
         }
-        if text.is_empty() { return TextDimensions::default(); }
-        TextDimensions { width, height: max_y - min_y, offset_y: max_y }
+        let d = TextDimensions { width, height: max_y - min_y,
+                                 offset_y: max_y };
+        if st.font.measure_cache.len() > 512 {
+            st.font.measure_cache.clear();
+        }
+        st.font.measure_cache.insert((text.to_string(), size), d);
+        TextDimensions { width: d.width * scale,
+            height: d.height * scale, offset_y: d.offset_y * scale }
     })
 }
 pub(crate) fn draw_text(text: &str, x: f32, y: f32, size: f32,
                         color: Color) -> TextDimensions {
     // ukuran raster = trunc(size) seperti macroquad lama.
     let px = (size as u16).max(1);
-    let (mut verts, mut idx) = (Vec::new(), Vec::new());
+    let (mut verts, mut idx) = (Vec::with_capacity(text.len() * 4),
+        Vec::with_capacity(text.len() * 6));
     let dims = STATE.with(|s| {
         let mut st = s.borrow_mut();
         let (mut total, mut min_y, mut max_y) = (0.0f32, f32::MAX, f32::MIN);
