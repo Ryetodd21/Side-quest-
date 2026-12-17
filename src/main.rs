@@ -22,6 +22,7 @@ mod combat_tombak_panah;
 mod content;
 mod draw;
 mod grind;
+mod nonhuman;
 mod host;
 mod input;
 mod ecs;
@@ -51,6 +52,7 @@ pub(crate) use combat_tombak_panah::*;
 pub(crate) use content::*;
 pub(crate) use draw::*;
 pub(crate) use grind::*;
+pub(crate) use nonhuman::*;
 pub(crate) use input::*;
 pub(crate) use ecs::*;
 pub(crate) use pcg::*;
@@ -10675,7 +10677,7 @@ impl Game {
                     let kind = monster_for_biome(bi, roll);
                     let elite = elite_roll(roll, lvl);
                     // hyena berburu berkelompok: +2 kawan
-                    let pack = if kind == MON_HYENA { 3 } else { 1 };
+                    let pack = monster_pack(kind);
                     for i in 0..pack {
                         if self.entities.world.ai.len() >= 6 { break; }
                         let p2 = pos + vec2(i as f32 * 46.0,
@@ -10994,7 +10996,7 @@ impl Game {
                         && matches!(a.state, SlimeState::Chase
                                     | SlimeState::Alert)
                         && seen && dist < 560.0 {
-                        a.ability_t = if enrage { 4.5 } else { 6.5 };
+                        a.ability_t = if enrage { ponggo::ABILITY_CD_ENRAGE } else { ponggo::ABILITY_CD };
                         match a.phase % 3 {
                             0 => { // jeritan: slow takut radius
                                 self.entities.world.spawn_ring(
@@ -11023,8 +11025,8 @@ impl Game {
                                     .monster.iter()
                                     .filter(|(_, m)| m.kind == MON_BAT)
                                     .count();
-                                if bats < 2 {
-                                    for k in 0..(2 - bats) {
+                                if bats < ponggo::SUMMON_MAX {
+                                    for k in 0..(ponggo::SUMMON_MAX - bats) {
                                         let bp = pos + vec2(
                                             (k as f32 - 0.5) * 90.0,
                                             -40.0);
@@ -11148,20 +11150,20 @@ impl Game {
                 }
                 let old = pos;
                 pos.x += vel.x * sdt;
-                if !matches!(mon.kind, MON_BAT | MON_PONGGO) && blocked(pos) {
+                if !monster_flying(mon.kind) && blocked(pos) {
                     pos.x = old.x; vel.x = 0.0;
                 }
                 pos.y += vel.y * sdt;
-                if !matches!(mon.kind, MON_BAT | MON_PONGGO) && blocked(pos) {
+                if !monster_flying(mon.kind) && blocked(pos) {
                     pos.y = old.y; vel.y = 0.0;
                 }
                 // arena Ponggo: tidak keluar 30 m dari titik
                 // bangkit (dinding lunak, pemain bisa kabur keluar)
                 if mon.kind == MON_PONGGO {
                     let from_home = pos - a.home;
-                    if from_home.length() > 30.0 * T {
+                    if from_home.length() > ponggo::ARENA_R * T {
                         pos = a.home + from_home.normalize_or_zero()
-                            * 30.0 * T;
+                            * ponggo::ARENA_R * T;
                     }
                 }
                 // peringatan bahaya kontak: musuh aggro mendekat tanpa
@@ -11218,7 +11220,7 @@ impl Game {
                 } else if self.progress.invuln <= 0.0 && !dash_invulnerable(self.guard.dash_t)
                     && self.player.jump_z[self.player.leader] < 0.55
                     && (pos - self.player.hero_pos[self.player.leader]).length()
-                        < if matches!(mon.kind, MON_GOLEM | MON_BOSS) { 46.0 } else if mon.kind == MON_PONGGO { 40.0 } else { 30.0 } {
+                        < monster_contact_r(mon.kind) {
                     if matches!(a.state, SlimeState::Wander | SlimeState::Alert) {
                         a.state = SlimeState::Chase; // ditabrak pemain = aggro
                         a.state_t = 0.0;
@@ -11231,7 +11233,7 @@ impl Game {
                         self.player.hero_pos[self.player.leader];
                     let raw = monster_dmg(mon.kind, mon.lvl, mon.elite);
                     if mon.kind == MON_LEECH {
-                        health.hp = (health.hp + 1).min(health.max_hp);
+                        health.hp = (health.hp + lintah_mangrove::CONTACT_HEAL).min(health.max_hp);
                     }
                     let away = (self.player.hero_pos[self.player.leader] - pos).normalize_or_zero();
                     // block BERARAH: hanya serangan dari kerucut depan yang

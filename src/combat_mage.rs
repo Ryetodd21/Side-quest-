@@ -1012,23 +1012,7 @@ pub(crate) fn mage_chain_target(positions: &[Vec2], source: usize,
 // membuat DPS mage+burn melewati panah di Lv1 maupun Lv30.
 // Tabel ringan, ditampilkan popup Lemah/Tahan.
 pub(crate) const MAGE_WEAK_PER_HIT: f32 = 0.25;
-pub(crate) fn mage_weakness(kind: u8) -> (u8, u8) {
-    // (lemah, tahan): Api0 Air1 Petir2 Tanah3 Cahaya4
-    match kind {
-        MON_BRUTE => (2, 3),   // slime brute: petir pecah, tanah tahan
-        MON_BOAR => (0, 3),    // babi: api takut, tanah biasa
-        MON_SNAKE => (0, 2),   // ular bambu: api, tahan petir
-        MON_GOLEM | MON_BOSS => (1, 3), // batu: air erosi, tanah tahan
-        MON_CRAB => (2, 1),    // kepiting basah: petir, tahan air
-        MON_LEECH => (0, 1),   // lintah mangrove: api keringkan
-        MON_HYENA => (3, 2),   // hyena cepat: root tanah
-        MON_WOLF => (0, 3),    // serigala pinus: api
-        MON_BAT => (4, 3),     // kelelawar gua: cahaya
-        MON_JELLY => (2, 1),   // ubur basah: petir, tahan air
-        MON_PONGGO => (4, 0),  // kuyang malam: cahaya, tahan api
-        _ => (0, 1),           // slime: api, tahan air
-    }
-}
+// tabel kelemahan per spesies: nonhuman::mage_weakness
 // relasi elemen vs monster: 1 lemah, -1 tahan, 0 netral
 pub(crate) fn mage_relation(kind: u8, element: u8) -> i32 {
     let (weak, resist) = mage_weakness(kind);

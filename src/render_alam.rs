@@ -354,32 +354,9 @@ pub(crate) fn smoke_fx(b: &mut B, x: f32, y: f32, z: f32, t: f32,
 }
 
 
-// ---- hewan ambient (Codixel preview art-preview/ambient.png) ----
-// Deterministik hash tile + waktu: tanpa state, tanpa save,
-// non-hostile, non-solid (tidak pernah soft-lock). Anchor per
-// zona tile; posisi wander melingkar kecil di sekitar anchor,
-// kabur menjauhi pemain/dash. Cap lewat ENV_PARTICLE_CAP.
-pub(crate) const AN_CHICKEN: u8 = 0;
-pub(crate) const AN_DUCK: u8 = 1;
-pub(crate) const AN_GOAT: u8 = 2;
-pub(crate) const AN_CAT: u8 = 3;
-pub(crate) const AN_DOG: u8 = 4;
-pub(crate) const AN_FROG: u8 = 5;
-// jenis hewan dari tile+hash murni (seam dites): None = kosong.
-// Ambang jarang supaya desa hidup tapi tidak jadi peternakan.
-pub(crate) fn animal_at(tile: u8, h: u32) -> Option<u8> {
-    match tile {
-        TK_GRASS if h % 211 == 0 => Some(AN_CHICKEN),
-        TK_FIELD if h % 257 == 0 => Some(AN_GOAT),
-        TK_GRASS if h % 389 == 0 => Some(AN_GOAT),
-        TK_WATER if h % 173 == 0 => Some(AN_DUCK),
-        TK_WATER if h % 149 == 7 => Some(AN_FROG),
-        TK_PATH | TK_PLAZA if h % 307 == 0 => Some(AN_CAT),
-        TK_PATH | TK_PLAZA if h % 401 == 3 => Some(AN_DOG),
-        _ => None,
-    }
-}
-// offset wander murni terbatas radius r dari anchor
+// Hewan ambient: src/nonhuman/<hewan>.rs + registry
+// nonhuman/mod.rs (penempatan animal_at* di sana).
+
 // warna spanduk/gerbang per identitas desa (Codixel: satu
 // aksen terbaca per desa, keluarga palet sama)
 pub(crate) fn village_color(kind: u8) -> Color {
@@ -392,184 +369,12 @@ pub(crate) fn village_color(kind: u8) -> Color {
         _ => Color::new(0.35, 0.50, 1.30, 1.0),
     }
 }
-// hewan per identitas desa: di dalam desa lebih hidup dan
-// jenisnya mengikuti mata pencaharian; luar desa animal_at
-// lama. Ambang 1/89 tile cocok = desa terasa berhewan tapi
-// cap partikel tetap aman (dites kepadatan radius pandang).
-pub(crate) fn animal_at_kind(tile: u8, h: u32, kind: Option<u8>)
-    -> Option<u8> {
-    let Some(k) = kind else { return animal_at(tile, h) };
-    if h % 89 == 0 {
-        let pick = match (k, tile) {
-            (VK_NELAYAN, TK_WATER) => Some(AN_DUCK),
-            (VK_NELAYAN, TK_GRASS) => Some(AN_CHICKEN),
-            (VK_PETANI, TK_FIELD | TK_GRASS) => Some(AN_GOAT),
-            (VK_PETANI, TK_PATH | TK_PLAZA) => Some(AN_CHICKEN),
-            (VK_HUTAN, TK_GRASS) => Some(AN_CHICKEN),
-            (VK_HUTAN, TK_PATH | TK_PLAZA) => Some(AN_CAT),
-            (VK_GUNUNG, TK_GRASS | TK_FIELD) => Some(AN_GOAT),
-            (VK_GUNUNG, TK_PATH | TK_PLAZA) => Some(AN_DOG),
-            (VK_PASAR, TK_PATH | TK_PLAZA) => Some(AN_CAT),
-            (VK_PASAR, TK_GRASS) => Some(AN_CHICKEN),
-            (VK_KAMPUS, TK_PATH | TK_PLAZA) => Some(AN_CAT),
-            (VK_KAMPUS, TK_GRASS) => Some(AN_DOG),
-            _ => None,
-        };
-        if pick.is_some() { return pick; }
-    }
-    animal_at(tile, h)
-}
-// fauna per biome di luar desa: kambing savana/gunung, bebek/
-// katak tepi air, ayam padang/bunga; hutan/puncak sepi hewan
-// ternak (burung/kupu dari nature_fx). animal_at lama utuh.
-pub(crate) fn animal_at_biome(tile: u8, h: u32, kind: Option<u8>,
-                              biome: u8) -> Option<u8> {
-    if kind.is_some() { return animal_at_kind(tile, h, kind); }
-    match (biome, tile) {
-        (BI_SAVANA | BI_GUNUNG | BI_PINUS, TK_GRASS)
-            if h % 173 == 0 => Some(AN_GOAT),
-        (BI_SUNGAI | BI_DANAU | BI_MANGROVE, TK_GRASS)
-            if h % 197 == 0 => Some(AN_DUCK),
-        (BI_SUNGAI | BI_DANAU, TK_WATER) if h % 131 == 0 =>
-            Some(AN_FROG),
-        (BI_BUNGA | BI_PADANG, TK_GRASS) if h % 229 == 0 =>
-            Some(AN_CHICKEN),
-        (BI_PESISIR, TK_GRASS) if h % 257 == 0 => Some(AN_DUCK),
-        _ => animal_at(tile, h),
-    }
-}
 pub(crate) fn wander_off(t: f32, h: u32, r: f32) -> (f32, f32) {
     let ph = (h % 628) as f32 / 100.0;
     let a = t * 0.21 + ph;
     let rr = r * (0.55 + 0.45 * (t * 0.13 + ph * 2.0).sin());
     (a.cos() * rr, a.sin() * rr)
 }
-pub(crate) fn animal(b: &mut B, kind: u8, x: f32, z: f32, t: f32, h: u32,
-          flee: (f32, f32), fade: f32) {
-    let (wx, wz) = wander_off(t, h, 1.6);
-    let (x, z) = (x + wx + flee.0, z + wz + flee.1);
-    // hadap mengikuti arah jalan sebenarnya (turunan wander /
-    // arah kabur), bukan flip sinus acak
-    let (nx, _) = wander_off(t + 0.15, h, 1.6);
-    let dir = if flee.0.abs() > 0.05 { flee.0.signum() }
-        else if (nx - wx).abs() > 0.01 { (nx - wx).signum() }
-        else { 1.0 };
-    // lebih besar + jelas (Codixel: siluet + kontras), menyusut
-    // halus di tepi radius (fade), bayangan blob di tanah
-    let sc = 1.28 * fade.max(0.05);
-    let shw = match kind { AN_GOAT => 0.55, AN_DOG => 0.42,
-                           _ => 0.34 } * sc;
-    b.shadow_dir(x, z, shw, shw * 0.72, shw * 0.85, shw * 0.55, 0.70);
-    let peck = ((t * 2.4 + h as f32).sin() > 0.55) as i32 as f32;
-    let bob = (t * 6.0 + h as f32).sin().abs() * 0.03;
-    let bx = |b: &mut B, dx: f32, y0: f32, dz: f32, w: f32,
-              hh: f32, d: f32, cell: usize, tint: Color| {
-        b.cube(x + (dx * dir - w / 2.0) * sc, y0 * sc,
-               z + (dz - d / 2.0) * sc,
-               x + (dx * dir + w / 2.0) * sc, (y0 + hh) * sc,
-               z + (dz + d / 2.0) * sc, cell, tint);
-    };
-    let eye = |b: &mut B, dx: f32, y0: f32, dz: f32| {
-        bx(b, dx, y0, dz, 0.07, 0.07, 0.03, TX_WALL_WHITE,
-           Color::new(0.10, 0.08, 0.12, 1.0));
-    };
-    match kind {
-        AN_CHICKEN => {
-            bx(b, 0.0, 0.16 + bob, 0.0, 0.42, 0.34, 0.34,
-               TX_FEATHER, WHITE);
-            bx(b, 0.26, 0.42 - peck * 0.18, 0.0, 0.2, 0.2, 0.2,
-               TX_FEATHER, WHITE);
-            bx(b, 0.4, 0.46 - peck * 0.18, 0.0, 0.14, 0.08, 0.1,
-               TX_FIELD_GOLD, Color::new(1.6, 1.1, 0.4, 1.0));
-            bx(b, 0.26, 0.62 - peck * 0.18, 0.0, 0.16, 0.1, 0.12,
-               TX_ROOF_RED, WHITE);
-            bx(b, -0.26, 0.4, 0.0, 0.18, 0.26, 0.1,
-               TX_FEATHER, shade(WHITE, 0.9));
-            eye(b, 0.30, 0.52 - peck * 0.18, 0.11);
-            eye(b, 0.30, 0.52 - peck * 0.18, -0.11);
-            for lx in [-0.1f32, 0.12] { // kaki oranye melangkah
-                bx(b, lx + (t * 6.0 + h as f32).sin() * 0.05,
-                   0.0, 0.08, 0.05, 0.16, 0.05, TX_FIELD_GOLD,
-                   Color::new(1.6, 1.0, 0.35, 1.0));
-            }
-        }
-        AN_DUCK => {
-            bx(b, 0.0, -0.05 + bob, 0.0, 0.5, 0.3, 0.36,
-               TX_FEATHER, WHITE);
-            bx(b, 0.3, 0.22, 0.0, 0.22, 0.24, 0.22,
-               TX_GRASS_DARK, Color::new(0.7, 1.5, 0.8, 1.0));
-            bx(b, 0.47, 0.28, 0.0, 0.16, 0.08, 0.16,
-               TX_FIELD_GOLD, Color::new(1.6, 1.15, 0.4, 1.0));
-            eye(b, 0.36, 0.38, 0.12);
-            eye(b, 0.36, 0.38, -0.12);
-            bx(b, -0.3, 0.18, 0.0, 0.16, 0.14, 0.2,
-               TX_FEATHER, shade(WHITE, 0.92)); // ekor
-        }
-        AN_GOAT => {
-            let graze = ((t * 0.5 + h as f32).sin() > 0.2) as i32
-                as f32;
-            bx(b, 0.0, 0.42, 0.0, 0.85, 0.5, 0.42, TX_FUR,
-               Color::new(1.25, 1.05, 0.85, 1.0));
-            bx(b, 0.55, 0.72 - graze * 0.42, 0.0, 0.3, 0.3, 0.26,
-               TX_FUR, Color::new(1.35, 1.15, 0.9, 1.0));
-            bx(b, 0.48, 1.02 - graze * 0.42, 0.14, 0.08, 0.3, 0.08,
-               TX_STONE, WHITE);
-            bx(b, 0.48, 1.02 - graze * 0.42, -0.14, 0.08, 0.3,
-               0.08, TX_STONE, WHITE);
-            eye(b, 0.62, 0.86 - graze * 0.42, 0.14);
-            eye(b, 0.62, 0.86 - graze * 0.42, -0.14);
-            bx(b, -0.5, 0.78, 0.0, 0.1, 0.3, 0.1, TX_FUR,
-               shade(WHITE, 0.9)); // ekor kambing naik
-            for (lx, lz) in [(-0.32, 0.14), (-0.32, -0.14),
-                             (0.32, 0.14), (0.32, -0.14)] {
-                bx(b, lx, 0.0, lz, 0.11, 0.42, 0.11, TX_FUR,
-                   shade(WHITE, 0.85));
-            }
-        }
-        AN_CAT | AN_DOG => {
-            let dog = kind == AN_DOG;
-            let (bw, bh, leg) = if dog { (0.62, 0.34, 0.3) }
-                else { (0.5, 0.26, 0.2) };
-            let tint = if dog { Color::new(1.3, 1.0, 0.7, 1.0) }
-                else { Color::new(1.45, 1.1, 0.8, 1.0) };
-            bx(b, 0.0, leg + bob, 0.0, bw, bh, 0.3, TX_FUR, tint);
-            bx(b, bw / 2.0 + 0.1, leg + bh - 0.05, 0.0, 0.26, 0.26,
-               0.26, TX_FUR, tint);
-            bx(b, bw / 2.0 + 0.06, leg + bh + 0.2, 0.09, 0.09, 0.16,
-               0.09, TX_FUR, shade(tint, 0.9));
-            bx(b, bw / 2.0 + 0.06, leg + bh + 0.2, -0.09, 0.09,
-               0.16, 0.09, TX_FUR, shade(tint, 0.9));
-            // ekor naik melengkung (kucing) / kibas (anjing)
-            let wag = (t * 5.0 + h as f32).sin() * 0.1;
-            bx(b, -bw / 2.0 - 0.08, leg + bh, wag, 0.09,
-               if dog { 0.3 } else { 0.42 }, 0.09, TX_FUR,
-               shade(tint, 0.95));
-            eye(b, bw / 2.0 + 0.2, leg + bh + 0.08, 0.14);
-            eye(b, bw / 2.0 + 0.2, leg + bh + 0.08, -0.14);
-            bx(b, bw / 2.0 + 0.24, leg + bh - 0.08, 0.0, 0.1,
-               0.09, 0.12, TX_WALL_WHITE,
-               Color::new(0.25, 0.16, 0.14, 1.0)); // hidung
-            let step = (t * 7.0 + h as f32).sin() * 0.05;
-            for (lx, lz) in [(-bw / 3.0, 0.1), (-bw / 3.0, -0.1),
-                             (bw / 3.0, 0.1), (bw / 3.0, -0.1)] {
-                bx(b, lx + if lz > 0.0 { step } else { -step },
-                   0.0, lz, 0.09, leg, 0.09, TX_FUR,
-                   shade(tint, 0.85));
-            }
-        }
-        _ => { // katak tepi air: jongkok + lompat kecil
-            let hop = ((t * 0.9 + h as f32).sin() > 0.86) as i32
-                as f32;
-            bx(b, 0.0, hop * 0.22, 0.0, 0.34, 0.2, 0.3,
-               TX_GRASS_DARK, Color::new(0.8, 1.6, 0.8, 1.0));
-            bx(b, 0.1, 0.2 + hop * 0.22, 0.1, 0.1, 0.1, 0.1,
-               TX_WALL_WHITE, WHITE);
-            bx(b, 0.1, 0.2 + hop * 0.22, -0.1, 0.1, 0.1, 0.1,
-               TX_WALL_WHITE, WHITE);
-        }
-    }
-}
-
 // perahu tambat ambient: lambung+cadik membentang +-1,15 m dari
 // pusat tile, jadi 3x3 tile di sekitarnya harus air semua;
 // tanpa ini lambung menembus dermaga/pulau di tile sebelah
@@ -821,24 +626,14 @@ pub(crate) fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                         n += 1;
                     }
                     if h % 389 == 0 {
-                        let a = t * 0.35 + h as f32;
-                        let (x, z) = (tx as f32 + a.cos() * 4.0,
-                                      ty as f32 + a.sin() * 4.0);
-                        let flap = (t * 7.0 + h as f32).sin() * 0.16;
-                        b.cube(x - 0.45, 4.6 + flap, z - 0.15,
-                               x + 0.45, 4.7 + flap, z + 0.15,
-                               TX_WALL_WHITE, WHITE);
+                        camar::render_sea(b, t, tx, ty, h);
                         n += 1;
                     }
                 } else if n < env_cap
                     && (0..=4).contains(
                         &(crate::pcg::sea_coast_y(w.seed, tx) - ty))
                     && w.tile(tx, ty) == TK_GRASS && h % 61 == 0 {
-                    let sc = (t * 0.8 + h as f32).sin() * 0.5;
-                    let (x, z) = (tx as f32 + 0.5 + sc, ty as f32 + 0.5);
-                    b.cube(x - 0.17, 0.02, z - 0.13, x + 0.17, 0.17,
-                           z + 0.13, TX_WALL_WHITE,
-                           Color::new(1.7, 0.62, 0.4, 1.0));
+                    kepiting_pantai::render_shore(b, t, tx, ty, h);
                     n += 1;
                 }
                 // perahu/pelampung/camar laut di atas memakai
@@ -1057,36 +852,13 @@ pub(crate) fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                                    Color::new(2.0, 2.2, 2.3, 0.75));
                             n += 1;
                         }
-                        // ikan melompat: busur + cipratan cincin
+                        // ikan melompat: nonhuman/ikan.rs
                         if h % 89 == 0 {
-                            let cyc = (t * 0.32
-                                       + (h % 53) as f32 / 53.0).fract();
-                            if cyc < 0.3 {
-                                let k = cyc / 0.3;
-                                cube_at(b, vec3(tx as f32 + 0.2 + k * 0.6,
-                                                -0.1 + (k * 3.14).sin() * 0.55,
-                                                ty as f32 + 0.5),
-                                        0.16, TX_WATER,
-                                        Color::new(1.3, 1.8, 2.2, 1.0));
-                                n += 1;
-                            }
+                            n += ikan::render_jump(b, t, tx, ty, h);
                         }
-                        // capung melayang di atas air
+                        // capung: nonhuman/capung.rs
                         if h % 113 == 0 {
-                            let ph = t * 1.3 + h as f32;
-                            let (dx, dz) = (tx as f32 + 0.5 + ph.sin() * 1.4,
-                                            ty as f32 + 0.5 + (ph * 0.7).cos() * 1.1);
-                            cube_at(b, vec3(dx, 0.75 + (ph * 3.0).sin() * 0.12, dz),
-                                    0.09, TX_GEM,
-                                    Color::new(0.8, 1.9, 2.2, 1.0));
-                            let flap = (t * 28.0).sin().abs() * 0.16;
-                            b.quad([vec3(dx - 0.22, 0.82 + flap, dz),
-                                    vec3(dx + 0.22, 0.82 + flap, dz),
-                                    vec3(dx + 0.22, 0.82, dz + 0.1),
-                                    vec3(dx - 0.22, 0.82, dz + 0.1)],
-                                   TX_WALL_WHITE,
-                                   Color::new(1.8, 2.0, 2.2, 0.55));
-                            n += 2;
+                            n += capung::render_hover(b, t, tx, ty, h);
                         }
                         // riak cincin kolam sesekali
                         if h % 61 == 0 {
@@ -1259,22 +1031,9 @@ pub(crate) fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                             b.flag = 1.0;
                             n += 1;
                         }
-                        // kupu-kupu di atas rumput/bunga siang
+                        // kupu-kupu: nonhuman/kupu_kupu.rs
                         if night < 0.3 && rain_amt < 0.25 && h % 67 == 0 {
-                            let bs = (1.0 - rain_amt * 4.0).clamp(0.0, 1.0);
-                            let ph = t * 0.9 + h as f32;
-                            let (bx2, bz2) = (tx as f32 + 0.5 + ph.sin() * 1.8,
-                                              ty as f32 + 0.5 + (ph * 0.8).cos() * 1.4);
-                            let flap = (t * 16.0 + h as f32).sin().abs();
-                            for side in [-1.0f32, 1.0] {
-                                b.quad([vec3(bx2, 0.85, bz2),
-                                        vec3(bx2 + side * 0.2 * bs, 0.85 + flap * 0.16 * bs, bz2 + 0.08 * bs),
-                                        vec3(bx2 + side * 0.2 * bs, 0.85 + flap * 0.16 * bs, bz2 - 0.14 * bs),
-                                        vec3(bx2, 0.85, bz2 - 0.06 * bs)],
-                                       TX_BANNER,
-                                       Color::new(1.9, 1.2, 1.7, 1.0));
-                            }
-                            n += 2;
+                            n += kupu_kupu::render_day(b, t, tx, ty, h, rain_amt);
                         }
                         // serbuk sari bercahaya siang / kunang berdenyut senja-malam
                         if h % 29 == 0 {
@@ -1284,12 +1043,7 @@ pub(crate) fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                             let pz = ty as f32 + 0.5 + (ph * 0.6).cos() * 0.45;
                             let py = 0.65 + (ph * 1.7).cos().abs() * 0.95;
                             if night > 0.25 {
-                                let glow = 0.55 + 0.45 * (ph * 3.2).sin().abs();
-                                let sz = 0.15 + glow * 0.09;
-                                b.cross(px, py - sz * 0.5, pz, sz, sz,
-                                        TX_EMBER,
-                                        Color::new(1.95 * glow, 2.25 * glow,
-                                                   0.85, 0.78 + 0.2 * glow));
+                                kunang_kunang::render_glow(b, ph, px, py, pz);
                             } else {
                                 let sz = 0.14 * (1.0 - rain_amt * 0.75);
                                 if sz > 0.03 {
@@ -1525,23 +1279,9 @@ pub(crate) fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
             n += 1;
         }
     }
-    // burung melintas sesekali: formasi V gelap di langit
-    // tanah (bayangan gerak di atas dunia, siklus 47 dtk)
+    // burung melintas: nonhuman/burung.rs
     b.y_off = focus.y;
-    let bcyc = (t % 47.0) / 47.0;
-    if bcyc < 0.22 && n < env_cap {
-        let bx = focus.x - 34.0 + bcyc / 0.22 * 68.0;
-        let bz = focus.z - 16.0 + bcyc * 18.0;
-        for k in 0..5 {
-            let off = (k as f32 - 2.0).abs();
-            let flap = (t * 9.0 + k as f32).sin() * 0.16;
-            b.tri([vec3(bx - off * 1.1 - 0.45, 9.5 + flap, bz + off * 0.9),
-                   vec3(bx - off * 1.1 + 0.45, 9.5 + flap, bz + off * 0.9),
-                   vec3(bx - off * 1.1, 9.5 + flap, bz + off * 0.9 + 0.4)],
-                  TX_WALL_WHITE, Color::new(0.16, 0.18, 0.26, 0.9));
-            n += 1;
-        }
-    }
+    if n < env_cap { n += burung::render_flock(b, t, focus); }
     b.y_off = 0.0;
     debug_assert!(n <= env_cap + 16
         && n_splash <= SPLASH_CAP

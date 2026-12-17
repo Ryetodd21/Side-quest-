@@ -62,103 +62,9 @@ pub(crate) fn upgrade_buy(koin: i32, inti: i32, tier: i32)
     Ok((koin - harga, inti - perlu, tier + 1))
 }
 
-// ---- monster ----
-pub(crate) const MON_SLIME: u8 = 0;
-pub(crate) const MON_BRUTE: u8 = 1;
-pub(crate) const MON_BOAR: u8 = 2;
-pub(crate) const MON_SNAKE: u8 = 3;
-pub(crate) const MON_GOLEM: u8 = 4;
-pub(crate) const MON_CRAB: u8 = 5;
-pub(crate) const MON_LEECH: u8 = 6;
-pub(crate) const MON_HYENA: u8 = 7;
-pub(crate) const MON_WOLF: u8 = 8;
-pub(crate) const MON_BAT: u8 = 9;
-pub(crate) const MON_JELLY: u8 = 10;
-pub(crate) const MON_BOSS: u8 = 11; // golem puncak (boss)
-pub(crate) const MON_PONGGO: u8 = 12; // kuyang Gorontalo (boss malam)
-pub(crate) const MONSTER_COUNT: usize = 13;
-
-#[derive(Clone, Copy)]
-pub(crate) struct MonsterSpec {
-    pub(crate) name: &'static str,
-    pub(crate) hp: i32,       // HP dasar Lv1 zona
-    pub(crate) dmg: i32,      // damage kontak/lunge dasar
-    pub(crate) xp: i32,       // XP dasar
-    pub(crate) chase: f32,    // pengali kecepatan kejar slime
-    pub(crate) windup: f32,   // detik ancang-ancang (telegraph)
-    pub(crate) lunge: f32,    // pengali kecepatan terjangan
-    pub(crate) ranged: bool,  // ludah proyektil, bukan terjangan
-    pub(crate) scale: f32,    // skala voxel
-    pub(crate) heavy: bool,   // knockback kecil + drain block besar
-}
-pub(crate) const MONSTERS: [MonsterSpec; MONSTER_COUNT] = [
-    MonsterSpec { name: "Slime", hp: 6, dmg: 1, xp: 8, chase: 1.0,
-        windup: 0.38, lunge: 1.0, ranged: false, scale: 1.0, heavy: false },
-    MonsterSpec { name: "Slime Brute", hp: 14, dmg: 2, xp: 18, chase: 0.72,
-        windup: 0.55, lunge: 0.85, ranged: false, scale: 1.45, heavy: true },
-    MonsterSpec { name: "Babi Hutan", hp: 7, dmg: 2, xp: 12, chase: 1.05,
-        windup: 0.50, lunge: 1.55, ranged: false, scale: 1.15, heavy: false },
-    MonsterSpec { name: "Ular Bambu", hp: 5, dmg: 1, xp: 11, chase: 0.85,
-        windup: 0.45, lunge: 1.0, ranged: true, scale: 0.95, heavy: false },
-    MonsterSpec { name: "Golem Batu", hp: 18, dmg: 2, xp: 22, chase: 0.55,
-        windup: 0.70, lunge: 0.70, ranged: false, scale: 1.6, heavy: true },
-    MonsterSpec { name: "Kepiting Raksasa", hp: 8, dmg: 1, xp: 10, chase: 0.9,
-        windup: 0.32, lunge: 1.15, ranged: false, scale: 1.1, heavy: false },
-    MonsterSpec { name: "Lintah Mangrove", hp: 6, dmg: 1, xp: 10, chase: 0.8,
-        windup: 0.40, lunge: 0.95, ranged: false, scale: 0.9, heavy: false },
-    MonsterSpec { name: "Hyena", hp: 7, dmg: 1, xp: 11, chase: 1.25,
-        windup: 0.30, lunge: 1.25, ranged: false, scale: 1.0, heavy: false },
-    MonsterSpec { name: "Serigala Pinus", hp: 7, dmg: 2, xp: 13, chase: 1.35,
-        windup: 0.32, lunge: 1.35, ranged: false, scale: 1.05, heavy: false },
-    MonsterSpec { name: "Kelelawar Gua", hp: 4, dmg: 1, xp: 9, chase: 1.2,
-        windup: 0.28, lunge: 1.3, ranged: false, scale: 0.85, heavy: false },
-    MonsterSpec { name: "Ubur Pesisir", hp: 6, dmg: 1, xp: 11, chase: 0.7,
-        windup: 0.50, lunge: 1.0, ranged: true, scale: 1.0, heavy: false },
-    MonsterSpec { name: "Golem Puncak", hp: 85, dmg: 3, xp: 160, chase: 0.6,
-        windup: 0.80, lunge: 0.8, ranged: false, scale: 2.3, heavy: true },
-    MonsterSpec { name: "Ponggo", hp: 120, dmg: 3, xp: 260, chase: 1.12,
-        windup: 0.55, lunge: 1.6, ranged: false, scale: 1.5, heavy: false },
-];
-pub(crate) fn monster_spec(kind: u8) -> MonsterSpec {
-    MONSTERS[(kind as usize).min(MONSTER_COUNT - 1)]
-}
-// HP/XP/damage diskala level zona; elite = HP x4, XP x4, dmg +1.
-pub(crate) fn monster_hp(kind: u8, lvl: i32, elite: bool) -> i32 {
-    let s = monster_spec(kind);
-    // normal +1 HP per 2 level zona (tetap 2-4 hit setara level),
-    // berat lebih tebal, boss paling tebal
-    let bonus = if matches!(kind, MON_BOSS | MON_PONGGO) { (lvl.max(1) - 1) * 3 }
-        else if s.heavy { (lvl.max(1) - 1) * 2 }
-        else { (lvl.max(1) - 1) / 2 };
-    let hp = s.hp + bonus;
-    if elite { hp * 4 } else { hp }
-}
-pub(crate) fn monster_xp(kind: u8, lvl: i32, elite: bool) -> i32 {
-    let xp = monster_spec(kind).xp + (lvl.max(1) - 1) * 2;
-    if elite { xp * 4 } else { xp }
-}
-pub(crate) fn monster_dmg(kind: u8, lvl: i32, elite: bool) -> i32 {
-    // zona tinggi benar-benar lebih sakit: +1 per 6 level zona
-    monster_spec(kind).dmg + (lvl.max(1) - 1) / 6 + elite as i32
-}
-// drop deterministik dari roll 0..100: (koin, bahan, inti).
-// Bahan selalu 1 (masak/ekonomi lama), koin sering, inti langka:
-// normal 4%, elite pasti 1, golem 3, Ponggo 5. Tanpa arbitrase:
-// inti tidak bisa dibeli/dijual, hanya untuk upgrade.
-pub(crate) fn monster_drop(kind: u8, lvl: i32, elite: bool, roll: u32)
-    -> (i32, i32, i32) {
-    let koin = 1 + (roll % 4) as i32 + lvl.max(1) / 3
-        + if elite { 15 } else { 0 }
-        + if kind == MON_BOSS { 60 } else { 0 }
-        + if kind == MON_PONGGO { 90 } else { 0 };
-    let inti = if kind == MON_PONGGO { 5 }
-        else if kind == MON_BOSS { 3 }
-        else if elite { 1 }
-        else if roll % 100 < 4 { 1 } else { 0 };
-    (koin, 1, inti)
-}
-// level zona dari jarak hub + tier biome + elevasi: dekat kampus
-// Lv1-2 aman untuk awal, jauh/gunung/puncak makin berat.
+// Monster (definisi/spawn/drop): src/nonhuman/<spesies>.rs
+// + registry src/nonhuman/mod.rs.
+// level zona dari jarak hub + tier biome + elevasi
 pub(crate) fn zone_level(dist_m: f32, biome: usize, height_m: f32) -> i32 {
     let tier = match biome {
         3 => 5,        // puncak
@@ -169,28 +75,6 @@ pub(crate) fn zone_level(dist_m: f32, biome: usize, height_m: f32) -> i32 {
     };
     (1 + (dist_m / 160.0) as i32 + tier
         + (height_m / 6.0).max(0.0) as i32).clamp(1, 15)
-}
-// monster khas biome; roll memilih varian kedua sesekali.
-// Desa/kampus tetap slime (spawn dijauhkan dari permukiman di main).
-pub(crate) fn monster_for_biome(biome: usize, roll: u32) -> u8 {
-    match biome {
-        1 => if roll % 4 == 0 { MON_BAT } else { MON_BOAR },   // jati
-        3 => if roll % 3 == 0 { MON_BAT } else { MON_GOLEM },  // puncak
-        4 => if roll % 4 == 0 { MON_BRUTE } else { MON_GOLEM },// gunung
-        5 => MON_SNAKE,                                        // bambu
-        6 => MON_WOLF,                                         // pinus
-        8 => MON_HYENA,                                        // savana
-        9 | 10 => if roll % 3 == 0 { MON_JELLY } else { MON_LEECH },
-        11 => if roll % 3 == 0 { MON_JELLY } else { MON_CRAB },// pesisir
-        13 => MON_LEECH,                                       // mangrove
-        2 => if roll % 3 == 0 { MON_CRAB } else { MON_SLIME }, // sawah
-        _ => if roll % 6 == 0 { MON_BRUTE } else { MON_SLIME },
-    }
-}
-// elite: 1 dari 14 spawn zona Lv3+ (bukan boss); respawn biasa
-// lewat timer spawn yang sama, jadi farming elite tetap berisiko.
-pub(crate) fn elite_roll(roll: u32, lvl: i32) -> bool {
-    lvl >= 3 && roll % 14 == 0
 }
 
 // ---- loot titik minat (gamedev-rpg: cache kecil sekali ambil,
