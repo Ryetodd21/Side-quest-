@@ -278,7 +278,8 @@ fn range_attenuation(d2: f32, range: f32) -> f32 {
     // LOD scatter (flag 8) sebelum sample: dither per
     // piksel layar (tanaman larut, tidak teriris batas
     // tile / berkedip goyangan), keep = scatter_lod_keep.
-    if (u.mode > 0.5 && mat_flag(v.normal.w) > 7.5) {
+    if (u.mode > 0.5 && mat_flag(v.normal.w) > 7.5
+        && mat_flag(v.normal.w) < 8.5) {
         let d = distance(v.world, u.cam_pos);
         if (d > 7.0) {
             // keep = 7/d: okupansi layar jauh = patokan
@@ -289,6 +290,26 @@ fn range_attenuation(d2: f32, range: f32) -> f32 {
                 v.p.xy, vec2<f32>(0.06711056, 0.00583715))));
             if (ign >= keep) { discard; }
         }
+    }
+    // Halo pijar (flag 9): billboard radial additive,
+    // uv 0..1 quad, tanpa sample tekstur (murah, tidak
+    // ikut atlas 16/32). Warna vertex = intensitas HDR
+    // premultiplied; pipeline blend One/One, depth-test
+    // nyala + depth-write mati, jadi dinding menghalangi
+    // inti halo tapi tepinya tetap tumpah di siluet.
+    // Fog memudarkan halo jauh seperti sumbernya.
+    if (u.mode > 0.5 && mat_flag(v.normal.w) > 8.5) {
+        let d = length(v.uv - vec2<f32>(0.5)) * 2.0;
+        let fall = pow(clamp(1.0 - d, 0.0, 1.0), 1.6) * 0.72
+            + pow(clamp(1.0 - d * 2.3, 0.0, 1.0), 2.0) * 0.90;
+        var rgb = v.col.rgb * (fall * v.col.a)
+            * (1.0 - v.fog_f * v.fog_f);
+        if (u.srgb > 0.5) {
+            rgb = pow(clamp(rgb, vec3<f32>(0.0),
+                            vec3<f32>(1.0)),
+                      vec3<f32>(2.2));
+        }
+        return vec4<f32>(rgb, 0.0);
     }
     var c = textureSample(tex, samp,
         greedy_uv(v.uv, v.normal.w)) * v.col;
@@ -403,9 +424,19 @@ fn range_attenuation(d2: f32, range: f32) -> f32 {
                 // pad_t.z = skala emissive kategori Cahaya
                 // (0 = belum diset = penuh)
                 let ek = select(1.0, u.pad_t.z, u.pad_t.z > 0.01);
-                rgb += c.rgb * ek * max(
+                // inti pijar hangat HDR (cermin
+                // lighting::emissive_core): masker luminans
+                // kaca terang, kusen gelap tidak menyala;
+                // kaca biru 16px pun jadi hangat >1 malam.
+                let es = ek * max(
                     clamp((0.35 - amb_lum) * 3.0, 0.0, 0.9),
                     u.pad_t.x * 0.8);
+                let lum = dot(c.rgb,
+                    vec3<f32>(0.299, 0.587, 0.114));
+                let mk = clamp((lum - 0.28) / 0.34, 0.0, 1.0);
+                let mask = mk * mk * (3.0 - 2.0 * mk);
+                rgb += vec3<f32>(1.45, 0.88, 0.40)
+                    * (es * mask * 1.70);
             }
             // specular hemat: hanya flag 2 (air/metal/gem)
             if (spec_flag) {
@@ -581,6 +612,7 @@ struct Prepared {
     // dinamis + fase pass utama (0 opak, 1 alpha/FX)
     inst: Option<(u32, u32, u8)>,
     cast: bool, // masuk shadow pass
+    additive: bool, // halo: pipeline additive fase 1
     cast_only: bool, // tidak ke pass utama
     // rentang opak backface-cull (chunk/interior saja;
     // winding keluar konsisten, bidang dua sisi sudah
@@ -773,6 +805,8 @@ pub(crate) struct Renderer {
     pipe_shadow_opaque_cull: wgpu::RenderPipeline,
     pipe_shadow_clear: wgpu::RenderPipeline,
     pipe3d_cull: wgpu::RenderPipeline,
+    // halo pijar: additive One/One, depth-test, no depth-write
+    pipe3d_add: wgpu::RenderPipeline,
     pipe3d_inst: wgpu::RenderPipeline,
     pipe_shadow_inst: wgpu::RenderPipeline,
     cube_v: wgpu::Buffer,
@@ -839,8 +873,7 @@ fn mesh_gpu_verts(mesh: &Mesh) -> Vec<GpuVertex> {
     mesh.vertices.iter().map(|v| GpuVertex {
         pos: [v.position.x, v.position.y, v.position.z],
         uv: [v.uv.x, v.uv.y],
-        color: [v.color[0] as f32 / 255.0, v.color[1] as f32 / 255.0,
-                v.color[2] as f32 / 255.0, v.color[3] as f32 / 255.0],
+        color: v.color,
         normal: [v.normal.x, v.normal.y, v.normal.z, v.normal.w],
     }).collect()
 }
@@ -1168,7 +1201,7 @@ impl Renderer {
             &wgpu::PipelineLayoutDescriptor { label: None,
                 bind_group_layouts: &[Some(&layout_shadow)],
                 immediate_size: 0 });
-        let mk_pipe = |depth_write: bool, depth_compare: wgpu::CompareFunction, cull: Option<wgpu::Face>| {
+        let mk_pipe = |depth_write: bool, depth_compare: wgpu::CompareFunction, cull: Option<wgpu::Face>, additive: bool| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: None, layout: Some(&pl_layout),
                 vertex: wgpu::VertexState { module: &shader,
@@ -1184,7 +1217,18 @@ impl Renderer {
                 fragment: Some(wgpu::FragmentState { module: &shader,
                     entry_point: Some("fs"), compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState { format,
-                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                        blend: Some(if additive {
+                            wgpu::BlendState {
+                                color: wgpu::BlendComponent {
+                                    src_factor: wgpu::BlendFactor::One,
+                                    dst_factor: wgpu::BlendFactor::One,
+                                    operation: wgpu::BlendOperation::Add },
+                                alpha: wgpu::BlendComponent {
+                                    src_factor: wgpu::BlendFactor::One,
+                                    dst_factor: wgpu::BlendFactor::One,
+                                    operation: wgpu::BlendOperation::Add } }
+                        } else {
+                            wgpu::BlendState::ALPHA_BLENDING }),
                         write_mask: wgpu::ColorWrites::ALL })] }),
                 primitive: wgpu::PrimitiveState { cull_mode: cull,
                     ..Default::default() },
@@ -1195,12 +1239,14 @@ impl Renderer {
                     stencil: Default::default(), bias: Default::default() }),
                 multisample: Default::default(), multiview_mask: None, cache: None })
         };
-        let pipe2d = mk_pipe(false, wgpu::CompareFunction::Always, None);
-        let pipe3d = mk_pipe(true, wgpu::CompareFunction::LessEqual, None);
+        let pipe2d = mk_pipe(false, wgpu::CompareFunction::Always, None, false);
+        let pipe3d = mk_pipe(true, wgpu::CompareFunction::LessEqual, None, false);
         // Backface culling hanya rentang opak voxel (winding
         // keluar konsisten); alpha/billboard tetap dua sisi.
         let pipe3d_cull = mk_pipe(true, wgpu::CompareFunction::LessEqual,
-                                  Some(wgpu::Face::Back));
+                                  Some(wgpu::Face::Back), false);
+        let pipe3d_add = mk_pipe(false,
+            wgpu::CompareFunction::LessEqual, None, true);
         // Instancing: layout vertex template + instance.
         let inst_buffers: [Option<wgpu::VertexBufferLayout>; 2] = [
             Some(wgpu::VertexBufferLayout {
@@ -1354,7 +1400,7 @@ impl Renderer {
         Renderer { device, queue, backend, format, pipe2d, pipe3d,
                    pipe_shadow, pipe_shadow_opaque,
                    pipe_shadow_opaque_cull, pipe_shadow_clear,
-                   pipe3d_cull, pipe3d_inst, pipe_shadow_inst,
+                   pipe3d_cull, pipe3d_add, pipe3d_inst, pipe_shadow_inst,
                    cube_v, cube_i, dyn_inst, local_view, cascade_last: [0; 4],
                    cascade_key: [0; 4], local_last: 0, local_key: 0,
                    pipe_blit,
@@ -1802,7 +1848,7 @@ impl Renderer {
                         shadow_bounds: [(Vec3::ZERO, Vec3::ZERO); 32],
                         tails: [(end, end); 16],
                         tail_bounds: [(Vec3::ZERO, Vec3::ZERO); 16],
-                        cam_pos: Vec3::ZERO, lod_far: false, inst: None });
+                        cam_pos: Vec3::ZERO, lod_far: false, inst: None, additive: false });
                 }
                 DrawCmd::Instanced { tex, instances, camera, material } => {
                     let key = self.ensure_texture(&tex);
@@ -1864,12 +1910,12 @@ impl Renderer {
                             tails: [(0, 0); 16],
                             tail_bounds: [(lo, hi); 16],
                             cam_pos: camera.position, lod_far: false,
-                            cast: phase == 0, cast_only: false,
+                            cast: phase == 0, cast_only: false, additive: false,
                             cull_back: false, bounds: (lo, hi),
                             inst: Some((start, count, phase)) });
                     }
                 }
-                DrawCmd::Mesh { mesh, camera, material, cast, cast_only, cull_back, lod_far } => {
+                DrawCmd::Mesh { mesh, camera, material, cast, cast_only, cull_back, lod_far, additive } => {
                     if mesh.indices.is_empty() { continue; }
                     let key = match &mesh.texture {
                         Some(t) => self.ensure_texture(t),
@@ -1916,7 +1962,7 @@ impl Renderer {
                             tails: gm.tails,
                             tail_bounds: gm.tail_bounds,
                             cam_pos: camera.position, lod_far,
-                            cast, cast_only, cull_back, bounds, inst: None });
+                            cast, cast_only, cull_back, bounds, inst: None, additive });
                     } else if self.seen_mesh.contains_key(&mesh.id) {
                         // mesh yang sama tampil lagi (chunk/room):
                         // cache buffer GPU-nya sekali.
@@ -1943,7 +1989,7 @@ impl Renderer {
                             index_end: n, shadow_ranges,
                             shadow_bounds, tails, tail_bounds,
                             cam_pos: camera.position, lod_far,
-                            cast, cast_only, cull_back, bounds, inst: None });
+                            cast, cast_only, cull_back, bounds, inst: None, additive });
                     } else {
                         self.seen_mesh.insert(mesh.id, self.frame);
                         let verts = mesh_gpu_verts(&mesh);
@@ -1960,7 +2006,7 @@ impl Renderer {
                             index_end: dyn_idx.len() as u32,
                             shadow_ranges, shadow_bounds, tails, tail_bounds,
                             cam_pos: camera.position, lod_far,
-                            cast, cast_only, cull_back, bounds, inst: None });
+                            cast, cast_only, cull_back, bounds, inst: None, additive });
                     }
                 }
             }
@@ -2384,6 +2430,7 @@ impl Renderer {
                 // builder, bidang dua sisi dipasangkan).
                 // Alpha/billboard/FX/entitas tetap dua sisi.
                 pass.set_pipeline(if !is3d { &self.pipe2d }
+                    else if p.additive { &self.pipe3d_add }
                     else if phase == 0 && p.cull_back {
                         &self.pipe3d_cull
                     } else { &self.pipe3d });
@@ -2605,7 +2652,7 @@ mod tests {
         // tails disjoint, union = semua indeks persis
         let mk = |flag: f32| Vertex {
             position: vec3(1.0, 0.0, 1.0), uv: vec2(0.0, 0.0),
-            color: [255; 4], normal: vec4(0.0, 1.0, 0.0, flag) };
+            color: [1.0; 4], normal: vec4(0.0, 1.0, 0.0, flag) };
         let mut verts = Vec::new();
         let mut idx = Vec::new();
         let mut tiers = Vec::new();
@@ -2656,7 +2703,7 @@ mod tests {
         // FX selatan, air utara; bounds 32x32
         let mk = |x: f32, z: f32, flag: f32| Vertex {
             position: vec3(x, 0.0, z), uv: Vec2::ZERO,
-            color: [255; 4], normal: vec4(0.0, 1.0, 0.0, flag) };
+            color: [1.0; 4], normal: vec4(0.0, 1.0, 0.0, flag) };
         let verts = vec![
             mk(-10.0, -10.0, 1.0), mk(-9.0, -10.0, 1.0),
             mk(-10.0, -9.0, 1.0),

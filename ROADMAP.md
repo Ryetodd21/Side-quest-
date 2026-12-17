@@ -1,5 +1,32 @@
 # Muse N One — Roadmap
 
+## Cahaya pijar sumber + halo glow 0.6.34 (2026-12-18)
+- Bukti screenshot HP fajar 05:26 Rendah FPS33: cahaya
+  hanya pool di daratan, lentera/lampu/jendela tidak
+  berpijar. Akar: warna vertex u8 meng-clamp semua tint
+  HDR 1,45-2,55 jadi 1,0 sebelum shader, jadi inti
+  sumber tidak pernah lebih terang dari permukaan.
+- Fix: warna vertex/instance f32 HDR (rgb 0..4, alpha
+  0..1), inti emissive jendela hangat >1 sebelum
+  tonemap (masker luminans kaca, kusen gelap tidak
+  menyala; kaca biru 16px pun hangat), kepala lampu/
+  lentera tint hangat HDR, pool tanah gradasi radial
+  linear dipertahankan (alpha diturunkan karena HDR
+  kini nyata).
+- Halo glow murah pengganti bloom fullscreen: billboard
+  radial additive 1 quad/sumber (lentera, lampu jalan,
+  jendela, api unggun/tungku/kemah/kuil/Ponggo/
+  mercusuar, obor pemimpin/pendamping/perahu, interior),
+  depth-test nyala + depth-write mati (dinding
+  menghalangi inti), cap terdekat + ukuran/intensitas
+  per Cahaya x Grafis (Rendah/Rendah 15 halo kecil
+  redup, Tinggi/Tinggi 64), flicker api/lentera
+  deterministik +-11%, siang mati (api menyala lantai
+  kecil), HUD smooth tidak ikut glow, tekstur 16/32
+  dan density rumput dekat tidak berubah.
+- Angka halo/intensitas pilihan agent; biaya host dan
+  gate visual/FPS HP menyusul di laporan PR.
+
 ## Cahaya tidak flat + shadow hemat 0.6.32 (2026-12-18)
 - Bukti screenshot malam Rendah FPS 22-57, CPU kecil:
   cahaya flat karena ambient mendominasi, lantai wrap

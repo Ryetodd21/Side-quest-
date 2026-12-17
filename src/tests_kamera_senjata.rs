@@ -4711,6 +4711,87 @@ fn emissive_siang_mati_malam_nyala() {
 }
 
 #[test]
+fn halo_pijar_siang_mati_skala_cap_flicker_inti_hdr() {
+    // siang mati total (tidak washout), fajar screenshot
+    // 05:26 (night_factor ~0,69) sudah penuh, malam penuh
+    assert_eq!(halo_night_k(0.0), 0.0);
+    assert_eq!(halo_night_k(f32::NAN), 0.0);
+    assert!(halo_night_k(night_factor(5.43)) > 0.95);
+    assert_eq!(halo_night_k(1.0), 1.0);
+    assert!(halo_night_k(0.3) > 0.0
+        && halo_night_k(0.3) < halo_night_k(0.6));
+    // skala per Cahaya x Grafis: Rendah/Rendah paling
+    // kecil/redup/sedikit, monoton naik ke Tinggi/Tinggi
+    let lo = halo_preset(0, 0);
+    let mid = halo_preset(1, 1);
+    let hi = halo_preset(2, 2);
+    assert_eq!(lo.0, 15);
+    assert!(lo.0 < mid.0 && mid.0 < hi.0, "{lo:?} {mid:?} {hi:?}");
+    assert!(lo.1 < mid.1 && mid.1 < hi.1);
+    assert!(lo.2 < mid.2 && mid.2 < hi.2);
+    assert_eq!(halo_preset(9, 9), hi, "preset rusak ter-clamp");
+    // flicker deterministik terbatas +-11%, beda fase
+    // tidak serempak, waktu rusak = stabil
+    for phase in [0.0f32, 1.7, 4.2] {
+        for i in 0..200 {
+            let f = halo_flicker(phase, i as f32 * 0.037);
+            assert!((0.89..=1.11).contains(&f), "{f}");
+        }
+    }
+    assert_ne!(halo_flicker(0.0, 1.0), halo_flicker(2.0, 1.0));
+    assert_eq!(halo_flicker(f32::NAN, 1.0), 1.0);
+    // inti emissive: kaca biru 16px + kaca hangat 32px
+    // jadi hangat >1 malam, kusen gelap tidak menyala,
+    // siang (strength 0) nol persis
+    let es = emissive_strength(0.12, 0.69) * 0.6; // Cahaya Rendah
+    let blue = emissive_core([96.0/255.0, 140.0/255.0,
+                              190.0/255.0], es);
+    assert!(blue[0] > 0.55 && blue[0] > blue[2] * 3.0,
+            "inti biru harus hangat: {blue:?}");
+    let warm = emissive_core([1.0, 209.0/255.0, 97.0/255.0], es);
+    assert!(warm[0] > 1.0, "inti 32px >1: {warm:?}");
+    let frame = emissive_core([0.30, 0.20, 0.12], es);
+    assert!(frame[0] < 0.02, "kusen ikut menyala: {frame:?}");
+    assert_eq!(emissive_core([1.0, 1.0, 1.0], 0.0), [0.0; 3]);
+    // cap terdekat: kandidat jauh dibuang, yang teremit
+    // persis cap dan semuanya yang terdekat; 1 halo =
+    // 4 vertex/2 tri flag 9
+    let mut arr = [HaloSrc::EMPTY; 64];
+    let mut nh = 0usize;
+    for i in 0..64 {
+        halo_push(&mut arr, &mut nh, Vec3::ZERO, HaloSrc {
+            pos: vec3(i as f32 + 1.0, 1.0, 0.0),
+            radius: 1.0, col: HALO_WARM, k: 1.0,
+            phase: -1.0, d2: 0.0 });
+    }
+    let mut hb = B::new();
+    let (right, up) = halo_axes(0.0, 0.5);
+    assert!((right.length() - 1.0).abs() < 1e-5
+        && (up.length() - 1.0).abs() < 1e-5
+        && right.dot(up).abs() < 1e-5);
+    let emitted = halo_emit(&mut hb, &mut arr[..nh],
+        lo.0, lo.1, lo.2, right, up, 1.0);
+    assert_eq!(emitted, lo.0);
+    assert_eq!(hb.v.len(), lo.0 * 4);
+    assert_eq!(hb.i.len(), lo.0 * 6);
+    assert!(hb.v.iter().all(|v| v.normal.w == 9.0));
+    // pusat halo teremit = kandidat terdekat (x <= cap)
+    assert!(hb.v.iter().all(|v| v.position.x
+        <= lo.0 as f32 + 1.0));
+    assert_eq!(material_flag(9.0, TX_WINDOW, WHITE), 9.0);
+    assert_eq!(material_flag(8.0, TX_TUFT, WHITE), 8.0);
+    // shader: halo radial tanpa sample + emissive hangat;
+    // renderer additive depth-test/no-write (string gate,
+    // perilaku GPU diverifikasi headless + HP)
+    let sh = crate::wgpu_render::SHADER;
+    assert!(sh.contains("mat_flag(v.normal.w) > 8.5"));
+    assert!(sh.contains("vec3<f32>(1.45, 0.88, 0.40)"));
+    let wg = include_str!("wgpu_render.rs");
+    assert!(wg.contains("pipe3d_add = mk_pipe(false,"));
+    assert!(wg.contains("dst_factor: wgpu::BlendFactor::One"));
+}
+
+#[test]
 fn revisi_ui_gradient_strip_modal_sembunyi_tanpa_orbit() {
     // Gradient kartu = strip horizontal (warna fungsi y),
     // bukan fan dari pusat yang membentuk envelope/V.

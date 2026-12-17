@@ -4921,13 +4921,14 @@ fn instancing_kubus_dinamis_satu_template() {
     assert_eq!(verts.len(), 20);
     assert_eq!(idx.len(), 30);
     assert!(idx.iter().all(|&i| (i as usize) < verts.len()));
-    // tint HDR ter-clamp persis jalur lama (Vertex u8)
+    // tint HDR lolos ke shader (inti pijar >1), alpha
+    // tetap ter-clamp + alpha_mul
     let mut b = B::new();
     b.instanced = true;
     b.alpha_mul = 0.5;
     cube_at(&mut b, Vec3::ZERO, 0.2, TX_WALL_WHITE,
             Color::new(2.2, 1.45, 0.55, 0.85));
-    assert_eq!(b.inst[0].color, [1.0, 1.0, 0.55, 0.425]);
+    assert_eq!(b.inst[0].color, [2.2, 1.45, 0.55, 0.425]);
     assert_eq!(b.inst[0].center_flag[3], 0.0);
     // builder statis (chunk) tetap geometri biasa
     let mut b = B::new();
