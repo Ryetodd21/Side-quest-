@@ -287,8 +287,8 @@ fn lp_coef(c: f32) -> f32 {
     1.0 - (1.0 - c.clamp(0.0, 1.0)).powf(44100.0 / rate_f())
 }
 
-type Buf = Vec<[f32; 2]>;
-fn buf(dur: f32) -> Buf { vec![[0.0, 0.0]; (dur * rate_f()) as usize] }
+pub(crate) type Buf = Vec<[f32; 2]>;
+pub(crate) fn buf(dur: f32) -> Buf { vec![[0.0, 0.0]; (dur * rate_f()) as usize] }
 fn pan_gains(pan: f32) -> (f32, f32) {
     // equal-power pan
     let a = (pan.clamp(-1.0, 1.0) + 1.0) * std::f32::consts::FRAC_PI_4;
@@ -306,7 +306,7 @@ impl Rng {
 }
 // osilator harmonik dengan sapuan frekuensi + envelope serang/luruh
 #[allow(clippy::too_many_arguments)]
-fn osc(b: &mut Buf, start: f32, dur: f32, f0: f32, f1: f32, vol: f32,
+pub(crate) fn osc(b: &mut Buf, start: f32, dur: f32, f0: f32, f1: f32, vol: f32,
        pan: f32, harm: &[(f32, f32)], decay: f32) {
     let (gl, gr) = pan_gains(pan);
     let s0 = (start * rate_f()) as usize;
@@ -330,7 +330,7 @@ fn osc(b: &mut Buf, start: f32, dur: f32, f0: f32, f1: f32, vol: f32,
 // noise stereo terfilter: lp0->lp1 sweep lowpass, hp = porsi highpass
 // (white - lowpass), env: 0 luruh, 1 naik-turun (whoosh), 2 tahan
 #[allow(clippy::too_many_arguments)]
-fn noise(b: &mut Buf, start: f32, dur: f32, vol: f32, pan: f32,
+pub(crate) fn noise(b: &mut Buf, start: f32, dur: f32, vol: f32, pan: f32,
          lp0: f32, lp1: f32, hp: f32, env_kind: u8, seed: u32) {
     let (gl, gr) = pan_gains(pan);
     let s0 = (start * rate_f()) as usize;
@@ -360,7 +360,7 @@ pub(crate) fn metal_partial_ok(f: f32, m: f32) -> bool {
     f * m <= rate_f() * 0.45
 }
 // logam: partial inharmonik, tiap partial luruh beda kecepatan
-fn metal(b: &mut Buf, start: f32, f: f32, vol: f32, pan: f32, dur: f32) {
+pub(crate) fn metal(b: &mut Buf, start: f32, f: f32, vol: f32, pan: f32, dur: f32) {
     for (m, a, d) in [(1.0, 1.0, 6.0), (1.68, 0.55, 9.0),
                       (2.74, 0.32, 13.0), (4.07, 0.16, 19.0),
                       (5.43, 0.07, 26.0)] {
@@ -371,7 +371,7 @@ fn metal(b: &mut Buf, start: f32, f: f32, vol: f32, pan: f32, dur: f32) {
     noise(b, start, 0.025, vol * 0.35, pan, 0.85, 0.6, 0.7, 0, 0x51ab);
 }
 // dentum badan: sine jatuh + klik noise rendah (hit/block/langkah)
-fn thump(b: &mut Buf, start: f32, f0: f32, f1: f32, vol: f32,
+pub(crate) fn thump(b: &mut Buf, start: f32, f0: f32, f1: f32, vol: f32,
          pan: f32, dur: f32) {
     osc(b, start, dur, f0, f1, vol, pan,
         &[(1.0, 1.0), (2.0, 0.35), (3.0, 0.12)], 7.0);
@@ -381,7 +381,7 @@ fn thump(b: &mut Buf, start: f32, f0: f32, f1: f32, vol: f32,
 // F1/F2 (gaussian di domain harmonik) + napas; bunyi seperti suara
 // manusia bergumam, bukan kata -- sapaan warga tanpa aset rekaman.
 #[allow(clippy::too_many_arguments)]
-fn syllable(b: &mut Buf, start: f32, dur: f32, f0a: f32, f0b: f32,
+pub(crate) fn syllable(b: &mut Buf, start: f32, dur: f32, f0a: f32, f0b: f32,
             vol: f32, pan: f32, f1: f32, f2: f32, rough: f32) {
     let (gl, gr) = pan_gains(pan);
     let s0 = (start * rate_f()) as usize;
@@ -559,7 +559,7 @@ fn loop_wrap(mut b: Buf, keep: f32) -> Buf {
     }
     b
 }
-fn bird(b: &mut Buf, start: f32, f: f32, pan: f32, vol: f32, seed: u32) {
+pub(crate) fn bird(b: &mut Buf, start: f32, f: f32, pan: f32, vol: f32, seed: u32) {
     let mut rng = Rng(seed);
     let chirps = 2 + (rng.next() * 0.5 + 0.5) as usize * 2;
     let mut t = start;
@@ -609,19 +609,7 @@ pub(crate) fn music_theme(title: bool, boss: bool, battle: bool,
         MUS_FOREST
     } else { MUS_FIELD }
 }
-// keluarga suara monster dari jenis (grind.rs MON_*)
-pub(crate) fn mon_voice_index(kind: u8) -> usize {
-    let fam = match kind {
-        MON_PONGGO => return SND_PONGGO_SHRIEK,
-        MON_BOAR | MON_HYENA | MON_WOLF => 1, // buas geram
-        MON_SNAKE => 2,                       // desis
-        MON_GOLEM | MON_BOSS => 3,            // gemuruh batu
-        MON_CRAB | MON_LEECH | MON_JELLY => 4, // klik basah
-        MON_BAT => 5,                         // pekik
-        _ => 0,                               // slime/brute basah
-    };
-    SND_MON_VOICE + fam
-}
+// indeks suara per spesies: nonhuman::mon_voice_index
 // intensitas tempur 0..1 untuk stem vertikal: jumlah musuh
 // terlibat + HP rendah + boss; dihaluskan+hysteresis di main
 pub(crate) fn battle_intensity(engaged: usize, hp_frac: f32,
@@ -806,13 +794,7 @@ pub(crate) fn echo_take_index(base: usize, pick: usize,
         _ => None,
     }
 }
-// hewan terdengar menurut fase: katak petang+malam, sisanya
-// bukan malam (petang masih bunyi); indeks SND_ANIMAL+k
-pub(crate) fn animal_audible(kind: usize, phase: Phase) -> bool {
-    if kind == 5 { // 5 = katak
-        matches!(phase, Phase::Evening | Phase::Night)
-    } else { phase != Phase::Night }
-}
+// audibilitas per spesies: nonhuman::animal_audible
 // anti-repeat hewan: buang jenis terakhir HANYA bila ada jenis
 // lain; kandidat banyak tapi satu spesies (mis. 5 ayam) tidak
 // boleh dibuang semua jadi senyap satu cooldown penuh.
@@ -1017,98 +999,7 @@ pub(crate) fn battle_stem_loop() -> Vec<i16> {
     }
     master(loop_wrap(b, total), 0.42, 0.18)
 }
-// suara hewan ambient sintesis (tidak ada rekaman per-hewan
-// CC0/CC-BY yang terverifikasi cocok; koleksi OGA campur
-// lisensi termasuk CC-BY-SA -- dinyatakan jujur di SOUNDS.md)
-fn animal_voice(kind: usize) -> (Buf, f32, f32) {
-    let mut b = buf(0.85);
-    match kind {
-        0 => { // ayam: kokok 3 segmen (naik-tahan-jatuh
-            // forman menyempit) + cluck pendek; satu sapuan
-            // lama terbaca sirene kecil, bukan ayam
-            syllable(&mut b, 0.0, 0.14, 580.0, 860.0, 0.55, -0.1,
-                     1500.0, 2900.0, 0.7);
-            syllable(&mut b, 0.15, 0.16, 900.0, 940.0, 0.62, 0.0,
-                     1350.0, 2650.0, 0.8);
-            syllable(&mut b, 0.32, 0.24, 880.0, 480.0, 0.58, 0.1,
-                     1150.0, 2300.0, 0.85);
-            for st in [0.62f32, 0.73] {
-                osc(&mut b, st, 0.06, 980.0, 680.0, 0.32, 0.0,
-                    &[(1.0, 1.0), (2.6, 0.4)], 10.0);
-            }
-        }
-        1 => { // bebek: quack nasal (forman rendah rapat +
-            // rough penuh) dua hentakan menurun, jeda jelas
-            syllable(&mut b, 0.0, 0.17, 360.0, 250.0, 0.78, -0.1,
-                     820.0, 1650.0, 1.0);
-            syllable(&mut b, 0.24, 0.20, 330.0, 215.0, 0.72, 0.12,
-                     780.0, 1550.0, 1.0);
-            noise(&mut b, 0.0, 0.42, 0.14, 0.0, 0.2, 0.08, 0.5, 2,
-                  0xd00c);
-        }
-        2 => { // kambing: embik bergetar -- tremolo amplitudo
-            // dari 5 segmen pendek tumpang tindih (vibrato
-            // syllable saja terbaca nada manusia bergetar)
-            for k in 0..5 {
-                let st = k as f32 * 0.11;
-                syllable(&mut b, st, 0.20,
-                         540.0 - k as f32 * 22.0,
-                         500.0 - k as f32 * 22.0,
-                         if k % 2 == 0 { 0.74 } else { 0.48 },
-                         0.0, 1020.0, 2250.0, 1.0);
-            }
-            syllable(&mut b, 0.05, 0.55, 1080.0, 880.0, 0.18, 0.08,
-                     1500.0, 3000.0, 1.0);
-        }
-        3 => { // kucing: meong "me-ong" forman membuka lalu
-            // menutup (F1 naik = mulut membuka), rough rendah
-            syllable(&mut b, 0.0, 0.22, 480.0, 640.0, 0.50, -0.08,
-                     780.0, 2100.0, 0.15);
-            syllable(&mut b, 0.20, 0.28, 660.0, 720.0, 0.58, 0.0,
-                     1250.0, 2500.0, 0.2);
-            syllable(&mut b, 0.46, 0.30, 680.0, 420.0, 0.44, 0.05,
-                     900.0, 2050.0, 0.2);
-        }
-        4 => { // anjing: gonggong dua hentakan pendek +
-            // dentum dada; segmen panjang lama terbaca geram
-            syllable(&mut b, 0.0, 0.13, 300.0, 185.0, 0.88, -0.1,
-                     720.0, 1500.0, 0.9);
-            thump(&mut b, 0.0, 150.0, 85.0, 0.35, 0.0, 0.10);
-            syllable(&mut b, 0.22, 0.16, 320.0, 175.0, 0.82, 0.12,
-                     700.0, 1450.0, 0.9);
-            thump(&mut b, 0.22, 145.0, 80.0, 0.32, 0.05, 0.10);
-            noise(&mut b, 0.0, 0.38, 0.16, 0.0, 0.12, 0.05, 0.4,
-                  2, 0xd06);
-        }
-        5 => { // katak: croak denyut kantung suara -- tiap
-            // croak 4 pulsa amplitudo cepat di f0 rendah
-            for st in [0.0f32, 0.32, 0.60] {
-                for j in 0..4 {
-                    osc(&mut b, st + j as f32 * 0.045, 0.07,
-                        205.0, 155.0,
-                        if j % 2 == 0 { 0.68 } else { 0.42 },
-                        0.0, &[(1.0, 1.0), (2.0, 0.55),
-                               (3.0, 0.3)], 6.0);
-                }
-                noise(&mut b, st, 0.18, 0.16, 0.1, 0.08, 0.04, 0.3,
-                      0, 0xf206 + (st * 100.0) as u32);
-            }
-        }
-        6 => { // burung: kicau dua frasa (primitif bird lama)
-            bird(&mut b, 0.02, 2900.0, -0.35, 0.42, 701);
-            bird(&mut b, 0.45, 3400.0, 0.4, 0.36, 709);
-        }
-        _ => { // camar: jerit menurun panjang
-            syllable(&mut b, 0.0, 0.55, 1250.0, 720.0, 0.55, -0.15,
-                     1800.0, 3400.0, 0.75);
-            syllable(&mut b, 0.42, 0.38, 1050.0, 680.0, 0.42, 0.2,
-                     1650.0, 3200.0, 0.7);
-            noise(&mut b, 0.0, 0.7, 0.14, 0.0, 0.3, 0.12, 0.6, 1,
-                  0x6011);
-        }
-    }
-    (b, 0.78, 0.10) // puncak hewan < -1 dB, hadir di bus SFX
-}
+// suara hewan per spesies: src/nonhuman/<hewan>.rs
 // resample linear = pitch shift pra-generate (durasi berbanding
 // terbalik); dipakai varian +/-6% dari buffer sintesis dasar
 fn pitch_shift(b: &Buf, factor: f32) -> Buf {
@@ -1166,70 +1057,7 @@ fn jingle(win: bool) -> Vec<i16> {
     }
     master(b, 0.62, 0.28)
 }
-// jeritan Ponggo: forman meluncur turun + partial disonan +
-// napas noise; horor terbaca, bukan thunder/orb pinjaman
-fn ponggo_shriek() -> (Buf, f32, f32) {
-    let mut b = buf(1.15);
-    syllable(&mut b, 0.0, 0.95, 880.0, 320.0, 0.85, 0.0,
-             1150.0, 2600.0, 0.85);
-    syllable(&mut b, 0.06, 0.85, 1320.0, 470.0, 0.45, 0.15,
-             1500.0, 3100.0, 0.9);
-    metal(&mut b, 0.0, 1244.0, 0.20, -0.2, 0.9);
-    metal(&mut b, 0.03, 1318.0, 0.16, 0.25, 0.8);
-    noise(&mut b, 0.0, 0.8, 0.30, 0.0, 0.35, 0.08, 0.7, 1, 0x90a6);
-    (b, 0.89, 0.35)
-}
-// suara monster per keluarga (sintesis; tidak ada rekaman
-// monster berlisensi bebas yang cocok -- dinyatakan jujur)
-fn monster_voice(fam: usize) -> (Buf, f32, f32) {
-    let mut b = buf(0.7);
-    match fam {
-        1 => { // buas: geram rendah kasar dua hentakan
-            syllable(&mut b, 0.0, 0.30, 95.0, 70.0, 0.9, 0.0,
-                     420.0, 900.0, 1.0);
-            syllable(&mut b, 0.32, 0.26, 105.0, 65.0, 0.8, 0.1,
-                     380.0, 820.0, 1.0);
-            noise(&mut b, 0.0, 0.55, 0.25, 0.0, 0.08, 0.04, 0.3, 2,
-                  0xb0a2);
-        }
-        2 => { // ular: desis panjang berdenyut
-            for st in [0.0f32, 0.22, 0.44] {
-                noise(&mut b, st, 0.20, 0.55, 0.0, 0.75, 0.6, 0.95,
-                      1, 0x51a3 + (st * 100.0) as u32);
-            }
-        }
-        3 => { // golem: gemuruh batu + retak
-            thump(&mut b, 0.0, 90.0, 38.0, 0.95, 0.0, 0.55);
-            noise(&mut b, 0.05, 0.5, 0.5, 0.0, 0.05, 0.015, 0.1, 0,
-                  0x901e);
-            metal(&mut b, 0.12, 392.0, 0.14, 0.2, 0.4);
-        }
-        4 => { // air: klik basah beruntun
-            for (st, f) in [(0.0f32, 950.0f32), (0.14, 780.0),
-                            (0.30, 1100.0)] {
-                osc(&mut b, st, 0.12, f, f * 0.45, 0.55, 0.0,
-                    &[(1.0, 1.0), (2.7, 0.35)], 10.0);
-            }
-            noise(&mut b, 0.0, 0.4, 0.3, 0.0, 0.2, 0.05, 0.4, 0,
-                  0xc4ab);
-        }
-        5 => { // kelelawar: pekik tinggi dua kali
-            osc(&mut b, 0.0, 0.16, 3400.0, 2100.0, 0.4, -0.2,
-                &[(1.0, 1.0), (2.0, 0.2)], 4.0);
-            osc(&mut b, 0.20, 0.20, 3600.0, 1900.0, 0.45, 0.2,
-                &[(1.0, 1.0), (2.0, 0.2)], 4.0);
-        }
-        _ => { // slime: squelch basah membal
-            osc(&mut b, 0.0, 0.28, 420.0, 180.0, 0.6, 0.0,
-                &[(1.0, 1.0), (2.4, 0.3)], 6.0);
-            noise(&mut b, 0.0, 0.3, 0.45, 0.1, 0.28, 0.06, 0.3, 0,
-                  0x5117);
-            osc(&mut b, 0.30, 0.22, 520.0, 240.0, 0.45, -0.1,
-                &[(1.0, 1.0), (2.4, 0.3)], 7.0);
-        }
-    }
-    (b, 0.82, 0.12)
-}
+// jeritan Ponggo + suara monster: src/nonhuman/*.rs
 fn amb_layer(i: usize) -> Vec<i16> {
     // fallback sintesis: alam baru loop 4 dtk, lama 6 dtk,
     // hujan 5,2 dtk (buffer di bawah dilipat ekor 0,8 dtk
