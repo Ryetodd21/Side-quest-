@@ -740,6 +740,39 @@ pub(crate) const MOSQUE_TOWER_BOX: (f32, f32, f32, f32) =
 pub(crate) fn house_design(b: &Building) -> u32 {
     (hash2(b.x * 7 + 3, b.y * 11 + 5) >> 8) % 4
 }
+// remake rumah: identitas desa -> (dinding, atap, aksen)
+// per varian; murni + dites. Nelayan panggung biru/teal,
+// petani krem/genting/rumbia, hutan papan/cokelat, gunung
+// bata/biru, pasar putih/merah, kampus biru/teal.
+pub(crate) fn house_style(vk: u8, v: usize)
+    -> (usize, usize, Color) {
+    let (walls, roofs): (&[usize], &[usize]) = match vk {
+        VK_NELAYAN => (&[TX_WALL_PLANK, TX_WALL_BLUE,
+                        TX_WALL_WHITE],
+                       &[TX_ROOF_TEAL, TX_ROOF_BLUE,
+                         TX_THATCH]),
+        VK_PETANI => (&[TX_WALL_CREAM, TX_WALL_BRICK,
+                        TX_WALL_WHITE, TX_WALL_GREEN],
+                      &[TX_ROOF_RED, TX_ROOF_BROWN,
+                        TX_THATCH, TX_ROOF_RED]),
+        VK_HUTAN => (&[TX_WALL_PLANK, TX_WALL_GREEN,
+                       TX_WALL_CREAM],
+                     &[TX_ROOF_BROWN, TX_THATCH,
+                       TX_ROOF_TEAL]),
+        VK_GUNUNG => (&[TX_WALL_BRICK, TX_WALL_WHITE,
+                        TX_WALL_CREAM],
+                      &[TX_ROOF_BLUE, TX_ROOF_BROWN,
+                        TX_ROOF_CORRUGATED]),
+        VK_PASAR => (&[TX_WALL_WHITE, TX_WALL_CREAM,
+                       TX_WALL_BRICK],
+                     &[TX_ROOF_RED, TX_ROOF_TEAL,
+                       TX_ROOF_BROWN]),
+        _ => (&[TX_WALL_WHITE, TX_WALL_BLUE, TX_WALL_CREAM],
+              &[TX_ROOF_TEAL, TX_ROOF_BLUE, TX_ROOF_RED]),
+    };
+    (walls[v % walls.len()], roofs[(v / 2) % roofs.len()],
+     village_color(vk))
+}
 // persegi cerobong (termasuk tutup batu) + tinggi puncaknya
 // di atas alas; None bila rumah tanpa cerobong/gudang
 pub(crate) fn house_chimney(b: &Building)
@@ -872,8 +905,16 @@ fn building_top_extra(b: &Building, is_shop: bool,
             let ov = if b.variant < 10 && b.variant / 4 == 2 {
                 0.22
             } else { HOUSE_ROOF_OV };
-            if in_rect(x0 - ov, x1 + ov, z0 - ov, z1 + ov) {
+            // +0,06: fascia/ventilasi gable/lis salju
+            // remake menjorok melewati overhang lama
+            if in_rect(x0 - ov - 0.06, x1 + ov + 0.06,
+                       z0 - ov - 0.06, z1 + ov + 0.06) {
                 raise(house_top(b));
+            }
+            // prop remake: dek nelayan + kayu bakar timur
+            // (rect kasar semua rumah, tinggi rendah)
+            if in_rect(x1 + 0.12, x1 + 0.52, z0 + 0.6, z0 + 1.9) {
+                raise(0.66);
             }
             if let Some((sx, sz)) = house_yard_sign(b) {
                 if in_rect(sx - 0.42, sx + 0.54,
@@ -2309,31 +2350,26 @@ fn tree(b: &mut B, w: &PcgWorld, shops: &[Building],
 // (tekstur berulang per blok seperti Minecraft), fondasi batu,
 // pintu/jendela di muka selatan, atap prisma/kubah bertingkat/
 // slab kampus, tenda warung. is_shop dari daftar warung cache.
-fn building(b: &mut B, bd: &Building, is_shop: bool) {
+fn building(b: &mut B, bd: &Building, is_shop: bool, vk: u8) {
     let (x0, z0) = (bd.x as f32, bd.y as f32);
     let (x1, z1) = (x0 + bd.w as f32, z0 + bd.h as f32);
     let v = bd.variant as usize;
     let gudang = bd.kind == TK_HOUSE && v >= 10;
     // desain fasad Codixel: plester/bata/papan panggung adalah
     // desain beda (preview bangunan-gunung), bukan recolor kotak
-    let design = house_design(bd);
-    let plank = bd.kind == TK_HOUSE && !gudang && design == 3;
+    let (style_wall, style_roof, accent) = house_style(vk, v);
     let wall = match bd.kind {
         TK_LANDMARK => TX_WALL_MOSQUE,
         TK_CAMPUS => TX_WALL_CAMPUS,
         _ if gudang => TX_WOOD,
-        _ if plank => TX_WALL_PLANK,
-        _ => [TX_WALL_CREAM, TX_WALL_WHITE, TX_WALL_BLUE,
-              TX_WALL_GREEN, TX_WALL_BRICK][v % 5],
+        _ => style_wall,
     };
     let roof_cell = match bd.kind {
         TK_LANDMARK => TX_DOME,
         TK_CAMPUS => [TX_ACCENT_BLUE, TX_ACCENT_TEAL,
                       TX_ACCENT_MAROON][v % 3],
         _ if gudang => TX_ROOF_CORRUGATED,
-        _ if v % 8 == 7 => TX_THATCH, // rumah rumbia
-        _ => [TX_ROOF_RED, TX_ROOF_BLUE, TX_ROOF_TEAL,
-              TX_ROOF_BROWN][v % 4],
+        _ => style_roof,
     };
     let wh = bd.wall_h;
     // Bayangan bangunan terarah matahari + fondasi batu menonjol
@@ -2342,6 +2378,14 @@ fn building(b: &mut B, bd: &Building, is_shop: bool) {
                  wh * 0.58, wh * 0.36, 0.76);
     b.cube(x0 - 0.08, -1.2, z0 - 0.08, x1 + 0.08, 0.38, z1 + 0.08,
            TX_STONE, WHITE);
+    // pondasi dua undak: plinth batu menonjol + lis atasnya,
+    // rumah terbaca duduk di tanah, bukan kotak melayang
+    if bd.kind == TK_HOUSE {
+        b.cube(x0 - 0.16, 0.0, z0 - 0.16, x1 + 0.16, 0.20,
+               z1 + 0.16, TX_STONE, shade(WHITE, 0.88));
+        b.cube(x0 - 0.05, 0.38, z0 - 0.05, x1 + 0.05, 0.52,
+               z1 + 0.05, TX_WOOD, shade(WHITE, 0.80));
+    }
     // dinding: kotak utuh, tekstur direntangkan per sisi; segmen
     // per meter hanya muka selatan (yang dibaca pemain) supaya
     // pola bata/panel berulang seperti blok Minecraft
@@ -2371,6 +2415,60 @@ fn building(b: &mut B, bd: &Building, is_shop: bool) {
         }
         b.cube(x0 - 0.05, wh - 0.22, z1 - 0.02, x1 + 0.05, wh,
                z1 + 0.10, TX_WOOD, shade(WHITE, 0.96));
+        // rangka fasad: balok tengah + tiang vertikal tiap
+        // ~2 m muka selatan/utara (quad tipis, murah)
+        let dcx_f = x0 + bd.w as f32 / 2.0;
+        for (zz, sh) in [(z1 + 0.035, 0.94f32), (z0 - 0.035, 0.66)] {
+            // balok selatan dibelah koridor pintu (review)
+            let segs: [(f32, f32); 2] = if zz > z1 {
+                [(x0, dcx_f - 1.0), (dcx_f + 1.0, x1)]
+            } else { [(x0, x1), (x1, x1)] };
+            for (ax, bx) in segs { if bx > ax {
+                b.quad([vec3(ax, wh * 0.52, zz),
+                        vec3(bx, wh * 0.52, zz),
+                        vec3(bx, wh * 0.52 + 0.16, zz),
+                        vec3(ax, wh * 0.52 + 0.16, zz)],
+                       TX_WOOD, shade(WHITE, sh));
+            } }
+            let mut sx = x0 + 1.0;
+            while sx < x1 - 0.5 {
+                if zz > z1 && (sx - dcx_f).abs() < 1.1 {
+                    sx += 2.0; continue;
+                }
+                b.quad([vec3(sx - 0.07, 0.52, zz),
+                        vec3(sx + 0.07, 0.52, zz),
+                        vec3(sx + 0.07, wh - 0.22, zz),
+                        vec3(sx - 0.07, wh - 0.22, zz)],
+                       TX_WOOD, shade(WHITE, sh));
+                sx += 2.0;
+            }
+        }
+        // nelayan: tiang panggung + dek depan (visual di tepi
+        // footprint, pintu/jalur tetap bebas)
+        if vk == VK_NELAYAN {
+            for px in [x0 + 0.25, x1 - 0.43] {
+                b.cube(px, -0.4, z1 + 0.55, px + 0.18, 0.55,
+                       z1 + 0.73, TX_WOOD, shade(WHITE, 0.85));
+            }
+            let dcx_n = x0 + bd.w as f32 / 2.0;
+            for (ax, bx) in [(x0 + 0.1, dcx_n - 1.05),
+                             (dcx_n + 1.05, x1 - 0.1)] {
+                if bx > ax {
+                    b.cube(ax, 0.42, z1 + 0.05, bx, 0.55,
+                           z1 + 0.85, TX_WALL_PLANK,
+                           shade(WHITE, 0.95));
+                }
+            }
+        }
+        // petani/hutan: tumpukan kayu bakar sisi timur
+        if matches!(vk, VK_PETANI | VK_HUTAN) {
+            for k in 0..3 {
+                b.cube(x1 + 0.12, k as f32 * 0.22, z0 + 0.6,
+                       x1 + 0.52, k as f32 * 0.22 + 0.22,
+                       z0 + 1.9, TX_WOOD,
+                       shade(WHITE, 0.82 + k as f32 * 0.08));
+            }
+        }
         // jendela sisi timur/barat: dinding samping tidak kosong
         for (sx, flip) in [(x1 + 0.02, 1.0f32), (x0 - 0.02, -1.0)] {
             let czm = (z0 + z1) / 2.0;
@@ -2412,6 +2510,20 @@ fn building(b: &mut B, bd: &Building, is_shop: bool) {
                 b.cube(px, 0.0, z1 + 0.95, px + 0.16, 2.45,
                        z1 + 1.11, TX_WOOD, WHITE);
             }
+            // dek teras + pagar samping + lentera gantung:
+            // pintu terbaca dari jalan, cahaya malam di muka
+            b.cube(dcx0 - pw, 0.0, z1, dcx0 + pw, 0.14,
+                   z1 + HOUSE_PORCH_DEPTH, TX_WALL_PLANK,
+                   shade(WHITE, 0.92));
+            for px in [dcx0 - pw + 0.05, dcx0 + pw - 0.17] {
+                b.cube(px, 0.55, z1 + 0.25, px + 0.12, 0.68,
+                       z1 + 1.0, TX_WOOD, WHITE);
+            }
+            b.cube(dcx0 - 0.14, 2.02, z1 + 0.78, dcx0 + 0.14,
+                   2.34, z1 + 1.06, TX_WINDOW,
+                   Color::new(1.9, 1.45, 0.70, 1.0));
+            b.cube(dcx0 - 0.20, 2.34, z1 + 0.72, dcx0 + 0.20,
+                   2.44, z1 + 1.12, TX_WOOD, shade(WHITE, 0.8));
         }
     }
     // pintu selatan tengah (tile pintu = tengah footprint)
@@ -2428,6 +2540,24 @@ fn building(b: &mut B, bd: &Building, is_shop: bool) {
         // undakan batu lebar
         b.cube(dcx - 1.05, 0.0, z1, dcx + 1.05, 0.16, z1 + 0.55,
                TX_STONE, WHITE);
+        if bd.kind == TK_HOUSE {
+            // kusen pintu aksen desa + lentera samping +
+            // tanah aus menuju jalan (golden path terbaca)
+            for px in [dcx - 0.92, dcx + 0.78] {
+                b.cube(px, 0.0, z1 + 0.02, px + 0.14, 2.42,
+                       z1 + 0.16, TX_WOOD, accent);
+            }
+            b.cube(dcx - 0.92, 2.28, z1 + 0.02, dcx + 0.92,
+                   2.44, z1 + 0.16, TX_WOOD, accent);
+            b.cube(dcx + 1.02, 1.72, z1 + 0.06, dcx + 1.30,
+                   2.02, z1 + 0.34, TX_WINDOW,
+                   Color::new(1.9, 1.45, 0.70, 1.0));
+            b.quad([vec3(dcx - 0.85, 0.045, z1 + 1.55),
+                    vec3(dcx + 0.85, 0.045, z1 + 1.55),
+                    vec3(dcx + 0.65, 0.045, z1 + 0.30),
+                    vec3(dcx - 0.65, 0.045, z1 + 0.30)],
+                   TX_WORN, shade(WHITE, 0.96));
+        }
     }
     // jendela muka selatan tiap ~2 m, dua baris gedung dua lantai
     if !gudang {
@@ -2437,18 +2567,37 @@ fn building(b: &mut B, bd: &Building, is_shop: bool) {
             for c in 0..cols {
                 let wx = x0 + 0.55 + c as f32 * (bd.w as f32 - 1.1)
                     / (cols - 1).max(1) as f32;
-                if rf < 0.5 && (wx - dcx).abs() < 0.95 { continue; }
+                let near_door = (wx - dcx).abs() < 1.45;
                 let wy = wh * rf;
                 let wcell = match bd.kind {
                     TK_LANDMARK => TX_WINDOW_ARCH,
                     TK_CAMPUS => TX_WINDOW,
                     _ => TX_WINDOW_SHUTTER,
                 };
+                // bingkai + ambang jendela selatan (bukan
+                // di koridor pintu; utara tetap digambar)
+                if !near_door {
+                b.quad([vec3(wx - 0.46, wy - 0.58, z1 + 0.018),
+                        vec3(wx + 0.46, wy - 0.58, z1 + 0.018),
+                        vec3(wx + 0.46, wy + 0.58, z1 + 0.018),
+                        vec3(wx - 0.46, wy + 0.58, z1 + 0.018)],
+                       TX_WOOD, shade(WHITE, 0.88));
                 b.quad([vec3(wx - 0.36, wy - 0.48, z1 + 0.025),
                         vec3(wx + 0.36, wy - 0.48, z1 + 0.025),
                         vec3(wx + 0.36, wy + 0.48, z1 + 0.025),
                         vec3(wx - 0.36, wy + 0.48, z1 + 0.025)],
                        wcell, WHITE);
+                b.cube(wx - 0.50, wy - 0.68, z1 + 0.02,
+                       wx + 0.50, wy - 0.56, z1 + 0.20,
+                       TX_STONE, WHITE);
+                if bd.kind == TK_HOUSE && rf >= 0.5
+                    && (c + v as i32) % 2 == 0 {
+                    // kotak bunga aksen desa di ambang
+                    b.cube(wx - 0.42, wy - 0.56, z1 + 0.06,
+                           wx + 0.42, wy - 0.38, z1 + 0.24,
+                           TX_FLOWER, accent);
+                }
+                }
                 // jendela utara sejajar (orbit segala yaw)
                 b.quad([vec3(wx + 0.36, wy - 0.48, z0 - 0.025),
                         vec3(wx - 0.36, wy - 0.48, z0 - 0.025),
@@ -2529,6 +2678,11 @@ fn building(b: &mut B, bd: &Building, is_shop: bool) {
                    vec3(sx + 0.4, 2.15, z1 + 1.05),
                    vec3(sx + 0.2, 1.94, z1 + 1.05)],
                   TX_AWNING, WHITE);
+        }
+        for px in [dcx - SHOP_AWNING_HALF + 0.08,
+                   dcx + SHOP_AWNING_HALF - 0.22] {
+            b.cube(px, 0.0, z1 + 0.92, px + 0.14, 2.18,
+                   z1 + 1.06, TX_WOOD, WHITE);
         }
         for (ox, oz) in [(1.15, 0.55), (1.15, 1.25), (-1.75, 0.55)] {
             b.cube(dcx + ox, 0.0, z1 + oz, dcx + ox + 0.62, 0.62,
@@ -2644,7 +2798,16 @@ fn building(b: &mut B, bd: &Building, is_shop: bool) {
                 b.cube(x0 - ov, wh - 0.16, z1 + ov - 0.06,
                        x1 + ov, wh + 0.02, z1 + ov + 0.04,
                        TX_WOOD, shade(WHITE, 0.72));
-                // ventilasi gable di segitiga ujung barat
+                b.cube(x0 - ov, wh - 0.16, z0 - ov - 0.04,
+                       x1 + ov, wh + 0.02, z0 - ov + 0.06,
+                       TX_WOOD, shade(WHITE, 0.55));
+                if vk == VK_GUNUNG && bd.kind == TK_HOUSE {
+                    // lis salju bubungan desa gunung
+                    b.cube(rx0 - 0.08, peak + 0.04, cz - 0.20,
+                           rx1 + 0.08, peak + 0.12, cz + 0.20,
+                           TX_WALL_WHITE, shade(WHITE, 1.05));
+                }
+                // ventilasi gable kedua ujung pelana
                 if shape == 0 {
                     let gx = x0 - ov - 0.02;
                     b.quad([vec3(gx, wh + 0.18, cz + 0.42),
@@ -2652,6 +2815,12 @@ fn building(b: &mut B, bd: &Building, is_shop: bool) {
                             vec3(gx, peak - 0.22, cz - 0.42),
                             vec3(gx, peak - 0.22, cz + 0.42)],
                            TX_GABLE, shade(WHITE, 0.92));
+                    let gx = x1 + ov + 0.02;
+                    b.quad([vec3(gx, wh + 0.18, cz - 0.42),
+                            vec3(gx, wh + 0.18, cz + 0.42),
+                            vec3(gx, peak - 0.22, cz + 0.42),
+                            vec3(gx, peak - 0.22, cz - 0.42)],
+                           TX_GABLE, shade(WHITE, 0.98));
                 }
             }
         }
@@ -4882,7 +5051,16 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
         if (bd.x + bd.w / 2).div_euclid(CHUNK) == cx
             && (bd.y + bd.h / 2).div_euclid(CHUNK) == cy {
             b.y_off = w.height_at(bd.x + bd.w / 2, bd.y + bd.h / 2);
-            building(&mut b, bd, shops.contains(bd));
+            // rumah spine di luar node: identitas node
+            // terdekat (bukan kampus), review
+            let (bcx, bcy) = (bd.x + bd.w / 2, bd.y + bd.h / 2);
+            let vk = node_at(w, bcx, bcy)
+                .or_else(|| (0..w.nodes.len()).min_by_key(|&i| {
+                    let n = &w.nodes[i];
+                    (n.0 - bcx).pow(2) + (n.1 - bcy).pow(2)
+                }))
+                .map_or(VK_PETANI, |i| village_kind(w, i, shops));
+            building(&mut b, bd, shops.contains(bd), vk);
         }
     }
     b.y_off = 0.0;
@@ -6183,6 +6361,32 @@ pub(crate) fn interior_mesh(interior: &Interior, shop: bool) -> MeshData {
             }
         }
     }
+    // remake interior: wainscot + balok langit-langit tepi
+    // utara + hiasan dinding + tirai jendela (visual saja,
+    // tile/collision/quest tidak berubah)
+    if interior.building.kind == TK_HOUSE {
+        b.quad([vec3(1.0, 0.0, 1.02), vec3(w as f32 - 1.0, 0.0, 1.02),
+                vec3(w as f32 - 1.0, 0.85, 1.02),
+                vec3(1.0, 0.85, 1.02)], TX_WALL_PLANK,
+               shade(WHITE, 0.92));
+        b.cube(0.9, 2.42, 0.9, w as f32 - 0.9, 2.60, 1.12,
+               TX_WOOD, shade(WHITE, 0.85));
+        // permadani dinding Karawo + papan nama keluarga
+        b.quad([vec3(2.15, 1.35, 1.03),
+                vec3(3.55, 1.35, 1.03),
+                vec3(3.55, 2.25, 1.03),
+                vec3(2.15, 2.25, 1.03)],
+               TX_KARAWO, Color::new(1.05, 0.85, 0.55, 1.0));
+        // lentera interior dua sudut utara (cahaya malam)
+        for lx in [2.35f32, w as f32 - 2.65] {
+            // braket ke dinding + lentera (tidak menutup
+            // jendela tx%3==1, tidak melayang)
+            b.cube(lx + 0.10, 2.10, 1.0, lx + 0.20, 2.20, 1.24,
+                   TX_WOOD, shade(WHITE, 0.8));
+            b.cube(lx, 1.80, 1.10, lx + 0.30, 2.12, 1.38,
+                   TX_WINDOW, Color::new(1.9, 1.45, 0.70, 1.0));
+        }
+    }
     // karpet tengah + tiang pintu selatan di kolom keset
     let (cx, cz) = (w as f32 / 2.0, h as f32 / 2.0);
     let (rx, rz) = if w >= 8 && h >= 7 {
@@ -6223,14 +6427,31 @@ pub(crate) fn interior_mesh(interior: &Interior, shop: bool) -> MeshData {
                    TX_WALL_WHITE, gc);
         }
     }
-    if shop { // barang di atas counter warung
-        let (rx, rz) = (cx, 3.0);
-        for k in 0..4 {
+    if shop { // barang di atas counter/rak nyata
+        // hanya tile counter nyata (celah tengah bebas)
+        let mut slots: Vec<(f32, f32, f32)> = Vec::new();
+        if w >= 8 && h >= 7 {
+            for tx in 0..w {
+                if interior.tile(tx, 3) == IN_PROP {
+                    slots.push((tx as f32 + 0.5, 1.02, 3.5));
+                }
+            }
+        }
+        if slots.is_empty() {
+            for tx in 0..w {
+                if interior.tile(tx, 1) == IN_PROP {
+                    slots.push((tx as f32 + 0.5,
+                                IN_PROP_HIGH_H + 0.17, 1.5));
+                }
+            }
+        }
+        for k in 0..4.min(slots.len()) {
+            let (rx, gy, gz) = slots[k * slots.len() / 4.min(slots.len())];
             let gc = [Color::new(1.6, 0.8, 0.45, 1.0),
                       Color::new(0.8, 1.35, 0.6, 1.0),
                       Color::new(1.7, 1.45, 0.6, 1.0),
                       Color::new(0.95, 1.25, 1.6, 1.0)][k];
-            cube_at(&mut b, vec3(rx - 1.2 + k as f32 * 0.8, 1.02, rz + 0.5),
+            cube_at(&mut b, vec3(rx, gy, gz),
                     0.34, TX_WALL_WHITE, gc);
         }
     }
