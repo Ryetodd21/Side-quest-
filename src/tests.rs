@@ -3967,6 +3967,22 @@ fn tekstur_per_grafis_16_32_64() {
         assert!(alpha(TX_FLAME) && alpha(TX_LEAF), "alpha {res}");
         assert!(!alpha(TX_WALL_CREAM), "dinding opaque {res}");
     }
+    // detail bahan kayu hadir di 32 (bukan polos seperti 16)
+    let cell_uniq = |res: usize, cell: usize| {
+        let b = build_atlas_bytes_res(res);
+        let aw = ATLAS_COLS * res;
+        let (cx, cy) = ((cell % ATLAS_COLS) * res,
+                        (cell / ATLAS_COLS) * res);
+        let mut set = std::collections::HashSet::new();
+        for y in 0..res { for x in 0..res {
+            let i = ((cy + y) * aw + cx + x) * 4;
+            set.insert([b[i], b[i+1], b[i+2], b[i+3]]);
+        } }
+        set.len()
+    };
+    assert!(cell_uniq(32, TX_WOOD) > cell_uniq(16, TX_WOOD),
+            "serat kayu 32 {} vs 16 {}",
+            cell_uniq(32, TX_WOOD), cell_uniq(16, TX_WOOD));
     assert_eq!(build_atlas_bytes(), build_atlas_bytes_res(64));
 }
 

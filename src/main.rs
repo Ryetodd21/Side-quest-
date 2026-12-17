@@ -1860,6 +1860,11 @@ impl Game {
         }
     }
     // autosave atomik; gagal tulis = banner jujur, game jalan terus
+    fn reload_tex(&mut self) {
+        if self.settings.tex.reload(self.settings.gfx.grafis) {
+            self.settings.render3d.invalidate_tex_cache();
+        }
+    }
     fn autosave(&mut self) -> bool {
         if matches!(self.progress.state, State::Splash | State::Title) {
             return false;
@@ -1951,7 +1956,7 @@ impl Game {
         self.settings.muted = d.muted;
         self.settings.perf_on = d.perf_on;
         self.settings.gfx = d.gfx.clamped();
-        self.settings.tex.reload(self.settings.gfx.grafis);
+        self.reload_tex();
         self.settings.bindings = d.keys;
         self.player.leader = d.leader;
         let pos = vec2(d.pos.0, d.pos.1);
@@ -2012,7 +2017,7 @@ impl Game {
         if let Some(g) = crate::host::HEADLESS_GFX.with(|c| c.get()) {
             self.settings.gfx = g.clamped();
         }
-        self.settings.tex.reload(self.settings.gfx.grafis);
+        self.reload_tex();
         if crate::host::HEADLESS_SETTINGS.with(|c| c.get()) {
             self.settings.settings_open = true;
             self.settings.perf_on = true;
@@ -4300,8 +4305,7 @@ impl Game {
                         quality_next(self.settings.gfx.grafis);
                     // tekstur dunia ikut Grafis: 16/32/64
                     // langsung reload, HUD smooth tetap
-                    self.settings.tex.reload(
-                        self.settings.gfx.grafis);
+                    self.reload_tex();
                     self.autosave();
                     self.play_sfx(SND_BLIP, 0.6);
                 }

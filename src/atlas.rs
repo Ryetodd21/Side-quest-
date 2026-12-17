@@ -1572,16 +1572,18 @@ fn cell_pixel_res(cell: usize, lx: usize, ly: usize,
         }
     }
     if (sx == scale - 1 || sy == scale - 1) && (lx + ly) % 2 == 0 {
-        let nx = if sx == 3 { nb(1, 0) } else { nb(0, 1) };
-        let n = if sx == 3 && sy == 3 {
+        let nx = if sx == scale - 1 { nb(1, 0) } else { nb(0, 1) };
+        let n = if sx == scale - 1 && sy == scale - 1 {
             if lum(nb(1, 0)) < lum(nb(0, 1)) { nb(1, 0) } else { nb(0, 1) }
         } else { nx };
         if n[3] == 255 && lum(n) < lum(base) - 260 {
             return rgba(grade([n[0], n[1], n[2]]));
         }
     }
-    if let Some(dir) = detail_dir(cell, lx * 4 / scale,
-                                  ly * 4 / scale) {
+    // offset fase ganjil di 32: serat kayu col ganjil tercapai
+    let off = if scale == 2 { 1 } else { 0 };
+    if let Some(dir) = detail_dir(cell, lx * 4 / scale + off,
+                                  ly * 4 / scale + off) {
         // satu arah per warna dasar (gelap di bidang terang,
         // terang di bidang gelap): palet tetap terbatas
         let dir = if lum(base) > 1100 { -dir.abs() } else { dir.abs() };
@@ -1622,13 +1624,13 @@ pub(crate) fn cell_uv(cell: usize) -> (f32, f32, f32, f32) {
 
 pub(crate) struct TexAtlas {
     tex: Texture2D,
+    grafis: u8,
 }
 
 impl TexAtlas {
     // tekstur bersama mesh chunk/entitas (satu atlas untuk
     // semua draw call dunia, bukan satu draw call total)
     pub(crate) fn texture(&self) -> Texture2D { self.tex.clone() }
-    pub(crate) fn new() -> TexAtlas { TexAtlas::new_grafis(2) }
     pub(crate) fn new_grafis(grafis: u8) -> TexAtlas {
         let res = tex_res(grafis);
         let bytes = build_atlas_bytes_res(res);
@@ -1636,11 +1638,13 @@ impl TexAtlas {
             (ATLAS_COLS * res) as u16,
             (ATLAS_ROWS * res) as u16, &bytes);
         tex.set_filter(FilterMode::Nearest); // piksel tajam, tanpa blur
-        TexAtlas { tex }
+        TexAtlas { tex, grafis }
     }
     // ganti Grafis: atlas dibangun ulang langsung (tanpa
     // restart); handle lama bebas saat clone terakhir lepas
-    pub(crate) fn reload(&mut self, grafis: u8) {
+    pub(crate) fn reload(&mut self, grafis: u8) -> bool {
+        if grafis == self.grafis { return false; }
         *self = TexAtlas::new_grafis(grafis);
+        true
     }
 }

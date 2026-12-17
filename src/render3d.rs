@@ -5417,6 +5417,12 @@ pub(crate) struct Render3d {
 }
 
 impl Render3d {
+    // ganti resolusi tekstur: mesh ter-cache memegang handle
+    // atlas lama, buang supaya dibangun ulang atlas baru
+    pub(crate) fn invalidate_tex_cache(&mut self) {
+        self.chunks.clear();
+        self.room = None;
+    }
     pub(crate) fn new() -> Render3d {
         Render3d { chunks: HashMap::new(), scratch_bt: B::new(),
             chunk_order: Vec::new(), chunk_fps_buf: Vec::new(),
