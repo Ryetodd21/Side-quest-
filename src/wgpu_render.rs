@@ -45,6 +45,35 @@ struct Vs {
     @location(3) world: vec3<f32>,
     @location(4) normal: vec4<f32>,
 }
+// Greedy meshing: normal.w >= 16 mengemas
+// 16 + flag_material*128 + sel_atlas; uv dalam satuan
+// tile diulang per meter (fract) ke sel itu. Baris atlas
+// diturunkan dari dimensi tekstur (publik 11, pribadi 12),
+// kolom tetap 8 (atlas.rs ATLAS_COLS).
+fn mat_flag(flag: f32) -> f32 {
+    if (flag > 15.5) { return floor((flag - 16.0) / 128.0); }
+    return flag;
+}
+fn greedy_uv(uv: vec2<f32>, flag: f32) -> vec2<f32> {
+    if (flag < 15.5) { return uv; }
+    let t = flag - 16.0;
+    let cell = t - floor(t / 128.0) * 128.0;
+    let cx = cell - floor(cell / 8.0) * 8.0;
+    let cy = floor(cell / 8.0);
+    let dims = vec2<f32>(textureDimensions(tex));
+    let rows = max(dims.y / max(dims.x, 1.0) * 8.0, 1.0);
+    var f = fract(uv);
+    // tepi luar persegi (uv bulat > 0) = ujung sel, bukan awal
+    f = select(f, vec2<f32>(1.0),
+               vec2<bool>(uv.x > 0.0 && f.x == 0.0,
+                          uv.y > 0.0 && f.y == 0.0));
+    // inset setengah texel sel 32 (aman juga di 16: seperempat
+    // texel, nearest tetap texel tepi yang benar)
+    let local = mix(vec2<f32>(0.015625),
+                    vec2<f32>(0.984375), f);
+    return vec2<f32>((cx + local.x) / 8.0,
+                     (cy + local.y) / rows);
+}
 @vertex fn vs(@location(0) pos: vec3<f32>,
               @location(1) uv: vec2<f32>,
               @location(2) col: vec4<f32>,
@@ -57,7 +86,7 @@ struct Vs {
     // kecil agar siluet pixel tetap terbaca. Pass shadow
     // memakai waktu yang sama: shadow ikut bergoyang.
     var wpos = pos;
-    if (u.mode > 0.5 && normal.w > 4.5 && normal.w < 5.5) {
+    if (u.mode > 0.5 && mat_flag(normal.w) > 4.5 && mat_flag(normal.w) < 5.5) {
         let ph = u.time * 1.7 + pos.x * 0.35 + pos.z * 0.27;
         wpos.x += sin(ph) * 0.030;
         wpos.z += cos(ph * 0.83) * 0.020;
@@ -217,7 +246,7 @@ fn range_attenuation(d2: f32, range: f32) -> f32 {
     // LOD scatter (flag 8) sebelum sample: dither per
     // piksel layar (tanaman larut, tidak teriris batas
     // tile / berkedip goyangan), keep = scatter_lod_keep.
-    if (u.mode > 0.5 && v.normal.w > 7.5) {
+    if (u.mode > 0.5 && mat_flag(v.normal.w) > 7.5) {
         let d = distance(v.world, u.cam_pos);
         if (d > 7.0) {
             // keep = 7/d: okupansi layar jauh = patokan
@@ -229,9 +258,10 @@ fn range_attenuation(d2: f32, range: f32) -> f32 {
             if (ign >= keep) { discard; }
         }
     }
-    var c = textureSample(tex, samp, v.uv) * v.col;
+    var c = textureSample(tex, samp,
+        greedy_uv(v.uv, v.normal.w)) * v.col;
     if (u.mode > 0.5) {
-        let flag = v.normal.w;
+        let flag = mat_flag(v.normal.w);
         // flag 0 = FX alpha lembut (pool radial linear,
         // bayangan kontak): jangan discard, alpha rendah
         // memang gradasi mulus ke tepi.
@@ -376,14 +406,15 @@ fn range_attenuation(d2: f32, range: f32) -> f32 {
 // (air/skirt) tidak cast; flag 4 air specular; alpha-test daun/pagar tetap
 // berbentuk, bukan kotak penuh.
 @fragment fn fs_shadow(v: Vs) {
-    let flag = v.normal.w;
+    let flag = mat_flag(v.normal.w);
     if (flag < 0.5 || (flag > 2.5 && flag < 4.5) || flag > 7.5) { discard; }
     // alpha-test hanya daun/semak (5) + awning (7);
     // caster opak tidak membayar sample tekstur.
     // Jalur utama caster opak memakai pipeline tanpa
     // fragment sama sekali (early-depth tile GPU).
     if ((flag > 4.5 && flag < 5.5) || (flag > 6.5 && flag < 7.5)) {
-        let c = textureSample(tex, samp, v.uv) * v.col;
+        let c = textureSample(tex, samp,
+            greedy_uv(v.uv, v.normal.w)) * v.col;
         if (c.a < 0.45) { discard; }
     }
 }
@@ -494,6 +525,10 @@ struct Prepared {
     // 32 m yang cuma menyentuh tepi cascade tidak
     // membayar vertex seluruh chunk.
     shadow_ranges: [(u32, u32); 8],
+    // AABB nyata segitiga tiap rentang (bukan kuadran
+    // centroid: segitiga greedy besar menyeberangi garis
+    // tengah chunk tetap ter-cull konservatif, tidak hilang)
+    shadow_bounds: [(Vec3, Vec3); 8],
     cast: bool, // masuk shadow pass
     cast_only: bool, // tidak ke pass utama
     bounds: (Vec3, Vec3), // AABB caster (lo, hi)
@@ -501,6 +536,7 @@ struct Prepared {
 struct GpuMesh {
     vertex: wgpu::Buffer, index: wgpu::Buffer, index_n: u32,
     shadow_ranges: [(u32, u32); 8],
+    shadow_bounds: [(Vec3, Vec3); 8],
     last_frame: u64, bytes: usize,
 }
 // Kelas caster satu segitiga dari flag material vertex
@@ -508,6 +544,9 @@ struct GpuMesh {
 // 0 opak cast (1/2/6), 1 alpha cast (5 daun, 7 awning),
 // 2 non-cast (0 FX, 3, 4 air).
 fn caster_class(flag: f32) -> usize {
+    // greedy: 16 + flag_material*128 + sel (render3d quad_tiled)
+    let flag = if flag > 15.5 { ((flag - 16.0) / 128.0).floor() }
+               else { flag };
     if (flag > 0.5 && flag < 2.5)
         || (flag > 5.5 && flag < 6.5) { 0 }
     else if (flag > 4.5 && flag < 5.5) || (flag > 6.5 && flag < 7.5) { 1 }
@@ -519,7 +558,8 @@ fn caster_class(flag: f32) -> usize {
 /// di `out`: 0..4 opak, 4..8 alpha-test. Urutan dalam
 /// rentang dipertahankan.
 fn partition_indices(mesh: &Mesh, base: u32, bounds: (Vec3, Vec3),
-                     out: &mut Vec<u32>) -> [(u32, u32); 8] {
+                     out: &mut Vec<u32>)
+    -> ([(u32, u32); 8], [(Vec3, Vec3); 8]) {
     let mid_x = (bounds.0.x + bounds.1.x) * 0.5;
     let mid_z = (bounds.0.z + bounds.1.z) * 0.5;
     let bucket = |tri: &[u16]| -> usize {
@@ -538,8 +578,24 @@ fn partition_indices(mesh: &Mesh, base: u32, bounds: (Vec3, Vec3),
         class * 4 + q
     };
     let mut counts = [0u32; 9];
+    let mut rb = [(vec3(f32::MAX, f32::MAX, f32::MAX),
+                   vec3(f32::MIN, f32::MIN, f32::MIN)); 8];
     for tri in mesh.indices.chunks_exact(3) {
-        counts[bucket(tri)] += 3;
+        let k = bucket(tri);
+        counts[k] += 3;
+        if k < 8 {
+            for &i in tri {
+                if let Some(v) = mesh.vertices.get(i as usize) {
+                    let q = v.position;
+                    rb[k].0 = vec3(rb[k].0.x.min(q.x),
+                                   rb[k].0.y.min(q.y),
+                                   rb[k].0.z.min(q.z));
+                    rb[k].1 = vec3(rb[k].1.x.max(q.x),
+                                   rb[k].1.y.max(q.y),
+                                   rb[k].1.z.max(q.z));
+                }
+            }
+        }
     }
     let start = out.len() as u32;
     out.resize(out.len() + mesh.indices.len(), 0);
@@ -567,21 +623,7 @@ fn partition_indices(mesh: &Mesh, base: u32, bounds: (Vec3, Vec3),
                 i as u32 + base;
         }
     }
-    ranges
-}
-/// AABB kuadran q (bit0 timur, bit1 selatan) dari bounds.
-fn quadrant_bounds(bounds: (Vec3, Vec3), q: usize)
-    -> (Vec3, Vec3) {
-    let mid = vec3((bounds.0.x + bounds.1.x) * 0.5,
-                   (bounds.0.y + bounds.1.y) * 0.5,
-                   (bounds.0.z + bounds.1.z) * 0.5);
-    let lo = vec3(if q & 1 == 1 { mid.x } else { bounds.0.x },
-                  bounds.0.y,
-                  if q & 2 == 2 { mid.z } else { bounds.0.z });
-    let hi = vec3(if q & 1 == 1 { bounds.1.x } else { mid.x },
-                  bounds.1.y,
-                  if q & 2 == 2 { bounds.1.z } else { mid.z });
-    (lo, hi)
+    (ranges, rb)
 }
 /// Caster terlihat volume cascade? Kotak ortho setengah
 /// sisi `radius` di bidang cahaya (right/up) sekitar
@@ -1561,7 +1603,8 @@ impl Renderer {
                     let end = dyn_idx.len() as u32;
                     prepared.push(Prepared { tex: key, uniform, mesh: None, cast: false, cast_only: false, bounds: (Vec3::ZERO, Vec3::ZERO),
                         index_start: start, index_end: end,
-                        shadow_ranges: [(end, end); 8] });
+                        shadow_ranges: [(end, end); 8],
+                        shadow_bounds: [(Vec3::ZERO, Vec3::ZERO); 8] });
                 }
                 DrawCmd::Mesh { mesh, camera, material, cast, cast_only } => {
                     if mesh.indices.is_empty() { continue; }
@@ -1606,14 +1649,15 @@ impl Renderer {
                             mesh: Some(mesh.id), index_start: 0,
                             index_end: gm.index_n,
                             shadow_ranges: gm.shadow_ranges,
+                            shadow_bounds: gm.shadow_bounds,
                             cast, cast_only, bounds });
                     } else if self.seen_mesh.contains_key(&mesh.id) {
                         // mesh yang sama tampil lagi (chunk/room):
                         // cache buffer GPU-nya sekali.
                         let verts = mesh_gpu_verts(&mesh);
                         let mut idx: Vec<u32> = Vec::new();
-                        let shadow_ranges = partition_indices(
-                            &mesh, 0, bounds, &mut idx);
+                        let (shadow_ranges, shadow_bounds) =
+                            partition_indices(&mesh, 0, bounds, &mut idx);
                         let bytes = verts.len() * 52 + idx.len() * 4;
                         let gm = GpuMesh {
                             vertex: make_buffer(&self.device, &self.queue,
@@ -1623,13 +1667,14 @@ impl Renderer {
                                 bytemuck::cast_slice(&idx),
                                 wgpu::BufferUsages::INDEX),
                             index_n: idx.len() as u32,
-                            shadow_ranges,
+                            shadow_ranges, shadow_bounds,
                             last_frame: self.frame, bytes };
                         let n = gm.index_n;
                         self.mesh_cache.insert(mesh.id, gm);
                         prepared.push(Prepared { tex: key, uniform,
                             mesh: Some(mesh.id), index_start: 0,
                             index_end: n, shadow_ranges,
+                            shadow_bounds,
                             cast, cast_only, bounds });
                     } else {
                         self.seen_mesh.insert(mesh.id, self.frame);
@@ -1637,13 +1682,14 @@ impl Renderer {
                         let base = dyn_verts.len() as u32;
                         let start = dyn_idx.len() as u32;
                         dyn_verts.extend_from_slice(&verts);
-                        let shadow_ranges = partition_indices(
-                            &mesh, base, bounds, &mut dyn_idx);
+                        let (shadow_ranges, shadow_bounds) =
+                            partition_indices(&mesh, base, bounds,
+                                              &mut dyn_idx);
                         prepared.push(Prepared { tex: key, uniform,
                             mesh: Some(u64::MAX), // dinamis tapi 3D
                             index_start: start,
                             index_end: dyn_idx.len() as u32,
-                            shadow_ranges,
+                            shadow_ranges, shadow_bounds,
                             cast, cast_only, bounds });
                     }
                 }
@@ -1830,7 +1876,7 @@ impl Renderer {
                 for (ri, &(rs, re)) in
                     p.shadow_ranges.iter().enumerate() {
                     if rs >= re { continue; }
-                    let qb = quadrant_bounds(p.bounds, ri % 4);
+                    let qb = p.shadow_bounds[ri];
                     if !cascade_caster_visible(qb.0, qb.1,
                             center, ldir, cbounds[ci]) {
                         continue;
@@ -2177,7 +2223,7 @@ mod tests {
         let bounds = (vec3(-16.0, 0.0, -16.0),
                       vec3(16.0, 4.0, 16.0));
         let mut out = Vec::new();
-        let ranges = partition_indices(&mesh, 100, bounds,
+        let (ranges, rb) = partition_indices(&mesh, 100, bounds,
                                        &mut out);
         assert_eq!(out.len(), 12);
         // opak kuadran 0 (barat-utara), daun kuadran 1
@@ -2188,6 +2234,32 @@ mod tests {
             .all(|(i, r)| i == 0 || i == 5 || r.0 == r.1));
         assert_eq!(&out[0..3], &[100, 101, 102]);
         assert_eq!(&out[3..6], &[103, 104, 105]);
+        // AABB rentang = segitiga nyata anggotanya
+        assert_eq!(rb[0], (vec3(-10.0, 0.0, -10.0),
+                           vec3(-9.0, 0.0, -9.0)));
+        // segitiga greedy sebesar chunk: AABB rentangnya
+        // menutupi chunk walau centroid di satu kuadran,
+        // jadi cull cascade di sudut mana pun tidak
+        // membuang caster tanah fokus
+        let big = Mesh::new(vec![
+            mk(0.0, 0.0, 16.0 + 128.0 + 6.0),
+            mk(32.0, 0.0, 16.0 + 128.0 + 6.0),
+            mk(0.0, 32.0, 16.0 + 128.0 + 6.0)],
+            vec![0, 1, 2], None);
+        let mut out2 = Vec::new();
+        let (r2, rb2) = partition_indices(&big, 0,
+            (vec3(0.0, 0.0, 0.0), vec3(32.0, 2.0, 32.0)),
+            &mut out2);
+        let ri = r2.iter().position(|r| r.1 > r.0).unwrap();
+        assert_eq!(rb2[ri], (vec3(0.0, 0.0, 0.0),
+                             vec3(32.0, 0.0, 32.0)));
+        assert!(cascade_caster_visible(rb2[ri].0, rb2[ri].1,
+            vec3(2.0, 0.0, 30.0), vec3(0.0, 0.955, -0.298), 7.92));
+        // kelas caster flag terkemas greedy
+        assert_eq!(caster_class(16.0 + 128.0 + 6.0), 0);
+        assert_eq!(caster_class(16.0 + 4.0 * 128.0 + 6.0), 2);
+        assert_eq!(caster_class(16.0 + 5.0 * 128.0 + 6.0), 1);
+        assert_eq!(caster_class(16.0 + 8.0 * 128.0 + 6.0), 2);
         // cull: kuadran jauh di luar cascade kecil,
         // kuadran pusat masuk; ldir rusak = terlihat
         let center = Vec3::ZERO;

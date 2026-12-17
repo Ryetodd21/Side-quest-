@@ -1,5 +1,19 @@
 # Muse N One — Roadmap
 
+## Greedy meshing tanah + sisi tebing 0.6.22 (2026-12-17)
+- Permukaan atas chunk (tanah/air/aspal/plaza/sawah/batu)
+  digabung persegi terbesar se-sel/tint/ketinggian; muka
+  tegak tebing/teras + lis digabung run segaris. UV satuan
+  tile diulang shader per meter (sel terkemas normal.w),
+  tekstur 16/32 per Grafis tetap per-meter, shadow/caster
+  class sama. Face culling sisi tertutup sudah ada
+  (terrain_sides hanya ke tetangga lebih rendah).
+- Ukur host scene sama (profil_frame_host): chunk hub
+  8.472 -> 4.660 vertex, gunung 10.428 -> 5.968, chunk
+  terpadat hutan 37.228 -> 33.000 (pohon + cakram kontak
+  dominan), 9 chunk terpadat 177.464 -> 138.744.
+  Visual/save/gameplay tidak berubah; gate HP belum.
+
 ## HUD smooth beranimasi + fix dilewati 0.5.9 (2026-12-17)
 - HUD/UI pass native terpisah render-scale dunia: panel/
   kartu/badge rounded gradient, font Liberation Sans Bold

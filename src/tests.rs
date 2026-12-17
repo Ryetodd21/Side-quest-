@@ -2960,8 +2960,14 @@ fn chunk_mesh_voxel_fase3() {
                 "vertex di luar chunk: {:?}", v.position);
             assert!((-4.0..=24.0).contains(&v.position.y),
                 "tinggi masuk akal: {:?}", v.position);
-            assert!((0.0..=1.0).contains(&v.uv.x)
-                && (0.0..=1.0).contains(&v.uv.y), "uv atlas valid");
+            // uv atlas 0..1, atau uv satuan tile quad greedy
+            // (sel terkemas normal.w, diulang shader per meter)
+            let greedy = v.normal.w > 15.5
+                && ((v.normal.w - 16.0) % 128.0) < TX_CELLS as f32
+                && (0.0..=CHUNK as f32).contains(&v.uv.x)
+                && (0.0..=CHUNK as f32).contains(&v.uv.y);
+            assert!(greedy || ((0.0..=1.0).contains(&v.uv.x)
+                && (0.0..=1.0).contains(&v.uv.y)), "uv atlas valid");
         }
         eprintln!("chunk ({cx},{cy}): {} vertex, {} segitiga",
                   a.vertices.len(), a.indices.len() / 3);

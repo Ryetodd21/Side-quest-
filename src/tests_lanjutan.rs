@@ -2602,10 +2602,15 @@ fn platform_mesh_sintetis_marka_buih_lis_aus() {
                     - tint.g.clamp(0.0, 1.0) * 255.0).abs() < 2.0
                 && (v.color[2] as f32
                     - tint.b.clamp(0.0, 1.0) * 255.0).abs() < 2.0)
-                && q.iter().any(|v| (v.uv.x - u0).abs() < 0.001
+                && ((q.iter().any(|v| (v.uv.x - u0).abs() < 0.001
                     && (v.uv.y - v0).abs() < 0.001)
                 && q.iter().any(|v| (v.uv.x - u1).abs() < 0.001
-                    && (v.uv.y - v1).abs() < 0.001)
+                    && (v.uv.y - v1).abs() < 0.001))
+                // quad greedy: sel terkemas di normal.w
+                // (16 + flag*128 + sel), uv satuan tile
+                || q.iter().all(|v| v.normal.w > 15.5
+                    && ((v.normal.w - 16.0) % 128.0) as usize
+                        == cell))
         }).map(|q| {
             let xs: Vec<f32> = q.iter().map(|v| v.position.x).collect();
             let zs: Vec<f32> = q.iter().map(|v| v.position.z).collect();
@@ -2755,10 +2760,15 @@ fn platform_ronde2_3_lampu_jembatan_muka_kontur_perahu() {
                         - tint.g.clamp(0.0, 1.0) * 255.0).abs() < 2.0
                     && (v.color[2] as f32
                         - tint.b.clamp(0.0, 1.0) * 255.0).abs() < 2.0)
-                && q.iter().any(|v| (v.uv.x - u0).abs() < 0.001
+                && ((q.iter().any(|v| (v.uv.x - u0).abs() < 0.001
                     && (v.uv.y - v0).abs() < 0.001)
                 && q.iter().any(|v| (v.uv.x - u1).abs() < 0.001
-                    && (v.uv.y - v1).abs() < 0.001)
+                    && (v.uv.y - v1).abs() < 0.001))
+                // quad greedy: sel terkemas di normal.w
+                // (16 + flag*128 + sel), uv satuan tile
+                || q.iter().all(|v| v.normal.w > 15.5
+                    && ((v.normal.w - 16.0) % 128.0) as usize
+                        == cell))
         }).map(|q| {
             let xs: Vec<f32> = q.iter().map(|v| v.position.x).collect();
             let zs: Vec<f32> = q.iter().map(|v| v.position.z).collect();
@@ -3915,3 +3925,87 @@ fn review_ai_round4_aggro_cd_dan_lunge_dinding() {
                point);
 }
 
+#[test]
+fn greedy_meshing_tanah_dan_sisi_tebing() {
+    // dataran rumput rata: permukaan atas tergabung persegi
+    // greedy, cakupan area tetap penuh 32x32, uv satuan tile
+    // sama dengan ukuran persegi (tekstur berulang per meter)
+    let mut w = PcgWorld::test_blank();
+    for ty in -4..36 { for tx in -4..36 {
+        w.test_set(tx, ty, TK_GRASS, 0, 0);
+    } }
+    w.test_finish();
+    let m = build_chunk(&w, &HashSet::new(), &[], &[], 0, 0);
+    let tops: Vec<_> = m.vertices.chunks(4).filter(|q| {
+        q[0].normal.w > 15.5
+            && q.iter().all(|v| v.position.y.abs() < 0.001)
+    }).collect();
+    let area: f32 = tops.iter().map(|q| {
+        let xs: Vec<f32> = q.iter().map(|v| v.position.x).collect();
+        let zs: Vec<f32> = q.iter().map(|v| v.position.z).collect();
+        (xs.iter().cloned().fold(f32::MIN, f32::max)
+         - xs.iter().cloned().fold(f32::MAX, f32::min))
+        * (zs.iter().cloned().fold(f32::MIN, f32::max)
+           - zs.iter().cloned().fold(f32::MAX, f32::min))
+    }).sum();
+    assert!((area - 1024.0).abs() < 0.01, "cakupan tanah {area}");
+    assert!(tops.len() < 256, "persegi greedy {} << 1024 tile",
+            tops.len());
+    assert!(tops.iter().all(|q| {
+        let wdt = q.iter().map(|v| v.position.x)
+            .fold(f32::MIN, f32::max)
+            - q.iter().map(|v| v.position.x)
+            .fold(f32::MAX, f32::min);
+        let umax = q.iter().map(|v| v.uv.x)
+            .fold(f32::MIN, f32::max);
+        (umax - wdt).abs() < 0.001
+    }), "uv tile = lebar persegi");
+    // tebing lurus panjang: lis + muka tergabung run lebar > 1
+    let mut w = PcgWorld::test_blank();
+    for ty in -4..36 { for tx in -4..36 {
+        w.test_set(tx, ty, TK_GRASS, 6, 0);
+    } }
+    for tx in -4..36 { w.test_set(tx, 11, TK_WATER, 0, BI_DANAU); }
+    w.test_finish();
+    let m = build_chunk(&w, &HashSet::new(), &[], &[], 0, 0);
+    let wide = m.vertices.chunks(4).filter(|q| {
+        q[0].normal.w > 15.5
+            && ((q[0].normal.w - 16.0) % 128.0) as usize == TX_PEAK
+            && q.iter().map(|v| v.position.x).fold(f32::MIN, f32::max)
+               - q.iter().map(|v| v.position.x)
+                   .fold(f32::MAX, f32::min) > 4.0
+    }).count();
+    assert!(wide >= 1, "lis tebing tergabung run panjang");
+    // orientasi empat sisi + kemasan flag/sel: tile tinggi
+    // tunggal, muka tebing normal keluar, uv (0,1)-(1,1)-
+    // (1,0)-(0,0); air terkemas flag 4, rumput flag 1
+    let mut w = PcgWorld::test_blank();
+    w.test_set(10, 10, TK_GRASS, 6, 0);
+    w.test_set(20, 20, TK_WATER, 0, BI_DANAU);
+    w.test_finish();
+    let m = build_chunk(&w, &HashSet::new(), &[], &[], 0, 0);
+    let sides: Vec<_> = m.vertices.chunks(4).filter(|q| {
+        q[0].normal.w > 15.5
+            && ((q[0].normal.w - 16.0) % 128.0) as usize == TX_CLIFF
+    }).collect();
+    assert_eq!(sides.len(), 4, "empat muka tebing");
+    for (nx, nz) in [(0.0f32, 1.0f32), (0.0, -1.0),
+                     (1.0, 0.0), (-1.0, 0.0)] {
+        assert!(sides.iter().any(|q|
+            (q[0].normal.x - nx).abs() < 0.01
+            && (q[0].normal.z - nz).abs() < 0.01
+            && q[0].uv == vec2(0.0, 1.0)
+            && q[1].uv == vec2(1.0, 1.0)
+            && q[2].uv == vec2(1.0, 0.0)
+            && q[3].uv == vec2(0.0, 0.0)),
+            "normal/uv sisi ({nx},{nz})");
+    }
+    let packed = |cell: usize| m.vertices.iter().any(|v|
+        v.normal.w > 15.5
+        && ((v.normal.w - 16.0) % 128.0) as usize == cell
+        && ((v.normal.w - 16.0) / 128.0).floor() as usize
+            == if cell == TX_WATER { 4 } else { 1 });
+    assert!(packed(TX_WATER), "air flag 4 terkemas");
+    assert!(packed(TX_GRASS) || packed(TX_GRASS_DARK),
+            "rumput flag 1 terkemas");
+}
