@@ -3264,7 +3264,7 @@ fn shader_fog_wgsl_dan_hud_tidak_tumpang_tindih() {
                     && set.panel.0 + set.panel.2 <= view_w
                     && set.panel.1 + set.panel.3 <= VIEW_H,
                     "panel Pengaturan muat {view_w}");
-            for i in 0..11 {
+            for i in 0..SETTINGS_N {
                 let r = set.rows[i];
                 assert!(r.0 >= set.panel.0
                         && r.0 + r.2 <= set.panel.0 + set.panel.2

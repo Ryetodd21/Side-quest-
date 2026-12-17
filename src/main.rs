@@ -446,7 +446,7 @@ struct Settings {
     minimap_tex: Option<(u64, Texture2D)>, // cache lapisan statis per seed
     render3d: Render3d, // cache chunk mesh + material fog
     perf_on: bool, // overlay performa (Pengaturan FPS / F3), mati bawaan
-    quality: u8, // preset kualitas Fase 2 (save `quality=`)
+    gfx: GfxSettings, // chunk/grafis/partikel/shadow/cahaya terpisah
     perf_sub: [f32; 5], // EMA ms update/AI/chunk/render/UI
     perf_panel_t: f64, // awal gambar panel modal (masuk ui ms)
     perf_ms: f32, // EMA frame ms untuk overlay
@@ -1020,12 +1020,13 @@ impl Game {
         let bindings = saved.as_ref()
             .map_or(Bindings::default(), |d| d.keys);
         let (mirror, btn_scale, perf_on, cam_sens, cam_invert,
-             quality, cam_mode) = match &saved {
+             gfx, cam_mode) = match &saved {
             Some(d) => (d.mirror, d.btn_scale, d.perf_on,
-                        d.cam_sens, d.cam_invert, d.quality,
+                        d.cam_sens, d.cam_invert, d.gfx.clamped(),
                         cam_mode_clamp(d.cam_mode)),
             None => (mirror, btn_scale, false, cam_sens,
-                     cam_invert, quality_default(DESKTOP),
+                     cam_invert,
+                     GfxSettings::default_platform(DESKTOP),
                      cam_mode),
         };
         Game { world: TileWorld { edits, seed, visited, interior: None, shops, stocks, restock_t, escort: None, resident: None, resident_up: None, door_grace: 0.0, villagers, pois, clock, rep, boat, sim_frame: 0 }, player: Player { hero_pos, hero_dir, hero_walk, leader, vel, trail, follower_speed, follower_vel, cam, cam_yaw: 0.0, cam_pitch: cam_pitch_default(), cam_yaw_s: 0.0, cam_pitch_s: cam_pitch_default(), cam_dist_s: cam_effective(0.0, cam_pitch_default(), false).2, cam_pitch_eff: cam_pitch_default(), last_view_w, orbit_id: None, orbit_last: vec2(0.0, 0.0), orbit2_id: None, orbit2_last: vec2(0.0, 0.0), mouse_orbit: None, mouse_last: vec2(0.0, 0.0), mouse_dragging: false, joy_id, joy_origin, joy_pos, anim_speed, hurt_t, hurt, jump_z: [0.0; 2], jump_v: [0.0; 2], jump_buf: 0.0, land_t: [0.0; 2], turn_lean: [0.0; 2], turn_prev: hero_dir }, progress: Progress { state, weapon, hp, invuln, kills, level: 1, xp: 0, inti: 0, weapon_up: [0; 4], boss_cd: 0.0, ponggo_cd: 0.0, golem_kills: 0, ponggo_kills: 0, save_t: 0.0, fear_t: 0.0, saved, title_confirm: false, popups: Vec::new(), bahan, ikan, koin, fish_state, fish_t, bobber, talk_npc, talk_line, talk_text: Vec::new(), talk_name: String::new(), quest, quest_cds, loot_claimed: Vec::new(), talk_action: TalkAction::None, outfit_sel, outfit_owned, tool_owned: tool_owned_m, tool_equipped, title_seed: seed, keypad: None, splash_t: 0.0, splash_sting: 0 }, entities: Entities { world: World::new(), spawn_timer }, combat: Combat { cooldown, slash, slash_dur, atk_buf, banner, banner_timer, banner_prio, banner_queue, trauma, hit_stop, atk_gate, cue_cd, contact_cue_cd, lock_monster: None, lock_villager: None, lock_pos: None, lock_boss: false, lock_los_t: 0.0, lock_flick: 0.0, melee_hit_t: 0.0, melee_dir: vec2(0.0, 1.0), melee_bonus: 0, melee_weapon: 0, melee_step: 0, melee_thrust: false, melee_twohand: false, melee_spear_mode: 0, input_dir: vec2(0.0, 0.0), variant: 0, melee_variant: 0, bow_variant: 0, mage_variant: 0, fov_kick_t: 0.0, fov_kick_deg: 0.0 }, companion: Companion { comp_cd, cmd_cd, comp_atk, volley, volley_t, callout, callout_t, callout_cd, low_hp_warned, dash_t: comp_dash_t, dash_cd: comp_dash_cd, dash_dir: comp_dash_dir, dash_ghost_t: comp_dash_ghost_t, target_id: u64::MAX, behind_off: vec2(0.0, 0.0) }, guard: Guard { parry_t, parry_cd, counter_t, parry_fx_t, counter_swing, block_armed, blocking, block_hit, block_brute, prev_parry_held, block_held_t, block_recover, stamina, stamina_idle, guard_break_t, combo_step, swing_step, combo_t, skill_cd, sword_buff_t, sword_skill_cd, rage_t, rage_cd, spear_dash: false, spear_dash_dmg: 0, spear_dash_hit: Vec::new(), spear_dash_npc: Vec::new(), skill_buf, skill2_buf, skill_t, bow_draw_t, bow_fire_t: 0.0, bow_gap_t: 0.0, bow_gap_max: 1.0, bow_volley_seq: 0, bow_roll_t: 0.0, bow_roll_armed: false, bow_rolling: false, bow_class: 0, mage_element: 0, mage_switch_cd: 0.0,
@@ -1039,7 +1040,7 @@ impl Game {
             mage_roll_armed: false,
             rel_popup_cd: 0.0,
             cahaya_heal_cd: 0.0, tanah_volley: 0, heal_buf: 0.0, dash_t, dash_cd, dash_buf, dash_dir, dash_ghost_t, dash_ghosts, twohand: false, twohand_t: 0.0, twohand_blend: 0.0, thrust: false, block_stun_t: 0.0, stamina_flash_t: 0.0, anti_tap_t: -9.0, anti_pending: false, twohand_buf: 0.0, guard_queue: false }, settings: Settings { mirror, btn_scale, cam_sens, cam_invert, cam_mode, sounds, sprites, tex, wrap_cache, hud_cache: None, chip_cache: None, panic_note, map_open: false, panel_guard: false, map_confirm: None, map_confirm_tile: None, map_msg: String::new(), shop_open: false, shop_confirm: None, shop_msg: String::new(), social_open: None, social_msg: String::new(), social_lines: Vec::new(), minimap_tex: None, render3d: Render3d::new(),
-            perf_on, quality, perf_sub: [0.0; 5], perf_panel_t: 0.0,
+            perf_on, gfx, perf_sub: [0.0; 5], perf_panel_t: 0.0,
             perf_ms: 16.7, perf_t: 0.0,
             perf_samples: VecDeque::new(),
             vol, muted, sound_open: false, sound_dirty: false,
@@ -1193,8 +1194,8 @@ impl Game {
             - vec2(0.0, 14.0);
         spawn_sword_fx(&mut self.entities.world,
             variant_fx_plan(weapon, v, c, dir,
-                self.settings.quality),
-            self.settings.quality);
+                self.settings.gfx.partikel),
+            self.settings.gfx.partikel);
         self.combat.fov_kick_t = SWORD_FOV_KICK_T;
         self.combat.fov_kick_deg = self.combat.fov_kick_deg
             .max(1.0 + variant_mods(v).fov);
@@ -1320,9 +1321,9 @@ impl Game {
             mage_fx_plan(MAGE_FX_GATHER, c,
                 self.guard.mage_cast_dir,
                 self.guard.mage_cast_element, kind, two,
-                self.settings.quality,
+                self.settings.gfx.partikel,
                 dur * mage_cast_release_frac(kind)),
-            self.settings.quality);
+            self.settings.gfx.partikel);
         let (snd, svol) = element_orb_sound(
             self.guard.mage_cast_element);
         self.play_sfx(snd, 0.32 * svol);
@@ -1400,8 +1401,8 @@ impl Game {
         }
         spawn_sword_fx(&mut self.entities.world,
             mage_fx_plan(MAGE_FX_RELEASE, c, dir, element,
-                MAGE_CAST_ORB, two, self.settings.quality, 0.0),
-            self.settings.quality);
+                MAGE_CAST_ORB, two, self.settings.gfx.partikel, 0.0),
+            self.settings.gfx.partikel);
         if combo_is_finisher(step, self.progress.level) {
             let ec = element_col(element);
             self.entities.world.spawn_ring(c,
@@ -1471,8 +1472,8 @@ impl Game {
                         self.guard.mage_cast_dir,
                         self.guard.mage_cast_element, kind,
                         self.guard.mage_cast_twohand,
-                        self.settings.quality, 0.0),
-                    self.settings.quality);
+                        self.settings.gfx.partikel, 0.0),
+                    self.settings.gfx.partikel);
             }
             match kind {
                 MAGE_CAST_ORB => self.release_mage_orb(),
@@ -1853,7 +1854,7 @@ impl Game {
             cam_mode: cam_mode_clamp(self.settings.cam_mode),
             vol: self.settings.vol, muted: self.settings.muted,
             perf_on: self.settings.perf_on,
-            quality: self.settings.quality,
+            gfx: self.settings.gfx.clamped(),
             keys: self.settings.bindings,
         }
     }
@@ -1948,7 +1949,7 @@ impl Game {
         self.settings.vol = d.vol;
         self.settings.muted = d.muted;
         self.settings.perf_on = d.perf_on;
-        self.settings.quality = quality_clamp(d.quality);
+        self.settings.gfx = d.gfx.clamped();
         self.settings.bindings = d.keys;
         self.player.leader = d.leader;
         let pos = vec2(d.pos.0, d.pos.1);
@@ -2005,7 +2006,14 @@ impl Game {
                                  interior: bool, quality: u8,
                                  torch: bool) {
         self.world.clock = hour.rem_euclid(24.0) * 30.0;
-        self.settings.quality = quality_clamp(quality);
+        self.settings.gfx = GfxSettings::migrate(quality);
+        if let Some(g) = crate::host::HEADLESS_GFX.with(|c| c.get()) {
+            self.settings.gfx = g.clamped();
+        }
+        if crate::host::HEADLESS_SETTINGS.with(|c| c.get()) {
+            self.settings.settings_open = true;
+            self.settings.perf_on = true;
+        }
         self.settings.weather_i = 0.0;
         if torch {
             self.progress.tool_owned |= 4;
@@ -3439,7 +3447,7 @@ impl Game {
     pub(crate) fn panel_begin(&mut self, kind: usize, fr: &Frame) {
         self.settings.perf_panel_t = get_time();
         let p = self.settings.ui_anim.tick_panel(kind, true, fr.raw_dt);
-        let amp = anim_scale(self.settings.quality);
+        let amp = anim_scale(self.settings.gfx.grafis);
         ui_transform(0.0, (1.0 - p) * 8.0 * fr.s * amp,
                      0.25 + 0.75 * p);
     }
@@ -4238,7 +4246,7 @@ impl Game {
                                (3, self.nav_right())] {
                 if hit {
                     self.settings.menu_sel = settings_nav(
-                        self.settings.menu_sel % 11, dir);
+                        self.settings.menu_sel % SETTINGS_N, dir);
                     self.settings.delete_confirm = false;
                 }
             }
@@ -4246,13 +4254,13 @@ impl Game {
             let mut taps: Vec<Vec2> = fr.taps.iter().take(1).copied().collect();
             if close { taps.clear(); }
             if !close && self.menu_confirm() {
-                let r = lay.rows[self.settings.menu_sel % 11];
+                let r = lay.rows[self.settings.menu_sel % SETTINGS_N];
                 taps = vec![vec2(r.0 + r.2 / 2.0, r.1 + r.3 / 2.0)];
             }
             for &tap in taps.iter() {
                 // highlight mengikuti kartu yang disentuh;
                 // aksi lain membatalkan konfirmasi hapus
-                for i in 0..11 {
+                for i in 0..SETTINGS_N {
                     if rect_hit(lay.rows[i], tap) {
                         self.settings.menu_sel = i;
                         if i != 10 {
@@ -4283,13 +4291,39 @@ impl Game {
                     self.play_sfx(SND_BLIP, 0.6);
                 }
                 else if rect_hit(lay.rows[3], tap) {
-                    // preset kualitas Fase 2 siklus Rendah/
-                    // Sedang/Tinggi, langsung autosave; chunk
-                    // cache menyesuaikan radius frame berikut
-                    // (retain membuang cincin luar, budget
-                    // bangun mengisi cincin baru bertahap)
-                    self.settings.quality =
-                        quality_next(self.settings.quality);
+                    // Grafis saja (skala render/detail),
+                    // langsung berlaku frame berikut
+                    self.settings.gfx.grafis =
+                        quality_next(self.settings.gfx.grafis);
+                    self.autosave();
+                    self.play_sfx(SND_BLIP, 0.6);
+                }
+                else if rect_hit(lay.rows[11], tap) {
+                    // Chunk saja: radius+fog; cache retain
+                    // membuang cincin luar, budget bangun
+                    // mengisi cincin baru bertahap (tanpa
+                    // lubang/freeze), fog ikut chunk
+                    self.settings.gfx.chunk =
+                        quality_next(self.settings.gfx.chunk);
+                    self.autosave();
+                    self.play_sfx(SND_BLIP, 0.6);
+                }
+                else if rect_hit(lay.rows[12], tap) {
+                    self.settings.gfx.partikel =
+                        quality_next(self.settings.gfx.partikel);
+                    self.autosave();
+                    self.play_sfx(SND_BLIP, 0.6);
+                }
+                else if rect_hit(lay.rows[13], tap) {
+                    // Shadow Mati/Rendah/Sedang/Tinggi
+                    self.settings.gfx.shadow =
+                        shadow_next(self.settings.gfx.shadow);
+                    self.autosave();
+                    self.play_sfx(SND_BLIP, 0.6);
+                }
+                else if rect_hit(lay.rows[14], tap) {
+                    self.settings.gfx.cahaya =
+                        quality_next(self.settings.gfx.cahaya);
                     self.autosave();
                     self.play_sfx(SND_BLIP, 0.6);
                 }
@@ -7616,8 +7650,8 @@ impl Game {
                         if let Some(hp) = first_hit {
                             spawn_sword_fx(&mut self.entities.world,
                                 spear_skill_fx_plan(2, hp, dir,
-                                    self.settings.quality),
-                                self.settings.quality);
+                                    self.settings.gfx.partikel),
+                                self.settings.gfx.partikel);
                             self.entities.world.spawn_ring(
                                 hp, Color::new(1.0, 0.68, 0.25, 1.0));
                         }
@@ -8365,8 +8399,8 @@ impl Game {
                 spawn_sword_fx(&mut self.entities.world,
                     sword_fx_plan(SWORD_FX_ANTICIPATION, c, dir,
                         self.guard.swing_step, false, two, true,
-                        self.settings.quality, THRUST_DUR * THRUST_HIT_FRAC),
-                    self.settings.quality);
+                        self.settings.gfx.partikel, THRUST_DUR * THRUST_HIT_FRAC),
+                    self.settings.gfx.partikel);
             }
             // TPS: cast skill/buff/elemen/heal menghadap
             // crosshair sejak buffer ditekan (arah cast =
@@ -8521,8 +8555,8 @@ impl Game {
                             - vec2(0.0, 14.0);
                         let fdir = self.player.hero_dir[self.player.leader];
                         spawn_sword_fx(&mut self.entities.world,
-                            sword_skill_fx_plan(i, c, self.settings.quality),
-                            self.settings.quality);
+                            sword_skill_fx_plan(i, c, self.settings.gfx.partikel),
+                            self.settings.gfx.partikel);
                         let col = if i == 0 {
                             Color::new(0.55, 0.90, 1.0, 1.0)
                         } else { Color::new(0.76, 0.56, 1.0, 1.0) };
@@ -8588,8 +8622,8 @@ impl Game {
                 if self.progress.weapon == 1 {
                     let fdir = self.player.hero_dir[self.player.leader];
                     spawn_sword_fx(&mut self.entities.world,
-                        spear_skill_fx_plan(1, c, fdir, self.settings.quality),
-                        self.settings.quality);
+                        spear_skill_fx_plan(1, c, fdir, self.settings.gfx.partikel),
+                        self.settings.gfx.partikel);
                     self.apply_shockwave(c, fdir, SPEAR_RAGE_ROAR_RADIUS, (260.0, 80.0));
                     self.combat.trauma = (self.combat.trauma + 0.14).min(1.0);
                     self.combat.fov_kick_t = SWORD_FOV_KICK_T;
@@ -8743,8 +8777,8 @@ impl Game {
                         dash_dust(&mut self.entities.world, hp0, ddir,
                             Color::new(1.0, 0.62, 0.38, 0.8));
                         spawn_sword_fx(&mut self.entities.world,
-                            spear_skill_fx_plan(0, c, ddir, self.settings.quality),
-                            self.settings.quality);
+                            spear_skill_fx_plan(0, c, ddir, self.settings.gfx.partikel),
+                            self.settings.gfx.partikel);
                         self.entities.world.spawn_ring(
                             c, Color::new(1.0, 0.62, 0.25, 1.0));
                         self.combat.fov_kick_t = SWORD_FOV_KICK_T;
@@ -9299,8 +9333,8 @@ impl Game {
                             sword_fx_plan(SWORD_FX_ACTION, c, dir,
                                 step, fin, self.combat.melee_twohand,
                                 self.combat.melee_thrust,
-                                self.settings.quality, 0.0),
-                            self.settings.quality);
+                                self.settings.gfx.partikel, 0.0),
+                            self.settings.gfx.partikel);
                         if !self.combat.melee_thrust && step % 4 == 3 {
                             // H4 heavy slam: cincin kejut + kepulan debu tanah
                             let slam_p = c + dir * (st.reach * 0.68);
@@ -9324,8 +9358,8 @@ impl Game {
                         spawn_sword_fx(&mut self.entities.world,
                             spear_fx_plan(SPEAR_FX_THRUST, c, dir,
                                 step, self.combat.melee_spear_mode,
-                                self.settings.quality, 0.0),
-                            self.settings.quality);
+                                self.settings.gfx.partikel, 0.0),
+                            self.settings.gfx.partikel);
                         if step % 4 == 3 {
                             // H4 piercing charge: kepulan debu boot ke belakang
                             for k in -1..=1 {
@@ -9436,7 +9470,7 @@ impl Game {
                     if hit_any {
                         self.play_sfx(SND_HIT, 0.8);
                         if weapon == 0 {
-                            let quality = self.settings.quality;
+                            let quality = self.settings.gfx.partikel;
                             let twoh = self.combat.melee_twohand;
                             let thru = self.combat.melee_thrust;
                             spawn_melee_impact_fx(&mut self.entities.world,
@@ -9459,8 +9493,8 @@ impl Game {
                             if self.guard.counter_swing && hit_n > 0 {
                                 spawn_sword_fx(&mut self.entities.world,
                                     sword_skill_fx_plan(2, hit_pos[0],
-                                        self.settings.quality),
-                                    self.settings.quality);
+                                        self.settings.gfx.partikel),
+                                    self.settings.gfx.partikel);
                                 self.entities.world.spawn_ring(
                                     hit_pos[0], Color::new(1.0, 0.78, 0.25, 1.0));
                             }
@@ -9475,7 +9509,7 @@ impl Game {
                                            st.col.2, 1.0));
                         }
                         if weapon == 1 {
-                            let quality = self.settings.quality;
+                            let quality = self.settings.gfx.partikel;
                             let sp_mode = self.combat.melee_spear_mode;
                             spawn_melee_impact_fx(&mut self.entities.world,
                                 &hit_pos[..hit_n], quality, |hp| {
@@ -9499,8 +9533,8 @@ impl Game {
                             if (self.guard.counter_swing || fin) && hit_n > 0 {
                                 spawn_sword_fx(&mut self.entities.world,
                                     spear_skill_fx_plan(2, hit_pos[0], dir,
-                                        self.settings.quality),
-                                    self.settings.quality);
+                                        self.settings.gfx.partikel),
+                                    self.settings.gfx.partikel);
                                 self.entities.world.spawn_ring(
                                     hit_pos[0], Color::new(1.0, 0.86, 0.34, 1.0));
                             }
@@ -9527,8 +9561,8 @@ impl Game {
                                 spear_fx_plan(SPEAR_FX_WALL, wp,
                                     dir, step,
                                     self.combat.melee_spear_mode,
-                                    self.settings.quality, 0.0),
-                                self.settings.quality);
+                                    self.settings.gfx.partikel, 0.0),
+                                self.settings.gfx.partikel);
                             self.play_sfx(SND_PARRY, 0.45);
                             self.combat.trauma =
                                 (self.combat.trauma + 0.08).min(1.0);
@@ -9802,17 +9836,17 @@ impl Game {
                             combo_is_finisher(self.guard.swing_step,
                                               self.progress.level),
                             self.guard.twohand, false,
-                            self.settings.quality,
+                            self.settings.gfx.partikel,
                             self.combat.slash_dur * 0.35),
-                        self.settings.quality);
+                        self.settings.gfx.partikel);
                 }
                 if self.progress.weapon == 1 {
                     spawn_sword_fx(&mut self.entities.world,
                         spear_fx_plan(SPEAR_FX_COIL, c, dir,
                             self.guard.swing_step, spear_mode_now,
-                            self.settings.quality,
+                            self.settings.gfx.partikel,
                             self.combat.slash_dur * SPEAR_HIT_FRAC),
-                        self.settings.quality);
+                        self.settings.gfx.partikel);
                 }
                 // partikel jejak warna tier (menonjol, game-feel):
                 // pedang sepanjang busur, tombak sepanjang garis
@@ -11812,7 +11846,8 @@ impl Game {
     // info grinding untuk panel Pengaturan: level/XP/zona/inti
     fn draw(&mut self, fr: &Frame) {
         platform_set_render_scale(
-            quality_preset(self.settings.quality).render_scale);
+            grafis_preset(self.settings.gfx.grafis).0);
+        platform_set_shadow_on(self.settings.gfx.shadow > 0);
         // Fase 6: voxel 3D satu-satunya renderer dunia/interior;
         // HUD/dialog/minimap/toko tetap overlay 2D di draw_hud.
         // Budget Fase 2: render dunia vs UI diukur terpisah,
@@ -11885,7 +11920,7 @@ fn main() {
                 println!("Jalankan tanpa argumen untuk bermain (keyboard: F1 di dalam game).");
                 println!("Save progres grinding: autosave 15 dtk, Lanjut di layar judul.");
                 println!("Boss malam Ponggo (kuyang Gorontalo): hanya 2 desa bertanda ungu di peta, peti hadiahnya bagus.");
-                println!("--headless <frame> <file.ppm> [play] [jam] [interior|obor] [preset0-2]: render offscreen wgpu.");
+                println!("--headless <frame> <file.ppm> [play] [jam] [interior|obor] [preset0-2] [chunk,grafis,partikel,shadow,cahaya|pengaturan]: render offscreen wgpu.");
                 return;
             }
             Some("--version") | Some("-V") => {
@@ -11906,6 +11941,26 @@ fn main() {
                     .map(|a| a == "obor").unwrap_or(false);
                 let quality: u8 = args.get(6)
                     .and_then(|a| a.parse().ok()).unwrap_or(2);
+                // arg7 opsional: chunk,grafis,partikel,shadow,
+                // cahaya (benchmark kombinasi ekstrem) atau
+                // "pengaturan" (preview panel); arg8 sama
+                for a in args.iter().skip(7).take(2) {
+                    if a == "pengaturan" {
+                        host::HEADLESS_SETTINGS.with(
+                            |c| c.set(true));
+                    } else {
+                        let v: Vec<u8> = a.split(',')
+                            .filter_map(|x| x.parse().ok())
+                            .collect();
+                        if v.len() == 5 {
+                            host::HEADLESS_GFX.with(|c| c.set(
+                                Some(GfxSettings {
+                                    chunk: v[0], grafis: v[1],
+                                    partikel: v[2], shadow: v[3],
+                                    cahaya: v[4] }.clamped())));
+                        }
+                    }
+                }
                 match host::run_headless(frames, path, play, hour,
                                          interior, quality, torch) {
                     Ok(msg) => println!("{msg}"),

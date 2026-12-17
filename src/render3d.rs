@@ -1671,8 +1671,12 @@ impl B {
                               tint.a * self.alpha_mul);
         let base = self.v.len() as u16;
         let uvs = [(uv.0, uv.3), (uv.2, uv.3), (uv.2, uv.1), (uv.0, uv.1)];
-        let n = (p[1] - p[0]).cross(p[2] - p[1])
-            .normalize_or_zero();
+        // rumput: normal atas, bukan normal bidang silang
+        // (satu bidang membelakangi matahari = blob gelap
+        // silang di foreground kiri bawah screenshot HP)
+        let n = if cell == TX_TUFT { vec3(0.0, 1.0, 0.0) }
+            else { (p[1] - p[0]).cross(p[2] - p[1])
+                .normalize_or_zero() };
         let flag = material_flag(self.flag, cell, tint);
         for k in 0..4 {
             let q = vec3(p[k].x, p[k].y + self.y_off, p[k].z);
@@ -1817,6 +1821,7 @@ impl B {
     // NPC/monster terbaca menempel tanah siang hari.
     pub(crate) fn shadow_dir(&mut self, cx: f32, cz: f32, rx: f32,
                   rz: f32, dx: f32, dz: f32, strength: f32) {
+        if !platform_shadow_on() { return; }
         let a = (0.42 * strength).clamp(0.0, 0.5);
         if a < 0.02 { return; }
         self.radial_disc(cx + dx * 0.45, 0.035, cz + dz * 0.45,
@@ -1825,6 +1830,7 @@ impl B {
     }
     pub(crate) fn contact(&mut self, cx: f32, cz: f32, rx: f32,
                rz: f32) {
+        if !platform_shadow_on() { return; }
         self.radial_disc(cx, 0.03, cz, rx, rz,
             Color::new(0.04, 0.06, 0.14, 0.34));
     }
@@ -4688,7 +4694,7 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                     if hgt < 5.0 && hash2(tx, ty) % 6 == 0 {
                         b.flag = 8.0;
                         b.cross(tx as f32 + 0.5, 0.0,
-                                ty as f32 + 0.5, 0.8, 0.7,
+                                ty as f32 + 0.5, 0.56, 0.46,
                                 TX_TUFT, WHITE);
                         b.flag = 1.0;
                     }
@@ -4815,7 +4821,7 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                                         Color::new(0.96, 1.02, 0.84, 1.0)
                                     };
                                     b.cross(cx, 0.0, cz,
-                                            0.84 * var_sc, 0.60 * var_sc,
+                                            0.58 * var_sc, 0.42 * var_sc,
                                             TX_TUFT, tint);
                                 }
                                 BI_BUNGA if h % 3 == 0 => {
@@ -4853,7 +4859,7 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                                 }
                                 _ if patch >= 28 && h % 6 == 0 => {
                                     b.cross(cx, 0.0, cz,
-                                            0.80 * var_sc, 0.56 * var_sc,
+                                            0.56 * var_sc, 0.40 * var_sc,
                                             TX_TUFT, WHITE);
                                 }
                                 _ => {}
@@ -6738,13 +6744,15 @@ fn draw_world_sky(g: &mut Game, fr: &Frame) -> WorldCam {
     // gagal compile = tanpa fog, cull hanya sampai z_far 160
     // (chunk jauh tetap tergambar, bukan hilang kena cull fog
     // yang tidak ada)
-    // preset kualitas Fase 2: fog + radius chunk dari preset
+    // kategori terpisah: fog + radius HANYA dari Chunk
     // (Sedang = FOG_NEAR/FOG_FAR lama persis)
-    let preset = quality_preset(g.settings.quality);
+    let gfx = g.settings.gfx.clamped();
+    let (chunk_r, chunk_fog_near, chunk_fog_far) =
+        chunk_preset(gfx.chunk);
     let torch = g.progress.tool_equipped == 3;
     let (fog_near, fog_far) = if mat.is_some() {
-        night_fog_range(preset.fog_near, preset.fog_far, nf, wi, torch)
-    } else { (preset.fog_near, 160.0) };
+        night_fog_range(chunk_fog_near, chunk_fog_far, nf, wi, torch)
+    } else { (chunk_fog_near, 160.0) };
     if let Some(m) = &mat {
         m.set_uniform("cam_pos", [cam_pos.x, cam_pos.y, cam_pos.z]);
         m.set_uniform("fog_color", [sky.r, sky.g, sky.b]);
@@ -6759,14 +6767,29 @@ fn draw_world_sky(g: &mut Game, fr: &Frame) -> WorldCam {
         m.set_uniform("shadow_center",
                       [focus.x, focus.y, focus.z]);
         m.set_uniform("time", [fr.time, nf]);
+        // Shadow sendiri: Mati = strength/radius/res 0,
+        // renderer tidak menggambar pass dan shader tidak
+        // men-sample atlas basi (visibilitas selalu 1).
+        let sh = shadow_preset(gfx.shadow);
+        let (sh_res, sh_casc, sh_rad, sh_pcf) =
+            sh.unwrap_or((0, 1, 0.0, 0));
         m.set_uniform("shadow_params",
-                      [sun.shadow_strength, preset.shadow_radius,
-                       preset.shadow_res as f32,
-                       preset.shadow_pcf as f32]);
+                      [if sh.is_some() { sun.shadow_strength }
+                       else { 0.0 },
+                       sh_rad, sh_res as f32, sh_pcf as f32]);
         m.set_uniform("cascade_params",
-                      [preset.shadow_cascades as f32,
+                      [sh_casc as f32,
                        CASCADE_OVERLAP, SHADOW_DEPTH_BIAS,
                        SHADOW_NORMAL_BIAS]);
+        let (loc_spot, loc_point) = local_shadow_on(gfx.shadow);
+        m.set_uniform("local_shadow",
+                      [loc_spot as u8 as f32,
+                       loc_point as u8 as f32, 0.0]);
+        // Cahaya sendiri: jumlah point/spot/range/emissive;
+        // atenuasi radial linear smooth shader tetap.
+        let (point_max, spot_on, range_k, emissive_k) =
+            cahaya_preset(gfx.cahaya);
+        m.set_uniform("emissive", [emissive_k, 0.0, 0.0]);
         let leader = g.player.leader;
         let hp = g.player.hero_pos[leader];
         let hd = g.player.hero_dir[leader];
@@ -6778,26 +6801,34 @@ fn draw_world_sky(g: &mut Game, fr: &Frame) -> WorldCam {
                          hp.y / T + hd.y * 0.35];
         let comp = g.player.hero_pos[1 - leader];
         let mut points = [PointLight::OFF; MAX_POINT_LIGHTS];
-        if torch {
+        if torch && point_max >= 1 {
             points[0] = PointLight::new(
-                torch_pos, [1.0, 0.62, 0.30], torch_k, 10.0);
+                torch_pos, [1.0, 0.62, 0.30], torch_k,
+                10.0 * range_k);
+            points[0].shadow_enabled = loc_point;
         }
-        if nf > 0.25 {
+        if nf > 0.25 && point_max >= 2 {
             points[1] = PointLight::new(
                 [comp.x / T, ground_y(comp) + 1.2, comp.y / T],
-                [1.0, 0.72, 0.42], 0.22 * nf, 7.0);
+                [1.0, 0.72, 0.42], 0.22 * nf, 7.0 * range_k);
+            points[1].shadow_enabled = false;
         }
-        let spot = if torch {
+        let spot = if torch && spot_on {
             let sd = vec3(hd.x, -0.28, hd.y).normalize_or_zero();
-            SpotLight::new(torch_pos, [sd.x, sd.y, sd.z],
-                [1.0, 0.66, 0.34], torch_k * 0.35, 14.0,
-                0.42, 0.74)
+            let mut sp = SpotLight::new(torch_pos,
+                [sd.x, sd.y, sd.z],
+                [1.0, 0.66, 0.34], torch_k * 0.35,
+                14.0 * range_k, 0.42, 0.74);
+            sp.shadow_enabled = loc_spot;
+            sp
         } else { SpotLight::OFF };
         m.set_light_rig(LightRig {
             directional: DirectionalLight {
                 direction_to_light: sun.dir, color: sun.color,
-                illuminance: 1.0, shadow_enabled: true,
-                shadow_strength: sun.shadow_strength,
+                illuminance: 1.0,
+                shadow_enabled: sh.is_some(),
+                shadow_strength: if sh.is_some() {
+                    sun.shadow_strength } else { 0.0 },
                 shadow_depth_bias: SHADOW_DEPTH_BIAS,
                 shadow_normal_bias: SHADOW_NORMAL_BIAS },
             ambient: AmbientLight {
@@ -6812,7 +6843,7 @@ fn draw_world_sky(g: &mut Game, fr: &Frame) -> WorldCam {
     }
     WorldCam {
         focus_u, focus, focus_h, cam_yaw, cam_pitch_eff, cam_pos, cam_target,
-        wi, fog_far, cr: preset.chunk_radius, mat,
+        wi, fog_far, cr: chunk_r, mat,
     }
 }
 
@@ -7099,11 +7130,13 @@ fn draw_world_chunks(g: &mut Game, fr: &Frame, wc: &WorldCam,
                     // shadow ke area terlihat (matahari rendah):
                     // chunk dalam radius cascade digambar
                     // cast-only, tidak ke pass utama.
-                    let preset = quality_preset(g.settings.quality);
+                    let sh_rad = shadow_preset(
+                        g.settings.gfx.shadow)
+                        .map_or(0.0, |s| s.2);
                     let ccx = (cx * CHUNK + CHUNK / 2) as f32;
                     let ccz = (cy * CHUNK + CHUNK / 2) as f32;
                     let d = (ccx - focus.x).hypot(ccz - focus.z);
-                    if d < preset.shadow_radius + 24.0 {
+                    if sh_rad > 0.0 && d < sh_rad + 24.0 {
                         draw_mesh_cast_only(mesh);
                     }
                 }
@@ -7154,7 +7187,7 @@ fn draw_world_entities(g: &mut Game, fr: &Frame, wc: &WorldCam,
     for v in &g.world.villagers {
         let vdist_m = (vec2(cam_pos.x, cam_pos.z) * T - v.pos)
             .length() / T;
-        if person_lod(vdist_m, wc.fog_far) == 2 || !ent_vis(v.pos) {
+        if person_lod_grafis(vdist_m, wc.fog_far, g.settings.gfx.grafis) == 2 || !ent_vis(v.pos) {
             continue;
         }
         let mut style = npc_style_v(v.variant, v.role, v.node);
@@ -7174,7 +7207,7 @@ fn draw_world_entities(g: &mut Game, fr: &Frame, wc: &WorldCam,
         } else if slow_remaining(v.slow) > 0.0 { // tint slow biru seperti monster
             style.top = Color::new(0.8, 1.25, 1.6, 1.0);
         }
-        if person_lod(vdist_m, wc.fog_far) == 1 {
+        if person_lod_grafis(vdist_m, wc.fog_far, g.settings.gfx.grafis) == 1 {
             voxel_person_far(&mut bt, v.pos, v.dir, style,
                 match v.age { 1 => 0.66, 2 => 0.90, _ => 0.96 },
                 v.walk, v.moving);
@@ -7259,7 +7292,7 @@ fn draw_world_entities(g: &mut Game, fr: &Frame, wc: &WorldCam,
                                       7 => 0.85, // pukulan turun
                                       _ => -1.0,
                                   },
-                                  quality: g.settings.quality,
+                                  quality: g.settings.gfx.grafis,
                                   ..Default::default() },
                      match v.age { 1 => 0.66, 2 => 0.90, _ => 0.96 },
                      1.0);
@@ -7281,7 +7314,7 @@ fn draw_world_entities(g: &mut Game, fr: &Frame, wc: &WorldCam,
                      npc_style_v(e.sprite, e.role, e.node),
                      PersonPose { walk: e.walk,
                                   moving: e.vel.length() > 8.0,
-                                  time: fr.time, quality: g.settings.quality,
+                                  time: fr.time, quality: g.settings.gfx.grafis,
                                   ..Default::default() },
                      0.96, 1.0);
         }
@@ -7482,7 +7515,7 @@ fn draw_world_entities(g: &mut Game, fr: &Frame, wc: &WorldCam,
                          accel: 0.0,
                          seated: if g.world.boat.aboard { 1.0 }
                                  else { 0.0 },
-                         quality: g.settings.quality, dead: 0.0,
+                         quality: g.settings.gfx.grafis, dead: 0.0,
                          sun_sh: sun_shadow_offset(clock_hour(g.world.clock)),
                      }, if g.world.boat.aboard { 0.82 } else { 1.0 },
                      alpha);
@@ -8799,7 +8832,7 @@ fn draw_world_overlays(g: &mut Game, fr: &Frame, wc: &WorldCam) {
                     p, screen_width(), screen_height(),
                     cam_fovy_kick(g)) {
                 let pulse = 1.0 + 0.16 * (fr.time * 6.0).sin() as f32
-                    * anim_scale(g.settings.quality);
+                    * anim_scale(g.settings.gfx.grafis);
                 let r = ls * if g.combat.lock_boss {
                     0.85 } else { 0.6 } * pulse;
                 let col = if g.combat.lock_boss {
@@ -8820,7 +8853,7 @@ fn draw_world_overlays(g: &mut Game, fr: &Frame, wc: &WorldCam) {
         }
         // angka damage pop: naik + membesar lalu fade
         {
-            let cap = match g.settings.quality {
+            let cap = match g.settings.gfx.partikel {
                 0 => 12, 1 => 24, _ => 40 };
             for (dx, dy, val, age) in tick_dmg(fr.dt, cap) {
                 let t = (age / 0.75).clamp(0.0, 1.0);
@@ -8940,7 +8973,17 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
         let win = 0.38 * (1.0 - nf_i) + 0.05;
         m.set_uniform("shadow_center", [focus.x, focus.y, focus.z]);
         m.set_uniform("time", [fr.time, nf_i]);
-        m.set_uniform("shadow_params", [0.0, 1.0, 512.0, 2.0]);
+        // interior tanpa shadow matahari; shadow lokal
+        // tetap ikut kategori Shadow, lampu ikut Cahaya
+        m.set_uniform("shadow_params", [0.0, 0.0, 0.0, 0.0]);
+        let (iloc_spot, iloc_point) =
+            local_shadow_on(g.settings.gfx.shadow);
+        m.set_uniform("local_shadow",
+                      [iloc_spot as u8 as f32,
+                       iloc_point as u8 as f32, 0.0]);
+        let (_, ispot_on, irange_k, iemissive_k) =
+            cahaya_preset(g.settings.gfx.cahaya);
+        m.set_uniform("emissive", [iemissive_k, 0.0, 0.0]);
         m.set_uniform("cascade_params",
                       [1.0, CASCADE_OVERLAP, SHADOW_DEPTH_BIAS,
                        SHADOW_NORMAL_BIAS]);
@@ -8953,13 +8996,17 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
         let lamp_pos = [hp_i.x / T, focus.y + 1.6, hp_i.y / T];
         let mut points_i = [PointLight::OFF; MAX_POINT_LIGHTS];
         points_i[0] = PointLight::new(
-            lamp_pos, [1.0, 0.68, 0.38], pk, 13.0);
-        let spot_i = if torch_i {
+            lamp_pos, [1.0, 0.68, 0.38], pk, 13.0 * irange_k);
+        points_i[0].shadow_enabled = iloc_point;
+        let spot_i = if torch_i && ispot_on {
             let sd = vec3(hd_i.x, -0.22, hd_i.y)
                 .normalize_or_zero();
-            SpotLight::new(lamp_pos, [sd.x, sd.y, sd.z],
-                [1.0, 0.70, 0.40], 0.30 * flick_i, 12.0,
-                0.42, 0.74)
+            let mut sp = SpotLight::new(lamp_pos,
+                [sd.x, sd.y, sd.z],
+                [1.0, 0.70, 0.40], 0.30 * flick_i,
+                12.0 * irange_k, 0.42, 0.74);
+            sp.shadow_enabled = iloc_spot;
+            sp
         } else { SpotLight::OFF };
         m.set_light_rig(LightRig {
             directional: DirectionalLight {
@@ -9102,7 +9149,7 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
                                   land: g.player.land_t[f],
                                   turn: g.player.turn_lean[f],
                                   accel: 0.0,
-                                  quality: g.settings.quality,
+                                  quality: g.settings.gfx.grafis,
                                   ..Default::default() },
                      1.0, 1.0);
         let preview = preview_i;

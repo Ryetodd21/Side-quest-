@@ -442,6 +442,15 @@ pub(crate) fn run_android(app: android_activity::AndroidApp) {
 // render frame terakhir offscreen ke PPM. Bukti pipeline +
 // preview; angka host bukan FPS HP. `play` = langsung masuk
 // dunia seed bawaan tanpa menulis save.
+thread_local! {
+    // override kategori terpisah + panel Pengaturan untuk
+    // benchmark/preview headless (bukan jalur gameplay)
+    pub(crate) static HEADLESS_GFX:
+        std::cell::Cell<Option<crate::GfxSettings>> =
+        const { std::cell::Cell::new(None) };
+    pub(crate) static HEADLESS_SETTINGS:
+        std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
 pub(crate) fn run_headless(frames: u32, path: &str, play: bool,
                            hour: f32, interior: bool, quality: u8,
                            torch: bool)

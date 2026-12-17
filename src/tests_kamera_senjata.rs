@@ -2219,18 +2219,26 @@ fn optim_batas_lod_prioritas_budget_mesh() {
 
 #[test]
 fn lod_jauh_monoton_tidak_lebih_padat_dari_dekat() {
-    // bug video: jauh blob padat, dekat sedikit. Fraksi
-    // scatter dipertahankan penuh di dekat, monoton turun.
+    // bug user: jauh BANYAK, dekat SEDIKIT, patokan yang
+    // sedikit. keep penuh hanya s/d 7 m, lalu 7/d supaya
+    // okupansi layar (keep*d) jauh tidak melebihi dekat.
     assert_eq!(scatter_lod_keep(0.0), 1.0);
-    assert_eq!(scatter_lod_keep(14.0), 1.0);
+    assert_eq!(scatter_lod_keep(7.0), 1.0);
+    assert!((scatter_lod_keep(14.0) - 0.5).abs() < 1e-6);
+    assert!((scatter_lod_keep(28.0) - 0.25).abs() < 1e-6);
     let mut prev = 1.0f32;
-    for d in (14..=70).step_by(2) {
+    for d in (7..=70).step_by(1) {
         let k = scatter_lod_keep(d as f32);
         assert!(k <= prev + 1e-6, "naik di {d} m: {k} > {prev}");
         assert!((0.0..=1.0).contains(&k));
+        // okupansi layar jauh <= patokan dekat 7 m (1,17x
+        // terhadap 6 m) di semua jarak, monoton turun
+        // sesudah 38 m
+        assert!(scatter_screen_density(d as f32) <= 1.17,
+                "jauh lebih padat di {d} m: {}",
+                scatter_screen_density(d as f32));
         prev = k;
     }
-    assert!((scatter_lod_keep(38.0) - 0.08).abs() < 0.01);
     assert_eq!(scatter_lod_keep(52.0), 0.0);
     assert_eq!(scatter_lod_keep(f32::NAN), 1.0);
     // tier orang: penuh/siluet/hilang berurutan jarak
@@ -2239,11 +2247,30 @@ fn lod_jauh_monoton_tidak_lebih_padat_dari_dekat() {
     assert_eq!(person_lod(57.0, 68.0), 1);
     assert_eq!(person_lod(60.0, 68.0), 2);
     assert_eq!(person_lod(70.0, 84.0), 1);
+    // LOD orang per Grafis: Rendah siluet lebih awal
+    assert_eq!(person_lod_grafis(25.0, 68.0, 0), 1);
+    assert_eq!(person_lod_grafis(25.0, 68.0, 1), 0);
+    assert_eq!(person_lod_grafis(35.0, 68.0, 2), 0);
     assert!(WGSL_SHADER.contains("flag 8")
         || WGSL_SHADER.contains("normal.w > 7.5"));
     // flag 8 scatter LOD diteruskan material_flag
     assert_eq!(material_flag(8.0, TX_TUFT, WHITE), 8.0);
     assert_eq!(material_flag(1.0, TX_TUFT, WHITE), 5.0);
+    // tuft dekat kecil + normal atas (bukan blob silang
+    // gelap raksasa): cross_bend 0,55x0,40 akar tetap
+    let mut b = B::new();
+    b.cross_bend(5.0, 0.0, 5.0, 0.55, 0.40, TX_TUFT,
+                 WHITE, (0.2, 0.1));
+    assert_eq!(b.v.len(), 8);
+    for v in &b.v {
+        assert_eq!((v.normal.x, v.normal.y, v.normal.z),
+                   (0.0, 1.0, 0.0), "normal tuft atas");
+        assert!(v.position.y <= 0.40 + 1e-6, "tuft tidak raksasa");
+    }
+    // akar (y=0) tidak ikut bend
+    assert!(b.v.iter().filter(|v| v.position.y == 0.0)
+        .all(|v| (v.position.x - 5.0).abs() <= 0.28
+             && (v.position.z - 5.0).abs() <= 0.28));
 }
 #[test]
 fn fase2_preset_kualitas_dan_budget() {
@@ -2323,31 +2350,71 @@ fn fase2_preset_kualitas_dan_budget() {
                        "fp radius {rad} chunk {dx},{dy}");
         } }
     }
-    // save: roundtrip kualitas, save lama tanpa field =
-    // default platform, nilai rusak di-clamp
+    // save: kategori terpisah roundtrip; save lama hanya
+    // quality= dimigrasi setara (shadow = quality+1);
+    // field baru menang per kategori; rusak di-clamp
     let mut d = SaveData::default();
-    d.quality = QUALITY_RENDAH;
+    d.gfx = GfxSettings { chunk: 2, grafis: 0, partikel: 1,
+                          shadow: 0, cahaya: 2 };
     let back = save_parse(&save_serialize(&d)).unwrap();
-    assert_eq!(back.quality, QUALITY_RENDAH);
+    assert_eq!(back.gfx, d.gfx);
+    // save lama: buang field baru, quality=0 -> semua
+    // Rendah, shadow Rendah (1)
     let old: String = save_serialize(&d).lines()
+        .filter(|l| !["chunk=", "grafis=", "partikel=",
+                      "shadow=", "cahaya="].iter()
+            .any(|k| l.starts_with(k)))
+        .collect::<Vec<_>>().join("\n");
+    assert_eq!(save_parse(&old).unwrap().gfx,
+               GfxSettings::migrate(QUALITY_RENDAH));
+    // tanpa quality maupun field baru = default platform
+    let old2: String = old.lines()
         .filter(|l| !l.starts_with("quality="))
         .collect::<Vec<_>>().join("\n");
-    assert_eq!(save_parse(&old).unwrap().quality,
-               quality_default(!cfg!(target_os = "android")));
+    assert_eq!(save_parse(&old2).unwrap().gfx,
+               GfxSettings::default_platform(
+                   !cfg!(target_os = "android")));
+    // ekstrem di-clamp, shadow boleh 0..3
     let rusak = save_serialize(&d)
-        .replace("quality=0", "quality=99");
-    assert_eq!(save_parse(&rusak).unwrap().quality,
-               QUALITY_TINGGI);
+        .replace("chunk=2", "chunk=99")
+        .replace("shadow=0", "shadow=99")
+        .replace("cahaya=2", "cahaya=-7");
+    let g = save_parse(&rusak).unwrap().gfx;
+    assert_eq!((g.chunk, g.shadow, g.cahaya), (2, 3, 0));
+    // field baru rusak non-angka: jatuh ke migrasi
+    // quality lama, kategori lain tetap dari field baru
     let rusak2 = save_serialize(&d)
-        .replace("quality=0", "quality=-7");
-    assert_eq!(save_parse(&rusak2).unwrap().quality,
-               QUALITY_RENDAH);
-    // quality rusak non-angka = default platform, sama
-    // seperti field hilang (bukan Sedang diam-diam)
-    let rusak3 = save_serialize(&d)
-        .replace("quality=0", "quality=abc");
-    assert_eq!(save_parse(&rusak3).unwrap().quality,
-               quality_default(!cfg!(target_os = "android")));
+        .replace("grafis=0", "grafis=abc");
+    let g2 = save_parse(&rusak2).unwrap().gfx;
+    assert_eq!(g2.grafis, QUALITY_RENDAH); // quality=0 lama
+    assert_eq!(g2.chunk, 2);
+    // kombinasi ekstrem aman: chunk Tinggi + grafis
+    // Rendah + shadow Mati + cahaya/partikel Rendah, dan
+    // semua Tinggi: fog tidak melewati tepi chunk
+    for gfx in [GfxSettings { chunk: 2, grafis: 0,
+                              partikel: 0, shadow: 0,
+                              cahaya: 0 },
+                GfxSettings { chunk: 2, grafis: 2,
+                              partikel: 2, shadow: 3,
+                              cahaya: 2 },
+                GfxSettings { chunk: 0, grafis: 2,
+                              partikel: 2, shadow: 3,
+                              cahaya: 2 }] {
+        let (r, fn_, ff) = chunk_preset(gfx.chunk);
+        assert!(fn_ < ff && ff < r as f32 * 32.0 + 16.0,
+                "fog chunk {gfx:?}");
+        assert_eq!(shadow_preset(gfx.shadow).is_none(),
+                   gfx.shadow == 0);
+        let (pm, sp, rk, ek) = cahaya_preset(gfx.cahaya);
+        assert!(pm >= 1 && rk > 0.0 && ek > 0.0 && sp == (gfx.cahaya > 0));
+        assert!(grafis_preset(gfx.grafis).0 <= 1.0);
+        assert!(partikel_env_cap(gfx.partikel) > 0);
+    }
+    assert_eq!(shadow_name(0), "Mati");
+    assert_eq!(shadow_next(3), 0);
+    assert_eq!(local_shadow_on(0), (false, false));
+    assert_eq!(local_shadow_on(2), (true, false));
+    assert_eq!(local_shadow_on(3), (true, true));
     // budget subsystem: 5 baris, chunk = budget bangun 4 ms
     // yang sudah ada, semua positif di bawah frame 16,7
     assert_eq!(PERF_BUDGET_MS.len(), PERF_LABELS.len());
@@ -2379,11 +2446,11 @@ fn fase2_preset_kualitas_dan_budget() {
             t0.elapsed().as_secs_f64() * 1000.0);
         assert!(verts > 0);
     }
-    // layout Pengaturan 11 baris: di dalam panel, tidak
+    // layout Pengaturan 15 kartu tiga kolom: di dalam panel, tidak
     // tumpang tindih, petunjuk di bawah baris terakhir
     for view_w in [640.0f32, 853.0, 960.0, 1067.0] {
         let lay = settings_layout(view_w, 1.0, 0.0);
-        assert_eq!(lay.rows.len(), 11);
+        assert_eq!(lay.rows.len(), SETTINGS_N);
         for (i, r) in lay.rows.iter().enumerate() {
             assert!(r.0 >= lay.panel.0
                 && r.0 + r.2 <= lay.panel.0 + lay.panel.2
@@ -2736,10 +2803,10 @@ fn tps_mode_bahu_aim_save_bindings_layout() {
     assert_eq!(b.rebind(ACT_SHOULDER, KeyCode::F),
                Some(ACT_ATTACK));
     assert_eq!(Bindings::parse(&b.serialize()), b);
-    // layout: Pengaturan 11 baris + bind 24 aksi + reset
+    // layout: Pengaturan 15 kartu + bind 24 aksi + reset
     for view_w in [640.0f32, 853.0, 1067.0] {
         let set = settings_layout(view_w, 1.0, 0.0);
-        assert_eq!(set.rows.len(), 11);
+        assert_eq!(set.rows.len(), SETTINGS_N);
         assert!(set.rows[10].1 + set.rows[10].3
                 <= set.hint.1);
         assert!(set.hint.1 + set.hint.3
@@ -4077,8 +4144,9 @@ fn ui_friendly_kartu_kategori_legenda_bahasa_sederhana() {
     let main_src = concat!(include_str!("main.rs"),
         include_str!("hud.rs"));
     for needle in ["Dipakai", "Belum punya", "koin di warung",
-                   "Kontrol & kamera", "Tampilan, suara & data",
-                   "Mode kidal", "Kualitas gambar",
+                   "Kontrol & kamera", "Grafis (pisah)", "Lainnya",
+                   "Jarak chunk", "Partikel", "Bayangan", "Cahaya",
+                   "Mode kidal", "Grafis",
                    "Kamu di ", "Ketuk desa atau titik",
                    "Tugas: kembali",
                    "Tameng", "Satu tangan"] {
@@ -4110,8 +4178,14 @@ fn ui_friendly_peta_muat_layar_dan_nav_spasial() {
         let _ = mx;
     }
     // nav Pengaturan antar kolom sebaris + turun ke hapus
-    assert_eq!(settings_nav(0, 3), 3);
-    assert_eq!(settings_nav(3, 2), 0);
+    // tiga kolom: kontrol -> grafis terpisah -> lainnya
+    assert_eq!(settings_nav(0, 3), 11);
+    assert_eq!(settings_nav(11, 2), 0);
+    assert_eq!(settings_nav(11, 3), 2);
+    assert_eq!(settings_nav(14, 3), 9);
+    assert_eq!(settings_nav(11, 1), 3);
+    assert_eq!(settings_nav(13, 1), 14);
+    assert_eq!(settings_nav(14, 1), 10);
     assert_eq!(settings_nav(6, 1), 10);
     assert_eq!(settings_nav(10, 0), 9);
     assert_eq!(settings_nav(0, 0), 0);

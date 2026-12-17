@@ -178,68 +178,84 @@ impl Game {
         ui_section(lay.cats[0].0, lay.cats[0].1,
                    "Kontrol & kamera", fr.s);
         ui_section(lay.cats[1].0, lay.cats[1].1,
-                   "Tampilan, suara & data", fr.s);
+                   "Grafis (pisah)", fr.s);
+        ui_section(lay.cats[2].0, lay.cats[2].1,
+                   "Lainnya", fr.s);
         let onoff = |b: bool| if b { "Nyala" } else { "Mati" };
         // (judul, keterangan, badge, kind badge, aktif)
-        let cards: [(String, &str, String, u8, bool); 11] = [
+        let cards: [(String, &str, String, u8, bool); 15] = [
             ("Mode kidal".into(),
-             "Joystick di kanan, tombol di kiri",
+             "Joystick kanan, tombol kiri",
              onoff(self.settings.mirror).into(),
              if self.settings.mirror { 1 } else { 2 },
              self.settings.mirror),
             ("Ukuran tombol".into(),
-             "Ketuk untuk ganti Kecil/Sedang/Besar",
+             "Kecil / Sedang / Besar",
              if self.settings.btn_scale < 0.95 { "Kecil" }
              else if self.settings.btn_scale > 1.05 { "Besar" }
              else { "Sedang" }.into(), 0, false),
             ("Info FPS".into(),
-             "Angka performa di layar (untuk cek HP)",
+             "Angka performa untuk cek HP",
              onoff(self.settings.perf_on).into(),
              if self.settings.perf_on { 1 } else { 2 },
              self.settings.perf_on),
-            ("Kualitas gambar".into(),
-             "Rendah lebih ringan, Tinggi lebih jauh",
-             quality_name(self.settings.quality).into(), 0, false),
-            ("Kecepatan kamera".into(),
-             "Seberapa cepat kamera berputar saat diseret",
+            ("Grafis".into(),
+             "Ketajaman gambar & detail hewan",
+             quality_name(self.settings.gfx.grafis).into(), 0, false),
+            ("Kamera cepat".into(),
+             "Putaran kamera saat diseret",
              if self.settings.cam_sens < 0.8 { "Pelan" }
              else if self.settings.cam_sens > 1.2 { "Cepat" }
              else { "Sedang" }.into(), 0, false),
             ("Balik arah kamera".into(),
-             "Seret atas = kamera turun (balik Y)",
+             "Balik Y: seret atas, kamera turun",
              onoff(self.settings.cam_invert).into(),
              if self.settings.cam_invert { 1 } else { 2 },
              self.settings.cam_invert),
             ("Mode kamera".into(),
-             "TPS di belakang bahu kanan atau kiri",
+             "TPS bahu kanan atau kiri",
              cam_mode_name(self.settings.cam_mode).into(), 0,
              true),
             ("Tombol & gamepad".into(),
              if !DESKTOP { "Lihat daftar tombol (pad tetap)" }
              else if self.settings.pad.connected {
-                 "Gamepad terhubung, atur tombol di sini" }
+                 "Gamepad terhubung, atur di sini" }
              else if self.settings.pad_reader.permission_denied {
                  "Gamepad belum terbaca: izin input" }
-             else { "Atur tombol keyboard sesukamu" },
+             else { "Atur tombol keyboard" },
              "Buka >".into(), 0, false),
             ("Suara".into(),
-             "Volume musik, efek, warga, dan mute",
+             "Volume musik, efek & mute",
              "Buka >".into(), 0, false),
             ("Simpan sekarang".into(),
-             "Simpan progres tanpa menunggu autosave",
+             "Simpan tanpa menunggu autosave",
              "Simpan".into(), 1, false),
             (if self.settings.delete_confirm {
                  "Yakin hapus? Ketuk lagi = hapus".into()
              } else { "Hapus data simpan".into() },
              "Progres hilang permanen, hati-hati",
              "Hapus".into(), 3, false),
+            ("Jarak chunk".into(),
+             "Seberapa jauh dunia dimuat",
+             quality_name(self.settings.gfx.chunk).into(), 0, false),
+            ("Partikel".into(),
+             "Debu, percikan & efek serangan",
+             quality_name(self.settings.gfx.partikel).into(), 0, false),
+            ("Bayangan".into(),
+             "Shadow matahari & lampu",
+             shadow_name(self.settings.gfx.shadow).into(),
+             if self.settings.gfx.shadow == 0 { 2 } else { 0 },
+             false),
+            ("Cahaya".into(),
+             "Lampu obor & jendela menyala",
+             quality_name(self.settings.gfx.cahaya).into(), 0, false),
         ];
         for (i, (title, desc, badge, kind, active))
                 in cards.iter().enumerate() {
             let r = lay.rows[i];
             ui_card(r, fr.s, if i == 10 { 3 }
                     else if *active { 1 } else { 0 });
-            if self.settings.menu_sel % 11 == i {
+            if self.settings.menu_sel % SETTINGS_N == i {
                 draw_rounded_lines(r.0 - 3.0 * fr.s, r.1 - 3.0 * fr.s,
                     r.2 + 6.0 * fr.s, r.3 + 6.0 * fr.s,
                     14.0 * fr.s, 3.0 * fr.s, WHITE);
@@ -569,7 +585,7 @@ impl Game {
             self.settings.ui_anim.banner(&self.combat.banner.clone(),
                                          fr.raw_dt)
         } else { 1.0 };
-        let anim_amp = anim_scale(self.settings.quality);
+        let anim_amp = anim_scale(self.settings.gfx.grafis);
         let Some(hud) = self.settings.hud_cache.as_mut() else { return };
         if hud.banner != self.combat.banner
             || hud.bs != (fr.s * 1000.0) as i32 {
@@ -1271,7 +1287,7 @@ impl Game {
                 draw_text(&format!("FPS {:.0}  {:.1} ms {}",
                                    fps, self.settings.perf_ms,
                                    quality_name(
-                                       self.settings.quality)),
+                                       self.settings.gfx.grafis)),
                           px + 8.0 * fr.s, py + 15.0 * fr.s,
                           13.0 * fr.s, Color::new(0.75, 1.0, 0.82, 1.0));
                 draw_text(&format!("terburuk {:.1} ms", worst),
