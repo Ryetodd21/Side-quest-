@@ -5,6 +5,17 @@ pub(crate) const WEAPONS: [(&str, &str); 4] = [
     ("Panah", "combo kipas + varian arah; Api + Rage"),
     ("Sihir", "5 elemen, cast varian arah, heal; tanpa Rage"),
 ];
+// tombak + panah dikunci dulu atas perintah user (2026-12-18):
+// kode/spek/upgrade tetap ada, tinggal balik false untuk buka lagi
+pub(crate) const WEAPON_LOCKED: [bool; 4] =
+    [false, true, true, false];
+pub(crate) fn weapon_locked(i: usize) -> bool {
+    WEAPON_LOCKED.get(i).copied().unwrap_or(true)
+}
+// senjata terkunci dari save lama migrasi aman ke pedang
+pub(crate) fn weapon_allowed(i: usize) -> usize {
+    if weapon_locked(i) { 0 } else { i }
+}
 // indeks state/save/input ke array tetap: clamp, jangan panic
 // (crash strip HP: len 5 index 14 dari build lama)
 pub(crate) fn idx_clamp(i: usize, len: usize) -> usize {

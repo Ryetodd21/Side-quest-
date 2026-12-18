@@ -329,7 +329,8 @@ impl Game {
         for i in 0..9 {
             let r = lay.rows[i];
             let (state, badge, kind) = if i < 4 {
-                if self.progress.weapon == i { (1, "Dipakai", 1) }
+                if weapon_locked(i) { (2, "Terkunci", 2) }
+                else if self.progress.weapon == i { (1, "Dipakai", 1) }
                 else { (0, "Pakai", 0) }
             } else if i < 8 {
                 let tool = i - 4;
@@ -360,7 +361,9 @@ impl Game {
                 ui_text_fit(&name, r.0 + 56.0 * fr.s,
                     r.1 + 22.0 * fr.s, 19.0 * fr.s,
                     r.2 - bw - 72.0 * fr.s, WHITE);
-                let sub = if i == 3 {
+                let sub = if weapon_locked(i) {
+                    "Terkunci dulu - belum bisa dipakai".to_string()
+                } else if i == 3 {
                     format!("{} | Elemen {}",
                         weapon_combo_chip_label(i,
                             self.progress.level),

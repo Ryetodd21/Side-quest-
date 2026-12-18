@@ -2672,6 +2672,9 @@ impl Game {
         if a == ShopAction::UpgradeSenjata {
             let tier = self.progress.weapon_up[self.progress.weapon];
             let name = WEAPONS[self.progress.weapon].0;
+            if weapon_locked(self.progress.weapon) {
+                return format!("Upgrade {} terkunci dulu", name);
+            }
             return if tier >= UPGRADE_MAX {
                 format!("Upgrade {} +{} (maks)", name, tier)
             } else if self.progress.weapon == 3 {
@@ -2761,6 +2764,14 @@ impl Game {
     fn apply_shop(&mut self, a: ShopAction) {
         // upgrade senjata terpasang: koin + inti monster (grinding)
         if a == ShopAction::UpgradeSenjata {
+            if weapon_locked(self.progress.weapon) {
+                self.settings.shop_msg = format!(
+                    "Upgrade {} terkunci dulu.",
+                    WEAPONS[self.progress.weapon].0);
+                self.play_sfx(SND_HIT, 0.4);
+                self.settings.shop_confirm = None;
+                return;
+            }
             let tier = self.progress.weapon_up[self.progress.weapon];
             // kenaikan orb mage dihitung SEBELUM tier naik
             let orb_gain = mage_upgrade_orb_gain(
@@ -4446,7 +4457,12 @@ impl Game {
                     self.settings.menu_sel = i;
                     match i {
                         0..=3 => { // senjata (semua dimiliki)
-                            if self.progress.weapon != i {
+                            if weapon_locked(i) {
+                                self.settings.bag_msg = format!(
+                                    "{} terkunci dulu, belum bisa dipakai.",
+                                    WEAPONS[i].0);
+                                self.play_sfx(SND_HIT, 0.4);
+                            } else if self.progress.weapon != i {
                                 self.progress.weapon = i;
                                 // stance 2T tidak disimpan:
                                 // ganti senjata = kembali 1T
@@ -5925,7 +5941,7 @@ impl Game {
         // senjata/pakaian/NPC/alat dari save/input/state basi
         // tidak pernah mengindeks array tetap di luar batas
         self.player.leader = idx_clamp(self.player.leader, 2);
-        self.progress.weapon = idx_clamp(self.progress.weapon, 4);
+        self.progress.weapon = weapon_allowed(idx_clamp(self.progress.weapon, 4));
         for sel in &mut self.progress.outfit_sel {
             *sel = idx_clamp(*sel, OUTFIT_COUNT);
         }
