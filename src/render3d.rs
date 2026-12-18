@@ -5605,6 +5605,75 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                            TX_SLIME,
                            Color::new(0.65, 1.65, 0.80, 1.0));
                 }
+                // revisi megah: karpet tahta, tangga, jendela
+                // istana, banner, patung slime, tepi kolam.
+                b.cube(x - 1.6, 0.03, z - 6.8, x + 1.6, 0.10,
+                       z + 10.6, TX_BANNER,
+                       Color::new(0.72, 0.22, 0.30, 1.0));
+                for dz in [-6.8f32, -5.9, -5.0] {
+                    b.cube(x - 2.3, 0.0, z + dz, x + 2.3,
+                           0.18 + (dz + 6.8) * 0.12, z + dz + 0.8,
+                           TX_STONE, WHITE);
+                }
+                for dx in [-6.4f32, -4.2, 4.2, 6.4] {
+                    b.cube(x + dx - 0.55, 1.5, z - 9.55,
+                           x + dx + 0.55, 3.1, z - 9.42,
+                           TX_EMBER, Color::new(1.75, 1.85, 0.85, 1.0));
+                    b.cube(x + dx - 0.7, 3.1, z - 9.58,
+                           x + dx + 0.7, 3.35, z - 9.40,
+                           TX_GOLDTRIM, gold);
+                }
+                for dx in [-7.6f32, 7.6] {
+                    b.quad_both([vec3(x + dx - 0.8, 1.2, z - 9.35),
+                            vec3(x + dx + 0.8, 1.2, z - 9.35),
+                            vec3(x + dx + 0.8, 3.8, z - 9.35),
+                            vec3(x + dx - 0.8, 3.8, z - 9.35)],
+                           TX_BANNER, Color::new(0.45, 1.35, 0.72, 1.0));
+                    b.cube(x + dx - 0.28, 2.25, z - 9.30,
+                           x + dx + 0.28, 2.85, z - 9.22,
+                           TX_EMBER, gold);
+                }
+                // lengkung gerbang + permata tengah
+                b.cube(x - 3.6, 5.0, z + 10.9, x - 1.2, 5.55,
+                       z + 11.4, TX_SLIME, gel);
+                b.cube(x + 1.2, 5.0, z + 10.9, x + 3.6, 5.55,
+                       z + 11.4, TX_SLIME, gel);
+                b.cube(x - 0.45, 5.35, z + 10.95, x + 0.45, 6.15,
+                       z + 11.35, TX_GEM,
+                       Color::new(0.55, 1.9, 0.85, 1.0));
+                // patung slime penjaga + tepi emas kolam
+                for dx in [-5.2f32, 5.2] {
+                    b.cube(x + dx - 0.75, 0.0, z + 8.2,
+                           x + dx + 0.75, 0.55, z + 9.5,
+                           TX_STONE, WHITE);
+                    b.cube(x + dx - 0.62, 0.55, z + 8.35,
+                           x + dx + 0.62, 1.45, z + 9.35,
+                           TX_SLIME, gel);
+                    b.cube(x + dx - 0.40, 1.45, z + 8.55,
+                           x + dx + 0.40, 1.95, z + 9.15,
+                           TX_SLIME, gel2);
+                    for ex in [-0.22f32, 0.22] {
+                        b.cube(x + dx + ex - 0.07, 1.05, z + 9.36,
+                               x + dx + ex + 0.07, 1.28, z + 9.44,
+                               TX_WALL_WHITE,
+                               Color::new(0.08, 0.10, 0.12, 1.0));
+                    }
+                }
+                for dx in [-9.5f32, 9.5] {
+                    for (ox, oz, sx, sz) in [
+                        (-3.1, 1.9, 6.2, 0.25), (-3.1, 6.9, 6.2, 0.25),
+                        (-3.1, 1.9, 0.25, 5.25), (2.85, 1.9, 0.25, 5.25)] {
+                        b.cube(x + dx + ox, 0.10, z + oz,
+                               x + dx + ox + sx, 0.34, z + oz + sz,
+                               TX_GOLDTRIM, gold);
+                    }
+                    for (ox, oz) in [(-1.8, 3.2), (0.4, 4.6), (1.7, 3.0)] {
+                        b.cube(x + dx + ox, 0.18, z + oz,
+                               x + dx + ox + 0.42, 0.42, z + oz + 0.42,
+                               TX_SLIME,
+                               Color::new(0.85, 1.9, 0.95, 0.82));
+                    }
+                }
                 // lentera jalan masuk
                 for dz in [13.0f32, 17.0] {
                     for dx in [-3.0f32, 3.0] {
@@ -8326,7 +8395,7 @@ fn draw_world_entities(g: &mut Game, fr: &Frame, wc: &WorldCam,
         render_monster(&MonsterDraw {
             kind: mon.kind, elite: mon.elite, state, hp, max_hp,
             vel_len: vel.length(), time: fr.time, x, z, size, hgt,
-            sc, r, f, tint, y0, generasi: mon.generasi, rage: mon.rage,
+            sc, r, f, tint, y0, generasi: mon.generasi, rage: mon.rage, split_t: mon.split_t,
             state_t, flash, slow_t,
         }, &mut bt);
         if mon.elite && mon.kind != MON_BRUTE { // mahkota elite

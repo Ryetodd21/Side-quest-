@@ -4111,6 +4111,14 @@ fn slime_raja_pecah_sekali_rage_dan_kerajaan() {
     assert!(!slime_split_ready(MON_BRUTE, 0, false, 6, 12, 2));
     assert!(slime_split_ready(MON_BRUTE, 0, false, 3, 12, 2));
     assert_eq!(SLIME_SPAWN_CAP, 2);
+    // revisi: mendarat tepat cincin, split bertelegraph
+    for (kind, dist) in [(MON_SLIME, 72.0), (MON_SLIME, 216.0),
+                         (MON_BRUTE, 82.0), (MON_BRUTE, 328.0)] {
+        let landed = slime_jump_speed(kind, dist)
+            * slime_jump_time(kind);
+        assert!((landed - dist).abs() < 0.01, "{kind} {dist} {landed}");
+    }
+    assert_eq!(SLIME_SPLIT_TELEGRAPH, 0.45);
     assert!(slime_child_hp(3, 3) >= 2);
     assert_eq!(slime_damage(MON_SLIME, 15, false, 1, false), 1);
     // Kerajaan Slime deterministik, label POI, peti, gerbang
