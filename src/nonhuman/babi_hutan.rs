@@ -5,7 +5,7 @@ use crate::*;
 pub(crate) const MON_BOAR: u8 = 2;
 pub(crate) const SPEC: MonsterSpec = MonsterSpec {
     name: "Babi Hutan", hp: 7, dmg: 2, xp: 12, chase: 1.00,
-    windup: 0.65, lunge: 1.70, ranged: false, scale: 1.18,
+    windup: 0.65, lunge: 1.70, ranged: false, scale: 0.92,
     heavy: false };
 // predict 0 = garis seruduk dikunci saat garuk tanah (adil),
 // strafe ringan untuk mengitari, pack = flank gerombolan.

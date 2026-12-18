@@ -112,9 +112,9 @@ pub(crate) struct Building {
     // kampus 0..3 aksen. Diturunkan dari hash koordinat, bukan RNG
     // layout, supaya menambah gaya tidak mengacak dunia.
     pub(crate) variant: u8,
-    // tinggi meter game: rumah dinding 3,0-3,5 atap 1,8-2,4;
-    // gudang 3,2-3,6/1,0-1,3; masjid 4,2-4,8/kubah 2,8; kampus
-    // 4,6-5,2 (utama 7,6 dua lantai)/0,7. Orang 1,7, pintu 2,2.
+    // tinggi meter nyata: rumah dinding 2,8-3,2 atap 1,6-2,2;
+    // gudang 3,4-4,0/1,2-1,6; masjid 5,0-6,0/kubah 3,2; kampus
+    // 3,6-4,2 (utama 7,2 dua lantai)/0,7. Muse 1,82, pintu 2,10.
     pub(crate) wall_h: f32,
     pub(crate) roof_h: f32,
 }
@@ -131,22 +131,22 @@ pub(crate) fn building_style(x: i32, y: i32, kind: u8, given: u8)
     let h = ((h ^ (h >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB)
         >> 32) as u32;
     match kind {
-        TK_LANDMARK => ((h % 3) as u8, 4.2 + (h / 3 % 4) as f32 * 0.2, 2.8),
+        TK_LANDMARK => ((h % 3) as u8, 5.0 + (h / 3 % 4) as f32 * 0.33, 3.2),
         TK_CAMPUS => {
             // variant pemberian = aksen gedung hub; gedung utama
             // (variant 0, footprint terbesar) dua lantai
-            let wall = if given == 0 { 7.6 }
-                else { 4.6 + (h % 3) as f32 * 0.3 };
+            let wall = if given == 0 { 7.2 }
+                else { 3.6 + (h % 3) as f32 * 0.3 };
             (given % 3, wall, 0.7)
         }
         _ => {
             let variant = (h % 12) as u8;
             if variant >= 10 { // gudang: dinding tinggi, atap seng landai
-                (variant, 3.2 + (h / 12 % 3) as f32 * 0.2,
-                 1.0 + (h / 36 % 3) as f32 * 0.15)
+                (variant, 3.4 + (h / 12 % 3) as f32 * 0.3,
+                 1.2 + (h / 36 % 3) as f32 * 0.2)
             } else {
-                (variant, 3.0 + (h / 12 % 5) as f32 * 0.12,
-                 1.8 + (h / 60 % 5) as f32 * 0.15)
+                (variant, 2.8 + (h / 12 % 5) as f32 * 0.1,
+                 1.6 + (h / 60 % 5) as f32 * 0.15)
             }
         }
     }
@@ -2603,21 +2603,23 @@ fn seg_dist(px:f32,py:f32,a:(f32,f32),b:(f32,f32))->f32{
     let (dx,dy)=(px-a.0-vx*t,py-a.1-vy*t); (dx*dx+dy*dy).sqrt()
 }
 const MAP1_ROADS: &[((f32,f32),(f32,f32),f32)] = &[
-    ((-6894.0,-900.0),(-2626.0,-1072.0),4.0),((-2626.0,-1072.0),(-2295.0,-648.0),4.0),
-    ((-2295.0,-648.0),(-700.0,-260.0),4.0),((-700.0,-260.0),(1002.0,-181.0),4.0),
-    ((1002.0,-181.0),(2200.0,420.0),4.0),((2200.0,420.0),(3240.0,1252.0),4.0),
-    ((3240.0,1252.0),(5106.0,2100.0),4.0),
-    ((-2626.0,-1072.0),(-3000.0,-2600.0),3.0),((-3000.0,-2600.0),(-3600.0,-4326.0),3.0),
-    ((-2295.0,-648.0),(-900.0,-1900.0),3.0),((-900.0,-1900.0),(1750.0,-1550.0),3.0),
-    ((1750.0,-1550.0),(3600.0,-2400.0),3.0),((3600.0,-2400.0),(4700.0,-4326.0),3.0),
-    ((1002.0,-181.0),(1750.0,-1550.0),3.0),((0.0,10.0),(1002.0,-181.0),3.0),
-    ((-5200.0,650.0),(-2626.0,-1072.0),3.0),((-6894.0,650.0),(-5200.0,650.0),3.0),
-    ((-3600.0,-2350.0),(-2626.0,-1072.0),3.0),
+    ((-6894.0,-900.0),(-2626.0,-1072.0),3.5),((-2626.0,-1072.0),(-2295.0,-648.0),3.5),
+    ((-2295.0,-648.0),(-700.0,-260.0),3.5),((-700.0,-260.0),(1002.0,-181.0),3.5),
+    ((1002.0,-181.0),(2200.0,420.0),3.5),((2200.0,420.0),(3240.0,1252.0),3.5),
+    ((3240.0,1252.0),(5106.0,2100.0),3.5),
+    ((-2626.0,-1072.0),(-3000.0,-2600.0),2.5),((-3000.0,-2600.0),(-3600.0,-4326.0),2.5),
+    ((-2295.0,-648.0),(-900.0,-1900.0),2.5),((-900.0,-1900.0),(1750.0,-1550.0),2.5),
+    ((1750.0,-1550.0),(3600.0,-2400.0),2.5),((3600.0,-2400.0),(4700.0,-4326.0),2.5),
+    ((1002.0,-181.0),(1750.0,-1550.0),2.5),((0.0,10.0),(1002.0,-181.0),2.5),
+    ((-5200.0,650.0),(-2626.0,-1072.0),2.5),((-6894.0,650.0),(-5200.0,650.0),2.5),
+    ((-3600.0,-2350.0),(-2626.0,-1072.0),2.5),
 ];
-const MAP1_RIVERS: &[((f32,f32),(f32,f32))] = &[
-    ((-4200.0,-4326.0),(-3300.0,-1800.0)),((-3300.0,-1800.0),(-2500.0,500.0)),
-    ((2600.0,-4326.0),(2100.0,-1500.0)),((2100.0,-1500.0),(1500.0,300.0)),
-    ((4300.0,-3000.0),(3600.0,600.0)),((-6000.0,-2500.0),(-4300.0,200.0)),
+// sungai: (awal, akhir, setengah lebar m) = lebar 5-11 m,
+// bukan satu lebar 6 m untuk semua ruas.
+const MAP1_RIVERS: &[((f32,f32),(f32,f32),f32)] = &[
+    ((-4200.0,-4326.0),(-3300.0,-1800.0),2.5),((-3300.0,-1800.0),(-2500.0,500.0),4.0),
+    ((2600.0,-4326.0),(2100.0,-1500.0),3.0),((2100.0,-1500.0),(1500.0,300.0),5.0),
+    ((4300.0,-3000.0),(3600.0,600.0),2.5),((-6000.0,-2500.0),(-4300.0,200.0),3.5),
 ];
 fn road_dist(x:i32,y:i32)->(f32,f32){
     let (mut d,mut w)=(1e9f32,0.0f32);
@@ -2629,9 +2631,12 @@ fn road_dist(x:i32,y:i32)->(f32,f32){
     // jalan lingkungan grid di node (Fase 4-7 memperdetail)
     for &(nx,ny,r) in &MAP1_NODES {
         if (x-nx).abs()<r && (y-ny).abs()<r {
-            let gx=((x-nx).rem_euclid(48)).min(48-(x-nx).rem_euclid(48)) as f32;
-            let gy=((y-ny).rem_euclid(48)).min(48-(y-ny).rem_euclid(48)) as f32;
-            let dd=gx.min(gy); if dd<d { d=dd; w=2.0; }
+            let gx=((x-nx).rem_euclid(32)).min(32-(x-nx).rem_euclid(32)) as f32;
+            let gy=((y-ny).rem_euclid(32)).min(32-(y-ny).rem_euclid(32)) as f32;
+            let dd=gx.min(gy); if dd<d { d=dd; w=1.5; } // jalan lokal 3 m
+            let ax=((x-nx-16).rem_euclid(32)).min(32-(x-nx-16).rem_euclid(32)) as f32;
+            let ay=((y-ny-16).rem_euclid(32)).min(32-(y-ny-16).rem_euclid(32)) as f32;
+            let ad=ax.min(ay); if ad<d { d=ad; w=-1.0; } // gang 2 m
         }
     }
     (d,w)
@@ -2669,13 +2674,16 @@ fn make_sector(seed:u64,key:(i32,i32),buildings:&[Building])->Sector{
         if x>=MAP1_X_MAX || y>=MAP1_Y_MAX { sec.tiles[i]=TK_ROCK; sec.biome[i]=BI_GUNUNG; sec.height[i]=64; continue; }
         let (rd,rw)=road_dist(x,y);
         let lake=in_lake(x,y);
-        let river=MAP1_RIVERS.iter().any(|&(a,b)| seg_dist(x as f32,y as f32,a,b)<3.0);
+        let river=MAP1_RIVERS.iter().any(|&(a,b,r)| seg_dist(x as f32,y as f32,a,b)<=r);
         let h=map1_height(seed,x,y,rd); sec.height[i]=h as i16;
         let node=MAP1_NODES.iter().any(|&(nx,ny,r)| (x-nx).pow(2)+(y-ny).pow(2)<r*r);
-        let field=!lake && !node && y>-2100 && h<14
-            && ((x.div_euclid(96)+y.div_euclid(96))%2==0)
+        // petak sawah nyata 40x30 m dengan pematang 1 m;
+        // blok irigasi besar tetap dari noise 384 m.
+        let bund=x.rem_euclid(40)==0 || y.rem_euclid(30)==0;
+        let field=!lake && !node && y>-2100 && h<14 && !bund
+            && ((x.div_euclid(160)+y.div_euclid(120))%2==0)
             && noise2(seed^77,x,y,384)>0.38;
-        let hash=crate::hash2(x,y)%100;
+        let hash=crate::hash2(x,y)%1000;
         let forest=h>28 || y< -2200;
         sec.biome[i]=if lake {BI_DANAU} else if river {BI_SUNGAI}
             else if x.abs()<150 && (-100..220).contains(&y) {BI_KAMPUS}
@@ -2683,12 +2691,16 @@ fn make_sector(seed:u64,key:(i32,i32),buildings:&[Building])->Sector{
             else if h>120 {BI_PUNCAK} else if h>55 {BI_GUNUNG}
             else if forest {BI_JATI} else if (y as f32-lake_shore_y(x)).abs()<35.0 && (-3750..1480).contains(&x) {BI_PESISIR}
             else {BI_PADANG};
-        sec.tiles[i]=if (-4..=4).contains(&x) && (0..175).contains(&y) {TK_PLAZA}
-            else if rd<=rw {TK_ROAD}
+        // dermaga lebar 4 m; plaza layanan di pangkalnya saja.
+        sec.tiles[i]=if (-7..=7).contains(&x) && (-10..14).contains(&y) {TK_PLAZA}
+            else if (-2..=1).contains(&x) && (0..175).contains(&y) {TK_PLAZA}
+            else if rd<=rw.abs() {if rw<0.0 {TK_PATH} else {TK_ROAD}}
             else if lake||river {TK_WATER}
             else if field {TK_FIELD}
-            else if hash < if forest {7} else if h>14 {3} else {1}
-                && rd>10.0 && !node && !(x.abs()<120 && (-80..220).contains(&y)) {TK_TREE}
+            // tegakan nyata: hutan ~2% tile (jarak rata-rata
+            // ~7 m), dataran 0,3%, pekarangan node 0,4%.
+            else if hash < if forest {20} else if node {4} else if h>14 {10} else {3}
+                && rd>9.0 && !(x.abs()<120 && (-80..220).contains(&y)) {TK_TREE}
             else {TK_GRASS};
         sec.water_dist[i]=if lake {(((y as f32-lake_shore_y(x))/8.0) as i32).clamp(1,55) as u8} else if river {3} else {0};
     }}
@@ -2700,9 +2712,23 @@ fn make_sector(seed:u64,key:(i32,i32),buildings:&[Building])->Sector{
                 sec.tiles[i]=b.kind; sec.biome[i]=BI_DESA; sec.height[i]=sec.height[i].min(5);
             }
         }}
-        let (dx,dy)=(b.x+b.w/2,b.y+b.h);
-        if dx>=ox && dx<ox+SECTOR && dy>=oy && dy<oy+SECTOR {
-            sec.tiles[((dy-oy)*SECTOR+(dx-ox)) as usize]=TK_PATH;
+        // jalan setapak 1 m dari pintu ke gerbang + pagar
+        // depan parcel 5 m di selatan fasad (celah gerbang 2 m).
+        if b.kind==TK_HOUSE {
+            let (dx,gy)=(b.x+b.w/2,b.y+b.h+5);
+            for y in b.y+b.h..=gy {
+                if dx>=ox && dx<ox+SECTOR && y>=oy && y<oy+SECTOR {
+                    let i=((y-oy)*SECTOR+(dx-ox)) as usize;
+                    if sec.tiles[i]==TK_GRASS { sec.tiles[i]=TK_PATH; }
+                }
+            }
+            for x in b.x-3..b.x+b.w+3 {
+                if (x-dx).abs()<=0 { continue; }
+                if x>=ox && x<ox+SECTOR && gy>=oy && gy<oy+SECTOR {
+                    let i=((gy-oy)*SECTOR+(x-ox)) as usize;
+                    if sec.tiles[i]==TK_GRASS { sec.tiles[i]=TK_FENCE; }
+                }
+            }
         }
     }
     sec
@@ -2715,23 +2741,32 @@ pub(crate) fn generate_map1(seed:u64)->PcgWorld{
         doors.insert((x+w/2,y+h-1));
     };
     // dermaga awal: beberapa bangunan layanan, bukan kota penuh
-    for (x,y) in [(-42,-28),(28,-28),(-42,28),(28,28)] { add(&mut buildings,&mut doors,x,y,9,7,TK_HOUSE); }
-    add(&mut buildings,&mut doors,-8,-62,16,10,TK_CAMPUS);
+    for (x,y) in [(-42,-28),(28,-28),(-42,28),(28,28)] { add(&mut buildings,&mut doors,x,y,8,7,TK_HOUSE); }
+    add(&mut buildings,&mut doors,-10,-62,20,12,TK_CAMPUS);
     for &(nx,ny,r) in &MAP1_NODES {
-        add(&mut buildings,&mut doors,nx-8,ny-34,16,10,TK_LANDMARK);
-        let step=if r>300 {30} else {34};
+        add(&mut buildings,&mut doors,nx-9,ny-36,18,14,TK_LANDMARK);
+        // parcel nyata 16x22 m: rumah 7-9x6-8 m, halaman
+        // depan ~5 m, samping total 7-9 m, belakang 6-8 m.
+        // Fase 1 hanya klaster awal (okupansi 28%), bukan
+        // seluruh 37.992 bangunan OSM.
         let mut y=ny-r+18;
         while y<ny+r-18 {
             let mut x=nx-r+18;
             while x<nx+r-18 {
                 let d2=(x-nx).pow(2)+(y-ny).pow(2);
                 let hash=crate::hash2(x^seed as i32,y)%100;
-                if d2<r*r && d2>55*55 && hash<58 && !in_lake(x,y) {
-                    add(&mut buildings,&mut doors,x+6,y+6,8+(hash%3) as i32,7,TK_HOUSE);
+                let (bw,bh)=(7+(hash%3) as i32,6+(hash/3%3) as i32);
+                let (bx,by)=(x+3,y+8);
+                let clear=[(bx,by),(bx+bw,by),(bx,by+bh),(bx+bw,by+bh),
+                           (bx+bw/2,by+bh+5)].iter().all(|&(px,py)| {
+                    let (rd,rw)=road_dist(px,py); rd>rw.abs()+1.5
+                });
+                if d2<r*r && d2>55*55 && hash<28 && clear && !in_lake(bx,by) {
+                    add(&mut buildings,&mut doors,bx,by,bw,bh,TK_HOUSE);
                 }
-                x+=step;
+                x+=crate::PARCEL_W;
             }
-            y+=step;
+            y+=crate::PARCEL_D;
         }
     }
     let mut interest=Vec::new();

@@ -454,7 +454,17 @@ pub(crate) fn animal(b: &mut B, kind: u8, x: f32, z: f32, t: f32,
     let dir = if flee.0.abs() > 0.05 { flee.0.signum() }
         else if (nx - wx).abs() > 0.01 { (nx - wx).signum() }
         else { 1.0 };
-    let sc = 1.28 * fade.max(0.05);
+    // skala nyata per spesies (geometri dasar ~1 m):
+    // ayam/bebek 0,45, kambing 0,95, kucing 0,48,
+    // anjing 0,72, katak 0,35. Fade hanya LOD.
+    let base = match kind {
+        AN_CHICKEN | AN_DUCK => 0.45,
+        AN_GOAT => 0.95,
+        AN_CAT => 0.48,
+        AN_DOG => 0.72,
+        _ => 0.35,
+    };
+    let sc = base * fade.max(0.05);
     let shw = match kind {
         AN_CHICKEN => ayam::SHADOW_W,
         AN_DUCK => bebek::SHADOW_W,

@@ -4225,3 +4225,52 @@ fn peta1_fase1_streaming_dan_migrasi() {
     let back = save_parse(&save_serialize(&d)).unwrap();
     assert_eq!(back.pos,d.pos);
 }
+
+#[test]
+fn skala_nyata_fase1_manusia_rumah_pohon_jalan() {
+    // patokan user: Muse tepat 182 cm, dewasa 165-190 cm
+    assert_eq!(MUSE_H, 1.82);
+    assert_eq!(HANA_H, 1.68);
+    assert!((PERSON_GEOMETRY_H * hero_scale(0) - 1.82).abs() < 1e-6);
+    assert!((PERSON_GEOMETRY_H * hero_scale(1) - 1.68).abs() < 1e-6);
+    for seed in 0..10000u32 {
+        assert!((1.65..=1.90).contains(&adult_height(seed)));
+        assert!((1.10..=1.34).contains(&child_height(seed)));
+        assert!((1.65..=1.74).contains(&elder_height(seed)));
+        assert!((1.65..=1.90).contains(
+            &(PERSON_GEOMETRY_H * age_scale_seed(2, seed))));
+    }
+    assert_eq!((DOOR_W, DOOR_H, WINDOW_W, WINDOW_H, WINDOW_SILL),
+               (0.90, 2.10, 0.90, 1.20, 0.90));
+    assert_eq!((ROAD_MAIN_W, ROAD_SECONDARY_W, ROAD_LOCAL_W, ALLEY_W),
+               (7.0, 5.0, 3.0, 2.0));
+    assert_eq!((PARCEL_W, PARCEL_D), (16, 22));
+    assert!((GREAT_SWORD_BLADE + GREAT_SWORD_GRIP - 1.72).abs() < 1e-6);
+    assert_eq!(SPEAR_TOTAL, 2.45);
+    // pohon dewasa kelas umur 1,0 (hash h%5=0, skala 1,0)
+    for (sp, lo, hi, rlo) in [
+        (SP_BAMBOO, 11.0, 13.0, 2.0), (SP_TEAK, 13.5, 16.0, 3.0),
+        (SP_PINE, 11.5, 13.5, 2.4), (SP_MANGO, 7.0, 8.0, 4.0),
+        (SP_BANYAN, 10.5, 11.5, 5.8), (SP_RAIN, 9.0, 10.0, 5.3),
+        (SP_COCONUT, 10.5, 12.5, 3.0)] {
+        let top = tree_top(sp, 0);
+        assert!((lo..=hi).contains(&top), "pohon {sp} {top}");
+        assert!(tree_canopy_r(sp, 0) >= rlo, "kanopi {sp}");
+    }
+    // hewan/monster relatif Muse: babi/hyena/serigala nyata,
+    // golem/raja tetap fantasi tetapi terukur
+    assert_eq!(monster_spec(MON_BOAR).scale, 0.92);
+    assert!(monster_spec(MON_HYENA).scale < 0.9);
+    assert!(monster_spec(MON_WOLF).scale < 0.95);
+    assert!(monster_spec(MON_BAT).scale < 0.6);
+    // layout Fase 1: rumah 7-9x6-8, klaster awal terbatas
+    let w = generate_map1(DEFAULT_SEED);
+    assert!(w.buildings.len() < 2000, "bangunan {}", w.buildings.len());
+    assert!(w.buildings.iter().filter(|b| b.kind == TK_HOUSE)
+        .all(|b| (7..=9).contains(&b.w) && (6..=8).contains(&b.h)));
+    assert_eq!(w.tile(SPAWN_TILE.0, SPAWN_TILE.1), TK_PLAZA);
+    assert_eq!(w.tile(8, 185), TK_WATER);
+    // kamera: Muse ~30% tinggi layar luar
+    let f = cam_hero_screen_frac(TPS_DIST);
+    assert!((0.28..=0.32).contains(&f), "fraksi Muse {f}");
+}
