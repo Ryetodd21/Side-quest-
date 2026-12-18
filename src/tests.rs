@@ -1253,6 +1253,17 @@ fn hud_panel_teks_tidak_tumpang_tindih_dan_ombak_bergerak() {
 }
 
 #[test]
+fn tema_hud_gelap_emas_kontras_terbaca() {
+    // remake ala Souls: teks tulang & emas di atas panel
+    // hitam hangat harus kontras >= 4.5:1 / 3:1 (game-ui-ux)
+    let lum = |c: Color| 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+    let bone = Color::new(0.95, 0.90, 0.78, 1.0);
+    assert!((lum(bone) + 0.05) / (lum(UI_INK) + 0.05) >= 4.5);
+    assert!((lum(UI_GOLD_HI) + 0.05) / (lum(UI_INK) + 0.05) >= 3.0);
+    assert!(UI_INK.r < 0.1 && UI_GOLD.r > UI_GOLD.b);
+}
+
+#[test]
 fn layout_tombol_remake_tidak_tumpang_tindih_dan_kidal_cermin() {
     // remake layout HP: busur jempol rapat safe-edge, Serang
     // terbesar di sudut, Lompat diagonal dekat Serang, Lock
