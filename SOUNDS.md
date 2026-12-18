@@ -151,7 +151,7 @@ Kredit tidak wajib, dicantumkan sukarela.
   non-combo tetap rekaman Kenney); mage: orb elemen primer
   + lapisan langkah combo pelan mulai langkah 3. Tertunda,
   belum siap = suara dasar senjata.
-- Suara skill fisik (172-177): Tameng/Anti-Sihir/Terjang/
+- Suara skill fisik (172-177): Benteng Baja/Anti-Sihir/Terjang/
   Rage tombak/Api panah/Rage panah masing-masing sintesis
   sendiri (pitch + lapisan identitas); sebelumnya satu
   SND_SKILL generik untuk semua buff. Mage tetap per elemen.
@@ -169,7 +169,7 @@ Kredit tidak wajib, dicantumkan sukarela.
 
 ## Teknis
 
-190 suara; 39 rekaman asli OGG total 829.414 byte ter-embed
+196 suara; 45 rekaman asli OGG ter-embed
 (base64 di `src/sfx_data.rs`, ~1,2 MB teks source),
 APK 823.955 -> 1.516.179 byte. Bus master/musik/efek/suara
 + ducking + slider kuadrat utuh (skill audio-design:
@@ -185,7 +185,7 @@ rekaman hilang 6 dtk (lapisan lama) / 4 dtk (alam baru
 83-86), semua crossfade lipat; tema 4-bar 12 kHz (isi <5,5 kHz) loop mulus dites,
 puncak tema -6 dBFS sebelum volume tema 0,38-0,60, stem
 puncak -7,5 dBFS supaya tumpukan tema+stem < -1 dB, SFX
-puncak <=-1 dB dites semua 190 suara. Total WAV sintesis
+puncak <=-1 dB dites semua suara. Total WAV sintesis
 terukur host 17,51 MB (tambahan semua tertunda), esensial startup tetap 46 suara
 (4,88 MB; generasi host berisik 291-477 ms antar run).
 Variasi anti-repetisi: volume acak 0,88-1,0x + take pitch
@@ -209,3 +209,20 @@ volume ikut intensitas cuaca (maks 0,52), interior
 teredam 0,35x, burung/jangkrik teredam saat hujan.
 Guntur memakai SND_THUNDER lama, jeda 0,4-1,6 dtk
 sesudah kilat, interior 0,32 vs luar 0,85.
+
+## Greatsword dua tangan (2026-12-18)
+
+- Indeks 190-192 ayunan berat 3 take: StarNinjas
+  `sword.9.ogg`, `sword.10.ogg`, `sword.2.ogg` dari
+  "20 Sword Sound Effects (Attacks and Clashes)",
+  OpenGameArt https://opengameart.org/content/20-sword-sound-effects-attacks-and-clashes
+  lisensi CC0 (kredit StarNinjas). Diproses: pitch turun
+  x0,82/x0,85/x0,80, trim 0,80/0,78/0,78 dtk, fade-out
+  80 ms, stereo 44,1 kHz, puncak -1 dB.
+- Indeks 193 kena daging: Kenney `chop.ogg` (RPG Audio,
+  https://kenney.nl/assets/rpg-audio, CC0), pitch x0,90,
+  puncak -1 dB.
+- Indeks 194 kena besi/block: StarNinjas
+  `sword_clash.6.ogg` CC0, pitch x0,94, trim 0,72 dtk.
+- Indeks 195 parry: StarNinjas `sword_clash.5.ogg` CC0,
+  trim 0,58 dtk. Semua puncak -1 dB, stereo 44,1 kHz.

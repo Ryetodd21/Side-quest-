@@ -23,7 +23,7 @@ pub(crate) fn key_help(b: &Bindings)
         (k(ACT_ATTACK), "Serang (tahan: tarik panah)"),
         (k(ACT_SKILL), "Skill (mage: skill elemen)"),
         (k(ACT_SKILL2), "Skill 2 (pedang: tusuk; mage: elemen)"),
-        (k(ACT_TWOHAND), "Dua tangan pedang/tombak (tameng ke punggung)"),
+        (k(ACT_TWOHAND), "Dua tangan tombak/catalyst (pedang selalu dua tangan)"),
         (k(ACT_JUMP), "Lompat (lewati pagar rendah)"),
         (format!("{} / {}", key_name(b.0[ACT_PARRY]),
                  key_name(b.0[ACT_DASH])), "Parry/block / Dash"),
@@ -61,12 +61,12 @@ pub(crate) fn desktop_hint_for(weapon: usize, b: &Bindings,
         return if weapon == 1 {
             "Stik kiri gerak (mentok sprint) - X serang - RB skill - RT skill 2 - LB parry - B dash - A lompat - Y konteks - Back tas - Dpad kanan peta - Dpad atas 2T (1x dua tangan) - tahan LB+X shield-poke - Start pengaturan - stik kanan kamera".into()
         } else {
-            "Stik kiri gerak (mentok sprint) - X serang - RB skill - RT skill 2 - LB parry - B dash - A lompat - Y konteks - Back tas - Dpad kanan peta - Dpad atas Anti/2T (2x dua tangan) - Start pengaturan - stik kanan kamera".into()
+            "Stik kiri gerak (mentok sprint) - X serang - RB skill - RT skill 2 - LB parry - B dash - A lompat - Y konteks - Back tas - Dpad kanan peta - Dpad atas Anti-Sihir - Start pengaturan - stik kanan kamera".into()
         };
     }
     let k = |a: usize| key_name_short(b.0[a]);
     let (skill, skill2) = match weapon {
-        0 => ("Tameng", "Tusuk"), 1 => ("Terjang", "Rage"),
+        0 => ("Benteng", "Tusuk"), 1 => ("Terjang", "Rage"),
         2 => ("Api", "Rage"), _ => ("skill elemen", "ganti elemen"),
     };
     let heal = if weapon == 3 {
@@ -75,8 +75,8 @@ pub(crate) fn desktop_hint_for(weapon: usize, b: &Bindings,
         format!(" - {} dua tangan - tahan parry+serang shield-poke",
                 k(ACT_TWOHAND))
     } else if weapon == 0 {
-        format!(" - {} Anti-Sihir - {} dua tangan",
-                k(ACT_HEAL), k(ACT_TWOHAND))
+        format!(" - {} Anti-Sihir (pedang selalu dua tangan)",
+                k(ACT_HEAL))
     } else { String::new() };
     format!("{}/{}/{}/{} gerak - {}{} serang - {}{} {} - {} {}{} - {} parry - {} dash - {} lock-on - {} tas - {} peta - seret: kamera - {} utara - F1",
         k(ACT_UP), k(ACT_LEFT), k(ACT_DOWN), k(ACT_RIGHT),
@@ -214,12 +214,12 @@ pub(crate) fn pixel_icon(kind: usize, cx: f32, cy: f32, s: f32,
                                 r(6.0 - i as f32 * 3.0,
                                  2.0 - i as f32 * 3.0, 3.6, 3.6, col); }
                 r(-11.0, 10.0, 22.0, 3.0, gold); } // lompat: chevron naik
-        13 => { // tameng: perisai baja + salib emas
-                r(-9.0, -12.0, 18.0, 14.0, col);
-                r(-6.0, 2.0, 12.0, 5.0, col);
-                r(-3.0, 7.0, 6.0, 5.0, col);
-                r(-2.0, -10.0, 4.0, 18.0, gold);
-                r(-7.0, -5.0, 14.0, 4.0, gold); }
+        13 => { // Benteng Baja: bilah tegak dua tangan + busur baja
+                r(-2.5, -14.0, 5.0, 19.0, WHITE);
+                r(-8.0, 4.0, 16.0, 3.6, gold);
+                r(-2.0, 7.6, 4.0, 6.0, col);
+                r(-11.0, -10.0, 3.4, 16.0, col);
+                r(7.6, -10.0, 3.4, 16.0, col); }
         14 => { // anti-sihir: orb ungu dicoret garis putih
                 r(-8.0, -10.0, 16.0, 16.0,
                   Color::new(0.62, 0.40, 0.98, 1.0));
@@ -589,7 +589,7 @@ pub(crate) fn draw_hero(atlas: &SpriteAtlas, kind: usize, cx: f32, feet_y: f32, 
     lean2 += hside * he * 7.0 + reel * (time * 9.0).sin() * 3.0; // recoil / goyah
     twist -= hloc * he * 2.6;
     match (skilling, weapon) {
-        (true, 0) => { // cast Tameng/Anti-Sihir: angkat bilah, brace
+        (true, 0) => { // cast Benteng Baja/Anti-Sihir: angkat bilah, brace
             twist += 1.8 * senv;
             flare += (q * std::f32::consts::PI).sin() * 2.2;
             bob -= ease_out(q / 0.2) * (1.0 - q) * 1.8;
@@ -764,8 +764,8 @@ pub(crate) fn draw_hero(atlas: &SpriteAtlas, kind: usize, cx: f32, feet_y: f32, 
     // jangkar tangan/bahu untuk overlay senjata + tameng prosedural
     let sh_tilt = walk.sin() * 1.8 * sp * (1.0 - env);
     let sh_r = (7.0 + twist, 27.0 + bob - sh_tilt);
-    let (lhx, lhy) = if shield && kind == 0 && weapon == 0 {
-        (7.0, 19.0 + bob)
+    let (lhx, lhy) = if kind == 0 && weapon == 0 {
+        (8.0, 18.0 + bob) // tangan kiri di gagang greatsword
     } else {
         (-11.0 + idle_sway + swing * 4.2, 15.0 + bob + swing.abs() * 1.6)
     };
@@ -1032,19 +1032,10 @@ pub(crate) fn draw_hero(atlas: &SpriteAtlas, kind: usize, cx: f32, feet_y: f32, 
             23.0 * pulse * s, 0.0, 1.6 * s, Color::new(1.0, 1.0, 1.0, 0.55));
     }
     if shield && kind == 0 && weapon == 0 && !skilling {
-        // Weathered Kite Shield Dark Souls 2D
-        let (shx, shy) = (12.5, 21.0 + bob);
-        quad((shx - 8.5, shy + 10.0), (shx + 8.5, shy + 10.0),
-             (shx + 7.5, shy - 4.0), (shx - 7.5, shy - 4.0), ink);
-        tri((shx - 7.5, shy - 4.0), (shx + 7.5, shy - 4.0), (shx, shy - 16.0), ink);
-        let sc = Color::new(0.24, 0.28, 0.42, 1.0);
-        quad((shx - 7.2, shy + 8.8), (shx + 7.2, shy + 8.8),
-             (shx + 6.2, shy - 3.6), (shx - 6.2, shy - 3.6), sc);
-        tri((shx - 6.2, shy - 3.6), (shx + 6.2, shy - 3.6), (shx, shy - 14.2), sc);
-        ln(shx - 7.0, shy + 8.6, shx + 7.0, shy + 8.6, 1.8, gold);
-        ln(shx, shy + 8.0, shx, shy - 12.5, 2.0, gold);
-        ln(shx - 5.8, shy + 1.5, shx + 5.8, shy + 1.5, 1.8, gold);
-        circ(shx, shy + 1.5, 2.2, steel);
+        // Benteng Baja: busur baja di depan bilah, bukan tameng
+        draw_ellipse_lines(px(6.0, 22.0 + bob), y(22.0 + bob),
+            15.0 * s, 21.0 * s, 0.0, 2.4 * s,
+            Color::new(0.62, 0.78, 0.92, 0.80));
         circ(lhx, lhy, 2.4, skin);
     }
     // lengan kanan dua segmen di atas gagang (siku menekuk alami)
@@ -1083,7 +1074,7 @@ pub(crate) fn button_layout(view_w: f32, s: f32, oy: f32, btn_scale: f32,
     // Konteks hanya tampil saat ada konteks, di atas skill
     // kedua; Anti/2T (slot Heal mage) persis di atas Dash.
     // Indeks tetap: 0 Tas 1 Konteks/Gali 2 Serang 3 Karakter
-    // 4 Bantu 5 Parry 6 Skill/Tameng 7 Dash 8 Lompat
+    // 4 Bantu 5 Parry 6 Skill/Benteng Baja 7 Dash 8 Lompat
     // 9 skill kedua 10 Heal/Anti 11 Lock-on.
     // Jarak kolom/baris ikut btn_scale: ukuran Besar tetap
     // tidak bersinggungan dan Serang tetap di safe-edge

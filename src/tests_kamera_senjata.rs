@@ -3149,10 +3149,22 @@ fn animasi_souls_fase_stance_hitstop_ik_dan_dps() {
         assert!((q.twist - p0.twist).abs() < 0.01, "twist {a}");
         assert!(q.step.abs() < 0.01 && q.shield_back.abs() < 0.01);
     }
-    // hitstop 2-5 frame
-    for (k, b, f) in [(0, false, 2.0), (0, true, 3.0),
-                      (1, false, 3.0), (2, false, 5.0)] {
-        assert!((souls_hitstop(k, b) * 60.0 - f).abs() < 0.01);
+    // hitstop: block 2-3 frame, kena 45 ms, finisher 70 ms
+    assert!((souls_hitstop(0, false) * 60.0 - 2.0).abs() < 0.01);
+    assert!((souls_hitstop(0, true) * 60.0 - 3.0).abs() < 0.01);
+    assert_eq!(souls_hitstop(1, false), 0.045);
+    assert_eq!(souls_hitstop(2, false), 0.070);
+    assert!(souls_hitstop(2, false) < 1.0 / 12.0);
+    // jenis ayunan bergantian H/V/putar, basis Lv1 semua ada
+    let kinds: Vec<u8> = (0..9).map(sword_swing_kind).collect();
+    assert_eq!(kinds, vec![0, 1, 2, 1, 0, 2, 1, 0, 2]);
+    // grip dua tangan: tangan kiri dekat kanan saat ayun/guard
+    for (atk, guard) in [(0.5, false), (-1.0, true), (-1.0, false)] {
+        let (r, l) = hand_anchors_ex(0, atk, -1.0, guard, 0.0,
+            0.0, 0.0, 0.0, false, false, 1, 1.0, 1.0, false, 0.0, 0);
+        let d = ((r.0 - l.0).powi(2) + (r.1 - l.1).powi(2)
+            + (r.2 - l.2).powi(2)).sqrt();
+        assert!(d < 0.30, "grip dua tangan {atk} {guard}: {d}");
     }
     assert!(souls_recoil(0.22, true) > souls_recoil(0.22, false));
     assert_eq!(souls_recoil(0.0, true), 0.0);
@@ -3186,13 +3198,13 @@ fn animasi_souls_fase_stance_hitstop_ik_dan_dps() {
     assert!((5.8..7.6).contains(&dps(&COMBO, 3)),
             "DPS pedang basis {}", dps(&COMBO, 3));
     assert!(dps(&SPEAR_COMBO, 3) < dps(&COMBO, 3));
-    // tangan tameng: block depan, ayun tertarik belakang
-    let (_, l_guard) = hand_anchors(0, -1.0, -1.0, true,
-                                    0.0, 0.0, 0.0, 0.0, false, false, 0);
-    let (_, l_swing) = hand_anchors(0, 0.5, -1.0, false,
-                                    0.0, 0.0, 0.0, 0.0, false, false, 0);
-    assert!(l_guard.1 > l_swing.1 + 0.2,
-            "tameng {l_guard:?} vs {l_swing:?}");
+    // tangan kiri selalu di gagang (dua tangan permanen)
+    let (r_guard, l_guard) = hand_anchors_ex(0, -1.0, -1.0,
+        true, 0.0, 0.0, 0.0, 0.0, false, false, 0, 1.0, 1.0,
+        false, 0.0, 0);
+    assert!((r_guard.0 - l_guard.0).abs() < 0.30
+        && (r_guard.1 - l_guard.1).abs() < 0.30,
+        "grip guard {r_guard:?} vs {l_guard:?}");
 }
 
 #[test]
@@ -3474,44 +3486,36 @@ fn review_role_pedang_16_temuan() {
 fn partikel_pedang_cinematic_fase_cap_warna_fov() {
     let c = vec2(320.0, 240.0);
     let dir = vec2(1.0, 0.0);
-    // anticipation: gather + daun/debu, alpha terbatas, semua
-    // bergerak menyempit (dot vel ke titik bilah positif).
-    let anc = sword_fx_plan(SWORD_FX_ANTICIPATION, c, dir,
-        0, false, false, false, 1, 0.20);
-    assert!(anc.iter().any(|p| p.fx == FX_GATHER));
-    assert!(anc.iter().any(|p| p.fx == FX_LEAF_DUST));
-    assert!(anc.iter().all(|p| p.color.3 <= 0.62
-        && p.life > 0.0 && p.pos.is_finite()));
-    let blade = c + dir * combo_step_data(0).reach * 0.42;
-    assert!(anc.iter().filter(|p| p.fx == FX_GATHER)
-        .all(|p| p.vel.dot(blade - p.pos) > 0.0));
-    // action: trail busur di luar pusat (tidak menutup lock),
-    // spark + daun/debu; finisher/dua tangan lebih banyak.
+    // anticipation kosong: berat dari pose+suara saja
+    assert!(sword_fx_plan(SWORD_FX_ANTICIPATION, c, dir,
+        0, false, true, false, 1, 0.20).is_empty());
+    // action HANYA angin tipis: tanpa spark/darah/daun
+    for step in 0..9u8 {
+        let act = sword_fx_plan(SWORD_FX_ACTION, c, dir,
+            step, step == 8, true, false, 2, 0.20);
+        assert!(!act.is_empty());
+        assert!(act.iter().all(|p| p.fx == FX_TRAIL
+            && p.color.3 <= 0.34 && p.life <= 0.18), "step {step}");
+    }
     let act = sword_fx_plan(SWORD_FX_ACTION, c, dir,
-        0, false, false, false, 1, 0.20);
+        0, false, true, false, 1, 0.20);
     let fin = sword_fx_plan(SWORD_FX_ACTION, c, dir,
         8, true, true, false, 1, 0.20);
     assert!(fin.len() > act.len());
-    assert!(act.iter().filter(|p| p.fx == FX_TRAIL)
-        .all(|p| (p.pos - c).length()
-            >= combo_step_data(0).reach * 0.60
-            && p.color.3 <= 0.72));
-    assert!(act.iter().any(|p| p.fx == FX_SPARK));
-    assert!(act.iter().any(|p| p.fx == FX_LEAF_DUST));
-    // warna per combo berbeda; finisher lebih emas (r naik).
-    let step8 = sword_fx_plan(SWORD_FX_ACTION, c, dir,
-        8, false, false, false, 1, 0.20);
-    assert_ne!(act[0].color, step8[0].color);
-    assert!(fin[0].color.0 > step8[0].color.0);
-    // tusuk sempit: semua trail dalam koridor |side| kecil
-    // relatif panjang garis, bukan busur lebar.
+    // tusuk: angin garis koridor sempit saja
     let thr = sword_fx_plan(SWORD_FX_ACTION, c, dir,
-        0, false, false, true, 1, 0.20);
-    assert!(thr.iter().filter(|p| p.fx == FX_TRAIL)
-        .all(|p| (p.pos.y - c.y).abs() <= 8.0
-            && p.pos.x > c.x));
-    // impact burst + debu; preset Rendah < Sedang < Tinggi
-    // dan cap budget tidak pernah lewat.
+        0, false, true, true, 1, 0.20);
+    assert!(thr.iter().all(|p| p.fx == FX_TRAIL
+        && (p.pos.y - c.y).abs() <= 8.0 && p.pos.x > c.x));
+    // impact (hanya saat kena): darah merah + percikan besi
+    let imp = sword_fx_plan(SWORD_FX_IMPACT, c, dir,
+        0, false, true, false, 2, 0.0);
+    assert!(imp.iter().any(|p| p.fx == FX_IMPACT
+        && p.color.0 > 0.5 && p.color.1 < 0.2));
+    assert!(imp.iter().any(|p| p.fx == FX_SPARK
+        && p.color.0 > 0.9 && p.color.1 > 0.5));
+    assert!(imp.iter().all(|p| p.fx == FX_IMPACT
+        || p.fx == FX_SPARK));
     let counts: Vec<usize> = (0..=2).map(|q|
         sword_fx_plan(SWORD_FX_IMPACT, c, dir,
             8, true, true, false, q, 0.0).len()).collect();
@@ -3531,8 +3535,8 @@ fn partikel_pedang_cinematic_fase_cap_warna_fov() {
     assert_eq!(sword_fov_offset(f32::NAN, 3.0), 0.0);
     // stride cap: awal+akhir busur tetap, jenis campuran;
     // step/phase/quality di luar batas aman.
-    let stride = sword_fx_stride(fin.len(), 12);
-    assert_eq!(stride.len(), 12);
+    let stride = sword_fx_stride(fin.len(), 8);
+    assert_eq!(stride.len(), 8);
     assert_eq!(stride[0], 0);
     assert!(*stride.last().unwrap() > fin.len() * 3 / 4);
     assert!(sword_fx_plan(99, c, dir, 255, true, true,
@@ -3553,10 +3557,8 @@ fn partikel_pedang_cinematic_fase_cap_warna_fov() {
     }
     // gather tusuk hidup sampai action + koridor sempit;
     // trail tusuk spawn+travel tidak lewat reach 112.
-    let anc_t = sword_fx_plan(SWORD_FX_ANTICIPATION, c, dir,
-        0, false, false, true, 1, 0.276);
-    assert!(anc_t.iter().filter(|p| p.fx == FX_GATHER)
-        .all(|p| (p.life - 0.276).abs() < 0.001));
+    assert!(sword_fx_plan(SWORD_FX_ANTICIPATION, c, dir,
+        0, false, true, true, 1, 0.276).is_empty());
     assert!(thr.iter().filter(|p| p.fx == FX_TRAIL)
         .all(|p| p.pos.x - c.x + p.vel.x * p.life <= 113.0));
     // gravitasi per fx lewat particle_system: gather tidak
@@ -4149,7 +4151,7 @@ fn ui_friendly_kartu_kategori_legenda_bahasa_sederhana() {
                    "Mode kidal", "Grafis",
                    "Kamu di ", "Ketuk desa atau titik",
                    "Tugas: kembali",
-                   "Tameng", "Satu tangan"] {
+                   "Benteng", "selalu dua tangan"] {
         assert!(main_src.contains(needle), "UI friendly: {needle}");
     }
     let map_src = main_src.split("fn draw_map")

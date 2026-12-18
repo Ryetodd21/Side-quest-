@@ -414,7 +414,7 @@ fn combo_pedang_tier_per_lima_level_dan_buff() {
     }
     let mut shapes: Vec<u8> = COMBO.iter().map(|c| c.shape).collect();
     shapes.sort_unstable(); shapes.dedup();
-    assert_eq!(shapes.len(), 8, "bentuk slash beda per langkah");
+    assert_eq!(shapes.len(), 3, "bentuk H/V/putar bergantian");
     // pacing: monster normal setara tier mati 2-4 hit pedang
     // (HP normal zona = monster_hp slime di level zona pemain,
     // damage langkah + bonus level, tanpa upgrade)
@@ -795,7 +795,7 @@ fn combo_tombak_tier_terjang_dan_rage() {
     }
     assert!(weapon_combo_chip_label(1, 4).contains("Lv5"));
     assert!(weapon_combo_chip_label(1, 30).contains("Petir"));
-    assert!(weapon_combo_chip_label(0, 30).contains("Fajar"));
+    assert!(weapon_combo_chip_label(0, 30).contains("Putar"));
 }
 #[test]
 fn cue_parry_berbunyi_tetap_sebelum_mendarat() {
@@ -1174,9 +1174,14 @@ fn audio_dilewati_hewan_stem_pitch_echo() {
             as f64; v * v }).sum();
     assert!(tail > 1.0e7, "energi ekor echo {tail:.0}");
     // semua suara baru tertunda: startup esensial tidak berubah
-    for i in SND_ANIMAL..SND_COUNT {
+    for i in SND_ANIMAL..SND_SWORD_SWING {
         assert!(sfx_deferred().contains(&i), "tertunda {i}");
         assert!(real_sfx(i).is_none(), "sintesis jujur {i}");
+    }
+    // greatsword: rekaman asli dimuat sejak awal
+    for i in SND_SWORD_SWING..SND_COUNT {
+        assert!(!sfx_deferred().contains(&i));
+        assert!(real_sfx(i).is_some());
     }
 }
 #[test]
@@ -4164,7 +4169,7 @@ fn suara_rekaman_asli_terembed_valid() {
                                "fallback sintesis {i} WAV"),
         }
     }
-    assert_eq!(count, 39, "39 kategori suara rekaman asli");
+    assert_eq!(count, 45, "45 kategori suara rekaman asli");
     assert!(total < 1024 * 1024, "total aset suara {total}");
     // yang sengaja tetap sintesis: musik, cue parry, warga, masjid
     for i in [SND_MUS_TITLE, SND_MUS_BOSS, SND_LEVELUP, SND_CUE,
