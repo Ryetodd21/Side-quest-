@@ -1,0 +1,39 @@
+{
+ "osm_timestamp": "2026-12-18T09:00:19Z",
+ "bbox": [
+  0.575,
+  122.938,
+  0.6564,
+  123.046
+ ],
+ "roads_way": 3660,
+ "road_km": 634.9,
+ "water_elem": 135,
+ "buildings": 37795,
+ "height_grid": [
+  751,
+  563
+ ],
+ "height_m_min": 0.0,
+ "height_m_max": 501.3,
+ "class_cells": {
+  "0": 23849574,
+  "1": 52613,
+  "2": 378305,
+  "3": 48264,
+  "4": 2671244
+ },
+ "road_reachable_frac": 0.9879,
+ "node_reachable": {
+  "Limboto": true,
+  "Kayubulan": true,
+  "PentadioBarat": true,
+  "TelagaBiru": true
+ },
+ "bytes": {
+  "height_lz": 117984,
+  "class_lz": 543869,
+  "buildings": 264565
+ },
+ "attribution": "(c) OpenStreetMap contributors (ODbL 1.0); Copernicus DEM GLO-30 (DLR/Airbus/Copernicus)"
+}

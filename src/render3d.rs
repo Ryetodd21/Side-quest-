@@ -1002,7 +1002,9 @@ pub(crate) fn cam_ray_lists(w: &PcgWorld, shops: &[Building],
         Vec<(f32, f32, f32, u8)>, Vec<(f32, f32, f32)>,
         Option<(i32, i32)>) {
     // footprint diperluas overhang/teras selatan 1,15
-    let buildings = w.buildings.iter().copied()
+    let buildings = w.buildings_near(
+            ((a.x+b.x)/2.0) as i32, ((a.y+b.y)/2.0) as i32, 320)
+        .into_iter()
         .filter(|bd| seg_rect(a, b,
             (bd.x as f32 - 0.4, (bd.x + bd.w) as f32 + 0.4,
              bd.y as f32 - 0.4, (bd.y + bd.h) as f32 + 1.2),
@@ -5450,7 +5452,7 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
         }
     }
     emit_sides(&mut b, sides);
-    for bd in &w.buildings {
+    for bd in &w.buildings_near(ox+CHUNK/2, oy+CHUNK/2, 96) {
         // chunk pusat: bangunan besar 28 m digambar di chunk
         // ini; AABB cull chunk diperluas +-14x/+-8z supaya
         // tetap tergambar saat tepinya yang terlihat
@@ -8111,7 +8113,8 @@ fn draw_world_chunks(g: &mut Game, fr: &Frame, wc: &WorldCam,
             if !g.settings.render3d.hlod.contains_key(&k)
                 && built < 1 {
                 let data = with_world(|w| build_hlod_sector(
-                    w.seed, &w.buildings, k.0, k.1));
+                    w.seed, buildings_sector(&w.buildings,k),
+                    k.0, k.1));
                 let mesh = Mesh::new(data.vertices, data.indices,
                                      Some(tex.clone()));
                 g.settings.render3d.hlod.insert(k, mesh);
@@ -8158,7 +8161,8 @@ fn draw_world_chunks(g: &mut Game, fr: &Frame, wc: &WorldCam,
 // (height belum ter-cache) = terlihat, tidak pernah
 // memicu loading sector jauh.
 fn occluders_near(cam: Vec3) -> Vec<(Vec3, Vec3)> {
-    with_world(|w| w.buildings.iter()
+    with_world(|w| w.buildings_near(cam.x as i32,cam.z as i32,256)
+        .iter()
         .filter(|b| {
             let (cx, cz) = (b.x as f32 + b.w as f32 / 2.0,
                             b.y as f32 + b.h as f32 / 2.0);

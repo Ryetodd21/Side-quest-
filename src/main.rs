@@ -28,6 +28,7 @@ mod host;
 mod input;
 mod ecs;
 mod pcg;
+mod map1_data;
 mod render3d;
 mod rig;
 mod render_alam;
@@ -2479,7 +2480,7 @@ impl Game {
         // judul singkat + subjudul muat panel (dulu satu baris
         // panjang meluber keluar panel, glyph pisah tofu)
         draw_text("Peta Telaga Biru-Danau Limboto 12x9 km", mx, my - 16.0 * fr.s, 22.0 * fr.s, WHITE);
-        draw_text("(c) OpenStreetMap contributors", mx, my + size*0.75 + 18.0*fr.s, 13.0*fr.s, WHITE);
+        draw_text("(c) OpenStreetMap contributors (ODbL) | Copernicus DEM GLO-30 DLR/Airbus/Copernicus", mx, my + size*0.75 + 18.0*fr.s, 11.0*fr.s, WHITE);
         ui_text_fit(&format!("Kamu di {} (zona Lv{}) | Koin {}",
                 BIOME_NAMES[bi.min(BIOME_COUNT - 1)],
                 zone_level(hero.length() / T, bi, ground_y(hero)),
