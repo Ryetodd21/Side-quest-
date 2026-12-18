@@ -472,6 +472,17 @@ mod tes_host {
         let _ = super::loop_sudah_dibuat();
         assert!(super::loop_sudah_dibuat());
     }
+    #[test]
+    fn ondestroy_bunuh_proses_sebelum_super() {
+        // Regresi relaunch: guard android_main kedua saja tidak
+        // cukup (relaunch pertama keluar sekali). Activity mati
+        // harus membunuh proses sebelum super.onDestroy()
+        // menunggu thread native yang loop-nya tak pernah keluar.
+        let java = include_str!("../tools/android/MainActivity.java");
+        let kill = java.find("killProcess").expect("killProcess ada");
+        let sup = java.find("super.onDestroy()").expect("super ada");
+        assert!(kill < sup, "killProcess harus sebelum super.onDestroy");
+    }
 }
 // Headless: jalankan N frame game asli (dt tetap 1/60) lalu
 // render frame terakhir offscreen ke PPM. Bukti pipeline +
