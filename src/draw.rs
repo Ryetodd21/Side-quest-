@@ -1603,9 +1603,9 @@ pub(crate) fn bag_layout(view_w: f32, s: f32, oy: f32) -> BagLayout {
 // Kidal mencerminkan ke sisi kanan mengikuti joystick-nya.
 pub(crate) fn perf_rect(view_w: f32, s: f32, oy: f32, mirror: bool)
     -> (f32, f32, f32, f32) {
-    // tinggi 68: baris subsystem Fase 2 tetap di atas
+    // tinggi 86 (baris cell streaming): baris subsystem Fase 2 tetap di atas
     // lingkaran joystick terbesar (dites semua aspek)
-    let (w, h) = (150.0 * s, 68.0 * s);
+    let (w, h) = (150.0 * s, 86.0 * s);
     let x = if mirror { view_w * s - SAFE_MARGIN * s - w } else { SAFE_MARGIN * s };
     // di bawah Heal/Anti (pusat oy+154, r21): tidak
     // menabrak switch/panel HP/joystick di tombol terbesar

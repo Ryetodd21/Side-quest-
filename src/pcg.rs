@@ -198,9 +198,46 @@ pub(crate) struct PcgWorld {
     // membuat pemain tiba di tempat yang tidak bisa ditinggalkan)
     reachable: Vec<u64>,
     big: bool,
-    sectors: std::sync::Mutex<std::collections::HashMap<(i32,i32), Arc<Sector>>>,
+    sectors: std::sync::Mutex<SectorCache>,
 }
 struct Sector { tiles: Vec<u8>, biome: Vec<u8>, height: Vec<i16>, water_dist: Vec<u8> }
+// Cache cell + scheduler streaming + satu worker async.
+// Sector aktif yang belum siap dibuat sinkron (anti lubang);
+// prefetch ring luar lewat worker dengan budget job/frame.
+#[derive(Default)]
+struct SectorCache {
+    map: std::collections::HashMap<(i32,i32), Arc<Sector>>,
+    stream: Option<crate::CellStream>,
+    tx: Option<std::sync::mpsc::Sender<(i32,i32)>>,
+    rx: Option<std::sync::mpsc::Receiver<((i32,i32), Arc<Sector>)>>,
+    worker_failed: bool,
+}
+impl SectorCache {
+    fn stream(&mut self) -> &mut crate::CellStream {
+        self.stream.get_or_insert_with(crate::CellStream::new)
+    }
+    fn insert(&mut self, key:(i32,i32), sec:Arc<Sector>, sync:bool) {
+        self.map.insert(key, sec);
+        self.stream().mark_ready(key, sync);
+        // Budget keras juga untuk jalur sinkron tanpa tick.
+        while self.map.len() > crate::CELL_MAX {
+            let far = self.map.keys().filter(|&&k| k != key)
+                .max_by_key(|&&k| (k.0-key.0).abs().max((k.1-key.1).abs()))
+                .copied();
+            match far {
+                Some(k) => { self.map.remove(&k); self.stream().forget(k); }
+                None => break,
+            }
+        }
+    }
+}
+fn sector_key(tx:i32,ty:i32)->(i32,i32){
+    ((tx-MAP1_X_MIN).div_euclid(SECTOR),
+     (ty-MAP1_Y_MIN).div_euclid(SECTOR))
+}
+fn sector_grid()->(i32,i32){
+    ((MAP1_W+SECTOR-1)/SECTOR,(MAP1_H+SECTOR-1)/SECTOR)
+}
 
 // PRNG yang urutannya kita miliki (skill procedural-gen pola 2):
 // seed yang sama -> dunia yang sama di semua versi/platform.
@@ -246,16 +283,99 @@ impl PcgWorld {
     }
     fn sector_at(&self, tx:i32, ty:i32) -> Option<Arc<Sector>> {
         if !(MAP1_X_MIN..MAP1_X_MAX).contains(&tx) || !(MAP1_Y_MIN..MAP1_Y_MAX).contains(&ty) { return None; }
-        let key=((tx-MAP1_X_MIN).div_euclid(SECTOR),(ty-MAP1_Y_MIN).div_euclid(SECTOR));
-        if let Ok(cache)=self.sectors.lock() { if let Some(s)=cache.get(&key) { return Some(s.clone()); } }
+        let key=sector_key(tx,ty);
+        if let Ok(cache)=self.sectors.lock() {
+            if let Some(s)=cache.map.get(&key) { return Some(s.clone()); }
+        }
+        // Fallback sinkron: cell aktif tidak pernah berlubang
+        // walau worker prefetch belum selesai.
         let sec=Arc::new(make_sector(self.seed,key,&self.buildings));
         if let Ok(mut cache)=self.sectors.lock() {
-            if cache.len()>=36 { cache.clear(); } // ring aktif; shortcut: clear kasar, HLOD Fase 11
-            cache.insert(key,sec.clone());
+            cache.stream().set_center(key);
+            cache.insert(key,sec.clone(),true);
         }
         Some(sec)
     }
-    pub(crate) fn sector_cache_len(&self)->usize{ self.sectors.lock().map_or(0,|c|c.len()) }
+    pub(crate) fn sector_cache_len(&self)->usize{
+        self.sectors.lock().map_or(0,|c|c.map.len())
+    }
+    pub(crate) fn stream_stats(&self)->crate::StreamStats{
+        self.sectors.lock().map_or_default(|mut c|{
+            let mut s=c.stream().stats();
+            s.ready=c.map.len();
+            s.bytes=s.ready*crate::CELL_BYTES;
+            s
+        })
+    }
+    /// Tick streaming sekali/frame dari main thread.
+    pub(crate) fn stream_tick(&self, tile:(i32,i32),
+        view:(f32,f32), vel_mps:(f32,f32)) {
+        if !self.big { return; }
+        let center=sector_key(tile.0.clamp(MAP1_X_MIN,MAP1_X_MAX-1),
+                              tile.1.clamp(MAP1_Y_MIN,MAP1_Y_MAX-1));
+        let Ok(mut cache)=self.sectors.lock() else { return };
+        // Panen hasil worker tanpa menunggu.
+        let done:Vec<_>=cache.rx.as_ref().map_or(Vec::new(),|rx|{
+            std::iter::from_fn(||rx.try_recv().ok()).collect()
+        });
+        for (k,sec) in done { cache.insert(k,sec,false); }
+        if cache.tx.is_none() && !cache.worker_failed {
+            let (jtx,jrx)=std::sync::mpsc::channel::<(i32,i32)>();
+            let (rtx,rrx)=std::sync::mpsc::channel();
+            let (seed,buildings)=(self.seed,self.buildings.clone());
+            let spawned=std::thread::Builder::new()
+                .name("cell-stream".into()).spawn(move||{
+                    while let Ok(k)=jrx.recv() {
+                        let sec=Arc::new(make_sector(seed,k,&buildings));
+                        if rtx.send((k,sec)).is_err() { break; }
+                    }
+                });
+            match spawned {
+                Ok(_) => { cache.tx=Some(jtx); cache.rx=Some(rrx); }
+                Err(_) => cache.worker_failed=true,
+            }
+        }
+        let (jobs,evict)=cache.stream().tick(center,sector_grid(),
+            view,vel_mps,crate::CELL_JOBS_PER_FRAME);
+        for k in evict { cache.map.remove(&k); }
+        for k in jobs {
+            let sent=cache.tx.as_ref().map_or(false,|tx|tx.send(k).is_ok());
+            if !sent {
+                // Worker mati/gagal spawn: tetap dalam budget
+                // job frame ini, dibuat sinkron di main thread.
+                cache.tx=None; cache.rx=None; cache.worker_failed=true;
+                let sec=Arc::new(make_sector(self.seed,k,&self.buildings));
+                cache.insert(k,sec,true);
+            }
+        }
+    }
+    /// Fast travel: ring aktif tujuan siap sebelum teleport.
+    pub(crate) fn stream_preload(&self, tile:(i32,i32)) {
+        if !self.big { return; }
+        let c=sector_key(tile.0.clamp(MAP1_X_MIN,MAP1_X_MAX-1),
+                         tile.1.clamp(MAP1_Y_MIN,MAP1_Y_MAX-1));
+        let grid=sector_grid(); let mut loaded=0;
+        for dy in -crate::CELL_ACTIVE_R..=crate::CELL_ACTIVE_R {
+            for dx in -crate::CELL_ACTIVE_R..=crate::CELL_ACTIVE_R {
+                let k=(c.0+dx,c.1+dy);
+                if !(0..grid.0).contains(&k.0)
+                    || !(0..grid.1).contains(&k.1) { continue; }
+                let have=self.sectors.lock()
+                    .map_or(false,|cache|cache.map.contains_key(&k));
+                if !have {
+                    let sec=Arc::new(make_sector(self.seed,k,&self.buildings));
+                    if let Ok(mut cache)=self.sectors.lock() {
+                        cache.stream().set_center(c);
+                        cache.insert(k,sec,true); loaded+=1;
+                    }
+                }
+            }
+        }
+        if let Ok(mut cache)=self.sectors.lock() {
+            cache.stream().set_center(c);
+            cache.stream().note_preload(loaded);
+        }
+    }
     pub(crate) fn is_reachable(&self, tx: i32, ty: i32) -> bool {
         if self.big { return !matches!(self.tile(tx,ty), TK_WATER|TK_TREE|TK_HOUSE|TK_LANDMARK|TK_CAMPUS|TK_ROCK|TK_FENCE|TK_WELL); }
         idx(tx, ty).map_or(false, |i| {
