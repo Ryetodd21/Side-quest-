@@ -4887,6 +4887,47 @@ fn lod_jauh_tier_scatter_pohon_rumah() {
 }
 
 #[test]
+fn vegetasi_murah_ukur_chunk_hutan() {
+    // Adegan sama chunk hutan terpadat: scatter flag8 +
+    // daun flag5 + tier pohon. Vertex terkirim = tri*3
+    // (indeks); overdraw scatter jauh dimodelkan keep(d):
+    // dither piksel lama meraster semua, collapse tanaman
+    // baru hanya keep fraksi (tes optim di bawah).
+    let w = generate(DEFAULT_SEED);
+    let shops: Vec<Building> = Vec::new();
+    let m = build_chunk(&w, &HashSet::new(), &shops, &[], -15, -3);
+    let flag = |ti: usize| m.vertices[m.indices[ti * 3] as usize].normal.w;
+    let tri = m.indices.len() / 3;
+    let scatter = (0..tri).filter(|&ti| (flag(ti) - 8.0).abs() < 0.01).count();
+    let leaf = (0..tri).filter(|&ti| (flag(ti) - 5.0).abs() < 0.01).count();
+    let tier1 = m.tri_tier.iter().filter(|&&t| t == 1).count();
+    let tier2 = m.tri_tier.iter().filter(|&&t| t == 2).count();
+    println!("VEGSTAT scatter_tri={scatter} leaf_tri={leaf} tier1_tri={tier1} tier2_tri={tier2} total_tri={tri}");
+    assert!(scatter > 0 && leaf > 0 && tier2 > 0);
+    // hash tanaman scatter terkemas di alpha vertex:
+    // dua bidang cross = hash sama, bit bidang beda
+    let alphas: Vec<f32> = (0..tri)
+        .filter(|&ti| (flag(ti) - 8.0).abs() < 0.01)
+        .map(|ti| m.vertices[m.indices[ti * 3] as usize].color[3])
+        .collect();
+    assert!(alphas.iter().all(|a| (0.0..1.0).contains(a)),
+            "alpha scatter = hash tanaman, bukan 1");
+    assert!(alphas.iter().any(|a| *a >= 0.5)
+            && alphas.iter().any(|a| *a < 0.5),
+            "bit bidang cross ada");
+    // density: dekat penuh (patokan), jauh turun monoton
+    assert_eq!(veg_plant_keep(6.0, 0.99), true);
+    assert!(!veg_plant_keep(52.0, 0.0));
+    assert!(veg_plant_keep(14.0, 0.49) && !veg_plant_keep(14.0, 0.51));
+    // wind berakar: akar diam, ujung penuh
+    assert_eq!(veg_wind_weight(0.0), 0.0);
+    assert_eq!(veg_wind_weight(1.0), 1.0);
+    assert!(veg_wind_weight(0.5) < 0.5);
+    // shadow vegetasi hanya dekat; scatter tidak pernah cast
+    assert!(veg_shadow_near(20.0) && !veg_shadow_near(60.0));
+}
+
+#[test]
 fn face_culling_winding_chunk_interior_dan_dua_sisi() {
     // Kelas opak (flag 1/2/6, termasuk greedy terkemas)
     // chunk/interior di-backface-cull renderer: tidak boleh

@@ -1702,11 +1702,17 @@ pub(crate) struct B {
     // Builder chunk/interior statis tetap false.
     pub(crate) instanced: bool,
     pub(crate) inst: Vec<CubeInstance>,
+    // hash tanaman scatter flag8 (0..1) dikemas di alpha
+    // vertex: bit bidang cross di +0,5. Shader collapse
+    // tanaman yang gugur LOD (tanpa raster/overdraw),
+    // alpha tekstur tetap alpha-test di fragment.
+    pub(crate) scatter_a: f32,
+    scatter_plane: bool,
 }
 
 impl B {
-    pub(crate) fn new() -> B { B { v: Vec::new(), i: Vec::new(), y_off: 0.0, alpha_mul: 1.0, dropped: 0, flag: 1.0, rev_next: false, tier: 0, tri_tier: Vec::new(), instanced: false, inst: Vec::new() } }
-    pub(crate) fn clear(&mut self) { self.v.clear(); self.i.clear(); self.y_off = 0.0; self.alpha_mul = 1.0; self.dropped = 0; self.flag = 1.0; self.rev_next = false; self.tier = 0; self.tri_tier.clear(); self.inst.clear(); self.instanced = false; }
+    pub(crate) fn new() -> B { B { v: Vec::new(), i: Vec::new(), y_off: 0.0, alpha_mul: 1.0, dropped: 0, flag: 1.0, rev_next: false, tier: 0, tri_tier: Vec::new(), instanced: false, inst: Vec::new(), scatter_a: 0.0, scatter_plane: false } }
+    pub(crate) fn clear(&mut self) { self.v.clear(); self.i.clear(); self.y_off = 0.0; self.alpha_mul = 1.0; self.dropped = 0; self.flag = 1.0; self.rev_next = false; self.tier = 0; self.tri_tier.clear(); self.inst.clear(); self.instanced = false; self.scatter_a = 0.0; self.scatter_plane = false; }
     // quad 4 sudut urutan melingkar; uv sel atlas (flip = cermin
     // horizontal untuk hadap kiri billboard)
     pub(crate) fn quad(&mut self, p: [Vec3; 4], cell: usize, tint: Color) {
@@ -1747,8 +1753,11 @@ impl B {
             self.rev_next = false;
             return;
         }
-        let tint = Color::new(tint.r, tint.g, tint.b,
-                              tint.a * self.alpha_mul);
+        let alpha = if self.flag > 7.5 && self.flag < 8.5 {
+            self.scatter_a * 0.5
+                + if self.scatter_plane { 0.5 } else { 0.0 }
+        } else { tint.a * self.alpha_mul };
+        let tint = Color::new(tint.r, tint.g, tint.b, alpha);
         let base = self.v.len() as u16;
         let uvs = [(uv.0, uv.3), (uv.2, uv.3), (uv.2, uv.1), (uv.0, uv.1)];
         // rumput: normal atas, bukan normal bidang silang
@@ -1883,12 +1892,15 @@ impl B {
              h: f32, cell: usize, tint: Color) {
         debug_assert!(cell_has_alpha(cell), "cross = sel alpha");
         let hw = w / 2.0;
+        self.scatter_plane = false;
         self.quad([vec3(cx - hw, y0, cz), vec3(cx + hw, y0, cz),
                    vec3(cx + hw, y0 + h, cz), vec3(cx - hw, y0 + h, cz)],
                   cell, tint);
+        self.scatter_plane = true;
         self.quad([vec3(cx, y0, cz - hw), vec3(cx, y0, cz + hw),
                    vec3(cx, y0 + h, cz + hw), vec3(cx, y0 + h, cz - hw)],
                   cell, shade(tint, 0.86));
+        self.scatter_plane = false;
     }
 }
 impl B {
@@ -1988,14 +2000,17 @@ impl B {
                   w: f32, h: f32, cell: usize, tint: Color,
                   bend: (f32, f32)) {
         let hw = w / 2.0;
+        self.scatter_plane = false;
         self.quad([vec3(cx - hw, y0, cz), vec3(cx + hw, y0, cz),
                    vec3(cx + hw + bend.0, y0 + h, cz + bend.1),
                    vec3(cx - hw + bend.0, y0 + h, cz + bend.1)],
                   cell, tint);
+        self.scatter_plane = true;
         self.quad([vec3(cx, y0, cz - hw), vec3(cx, y0, cz + hw),
                    vec3(cx + bend.0, y0 + h, cz + hw + bend.1),
                    vec3(cx + bend.0, y0 + h, cz - hw + bend.1)],
                   cell, shade(tint, 0.86));
+        self.scatter_plane = false;
     }
     // kotak satu sel semua sisi
     pub(crate) fn cube(&mut self, x0: f32, y0: f32, z0: f32, x1: f32, y1: f32,
@@ -2024,6 +2039,10 @@ impl B {
     }
 }
 
+/// Hash stabil tanaman scatter 0..1 dari hash tile.
+pub(crate) fn plant_hash(h: u32) -> f32 {
+    ((h >> 9) % 1024) as f32 / 1024.0
+}
 pub(crate) fn shade(c: Color, f: f32) -> Color {
     Color::new(c.r * f, c.g * f, c.b * f, c.a)
 }
@@ -2336,9 +2355,13 @@ fn tree(b: &mut B, w: &PcgWorld, shops: &[Building],
         let hw = 0.22 * sc;
         b.cube(cx - hw, 0.0, cz - hw, cx + hw,
                top_h * 0.55, cz + hw, TX_WOOD, WHITE);
+        // impostor jauh: cross-card alpha-test (8 vertex)
+        // menggantikan kubus kanopi (20), siluet/top sama,
+        // tanpa sorting (alpha-test + depth write)
         let rr = (r * 0.88).max(0.5);
-        b.cube(cx - rr, top_h * 0.45, cz - rr, cx + rr,
-               top_h, cz + rr, leaf, WHITE);
+        let _ = leaf;
+        b.cross(cx, top_h * 0.45, cz, rr * 2.0,
+                top_h * 0.55, TX_LEAF_LIGHT, WHITE);
     }
     b.tier = 1;
     match sp {
@@ -2351,9 +2374,11 @@ fn tree(b: &mut B, w: &PcgWorld, shops: &[Building],
                 b.cube(cx + ox - hw, 0.0, cz + oz - hw,
                        cx + ox + hw, bh, cz + oz + hw,
                        TX_BAMBOO, WHITE);
-                b.cross(cx + ox, bh - 2.4 * sc, cz + oz,
-                        ((r - 0.34 * sc).max(0.5)) * 2.0, 2.6 * sc,
-                        TX_BAMBOO_LEAF, WHITE);
+                if k % 2 == 0 {
+                    b.cross(cx + ox, bh - 2.4 * sc, cz + oz,
+                            ((r - 0.34 * sc).max(0.5)) * 2.3,
+                            2.6 * sc, TX_BAMBOO_LEAF, WHITE);
+                }
             }
         }
         SP_TEAK => {
@@ -2375,11 +2400,11 @@ fn tree(b: &mut B, w: &PcgWorld, shops: &[Building],
             let hw = 0.18 * sc;
             b.cube(cx - hw, 0.0, cz - hw, cx + hw, th + 1.2 * sc,
                    cz + hw, TX_TEAK_BARK, WHITE);
-            for i in 0..4 {
+            for i in 0..3 {
                 let f = i as f32;
-                let wdt = (r - f * 0.55 * sc).max(0.32);
-                let y = th + f * 1.8 * sc;
-                b.cube(cx - wdt, y, cz - wdt, cx + wdt, y + 1.65 * sc,
+                let wdt = (r - f * 0.72 * sc).max(0.32);
+                let y = th + f * 2.3 * sc;
+                b.cube(cx - wdt, y, cz - wdt, cx + wdt, y + 2.1 * sc,
                        cz + wdt, TX_PINE_LEAF,
                        shade(WHITE, 0.92 + f * 0.08));
             }
@@ -2393,8 +2418,8 @@ fn tree(b: &mut B, w: &PcgWorld, shops: &[Building],
             b.cube(cx - r * 0.68, 5.8 * sc, cz - r * 0.68,
                    cx + r * 0.68, top_h, cz + r * 0.68,
                    TX_MANGO_LEAF, shade(WHITE, 1.10));
-            for k in 0..4 {
-                let a = k as f32 * 1.7 + (h % 5) as f32;
+            for k in 0..2 {
+                let a = k as f32 * 3.1 + (h % 5) as f32;
                 cube_at(b, vec3(cx + a.cos() * r * 0.88, 3.8 * sc,
                                 cz + a.sin() * r * 0.88),
                         0.22 * sc, TX_FIELD_GOLD,
@@ -2410,8 +2435,8 @@ fn tree(b: &mut B, w: &PcgWorld, shops: &[Building],
             b.cube(cx - r * 0.65, 8.6 * sc, cz - r * 0.65,
                    cx + r * 0.65, top_h, cz + r * 0.65,
                    TX_TEAK_LEAF, shade(WHITE, 1.06));
-            for k in 0..6 {
-                let a = k as f32 * 1.047 + 0.4;
+            for k in 0..3 {
+                let a = k as f32 * 2.094 + 0.4;
                 let (ox, oz) = (a.cos() * r * 0.80, a.sin() * r * 0.80);
                 b.cube(cx + ox - 0.07, 0.0, cz + oz - 0.07,
                        cx + ox + 0.07, 5.4 * sc, cz + oz + 0.07,
@@ -2430,9 +2455,6 @@ fn tree(b: &mut B, w: &PcgWorld, shops: &[Building],
                    TX_MANGO_LEAF, shade(WHITE, 1.05));
             b.cube(cx - r, 5.8 * sc, cz - r, cx + r, 7.4 * sc,
                    cz + r, TX_LEAF_LIGHT, WHITE);
-            b.cube(cx - r * 0.55, 7.4 * sc, cz - r * 0.55,
-                   cx + r * 0.55, top_h, cz + r * 0.55,
-                   TX_MANGO_LEAF, shade(WHITE, 1.15));
             b.cube(cx - r * 0.64, 7.4 * sc, cz - r * 0.64,
                    cx + r * 0.64, top_h, cz + r * 0.64,
                    TX_LEAF_LIGHT, shade(WHITE, 1.10));
@@ -2442,21 +2464,18 @@ fn tree(b: &mut B, w: &PcgWorld, shops: &[Building],
             let top = top_h - 1.4 * sc;
             b.cube(cx - hw, 0.0, cz - hw, cx + hw, top,
                    cz + hw, TX_WOOD, Color::new(0.92, 0.84, 0.72, 1.0));
-            for (dx, dz) in [(1.0f32, 0.0f32), (-1.0, 0.0),
-                             (0.0, 1.0), (0.0, -1.0),
-                             (0.7, 0.7), (-0.7, -0.7)] {
-                let co = (r - 1.2 * sc).max(0.5);
-                let fr = 1.2 * sc;
-                b.cube(cx + dx * co - fr, top + 0.25 * sc,
-                       cz + dz * co - 0.24 * sc,
-                       cx + dx * co + fr, top + 0.55 * sc,
-                       cz + dz * co + 0.24 * sc,
-                       TX_FOREST, shade(WHITE, 1.12));
-            }
+            // pelepah = 2 cross-card alpha-test (16 vertex)
+            // menggantikan 6 kubus (120), lebar kanopi sama
+            b.cross(cx, top - 0.55 * sc, cz, r * 2.0,
+                    1.45 * sc, TX_BAMBOO_LEAF,
+                    shade(WHITE, 1.12));
+            b.cross(cx, top - 0.35 * sc, cz, r * 1.55,
+                    1.15 * sc, TX_LEAF_LIGHT,
+                    shade(WHITE, 1.05));
             b.cube(cx - 0.42 * sc, top + 0.4 * sc, cz - 0.42 * sc,
                    cx + 0.42 * sc, top_h, cz + 0.42 * sc,
                    TX_FOREST, shade(WHITE, 1.16));
-            for k in 0..3 {
+            for k in 0..1 {
                 cube_at(b, vec3(cx + (k as f32 - 1.0) * 0.28 * sc,
                                 top + 0.05 * sc, cz + 0.25 * sc),
                         0.21 * sc, TX_WOOD,
@@ -5134,7 +5153,7 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                     // 8 vertex menggantikan kubus 20
                     let h = hash2(tx, ty);
                     if h % 3 != 0 && ty.rem_euclid(2) == 0 {
-                        b.flag = 8.0; b.tier = 3; // scatter: gerbang kuadran 52 m
+                        b.flag = 8.0; b.tier = 3; b.scatter_a = plant_hash(h);
                         b.cross(tx as f32 + 0.5, 0.04,
                                 ty as f32 + 0.5, 0.55, 0.85,
                                 TX_CROP,
@@ -5187,7 +5206,8 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                                Color::new(1.35, 1.55, 1.7, 1.0));
                     }
                     if hgt < 5.0 && hash2(tx, ty) % 6 == 0 {
-                        b.flag = 8.0; b.tier = 3; // scatter: gerbang kuadran 52 m
+                        b.flag = 8.0; b.tier = 3;
+                        b.scatter_a = plant_hash(hash2(tx, ty));
                         b.cross(tx as f32 + 0.5, 0.0,
                                 ty as f32 + 0.5, 0.56, 0.46,
                                 TX_TUFT, WHITE);
@@ -5271,7 +5291,7 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                                 + ((h >> 8) % 5) as f32 * 0.09 - 0.18,
                                 ty as f32 + 0.5
                                 + ((h >> 12) % 5) as f32 * 0.09 - 0.18);
-                            b.flag = 8.0; b.tier = 3; // scatter: gerbang kuadran 52 m // scatter kecil: LOD jarak shader
+                            b.flag = 8.0; b.tier = 3; b.scatter_a = plant_hash(h);
                             // 7 variasi tanaman & objek tanah organik per biome (tanpa neon AI slop)
                             let var_sc = 0.72 + ((h >> 16) % 5) as f32 * 0.14;
                             match biome as u8 {
