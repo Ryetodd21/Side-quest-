@@ -40,6 +40,19 @@ pub(crate) fn village_name(i: usize) -> &'static str {
 // jadi tidak ada putaran uang tak terbatas (dites).
 pub(crate) const HARGA_JUAL_BAHAN: i32 = 2;
 pub(crate) const HARGA_JUAL_IKAN: i32 = 3;
+// daging mentah: jual 4 (di atas ikan 3, hasil buru berisiko),
+// masak 2 -> +5 HP. Tidak dijual warung, jadi tidak ada
+// putaran beli-jual; gerombolan 6 maks 6 daging = 24 koin.
+pub(crate) const HARGA_JUAL_DAGING: i32 = 4;
+pub(crate) const RESEP_DAGING: i32 = 2;
+pub(crate) const MASAK_DAGING_HEAL: i32 = 5;
+pub(crate) fn cook_meat(hp: i32, max_hp: i32, daging: i32)
+    -> Option<(i32, i32)> {
+    if daging >= RESEP_DAGING && hp < max_hp {
+        Some(((hp + MASAK_DAGING_HEAL).min(max_hp),
+              daging - RESEP_DAGING))
+    } else { None }
+}
 pub(crate) const HARGA_BELI_BAHAN: i32 = 5;
 pub(crate) const HARGA_BELI_IKAN: i32 = 7;
 pub(crate) const HARGA_NASI: i32 = 9; // +3 HP, nilai jual 3 bahan = 6
@@ -108,14 +121,14 @@ pub(crate) fn can_open_bag(slash: f32, dash_t: f32,
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum ShopAction {
-    BeliNasi, BeliIkanBakar, BeliBahan, BeliIkan, JualBahan, JualIkan,
+    BeliNasi, BeliIkanBakar, BeliBahan, BeliIkan, JualBahan, JualIkan, JualDaging,
     OutfitMuse, OutfitHana, BeliPacul, BeliSekop, BeliObor, UpgradeSenjata,
 }
 impl ShopAction {
-    pub(crate) const ALL: [ShopAction; 12] = [
+    pub(crate) const ALL: [ShopAction; 13] = [
         ShopAction::BeliNasi, ShopAction::BeliIkanBakar,
         ShopAction::BeliBahan, ShopAction::BeliIkan,
-        ShopAction::JualBahan, ShopAction::JualIkan,
+        ShopAction::JualBahan, ShopAction::JualIkan, ShopAction::JualDaging,
         ShopAction::OutfitMuse, ShopAction::OutfitHana,
         ShopAction::BeliPacul, ShopAction::BeliSekop,
         ShopAction::BeliObor, ShopAction::UpgradeSenjata,
@@ -134,6 +147,8 @@ impl ShopAction {
                 format!("Jual 1 Bahan — +{} koin", HARGA_JUAL_BAHAN),
             ShopAction::JualIkan =>
                 format!("Jual 1 Ikan — +{} koin", HARGA_JUAL_IKAN),
+            ShopAction::JualDaging =>
+                format!("Jual 1 Daging Mentah — +{} koin", HARGA_JUAL_DAGING),
             ShopAction::OutfitMuse =>
                 "Pakaian Muse berikutnya".into(),
             ShopAction::OutfitHana =>
@@ -180,10 +195,10 @@ impl ShopAction {
             ShopAction::BeliBahan | ShopAction::JualBahan => s.bahan,
             ShopAction::BeliIkan | ShopAction::JualIkan => s.ikan,
             // pakaian/alat: label dinamis di main.rs (nama/harga)
-            ShopAction::OutfitMuse | ShopAction::OutfitHana
-            | ShopAction::BeliPacul | ShopAction::BeliSekop
-            | ShopAction::BeliObor | ShopAction::UpgradeSenjata =>
-                return self.label(),
+            ShopAction::JualDaging | ShopAction::OutfitMuse
+            | ShopAction::OutfitHana | ShopAction::BeliPacul
+            | ShopAction::BeliSekop | ShopAction::BeliObor
+            | ShopAction::UpgradeSenjata => return self.label(),
         };
         format!("{} - Stok {}", self.label(), stok)
     }
@@ -236,7 +251,8 @@ pub(crate) fn restock_stock(s: ShopStock, cap: ShopStock) -> ShopStock {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Wallet {
     pub(crate) koin: i32, pub(crate) bahan: i32,
-    pub(crate) ikan: i32, pub(crate) hp: i32, pub(crate) max_hp: i32,
+    pub(crate) ikan: i32, pub(crate) daging: i32,
+    pub(crate) hp: i32, pub(crate) max_hp: i32,
 }
 // satu transaksi: Ok(dompet baru) atau Err(pesan penolakan jelas).
 // Makanan beli langsung dimakan; HP penuh ditolak (aturan masak:
@@ -302,6 +318,12 @@ pub(crate) fn shop_trade_rep(w: Wallet, stock: ShopStock,
             o.ikan -= 1;
             st.ikan += 1;
             o.koin = (o.koin + HARGA_JUAL_IKAN).min(KOIN_MAKS);
+        }
+        ShopAction::JualDaging => {
+            if o.daging <= 0 { return Err("Kamu tidak punya daging mentah untuk dijual."); }
+            if o.koin >= KOIN_MAKS { return Err("Kantong koinmu sudah penuh."); }
+            o.daging -= 1;
+            o.koin = (o.koin + HARGA_JUAL_DAGING).min(KOIN_MAKS);
         }
     }
     Ok((o, st))

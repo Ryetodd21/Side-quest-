@@ -8,7 +8,7 @@ fn save_progres_roundtrip_korup_dan_versi_baru() {
     // roundtrip penuh: semua field kembali persis
     let d = SaveData {
         seed: 777, level: 14, xp: 321, hp: 9, kills: 456,
-        koin: 890, bahan: 12, ikan: 3, inti: 5, weapon: 3,
+        koin: 890, bahan: 12, ikan: 3, daging_mentah: 6, inti: 5, weapon: 3,
         weapon_up: [3, 1, 0, 2], mage_element: 3, bow_class: 2,
         mage_switch_cd: 4.0, mage_heal_cd: 20.0,
         mage_skill_cd: [1.0, 2.0, 3.0, 4.0, 5.0],
@@ -4140,4 +4140,61 @@ fn slime_raja_pecah_sekali_rage_dan_kerajaan() {
         assert_eq!(w.tile(k.0, k.1 + 11), TK_PATH);
         assert_eq!(w.tile(k.0 - 9, k.1 + 4), TK_WATER);
     }
+}
+
+#[test]
+fn babi_hutan_gerombolan_seruduk_dan_daging() {
+    // satu gerombolan 3..=6 termasuk anak, cap keras 6
+    for roll in 0..100 {
+        let n = babi_hutan::herd_size(roll);
+        assert!((3..=6).contains(&n));
+        assert!(babi_hutan::young_count(n) < n);
+    }
+    assert_eq!(monster_pack(MON_BOAR), 6);
+    // token gelombang: maks 2 seruduk bersamaan
+    assert!(babi_hutan::charge_available(0));
+    assert!(babi_hutan::charge_available(1));
+    assert!(!babi_hutan::charge_available(2));
+    assert!(!babi_hutan::charge_available(6));
+    // telegraph adil: windup cukup lama, target tidak diprediksi
+    assert!(monster_spec(MON_BOAR).windup >= 0.60);
+    assert_eq!(babi_hutan::BRAIN.0, 0.0);
+    assert!(babi_hutan::BRAIN.4);
+    // tabrak rintangan = stun; geseran tepi bukan stun
+    assert!(babi_hutan::crash_stun(360.0, 6.0, 0.0, true));
+    assert!(!babi_hutan::crash_stun(360.0, 6.0, 4.0, true));
+    assert!(!babi_hutan::crash_stun(120.0, 2.0, 0.0, true));
+    assert!(!babi_hutan::crash_stun(360.0, 6.0, 0.0, false));
+    // drop daging mengganti bahan generik; elite 2
+    assert_eq!(monster_drop(MON_BOAR, 3, false, 7).1, 0);
+    assert_eq!(monster_drop(MON_BOAR, 3, false, 7).3, 1);
+    assert_eq!(monster_drop(MON_BOAR, 3, true, 7).3, 2);
+    // masak 2 -> +5, tidak masak saat HP penuh/kurang bahan
+    assert_eq!(cook_meat(4, 10, 2), Some((9, 0)));
+    assert_eq!(cook_meat(9, 10, 3), Some((10, 1)));
+    assert_eq!(cook_meat(10, 10, 2), None);
+    assert_eq!(cook_meat(4, 10, 1), None);
+    // jual warung +4, tanpa daging ditolak
+    let st = ShopStock { nasi: 3, ikan_bakar: 2, bahan: 6, ikan: 4 };
+    let w = Wallet { koin: 10, bahan: 0, ikan: 0, daging: 2,
+                     hp: 5, max_hp: 10 };
+    let (w2, _) = shop_trade_rep(w, st, ShopAction::JualDaging, 0)
+        .unwrap();
+    assert_eq!((w2.koin, w2.daging), (10 + HARGA_JUAL_DAGING, 1));
+    assert!(shop_trade_rep(Wallet { daging: 0, ..w }, st,
+        ShopAction::JualDaging, 0).is_err());
+    assert_eq!(ShopAction::ALL.len(), 13);
+    // save baru roundtrip; save lama tanpa field = 0;
+    // nilai korup di-clamp
+    let mut d = SaveData::default();
+    d.daging_mentah = 7;
+    assert_eq!(save_parse(&save_serialize(&d)).unwrap()
+        .daging_mentah, 7);
+    let old = save_serialize(&SaveData::default())
+        .lines().filter(|l| !l.starts_with("daging_mentah="))
+        .collect::<Vec<_>>().join("\n");
+    assert_eq!(save_parse(&old).unwrap().daging_mentah, 0);
+    let corrupt = save_serialize(&d)
+        .replace("daging_mentah=7", "daging_mentah=-99");
+    assert_eq!(save_parse(&corrupt).unwrap().daging_mentah, 0);
 }

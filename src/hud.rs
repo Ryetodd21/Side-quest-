@@ -308,6 +308,7 @@ impl Game {
         // sumber daya jadi pill terpisah, tidak meluber
         let res = [format!("Bahan {}", self.progress.bahan),
                    format!("Ikan {}", self.progress.ikan),
+                   format!("Daging {}", self.progress.daging_mentah),
                    format!("Koin {}", self.progress.koin),
                    format!("Inti {}", self.progress.inti)];
         let mut rx = x + 16.0 * fr.s;
@@ -523,7 +524,8 @@ impl Game {
             biome_name, self.world.seed,
             self.progress.quest.map(|q| (q.kind, q.progress, q.need,
                 q.reward_koin, ready)), (fr.s * 1000.0) as i32,
-            self.progress.xp + self.progress.inti * 100_000);
+            self.progress.xp + self.progress.inti * 100_000
+                + self.progress.daging_mentah * 1_000_000);
         if self.settings.hud_cache.as_ref().map_or(true, |c| c.key != key) {
             let obj = self.progress.quest.map(|q| {
                 let o = if ready {
@@ -535,14 +537,15 @@ impl Game {
             self.settings.hud_cache = Some(HudCache {
                 key, hp: format!("HP {}/{}", self.progress.hp,
                     max_hp(self.progress.level)),
-                inv: format!("{}{} Bahan {} Ikan {} Koin {} Inti {}{}",
+                inv: format!("{}{} Bahan {} Ikan {} Daging {} Koin {} Inti {}{}",
                     WEAPONS[self.progress.weapon].0,
                     if self.progress.weapon_up[self.progress.weapon] > 0 {
                         format!("+{}", self.progress.weapon_up
                             [self.progress.weapon])
                     } else { String::new() },
                     self.progress.bahan,
-                    self.progress.ikan, self.progress.koin,
+                    self.progress.ikan, self.progress.daging_mentah,
+                    self.progress.koin,
                     self.progress.inti,
                     if dig_visible(self.progress.tool_equipped) {
                         format!("  {}", TOOLS[self.progress.tool_equipped])

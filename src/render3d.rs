@@ -8349,7 +8349,8 @@ fn draw_world_entities(g: &mut Game, fr: &Frame, wc: &WorldCam,
         bt.y_off = ground_y(pos);
         let spec = monster_spec(mon.kind);
         let sc = spec.scale * if mon.elite { 1.3 } else { 1.0 }
-            * if mon.generasi > 0 { 0.62 } else { 1.0 };
+            * if mon.kind == MON_BOAR && mon.generasi == 2 { 1.14 }
+              else if mon.generasi == 1 { 0.62 } else { 1.0 };
         let sq = match state {
             SlimeState::Alert => 0.30,
             SlimeState::Windup => 0.38,
@@ -8437,6 +8438,20 @@ fn draw_world_entities(g: &mut Game, fr: &Frame, wc: &WorldCam,
                        Color::new(2.0, 1.05, 0.35, 1.0));
             let to_p = (g.player.hero_pos[leader] - pos)
                 .normalize_or_zero();
+            if mon.kind == MON_BOAR {
+                // garis seruduk terkunci dari moncong ke target:
+                // pemain membaca jalur, lalu dash/parry menyamping.
+                let delta = lunge_target - pos;
+                let steps = (delta.length() / T).ceil() as i32;
+                for k in 1..=steps.max(1) {
+                    let p = pos + delta * (k as f32
+                        / steps.max(1) as f32);
+                    cube_at(&mut bt,
+                        vec3(p.x / T, 0.07, p.y / T), 0.34,
+                        TX_WALL_WHITE,
+                        Color::new(2.2, 0.55, 0.28, 0.78));
+                }
+            }
             if slime_family(mon.kind) {
                 // titik mendarat lompatan: cincin merah di target
                 ring_cubes(&mut bt, lunge_target, 0.08,

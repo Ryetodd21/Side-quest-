@@ -17,6 +17,7 @@ pub(crate) struct SaveData {
     pub(crate) koin: i32,
     pub(crate) bahan: i32,
     pub(crate) ikan: i32,
+    pub(crate) daging_mentah: i32, // save lama: 0
     pub(crate) inti: i32,
     pub(crate) weapon: usize,
     pub(crate) weapon_up: [i32; 4],
@@ -62,7 +63,7 @@ impl Default for SaveData {
     fn default() -> SaveData {
         SaveData {
             seed: DEFAULT_SEED, level: 1, xp: 0, hp: max_hp(1),
-            kills: 0, koin: 0, bahan: 0, ikan: 0, inti: 0,
+            kills: 0, koin: 0, bahan: 0, ikan: 0, daging_mentah: 0, inti: 0,
             weapon: 0, weapon_up: [0; 4], mage_element: 0, bow_class: 0,
             mage_switch_cd: 0.0, mage_heal_cd: 0.0,
             mage_skill_cd: [0.0; 5], cahaya_heal_cd: 0.0, leader: 0,
@@ -107,7 +108,7 @@ pub(crate) fn save_serialize(d: &SaveData) -> String {
         .collect::<Vec<_>>().join(";");
     format!(
         "version={}\nseed={}\nlevel={}\nxp={}\nhp={}\nkills={}\n\
-         koin={}\nbahan={}\nikan={}\ninti={}\nweapon={}\n\
+         koin={}\nbahan={}\nikan={}\ndaging_mentah={}\ninti={}\nweapon={}\n\
          weapon_up={}\nmage_element={}\nbow_class={}\nmage_cd={}\nleader={}\npos={:.1},{:.1}\n\
          outfit_sel={},{}\noutfit_owned={},{}\ntool_owned={}\n\
          tool_equipped={}\nrep={}\nvisited={}\n\
@@ -116,7 +117,7 @@ pub(crate) fn save_serialize(d: &SaveData) -> String {
          mirror={}\nbtn_scale={:.3}\ncam_sens={:.3}\ncam_invert={}\ncam_mode={}\nvol={}\nmuted={}\nperf={}\nquality={}\nchunk={}\ngrafis={}\npartikel={}\nshadow={}\ncahaya={}\n\
          quest={}\nquest_cds={}\nsocial={}\nloot={}\nkeys={}\n",
         SAVE_VERSION, d.seed, d.level, d.xp, d.hp, d.kills,
-        d.koin, d.bahan, d.ikan, d.inti, d.weapon,
+        d.koin, d.bahan, d.ikan, d.daging_mentah, d.inti, d.weapon,
         csv_i32(&d.weapon_up), d.mage_element, d.bow_class.min(2),
         csv_f32(&[d.mage_switch_cd, d.mage_heal_cd,
                   d.mage_skill_cd[0], d.mage_skill_cd[1],
@@ -180,6 +181,8 @@ pub(crate) fn save_parse(text: &str) -> Option<SaveData> {
             "koin" => d.koin = i(v).unwrap_or(0).clamp(0, KOIN_MAKS as i64) as i32,
             "bahan" => d.bahan = i(v).unwrap_or(0).clamp(0, 1_000_000) as i32,
             "ikan" => d.ikan = i(v).unwrap_or(0).clamp(0, 1_000_000) as i32,
+            "daging_mentah" => d.daging_mentah =
+                i(v).unwrap_or(0).clamp(0, 1_000_000) as i32,
             "inti" => d.inti = i(v).unwrap_or(0).clamp(0, 1_000_000) as i32,
             "weapon" => d.weapon = weapon_allowed(i(v).unwrap_or(0).clamp(0, 3) as usize),
             "weapon_up" => {
