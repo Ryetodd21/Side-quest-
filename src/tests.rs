@@ -4780,6 +4780,60 @@ fn elevasi_slope_tebing_dan_jalur_puncak() {
 
 
 #[test]
+fn lod_hlod_hierarki_hysteresis_sector() {
+    // tier per Grafis: LOD0 ambang lama, LOD1, HLOD
+    assert_eq!(lod_tier(30.0, 1), 0);
+    assert_eq!(lod_tier(60.0, 1), 1);
+    assert_eq!(lod_tier(200.0, 1), 2);
+    assert_eq!(lod_tier(40.0, 0), 1);
+    assert_eq!(lod_tier(40.0, 2), 0);
+    assert_eq!(lod_tier(f32::NAN, 1), 0);
+    // hysteresis: bolak-balik di ambang 44 tidak berkedip
+    let mut t = 0u8;
+    for d in [43.0, 45.0, 43.0, 45.0, 49.0, 45.0, 43.0, 37.0] {
+        t = lod_tier_hyst(t, d, 1);
+    }
+    assert_eq!(t, 0, "turun hanya di bawah ambang-6");
+    assert_eq!(lod_tier_hyst(0, 49.0, 1), 0);
+    assert_eq!(lod_tier_hyst(0, 51.0, 1), 1);
+    assert_eq!(lod_tier_hyst(2, 118.0, 1), 2);
+    assert_eq!(lod_tier_hyst(2, 110.0, 1), 1);
+    // shadow: HLOD tidak cast
+    assert!(lod_casts_shadow(0) && lod_casts_shadow(1));
+    assert!(!lod_casts_shadow(2));
+    assert!(hlod_view_m(0) < hlod_view_m(1)
+        && hlod_view_m(1) < hlod_view_m(2));
+    // HLOD sector: satu mesh gabungan, jauh lebih ringan
+    // dari 64 chunk detail sector yang sama (adegan sama)
+    let w = generate(DEFAULT_SEED);
+    let shops: Vec<Building> = Vec::new();
+    let (sx, sy) = (20, 14); // sekitar Limboto
+    let hlod = build_hlod_sector(w.seed, &w.buildings, sx, sy);
+    assert!(!hlod.vertices.is_empty());
+    assert!(hlod.vertices.len() < 20_000,
+            "HLOD sector {} vertex", hlod.vertices.len());
+    assert_eq!(hlod.dropped_quads, 0);
+    // sampel analitik tidak memicu streaming sector jauh
+    let before = w.sector_cache_len();
+    let (h, k) = hlod_sample(w.seed, -2626, -1072);
+    assert!(h.is_finite() && k <= 5);
+    assert_eq!(w.sector_cache_len(), before,
+               "hlod_sample tidak generate sector");
+    // statistik adegan sama: 9 chunk terlihat LOD1 vs LOD0
+    let mut v0 = 0usize; let mut v1 = 0usize;
+    for cy in -1..=1 { for cx in -1..=1 {
+        let m = build_chunk(&w, &HashSet::new(), &shops, &[], cx, cy);
+        let mesh = Mesh::with_tiers(m.vertices, m.indices,
+                                    m.tri_tier, None);
+        v0 += mesh.drawn_verts(false);
+        v1 += mesh.drawn_verts(true);
+    } }
+    assert!(v1 < v0, "LOD1 {v1} < LOD0 {v0}");
+    println!("LODSTAT 9chunk lod0={v0} lod1={v1} hlod_sector={}",
+             hlod.vertices.len());
+}
+
+#[test]
 fn lod_jauh_tier_scatter_pohon_rumah() {
     // ambang per Grafis monoton: Rendah paling awal
     assert!(chunk_lod_far(37.0, 0) && !chunk_lod_far(37.0, 1));

@@ -5947,6 +5947,13 @@ pub(crate) struct Render3d {
     pub(crate) job_inflight: usize,
     pub(crate) job_pending: usize,
     pub(crate) cam_y: f32, // elevasi fokus terhalus
+    // LOD/HLOD: tier per chunk (hysteresis), cache HLOD
+    // sector, statistik tier frame terakhir untuk overlay
+    lod_state: HashMap<(i32, i32), u8>,
+    hlod: HashMap<(i32, i32), Mesh>,
+    pub(crate) lod_counts: [usize; 3],
+    pub(crate) lod_draws: usize,
+    pub(crate) hlod_verts: usize,
 }
 
 impl Render3d {
@@ -5954,6 +5961,7 @@ impl Render3d {
     // atlas lama, buang supaya dibangun ulang atlas baru
     pub(crate) fn invalidate_tex_cache(&mut self) {
         self.chunks.clear();
+        self.hlod.clear();
         self.room = None;
     }
     pub(crate) fn new() -> Render3d {
@@ -5964,7 +5972,11 @@ impl Render3d {
                    build_ms: 0.0, jobs: None, jobs_tried: false,
                    shops_arc: None, job_workers: 0,
                    job_inflight: 0, job_pending: 0,
-                   cam_y: f32::NAN }
+                   cam_y: f32::NAN,
+                   lod_state: HashMap::new(),
+                   hlod: HashMap::new(),
+                   lod_counts: [0; 3], lod_draws: 0,
+                   hlod_verts: 0 }
     }
     fn material(&mut self) -> Option<Material> {
         // fog WGSL selalu ada di renderer wgpu; Material kini
@@ -7520,7 +7532,7 @@ fn draw_world_sky(g: &mut Game, fr: &Frame) -> WorldCam {
         up: vec3(0.0, 1.0, 0.0),
         fovy: cam_fovy_kick(g).to_radians(),
         z_near: CAM_Z_NEAR,
-        z_far: 160.0,
+        z_far: 800.0,
         ..Default::default()
     });
     let mat = g.settings.render3d.material();
@@ -7543,7 +7555,13 @@ fn draw_world_sky(g: &mut Game, fr: &Frame) -> WorldCam {
         m.set_uniform("fog_color", [sky.r, sky.g, sky.b]);
         // fog malam lebih pendek: jarak jauh tenggelam gelap,
         // pop chunk tepi ikut tertutup fog
-        m.set_uniform("fog_range", [fog_near, fog_far]);
+        // fog material diperpanjang ke horizon HLOD;
+        // cull chunk detail tetap fog_far lama (wc.fog_far).
+        // Malam/badai: horizon menyusut sebanding fog chunk.
+        let horizon = hlod_view_m(gfx.grafis)
+            * (fog_far / chunk_fog_far.max(1.0)).clamp(0.25, 1.0);
+        m.set_uniform("fog_range",
+                      [fog_near, fog_far.max(horizon)]);
         // Rig cahaya adaptasi Bevy: DirectionalLight
         // matahari/bulan + CSM preset, AmbientLight
         // hemisphere, PointLight obor pemimpin + lentera
@@ -7632,6 +7650,71 @@ fn draw_world_sky(g: &mut Game, fr: &Frame) -> WorldCam {
     }
 }
 
+/// HLOD satu sector 256 m: terrain grid 16 m + bangunan
+/// gabungan (dinding+atap kubus skala nyata) + impostor
+/// pohon hutan, semua satu mesh = 1 draw, tanpa shadow.
+/// Sampel analitik hlod_sample: tidak memicu streaming
+/// sector jauh. Terrain -0,4 m di bawah chunk detail
+/// supaya tidak z-fighting saat tumpang tindih tepi.
+pub(crate) fn build_hlod_sector(seed: u64,
+    buildings: &[Building], sx: i32, sy: i32) -> MeshData {
+    let mut b = B::new();
+    b.flag = 3.0; // lit tanpa cast shadow
+    let (ox, oy) = (MAP1_X_MIN + sx * SECTOR,
+                    MAP1_Y_MIN + sy * SECTOR);
+    let step = 16i32;
+    let cell_of = |k: u8| match k {
+        1 => TX_WATER, 2 => TX_FIELD_GREEN, 3 => TX_GRASS_DARK,
+        4 => TX_ASPHALT, 5 => TX_GRASS, _ => TX_GRASS };
+    let tint_of = |k: u8| match k {
+        3 => Color::new(0.55, 0.75, 0.55, 1.0),
+        5 => Color::new(0.95, 0.92, 0.85, 1.0),
+        _ => WHITE };
+    for gy in 0..SECTOR / step {
+        for gx in 0..SECTOR / step {
+            let (x, y) = (ox + gx * step, oy + gy * step);
+            let (h, k) = hlod_sample(seed, x + step / 2, y + step / 2);
+            let h00 = hlod_sample(seed, x, y).0 - 0.4;
+            let h10 = hlod_sample(seed, x + step, y).0 - 0.4;
+            let h01 = hlod_sample(seed, x, y + step).0 - 0.4;
+            let h11 = hlod_sample(seed, x + step, y + step).0 - 0.4;
+            let (x0, z0) = (x as f32, y as f32);
+            let (x1, z1) = (x0 + step as f32, z0 + step as f32);
+            b.quad([vec3(x0, h01, z1), vec3(x1, h11, z1),
+                    vec3(x1, h10, z0), vec3(x0, h00, z0)],
+                   cell_of(k), tint_of(k));
+            // impostor pohon: kanopi kubus ~7 m di hutan,
+            // deterministik hash, bukan density dekat
+            if k == 3 && hash2(x, y) % 3 == 0 {
+                let (cx, cz) = (x0 + 8.0, z0 + 8.0);
+                b.cube(cx - 3.5, h + 4.0, cz - 3.5,
+                       cx + 3.5, h + 10.0, cz + 3.5,
+                       TX_LEAF, Color::new(0.6, 0.85, 0.6, 1.0));
+            }
+            let _ = h;
+        }
+    }
+    // bangunan sector digabung: dinding + atap, skala nyata
+    let mut n = 0usize;
+    for bd in buildings {
+        if bd.x + bd.w < ox || bd.x >= ox + SECTOR
+            || bd.y + bd.h < oy || bd.y >= oy + SECTOR { continue; }
+        if n >= 500 { break; }
+        n += 1;
+        let gy = hlod_sample(seed, bd.x + bd.w / 2,
+                             bd.y + bd.h / 2).0.max(0.0);
+        let (x0, z0) = (bd.x as f32, bd.y as f32);
+        let (x1, z1) = ((bd.x + bd.w) as f32, (bd.y + bd.h) as f32);
+        b.cube(x0, gy, z0, x1, gy + bd.wall_h, z1,
+               TX_WALL_CREAM, WHITE);
+        b.cube(x0 - 0.3, gy + bd.wall_h, z0 - 0.3,
+               x1 + 0.3, gy + bd.wall_h + bd.roof_h, z1 + 0.3,
+               TX_ROOF_BROWN, WHITE);
+    }
+    MeshData { vertices: b.v, indices: b.i,
+               tri_tier: b.tri_tier, dropped_quads: b.dropped }
+}
+
 fn draw_world_chunks(g: &mut Game, fr: &Frame, wc: &WorldCam,
                      mut bt: B) -> B {
     let (focus, focus_h, cam_yaw, cam_pos, fog_far, cr) =
@@ -7710,6 +7793,9 @@ fn draw_world_chunks(g: &mut Game, fr: &Frame, wc: &WorldCam,
         bt.clear();
     }
     let (mut n_chunks, mut n_verts) = (0usize, 0usize);
+    g.settings.render3d.lod_counts = [0; 3];
+    g.settings.render3d.lod_draws = 0;
+    g.settings.render3d.hlod_verts = 0;
     let build_total_ms: f32;
     // fingerprint galian sekali per frame untuk semua chunk
     let mut fps = std::mem::take(
@@ -7916,10 +8002,16 @@ fn draw_world_chunks(g: &mut Game, fr: &Frame, wc: &WorldCam,
                     cam_pos.x - (x0 + CHUNK as f32 + 14.0)).max(0.0);
                 let dz = (z0 - 8.0 - cam_pos.z).max(
                     cam_pos.z - (z0 + CHUNK as f32 + 8.0)).max(0.0);
-                let lod_far = chunk_lod_far(dx.hypot(dz),
+                let prev = g.settings.render3d.lod_state
+                    .get(&(cx, cy)).copied().unwrap_or(0);
+                let tier = lod_tier_hyst(prev, dx.hypot(dz),
                     g.settings.gfx.grafis);
+                g.settings.render3d.lod_state.insert((cx, cy), tier);
+                let lod_far = tier >= 1;
                 if visible {
                     n_chunks += 1;
+                    g.settings.render3d.lod_counts[tier.min(1) as usize] += 1;
+                    g.settings.render3d.lod_draws += 1;
                     n_verts += mesh.drawn_verts(lod_far);
                     draw_mesh_cull_lod(mesh, lod_far);
                 } else {
@@ -7943,6 +8035,57 @@ fn draw_world_chunks(g: &mut Game, fr: &Frame, wc: &WorldCam,
     // buang chunk jauh supaya cache tidak tumbuh tanpa batas
     g.settings.render3d.chunks.retain(|&(cx, cy), _|
         (cx - fcx).abs() <= cr && (cy - fcy).abs() <= cr);
+    // HLOD ring sector: di luar jangkauan chunk detail,
+    // sampai horizon Grafis. Bangun maks 1 sector/frame
+    // (terdekat dulu) supaya tidak hitch; cache dibuang
+    // di luar ring 5x5 sector.
+    {
+        let fsx = ((focus.x as i32 - MAP1_X_MIN).div_euclid(SECTOR),
+                   (focus.z as i32 - MAP1_Y_MIN).div_euclid(SECTOR));
+        let view = hlod_view_m(g.settings.gfx.grafis);
+        let mut want: Vec<((i32, i32), f32)> = Vec::new();
+        for sy in fsx.1 - 2..=fsx.1 + 2 {
+            for sx in fsx.0 - 2..=fsx.0 + 2 {
+                let (x0, z0) = ((MAP1_X_MIN + sx * SECTOR) as f32,
+                                (MAP1_Y_MIN + sy * SECTOR) as f32);
+                let dx = (x0 - cam_pos.x)
+                    .max(cam_pos.x - (x0 + SECTOR as f32)).max(0.0);
+                let dz = (z0 - cam_pos.z)
+                    .max(cam_pos.z - (z0 + SECTOR as f32)).max(0.0);
+                let d = dx.hypot(dz);
+                // sector yang seluruhnya tertutup chunk detail
+                // tidak perlu HLOD; yang menyentuh horizon iya
+                if d > 48.0 && d < view { want.push(((sx, sy), d)); }
+            }
+        }
+        want.sort_by(|a, b| a.1.partial_cmp(&b.1)
+            .unwrap_or(std::cmp::Ordering::Equal));
+        let mut built = 0;
+        for &(k, _) in &want {
+            if !g.settings.render3d.hlod.contains_key(&k)
+                && built < 1 {
+                let data = with_world(|w| build_hlod_sector(
+                    w.seed, &w.buildings, k.0, k.1));
+                let mesh = Mesh::new(data.vertices, data.indices,
+                                     Some(tex.clone()));
+                g.settings.render3d.hlod.insert(k, mesh);
+                built += 1;
+            }
+        }
+        for &(k, _) in &want {
+            if let Some(mesh) = g.settings.render3d.hlod.get(&k) {
+                g.settings.render3d.lod_counts[2] += 1;
+                g.settings.render3d.lod_draws += 1;
+                g.settings.render3d.hlod_verts += mesh.vertices.len();
+                n_verts += mesh.vertices.len();
+                draw_mesh_no_cast(mesh); // HLOD tidak cast shadow
+            }
+        }
+        g.settings.render3d.hlod.retain(|&(sx, sy), _|
+            (sx - fsx.0).abs() <= 2 && (sy - fsx.1).abs() <= 2);
+        g.settings.render3d.lod_state.retain(|&(cx, cy), _|
+            (cx - fcx).abs() <= cr && (cy - fcy).abs() <= cr);
+    }
     g.settings.render3d.chunk_order = order;
     g.settings.render3d.chunk_fps_buf = fps;
     g.settings.render3d.build_ms = build_total_ms;

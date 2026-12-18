@@ -2785,6 +2785,29 @@ fn map1_height(seed:u64,x:i32,y:i32,rd:f32)->i32{
     if rd<24.0 || node_flat || (x.abs()<180 && (-120..240).contains(&y)) { h=h.min(5.0); }
     h.round().clamp(-2.0,190.0) as i32
 }
+/// Sampel HLOD analitik: TANPA memicu generate sector
+/// (streaming cell jauh tidak boleh hitch/evict). Kelas:
+/// 0 rumput 1 air 2 sawah 3 hutan 4 jalan 5 node/kota.
+/// Tinggi meter nyata (level x HEIGHT_STEP), danau -0,9.
+pub(crate) fn hlod_sample(seed:u64,x:i32,y:i32)->(f32,u8){
+    if !(MAP1_X_MIN..MAP1_X_MAX).contains(&x)
+        || !(MAP1_Y_MIN..MAP1_Y_MAX).contains(&y) { return (28.0,3); }
+    let (rd,rw)=road_dist(x,y);
+    let h=map1_height(seed,x,y,rd) as f32*HEIGHT_STEP;
+    if in_lake(x,y) { return (-0.9,1); }
+    if MAP1_RIVERS.iter().any(|&(a,b,r)| seg_dist(x as f32,y as f32,a,b)<=r) {
+        return (h.min(0.5),1);
+    }
+    if rd<=rw.abs()+2.0 { return (h,4); }
+    let node=MAP1_NODES.iter().any(|&(nx,ny,r)| (x-nx).pow(2)+(y-ny).pow(2)<r*r);
+    if node { return (h,5); }
+    let forest=h>12.6 || y< -2200;
+    if forest { return (h,3); }
+    let field=y>-2100 && h<6.3
+        && ((x.div_euclid(160)+y.div_euclid(120))%2==0)
+        && noise2(seed^77,x,y,384)>0.38;
+    (h,if field {2} else {0})
+}
 fn make_sector(seed:u64,key:(i32,i32),buildings:&[Building])->Sector{
     let n=(SECTOR*SECTOR) as usize;
     let mut sec=Sector{tiles:vec![TK_GRASS;n],biome:vec![BI_PADANG;n],height:vec![2;n],water_dist:vec![0;n]};
