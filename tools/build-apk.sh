@@ -60,13 +60,14 @@ cat > "$OUT/AndroidManifest.xml" <<EOF
     <uses-feature android:name="android.hardware.vulkan.version" android:version="4194304" android:required="false" />
     <uses-feature android:glEsVersion="0x00030000" android:required="false" />
     <application android:hasCode="true" android:label="Muse N One"
-            android:extractNativeLibs="false"
+            android:extractNativeLibs="true"
             android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
         <activity
                 android:name=".MainActivity"
                 android:label="Muse N One"
-                android:configChanges="orientation|keyboardHidden|screenSize"
+                android:configChanges="orientation|keyboardHidden|screenSize|smallestScreenSize|screenLayout|density|fontScale|uiMode|keyboard|navigation|locale|layoutDirection|colorMode|touchscreen|mcc|mnc"
                 android:exported="true"
+                android:launchMode="singleTask"
                 android:screenOrientation="userLandscape"
                 android:windowLayoutInDisplayCutoutMode="shortEdges">
             <meta-data android:name="android.app.lib_name" android:value="pixel" />
@@ -89,7 +90,7 @@ find "$OUT/obj" -name '*.class' -print0 | xargs -0 \
 # 4. Gabung + align + sign (debug keystore sama seperti sebelumnya)
 (cd "$OUT/apk" && unzip -o -q ../base.apk AndroidManifest.xml resources.arsc 2>/dev/null \
     || unzip -o -q ../base.apk AndroidManifest.xml)
-(cd "$OUT/apk" && zip -q -r ../unsigned.apk . -x 'lib/*' && zip -q -0 -r ../unsigned.apk lib)
+(cd "$OUT/apk" && zip -q -r ../unsigned.apk . -x 'lib/*' && zip -q -r ../unsigned.apk lib)
 "$BT/zipalign" -f -P 16 4 "$OUT/unsigned.apk" "$OUT/aligned.apk"
 # signing debug untuk build pribadi; rilis isi KEYSTORE +
 # KEYSTORE_PASS eksplisit (jangan andalkan default debug)
