@@ -139,7 +139,7 @@ fn balance_pacing_dan_boss_ponggo() {
     assert!(monster_dmg(MON_PONGGO, 12, false) >= 4);
     assert_eq!(monster_drop(MON_PONGGO, 12, false, 7).2, 5);
     assert!(monster_drop(MON_PONGGO, 12, false, 7).0 >= 90);
-    assert!(windup_range(MON_PONGGO) > windup_range(MON_SLIME));
+    assert!(windup_range(MON_SLIME) > WINDUP_R); // lompatan jauh
     for biome in 0..BIOME_COUNT {
         for roll in 0..16 {
             assert_ne!(monster_for_biome(biome, roll), MON_PONGGO);
@@ -3176,7 +3176,7 @@ fn audio_immersive_combo_skill_hewan_permukaan_spasial() {
     slots.sort_unstable(); slots.dedup();
     assert_eq!(slots.len(), 10, "10 slot anti-repeat unik");
     assert_eq!(pitch_base_slot(SND_COIN), None);
-    // langkah batu/lumpur belum tergenerasi: fallback bunyi
+    // langkah batu/lumpur belum tergen: fallback bunyi
     // lama permukaan itu, bukan senyap (termasuk varian pitch)
     assert_eq!(pitch_fallback(SND_STEP_ROCK), Some(SND_STEP_GRASS));
     assert_eq!(pitch_fallback(SND_STEP_MUD), Some(SND_STEP_WATER));
@@ -4085,4 +4085,51 @@ fn tombak_panah_terkunci_pedang_mage_bebas() {
     // spek/kode lama tidak dihapus, mudah dibuka lagi
     assert_eq!(WEAPONS[1].0, "Tombak");
     assert_eq!(WEAPONS[2].0, "Panah");
+}
+
+#[test]
+fn slime_raja_pecah_sekali_rage_dan_kerajaan() {
+    // Raja Slime = indeks Brute lama, nama baru, HP 2x slime
+    assert_eq!(MON_BRUTE, 1);
+    assert_eq!(monster_spec(MON_BRUTE).name, "Raja Slime");
+    for lvl in [1, 3, 8, 15] {
+        assert_eq!(monster_hp(MON_BRUTE, lvl, false),
+                   monster_hp(MON_SLIME, lvl, false) * 2);
+    }
+    // Rage HP<=50%, damage x1,5 bulat ke atas
+    assert!(!raja_rage_ready(MON_BRUTE, 7, 12));
+    assert!(raja_rage_ready(MON_BRUTE, 6, 12));
+    assert_eq!(slime_damage(MON_BRUTE, 1, false, 0, false), 2);
+    assert_eq!(slime_damage(MON_BRUTE, 1, false, 0, true), 3);
+    assert_eq!(slime_damage(MON_BRUTE, 7, false, 0, true), 5);
+    // pecah sekali: slime 50%, Raja 30% (Rage terasa dulu),
+    // anak generasi 1 tidak pecah, cap gerombolan 4
+    assert!(slime_split_ready(MON_SLIME, 0, false, 3, 6, 2));
+    assert!(!slime_split_ready(MON_SLIME, 1, true, 1, 3, 2));
+    assert!(!slime_split_ready(MON_SLIME, 0, false, 3, 6,
+                               SLIME_GROUP_CAP));
+    assert!(!slime_split_ready(MON_BRUTE, 0, false, 6, 12, 2));
+    assert!(slime_split_ready(MON_BRUTE, 0, false, 3, 12, 2));
+    assert_eq!(SLIME_SPAWN_CAP, 2);
+    assert!(slime_child_hp(3, 3) >= 2);
+    assert_eq!(slime_damage(MON_SLIME, 15, false, 1, false), 1);
+    // Kerajaan Slime deterministik, label POI, peti, gerbang
+    // terbuka dan pusat/tahta terjangkau flood-fill
+    for seed in [1u64, 42, 12345, 999] {
+        let w = generate(seed);
+        let w2 = generate(seed);
+        let k = slime_kingdom(&w).expect("kerajaan ada");
+        assert_eq!(Some(k), slime_kingdom(&w2));
+        assert!(pois(&w, &[]).iter().any(|p|
+            p.kind == POI_SLIME_KINGDOM
+            && p.name == "Kerajaan Slime" && p.tile == k));
+        assert!(poi_has_loot(IP_SLIME_KINGDOM));
+        assert_eq!(poi_loot(seed, k.0, k.1, IP_SLIME_KINGDOM),
+                   Some((80, 6)));
+        assert!(w.is_reachable(k.0, k.1 + 11), "gerbang seed {seed}");
+        assert!(w.is_reachable(k.0, k.1), "pusat seed {seed}");
+        assert!(w.is_reachable(k.0 + 5, k.1 - 5), "peti seed {seed}");
+        assert_eq!(w.tile(k.0, k.1 + 11), TK_PATH);
+        assert_eq!(w.tile(k.0 - 9, k.1 + 4), TK_WATER);
+    }
 }

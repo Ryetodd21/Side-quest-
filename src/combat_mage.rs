@@ -1101,6 +1101,16 @@ pub(crate) fn monster_lunge_speed(kind: u8, lvl: i32) -> f32 {
 // speed = kecepatan awal saat Windup, kecepatan saat ini saat Lunge.
 pub(crate) fn parry_cue_eta(state: SlimeState, state_t: f32, dist: f32, kind: u8,
                  speed: f32) -> Option<f32> {
+    if slime_family(kind) {
+        if dist > windup_range(kind) + 40.0 { return None; }
+        return match state {
+            SlimeState::Windup => Some((windup_time(kind) - state_t)
+                .max(0.0) + slime_jump_time(kind)),
+            SlimeState::Lunge => Some((slime_jump_time(kind)
+                - state_t).max(0.0)),
+            _ => None,
+        };
+    }
     let travel = (dist - 40.0).max(0.0);
     let ratio = 1.1 * travel / speed.max(1.0);
     if ratio >= 1.0 { return None; } // terjangan kehabisan tenaga sebelum kena

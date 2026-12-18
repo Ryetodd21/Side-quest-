@@ -5553,6 +5553,71 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                            Color::new(1.35, 0.55, 1.8, 1.0));
                 }
             }
+            IP_SLIME_KINGDOM => {
+                // istana gel: dinding kubah utara, menara,
+                // tahta + mahkota raksasa, gerbang selatan,
+                // permukaan kolam gel menyala lembut.
+                let gel = Color::new(0.55, 1.45, 0.75, 1.0);
+                let gel2 = Color::new(0.45, 1.10, 1.35, 1.0);
+                let gold = Color::new(2.0, 1.55, 0.42, 1.0);
+                b.cube(x - 8.0, 0.0, z - 11.0, x + 8.0, 4.2,
+                       z - 9.6, TX_SLIME, gel2);
+                b.cube(x - 6.0, 4.2, z - 10.8, x + 6.0, 5.4,
+                       z - 9.8, TX_SLIME, gel);
+                for dx in [-9.5f32, 9.5] {
+                    b.cube(x + dx - 1.4, 0.0, z - 11.0,
+                           x + dx + 1.4, 6.2, z - 8.2,
+                           TX_SLIME, gel2);
+                    b.cube(x + dx - 1.0, 6.2, z - 10.6,
+                           x + dx + 1.0, 7.4, z - 8.6,
+                           TX_SLIME, gel);
+                    b.cube(x + dx - 0.25, 7.4, z - 9.85,
+                           x + dx + 0.25, 8.5, z - 9.35,
+                           TX_EMBER, Color::new(1.8, 1.5, 0.45, 1.0));
+                }
+                // tahta di alas batu + sandaran gel + mahkota
+                b.cube(x - 2.2, 0.45, z - 9.4, x + 2.2, 1.1,
+                       z - 7.0, TX_STONE, WHITE);
+                b.cube(x - 1.7, 1.1, z - 9.3, x + 1.7, 3.6,
+                       z - 8.5, TX_SLIME, gel);
+                b.cube(x - 1.8, 3.6, z - 9.2, x + 1.8, 4.0,
+                       z - 8.6, TX_GOLDTRIM, gold);
+                for dx in [-1.35f32, 0.0, 1.35] {
+                    b.cube(x + dx - 0.3, 4.0, z - 9.15,
+                           x + dx + 0.3, 4.9, z - 8.65,
+                           TX_GOLDTRIM, gold);
+                }
+                // gerbang selatan: tiang gel + kap emas
+                for dx in [-3.2f32, 3.2] {
+                    b.cube(x + dx - 0.55, 0.0, z + 10.6,
+                           x + dx + 0.55, 4.4, z + 11.7,
+                           TX_SLIME, gel);
+                    b.cube(x + dx - 0.35, 4.4, z + 10.85,
+                           x + dx + 0.35, 5.3, z + 11.45,
+                           TX_EMBER, Color::new(1.7, 1.8, 0.7, 1.0));
+                }
+                b.cube(x - 3.6, 4.4, z + 10.9, x + 3.6, 5.0,
+                       z + 11.4, TX_GOLDTRIM, gold);
+                // kolam gel: permukaan hijau bercahaya di atas air
+                for dx in [-9.5f32, 9.5] {
+                    b.cube(x + dx - 2.9, 0.02, z + 2.1,
+                           x + dx + 2.9, 0.16, z + 6.9,
+                           TX_SLIME,
+                           Color::new(0.65, 1.65, 0.80, 1.0));
+                }
+                // lentera jalan masuk
+                for dz in [13.0f32, 17.0] {
+                    for dx in [-3.0f32, 3.0] {
+                        b.cube(x + dx - 0.18, 0.0, z + dz - 0.18,
+                               x + dx + 0.18, 1.1, z + dz + 0.18,
+                               TX_WOOD, WHITE);
+                        b.cube(x + dx - 0.3, 1.1, z + dz - 0.3,
+                               x + dx + 0.3, 1.55, z + dz + 0.3,
+                               TX_EMBER,
+                               Color::new(1.6, 1.85, 0.75, 1.0));
+                    }
+                }
+            }
             _ => { // kolam: alang-alang tepi + batu duduk
                 for k in 0..6 {
                     let a = k as f32 * 1.05;
@@ -8197,7 +8262,7 @@ fn draw_world_entities(g: &mut Game, fr: &Frame, wc: &WorldCam,
     // elite emas lebih besar, boss golem raksasa
     let w = &g.entities.world;
     let monsters: Vec<(Vec2, SlimeState, Vec2, Monster, i32, i32,
-                       f32, f32, f32, f32, f32)> =
+                       f32, f32, f32, f32, f32, f32, Vec2)> =
         join2(&w.ai, &w.pos).map(|(e, ai, p)| {
             let hp = w.health.get_or_default(e);
             (p.0, ai.state, w.vel.get_or_default(e).0,
@@ -8207,14 +8272,15 @@ fn draw_world_entities(g: &mut Game, fr: &Frame, wc: &WorldCam,
              w.feedback.get_or_default(e).cue_mark_t,
              w.feedback.get_or_default(e).burn_t
                 .max(w.feedback.get_or_default(e).ember_t),
-             w.feedback.get_or_default(e).root_t)
+             w.feedback.get_or_default(e).root_t, ai.state_t, ai.lunge_target)
         }).collect();
     for (pos, state, vel, mon, hp, max_hp, flash, slow_t,
-         cue_mark_t, burn_t, root_t) in monsters {
+         cue_mark_t, burn_t, root_t, state_t, lunge_target) in monsters {
         if !ent_vis(pos) { continue; }
         bt.y_off = ground_y(pos);
         let spec = monster_spec(mon.kind);
-        let sc = spec.scale * if mon.elite { 1.3 } else { 1.0 };
+        let sc = spec.scale * if mon.elite { 1.3 } else { 1.0 }
+            * if mon.generasi > 0 { 0.62 } else { 1.0 };
         let sq = match state {
             SlimeState::Alert => 0.30,
             SlimeState::Windup => 0.38,
@@ -8230,7 +8296,8 @@ fn draw_world_entities(g: &mut Game, fr: &Frame, wc: &WorldCam,
             else if state == SlimeState::Windup
                 && (fr.time * 10.0) as i32 % 2 == 0 {
                 Color::new(1.7, 0.95, 0.55, 1.0)
-            } else if mon.elite { Color::new(1.9, 1.45, 0.45, 1.0) }
+            } else if mon.rage { Color::new(1.65, 0.72, 0.62, 1.0) }
+            else if mon.elite { Color::new(1.9, 1.45, 0.45, 1.0) }
             else { WHITE };
         let (x, z) = (pos.x / T, pos.y / T);
         // bayangan monster terarah cahaya matahari
@@ -8252,12 +8319,17 @@ fn draw_world_entities(g: &mut Game, fr: &Frame, wc: &WorldCam,
                  cell, c);
         };
         // geometri per spesies: src/nonhuman/<monster>.rs
+        let y0 = if slime_family(mon.kind)
+            && state == SlimeState::Lunge {
+            slime_jump_height(mon.kind, state_t)
+        } else { 0.0 };
         render_monster(&MonsterDraw {
             kind: mon.kind, elite: mon.elite, state, hp, max_hp,
             vel_len: vel.length(), time: fr.time, x, z, size, hgt,
-            sc, r, f, tint, flash, slow_t,
+            sc, r, f, tint, y0, generasi: mon.generasi, rage: mon.rage,
+            state_t, flash, slow_t,
         }, &mut bt);
-        if mon.elite { // mahkota emas penanda elite
+        if mon.elite && mon.kind != MON_BRUTE { // mahkota elite
             for k in -1..=1 {
                 bx(&mut bt, k as f32 * 0.22, hgt / sc + 0.34, 0.0,
                    0.14, 0.22, 0.14, TX_GOLDTRIM,
@@ -8265,7 +8337,7 @@ fn draw_world_entities(g: &mut Game, fr: &Frame, wc: &WorldCam,
             }
         }
         // bar HP di atas kepala bila terluka / elite / boss
-        if hp < max_hp || mon.elite || matches!(mon.kind, MON_BOSS | MON_PONGGO) {
+        if hp < max_hp || mon.elite || matches!(mon.kind, MON_BOSS | MON_PONGGO | MON_BRUTE) {
             let bw = 0.95 * sc;
             let by = if mon.kind == MON_PONGGO { 3.35 } else { hgt + 0.62 * sc };
             let frac = (hp as f32 / max_hp.max(1) as f32).clamp(0.0, 1.0);
@@ -8296,6 +8368,13 @@ fn draw_world_entities(g: &mut Game, fr: &Frame, wc: &WorldCam,
                        Color::new(2.0, 1.05, 0.35, 1.0));
             let to_p = (g.player.hero_pos[leader] - pos)
                 .normalize_or_zero();
+            if slime_family(mon.kind) {
+                // titik mendarat lompatan: cincin merah di target
+                ring_cubes(&mut bt, lunge_target, 0.08,
+                           slime_landing_r(mon.kind) / T * pulse,
+                           0.14, TX_WALL_WHITE,
+                           Color::new(2.2, 0.45, 0.30, 1.0));
+            }
             arc_cubes(&mut bt, pos, 0.16, 1.45 * sc,
                       to_p.y.atan2(to_p.x), 0.55, 0.15,
                       TX_WALL_WHITE,
