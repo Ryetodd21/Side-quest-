@@ -3781,7 +3781,8 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
         combat: if pose.atk >= 0.0 || pose.guard { 1.0 } else if pose.weapon >= 0 { 0.25 } else { 0.0 },
         hurt: pose.hurt, dead: pose.dead, seated: pose.seated,
         quality: pose.quality,
-        armor: if style.armor { 1.0 } else { 0.0 } });
+        armor: if style.armor { 1.0 } else { 0.0 },
+        agile: if style.hat == 5 { 1.0 } else { 0.0 } });
     // Souls pedang+tameng: stance rendah/twist/langkah/
     // recoil hanya hero pedang; senjata lain pose lama
     let souls = if pose.weapon == 1 && !pose.dash {
@@ -3856,7 +3857,11 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
     let bow_curve = if pose.weapon == 2 && pose.bow_draw > 0.0 {
         bow_pull_curve_c(pose.bow_draw, pose.bow_class)
     } else { 0.0 };
-    let lean = lean + pose.dead.clamp(0.0, 1.0) * 0.8 + souls.lean - pose.recoil.clamp(0.0, 1.0) * 0.38
+    let lean = lean + if style.hat == 5 && pose.moving {
+            0.04 * pose.speed.clamp(0.0, 1.0)
+                * pose.move_dot.clamp(-1.0, 1.0)
+        } else { 0.0 }
+        + pose.dead.clamp(0.0, 1.0) * 0.8 + souls.lean - pose.recoil.clamp(0.0, 1.0) * 0.38
         - bow_class_data(pose.bow_class).lean * bow_curve;
     // base ikut sway pinggul menyamping + lean_side belokan
     let base = vec3(x + (d.x * (lean * 0.18 + souls.step * 0.30)
@@ -3958,12 +3963,17 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
                              + d.y * ff) * s);
         let knee2 = knee_ik((hip_fwd, hip.y / s),
                             (ff, fy), 0.44, 0.44);
+        // Hana: lutut rig menekuk lebih tinggi saat ayun
+        let kb = if style.hat == 5 {
+            (rig.knee_bend[if sgn > 0.0 { 1 } else { 0 }]
+             - 0.12).max(0.0) * 0.04
+        } else { 0.0 };
         let knee = vec3(
             x + (side.x * (sgn * stance + shuffle)
-                 + d.x * knee2.0) * s,
-            knee2.1 * s,
+                 + d.x * (knee2.0 + kb)) * s,
+            (knee2.1 + kb * 0.6) * s,
             z + (side.y * (sgn * stance + shuffle)
-                 + d.y * knee2.0) * s);
+                 + d.y * (knee2.0 + kb)) * s);
         limb_to(bt, hip, knee, side, d, 0.20 * s,
                 TX_WALL_WHITE, a(style.bottom));
         limb_to(bt, knee, foot, side, d, 0.17 * s,
@@ -3994,17 +4004,24 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
               corner(0.24 * s, 0.17 * s, 1.02 * s + (bob + pose.jump) * s),
               corner(0.24 * s, -0.17 * s, 1.02 * s + (bob + pose.jump) * s),
               corner(-0.24 * s, -0.17 * s, 1.02 * s + (bob + pose.jump) * s)],
-             [corner(-0.38 * s, 0.30 * s, 0.38 * s + (bob + pose.jump) * s),
-              corner(0.38 * s, 0.30 * s, 0.38 * s + (bob + pose.jump) * s),
-              corner(0.38 * s, -0.30 * s, 0.38 * s + (bob + pose.jump) * s),
-              corner(-0.38 * s, -0.30 * s, 0.38 * s + (bob + pose.jump) * s)],
+             [corner((-0.38 + rig.hakama_sway) * s, 0.30 * s,
+                     (0.38 + rig.hakama_lift) * s + (bob + pose.jump) * s),
+              corner((0.38 + rig.hakama_sway) * s, 0.30 * s,
+                     (0.38 + rig.hakama_lift) * s + (bob + pose.jump) * s),
+              corner((0.38 + rig.hakama_sway) * s, -0.30 * s,
+                     (0.38 + rig.hakama_lift) * s + (bob + pose.jump) * s),
+              corner((-0.38 + rig.hakama_sway) * s, -0.30 * s,
+                     (0.38 + rig.hakama_lift) * s + (bob + pose.jump) * s)],
              TX_SKIRT, a(style.bottom));
         let hem = base + vec3(
-            (side.x * loco.cloth - d.x * loco.cloth.abs()) * s,
+            (side.x * (loco.cloth + rig.hakama_sway)
+             - d.x * loco.cloth.abs()) * s,
             0.0,
-            (side.y * loco.cloth - d.y * loco.cloth.abs()) * s);
+            (side.y * (loco.cloth + rig.hakama_sway)
+             - d.y * loco.cloth.abs()) * s);
         obox(bt, hem, side, d, 0.39 * s, 0.31 * s,
-             0.38 * s + (bob + pose.jump) * s, 0.47 * s + (bob + pose.jump) * s,
+             (0.38 + rig.hakama_lift) * s + (bob + pose.jump) * s,
+             (0.47 + rig.hakama_lift) * s + (bob + pose.jump) * s,
              TX_SARUNG, a(style.accent));
     }
     obox(bt, base, side, d, 0.10 * s, 0.09 * s,
@@ -4226,8 +4243,11 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
                 vec3(side.x * sgn - d.x * 0.55, -0.85,
                      side.y * sgn - d.y * 0.55)
             };
+            let eb = if style.hat == 5 {
+                rig.elbow_bend[if sgn > 0.0 { 1 } else { 0 }]
+            } else { 0.35 };
             let out_base = vec3(side.x * sgn - d.x * 0.55,
-                                -0.85,
+                                -0.85 - (eb - 0.35) * 0.4,
                                 side.y * sgn - d.y * 0.55);
             let out = out_base + (out_archer - out_base)
                 * bow_curve;
@@ -4289,6 +4309,20 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
                                   0.24 * s + lag, side.y * sgn * 0.10 * s),
                     0.10 * s, TX_GOLDTRIM, a(style.accent));
         }
+        if style.hat == 5 { // lengan kimono lebar Hana:
+            // flare kain tertinggal fase di pergelangan
+            let sw = rig.sleeve_sway[if sgn > 0.0 { 1 } else { 0 }];
+            let flare = hand + vec3(
+                (side.x * (sgn * 0.05 + sw) - d.x * 0.06) * s,
+                (-0.10 + sw * 0.5) * s,
+                (side.y * (sgn * 0.05 + sw) - d.y * 0.06) * s);
+            obox(bt, flare, side, d, 0.16 * s, 0.13 * s,
+                 flare.y - 0.16 * s, flare.y + 0.10 * s,
+                 TX_KARAWO, a(style.top));
+            obox(bt, flare, side, d, 0.17 * s, 0.14 * s,
+                 flare.y - 0.20 * s, flare.y - 0.15 * s,
+                 TX_SARUNG, a(style.bottom));
+        }
         // manset emas di pergelangan + tangan kulit/gauntlet baja
         cube_at(bt, hand + vec3(0.0, 0.07 * s, 0.0), 0.19 * s,
                 TX_GOLDTRIM, a(style.accent));
@@ -4345,7 +4379,7 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
                  f(-0.23 * s, 1.74 * s + (bob + pose.jump) * s)],
                 [TX_FACE, TX_FACE_F, TX_FACE_OLD]
                     [style.face.min(2) as usize], a(WHITE));
-        if style.armor { // ekspresi Muse di balik helm terbuka
+        if style.armor || style.hat == 5 { // ekspresi hero
             let expr = face_expr(pose.hurt, pose.broken,
                                  pose.atk >= 0.0 || pose.guard
                                  || pose.skill >= 0.0);
@@ -4363,13 +4397,23 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
                             TX_WALL_WHITE, c);
                 };
                 if expr == 1 { // combat: alis miring turun ke tengah
-                    fq(bt, -0.19, -0.05, 1.635, 1.665, ink);
-                    fq(bt, 0.05, 0.19, 1.635, 1.665, ink);
-                    fq(bt, -0.06, 0.06, 1.415, 1.445, ink); // rahang kencang
+                    // Hana lebih lembut: alis tipis, mulut kecil
+                    let (aw, my) = if style.hat == 5 {
+                        (0.02, 0.04) } else { (0.03, 0.06) };
+                    fq(bt, -0.19, -0.05, 1.665 - aw, 1.665, ink);
+                    fq(bt, 0.05, 0.19, 1.665 - aw, 1.665, ink);
+                    // Hana: mulut quad menimpa mulut tekstur
+                    // (pusat y 1.478), bukan di bawahnya
+                    let (m0, m1) = if style.hat == 5 {
+                        (1.463, 1.493) } else { (1.415, 1.445) };
+                    fq(bt, -my, my, m0, m1, ink);
                 } else { // hurt: mata menyipit + mulut terbuka
-                    fq(bt, -0.18, -0.06, 1.545, 1.575, ink);
-                    fq(bt, 0.06, 0.18, 1.545, 1.575, ink);
-                    fq(bt, -0.05, 0.05, 1.40, 1.47,
+                    let (e0, e1, m0, m1) = if style.hat == 5 {
+                        (1.59, 1.62, 1.44, 1.51)
+                    } else { (1.545, 1.575, 1.40, 1.47) };
+                    fq(bt, -0.18, -0.06, e0, e1, ink);
+                    fq(bt, 0.06, 0.18, e0, e1, ink);
+                    fq(bt, -0.05, 0.05, m0, m1,
                        a(Color::new(0.45, 0.16, 0.14, 1.0)));
                 }
             }
@@ -4389,9 +4433,13 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
              if style.long_hair { 0.95 * s } else { 1.38 * s } + (bob + pose.jump) * s,
              1.72 * s + (bob + pose.jump) * s, hair_tex, a(WHITE));
         for sgn in [-1.0f32, 1.0] {
+            let hsw = if style.hat == 5 { rig.hair * 0.4 }
+                      else { 0.0 };
+            let hf = if style.hat == 5 { 0.15 } else { 0.14 };
             let lock = head_c + vec3(
-                side.x * sgn * 0.24 * s + d.x * 0.14 * s, 0.0,
-                side.y * sgn * 0.24 * s + d.y * 0.14 * s);
+                side.x * (sgn * 0.24 + hsw) * s + d.x * hf * s,
+                0.0,
+                side.y * (sgn * 0.24 + hsw) * s + d.y * hf * s);
             obox(bt, lock, side, d, 0.045 * s, 0.07 * s,
                  (if style.long_hair { 1.05 } else { 1.30 }) * s
                      + (bob + pose.jump) * s,
@@ -4504,6 +4552,18 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
                 obox(bt, drop, side, d, 0.04 * s, 0.04 * s,
                      1.42 * s + (bob + pose.jump) * s, 1.70 * s + (bob + pose.jump) * s,
                      TX_GOLDTRIM, a(WHITE));
+                // ekor pita merah: tertinggal fase gait (rig)
+                let rw = rig.ribbon_sway[if sgn > 0.0 { 1 } else { 0 }];
+                let root = head_c + vec3(
+                    (side.x * sgn * 0.20 - d.x * 0.26) * s,
+                    (1.80 + bob + pose.jump) * s,
+                    (side.y * sgn * 0.20 - d.y * 0.26) * s);
+                let tip = root + vec3(
+                    (side.x * (sgn * 0.10 + rw) - d.x * 0.22) * s,
+                    -0.42 * s,
+                    (side.y * (sgn * 0.10 + rw) - d.y * 0.22) * s);
+                beam_cubes(bt, root, tip, 0.055 * s, TX_SARUNG,
+                           a(Color::new(0.85, 0.18, 0.24, 1.0)));
             }
         }
         7 => { // Upia Karanji: peci anyaman rotan Gorontalo + lis emas bawah (bebas z-fighting)

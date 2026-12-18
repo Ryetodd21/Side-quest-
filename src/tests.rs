@@ -3460,10 +3460,15 @@ fn sosial_reputasi_dan_pakaian() {
     for hero in 0..2 {
         for o in &OUTFITS[hero] { assert!(!o.name.is_empty()); }
     }
+    // hat 5 (Bili'u/agile) khusus Hana, NPC tidak pernah
+    for role in 0..12 { for v in 0..8 { for node in 0..8 {
+        assert_ne!(npc_style_v(v, role, node).hat, 5);
+    } } }
     // Muse berzirah semua outfit, Hana tidak berubah
     for o in 0..OUTFIT_COUNT {
         assert!(hero_style(0, o).armor && hero_style(0, o).hat == 8);
         assert!(!hero_style(1, o).armor);
+        assert_eq!(hero_style(1, o).hat, 5); // agile Hana
         assert!(OUTFITS[0][o].name.starts_with("Zirah"));
     }
 }
