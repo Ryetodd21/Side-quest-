@@ -1484,13 +1484,14 @@ checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "pixel"
-version = "0.6.82"
+version = "0.6.84"
 dependencies = [
  "android-activity",
  "bytemuck",
  "cpal",
  "fontdue",
  "lewton",
+ "naga",
  "pollster",
  "wgpu",
  "winit",
