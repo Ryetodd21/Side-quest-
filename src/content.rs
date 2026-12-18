@@ -24,9 +24,9 @@ pub(crate) fn idx_clamp(i: usize, len: usize) -> usize {
 // nama desa node PCG (minimap + fast travel); indeks node deterministik
 // per seed, nama mengikuti urutan node supaya bisa dibagikan pemain
 pub(crate) const VILLAGE_NAMES: [&str; 17] = [
-    "Tunggulo", "Bongoime", "Dutohe", "Suwawa", "Ulanta", "Moutong",
-    "Tilongkabila", "Bube", "Luwoo", "Permata", "Toto", "Bulotalangi",
-    "Iloheluma", "Mongiilo", "Lonuo", "Tamalate", "Boidu",
+    "Limboto", "Kayubulan", "Pentadio Barat", "Telaga Biru", "Telaga",
+    "Barat Laut", "Timur Laut", "Barat Danau", "Tunggulo", "Bongoime",
+    "Dutohe", "Suwawa", "Ulanta", "Moutong", "Tilongkabila", "Bube", "Luwoo",
 ];
 pub(crate) fn village_name(i: usize) -> &'static str {
     VILLAGE_NAMES[i % VILLAGE_NAMES.len()]

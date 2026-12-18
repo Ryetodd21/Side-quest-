@@ -7350,9 +7350,9 @@ fn draw_world_sky(g: &mut Game, fr: &Frame) -> WorldCam {
     let target_y = ground_y_smooth(g.player.hero_pos[leader]);
     g.settings.render3d.cam_y = cam_y_step(
         g.settings.render3d.cam_y, target_y, fr.raw_dt);
-    let focus = vec3((focus_u.x / T).clamp(-WORLD_HALF as f32, WORLD_HALF as f32),
+    let focus = vec3((focus_u.x / T).clamp(MAP1_X_MIN as f32, MAP1_X_MAX as f32),
                      g.settings.render3d.cam_y,
-                     (focus_u.y / T).clamp(-WORLD_HALF as f32, WORLD_HALF as f32));
+                     (focus_u.y / T).clamp(MAP1_Y_MIN as f32, MAP1_Y_MAX as f32));
     let shake = g.combat.trauma * g.combat.trauma
         * CAM_SHAKE_MAX;
     let shx = shake * (fr.time * 47.0).sin();
@@ -7660,9 +7660,9 @@ fn draw_world_chunks(g: &mut Game, fr: &Frame, wc: &WorldCam,
                 let (x, z) = (ox + (i % 17) as f32 * 12.0,
                               oz + (i / 17) as f32 * 12.0);
                 w.surf_y((x as i32)
-                             .clamp(-WORLD_HALF, WORLD_HALF - 1),
+                             .clamp(MAP1_X_MIN, MAP1_X_MAX - 1),
                          (z as i32)
-                             .clamp(-WORLD_HALF, WORLD_HALF - 1))
+                             .clamp(MAP1_X_MIN, MAP1_X_MAX - 1))
                     - 0.30
             })
         });
@@ -7676,8 +7676,8 @@ fn draw_world_chunks(g: &mut Game, fr: &Frame, wc: &WorldCam,
                     biome((x + 6.0) as i32, (z + 6.0) as i32),
                     (x + 6.0) as i32, (z + 6.0) as i32,
                     with_world(|w| w.height_level(
-                        ((x + 6.0) as i32).clamp(-WORLD_HALF, WORLD_HALF - 1),
-                        ((z + 6.0) as i32).clamp(-WORLD_HALF, WORLD_HALF - 1))));
+                        ((x + 6.0) as i32).clamp(MAP1_X_MIN, MAP1_X_MAX - 1),
+                        ((z + 6.0) as i32).clamp(MAP1_X_MIN, MAP1_X_MAX - 1))));
                 bt.quad([vec3(x, d2, z + 12.0),
                          vec3(x + 12.0, c, z + 12.0),
                          vec3(x + 12.0, b2, z),

@@ -30,7 +30,7 @@ fn save_progres_roundtrip_korup_dan_versi_baru() {
             reward_koin: 20, reward_bahan: 2 }),
         quest_cds: vec![((10, 20), 123.0), ((-5, 7), 9.0)],
         social: vec![(3, 3), (-1, 2), (0, -1)],
-        loot: vec![(120, -45), (-300, 210)],
+        loot: vec![(120, -45), (-300, 210)], world_mode: 1, map_data_version: 1,
     };
     let back = save_parse(&save_serialize(&d)).unwrap();
     assert_eq!(back, d);
@@ -90,7 +90,7 @@ fn save_progres_roundtrip_korup_dan_versi_baru() {
     assert_eq!(back.social, vec![(3, 3)]);
     // token rusak menolak entri utuh, bukan menggeser field
     let d5 = save_parse(
-        "version=1\nseed=5\nlevel=3\nquest=3,1,10,20,10,20,3,x,20,2\n         social=3,x,5;1,2\nquest_cds=1,2,NaN;3,4,50\n").unwrap();
+        "version=2\nseed=5\nlevel=3\nquest=3,1,10,20,10,20,3,x,20,2\n         social=3,x,5;1,2\nquest_cds=1,2,NaN;3,4,50\n").unwrap();
     assert!(d5.quest.is_none());
     assert_eq!(d5.social, vec![(1, 2)]);
     assert_eq!(d5.quest_cds, vec![((3, 4), 50.0)]);
@@ -167,7 +167,7 @@ fn regresi_review_petir_dinding_dan_dash_keluar() {
     assert_eq!(lightning_target(&all, from, 560.0, blocked),
                visible);
     // dash dari tile terhalang: bebas = tabrakan berlaku lagi
-    pcg_init(DEFAULT_SEED);
+    pcg_init_legacy(DEFAULT_SEED);
     let start = spawn_pos();
     let end = dash_step(start, vec2(1.0, 0.0), DASH_TIME, 0.22, false);
     assert!(end.x > start.x, "dash di tanah bebas tetap jalan");
@@ -231,7 +231,7 @@ fn indeks_14_ke_koleksi_5_tidak_panic() {
     let e = w.spawn_monster(vec2(0.0, 0.0), 10, 0.0, 14, 1, false);
     assert_eq!(w.monster.get_or_default(e).kind, 12);
     // seed screenshot user tetap menggenerate dunia valid
-    pcg_init(20261213);
+    pcg_init_legacy(20261213);
     assert!(with_world(|w| w.nodes.len()) >= 5);
 }
 
@@ -717,14 +717,14 @@ fn loot_poi_sekali_ambil_cap_ekonomi_dan_deterministik() {
     }
     // save: loot rusak di-clamp/dibuang per entri, cap 512
     let d = save_parse(
-        "version=1\nseed=5\nlevel=3\nloot=10,20;rusak;9999,-9999;1\n")
+        "version=2\nseed=5\nlevel=3\nloot=10,20;rusak;9999,-9999;1\n")
         .unwrap();
-    assert_eq!(d.loot, vec![(10, 20), (500, -500)]);
+    assert_eq!(d.loot, vec![(10, 20), (MAP1_X_MAX, MAP1_Y_MIN)]);
     // duplikat sampah tidak memakan cap: 600 duplikat + 1 asli
     // -> asli tetap tersimpan (batas 512 unik, bukan 512 entri)
     let junk = vec!["1,1"; 600].join(";");
     let d = save_parse(&format!(
-        "version=1\nseed=5\nlevel=3\nloot={junk};7,8\n")).unwrap();
+        "version=2\nseed=5\nlevel=3\nloot={junk};7,8\n")).unwrap();
     assert_eq!(d.loot, vec![(1, 1), (7, 8)]);
     // keputusan klaim batas cap: pas muat diberi utuh, lewat
     // 1 koin ditolak tanpa konsumsi, sudah diambil no-op
@@ -740,7 +740,7 @@ fn loot_poi_sekali_ambil_cap_ekonomi_dan_deterministik() {
     let many = (0..513).map(|i| format!("{},{}", i - 256, 7))
         .collect::<Vec<_>>().join(";");
     let d = save_parse(&format!(
-        "version=1\nseed=5\nlevel=3\nloot={many}\n")).unwrap();
+        "version=2\nseed=5\nlevel=3\nloot={many}\n")).unwrap();
     assert_eq!(d.loot.len(), 512);
     for seed in [1u64, 777, DEFAULT_SEED, 20261213] {
         let w = generate(seed);
@@ -750,7 +750,7 @@ fn loot_poi_sekali_ambil_cap_ekonomi_dan_deterministik() {
     }
     // fingerprint chunk berubah saat peti di chunk itu dibuka,
     // chunk lain tidak; mesh terbuka beda dari tertutup
-    pcg_init(DEFAULT_SEED);
+    pcg_init_legacy(DEFAULT_SEED);
     let (ix, iy) = with_world(|w| w.interest.iter().copied()
         .find(|&(_, _, k)| poi_has_loot(k))
         .map(|(x, y, _)| (x, y))).expect("ada cache POI");
@@ -3867,7 +3867,7 @@ fn npc_kejar_stuck_pagar_air_dan_strafe_bandit() {
 }
 #[test]
 fn review_ai_round4_aggro_cd_dan_lunge_dinding() {
-    pcg_init(DEFAULT_SEED);
+    pcg_init_legacy(DEFAULT_SEED);
     // 1) aggro_cd: init 0 semua warga+bandit
     let mut villagers = make_villagers(DEFAULT_SEED, &[],
                                        &[], CLOCK_START, &[]);
@@ -4197,4 +4197,31 @@ fn babi_hutan_gerombolan_seruduk_dan_daging() {
     let corrupt = save_serialize(&d)
         .replace("daging_mentah=7", "daging_mentah=-99");
     assert_eq!(save_parse(&corrupt).unwrap().daging_mentah, 0);
+}
+
+#[test]
+fn peta1_fase1_streaming_dan_migrasi() {
+    let w = generate_map1(DEFAULT_SEED);
+    assert_eq!((MAP1_W, MAP1_H), (12000, 9000));
+    assert_eq!(w.nodes[0], (-2626, -1072, 340)); // Limboto
+    assert_eq!(w.tile(SPAWN_TILE.0, SPAWN_TILE.1), TK_PLAZA);
+    assert_eq!(w.tile(8, 185), TK_WATER); // perahu dermaga
+    assert_eq!(w.tile(-2626, -1072), TK_ROAD);
+    assert!(w.buildings.len() < 2000, "bangunan awal {} bukan 37992", w.buildings.len());
+    // empat sudut + tengah: sector dibuat malas, cache terbatas
+    for (x,y) in [(MAP1_X_MIN+10,MAP1_Y_MIN+10),(MAP1_X_MAX-10,MAP1_Y_MIN+10),
+                  (MAP1_X_MIN+10,MAP1_Y_MAX-10),(MAP1_X_MAX-10,MAP1_Y_MAX-10),(0,0)] {
+        let _ = w.tile(x,y); let _ = w.height_at(x,y);
+    }
+    assert!(w.sector_cache_len() <= 36);
+    let (lat,lon) = map1_lat_lon(0,0);
+    assert!((lat-0.6175).abs()<1e-9 && (lon-123.0).abs()<1e-9);
+    // save v1: progres terbawa, posisi pindah dermaga
+    let old = "version=1\nseed=42\nlevel=9\nxp=10\nhp=5\nkoin=777\npos=1000,1000\nboat=1000,1000,1\n";
+    let d = save_parse(old).unwrap();
+    assert_eq!((d.level,d.koin,d.world_mode,d.map_data_version),(9,777,1,1));
+    assert_eq!(d.pos,(16.0,11.0*T-2.0));
+    assert!(!d.boat.2);
+    let back = save_parse(&save_serialize(&d)).unwrap();
+    assert_eq!(back.pos,d.pos);
 }

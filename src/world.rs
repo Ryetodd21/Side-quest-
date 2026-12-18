@@ -12,7 +12,7 @@ pub(crate) fn hash(tx: i32) -> u32 { (tx as i64).wrapping_mul(2654435761) as u32
 pub(crate) fn hash2(a: i32, b: i32) -> u32 { hash(a.wrapping_mul(31) ^ b.wrapping_mul(101)) }
 // hub kampus buatan tangan di tengah grid PCG (bekas Desa Hikari)
 pub(crate) fn in_hub(tx: i32, ty: i32) -> bool { (-88..=92).contains(&tx) && (-70..=58).contains(&ty) }
-pub(crate) const SPAWN_TILE: (i32, i32) = (0, 10); // pelataran kampus
+pub(crate) const SPAWN_TILE: (i32, i32) = (0, 10); // dermaga Danau Limboto
 pub(crate) const HOUSES: [(i32, i32); 3] = [(-70, -38), (-14, -38), (42, -38)]; // gedung utama 28x16 m
 pub(crate) const NPCS: [(i32, i32); 3] = [(-35, -18), (0, -18), (35, -18)];
 // posisi kaki pemimpin di tile spawn (tengah tile, dekat tepi selatan)
@@ -38,8 +38,13 @@ fn solid_for(tx: i32, ty: i32, leader: bool) -> bool {
     // curam diblokir aturan slope di blocked_for. Luar dunia
     // tetap dinding perbatasan.
     (!crate::pcg::interior_active()
-        && (tx <= -WORLD_HALF + 2 || tx >= WORLD_HALF - 2
-            || ty <= -WORLD_HALF + 2))
+        && if crate::pcg::world_is_big() {
+            tx <= MAP1_X_MIN + 2 || tx >= MAP1_X_MAX - 2
+            || ty <= MAP1_Y_MIN + 2 || ty >= MAP1_Y_MAX - 2
+        } else {
+            tx <= -WORLD_HALF + 2 || tx >= WORLD_HALF - 2
+            || ty <= -WORLD_HALF + 2
+        })
         || NPCS.contains(&(tx, ty)) || matches!(tile_at(tx, ty),
             TK_WATER | TK_TREE | TK_HOUSE | TK_LANDMARK | TK_CAMPUS
             | TK_FENCE | TK_WELL)
@@ -283,10 +288,11 @@ pub(crate) const BOAT_BOARD_R: f32 = 124.0;
 pub(crate) const BOAT_STEP_MAX: f32 = 1.4;
 // tambatan awal: sisi timur ujung dermaga, haluan ke laut
 pub(crate) fn boat_spawn(seed: u64) -> Boat {
-    let px = crate::pcg::pier_x(seed);
-    let cy = crate::pcg::sea_coast_y(seed, px);
-    Boat { pos: vec2((px + 5) as f32 * T + 16.0,
-                     (cy + 29) as f32 * T + 16.0),
+    if crate::pcg::world_is_big() {
+        return Boat { pos: vec2(8.0*T+16.0,185.0*T+16.0), vel: Vec2::ZERO, dir: vec2(0.0,1.0), aboard:false, creak_t:0.0 };
+    }
+    let px = crate::pcg::pier_x(seed); let cy = crate::pcg::sea_coast_y(seed, px);
+    Boat { pos: vec2((px+5) as f32*T+16.0,(cy+29) as f32*T+16.0),
            vel: Vec2::ZERO, dir: vec2(0.0, 1.0),
            aboard: false, creak_t: 0.0 }
 }

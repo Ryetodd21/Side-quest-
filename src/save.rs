@@ -5,7 +5,7 @@
 // + pengaturan. Tanpa dependensi baru (format teks sendiri).
 use crate::*;
 
-pub(crate) const SAVE_VERSION: i32 = 1;
+pub(crate) const SAVE_VERSION: i32 = 2;
 
 #[derive(Clone, PartialEq, Debug)]
 pub(crate) struct SaveData {
@@ -56,7 +56,8 @@ pub(crate) struct SaveData {
     pub(crate) quest: Option<SideQuest>,
     pub(crate) quest_cds: Vec<((i32, i32), f32)>,
     pub(crate) social: Vec<(i32, i32)>, // greet/help day per warga
-    pub(crate) loot: Vec<(i32, i32)>, // tile cache POI sudah diambil
+    pub(crate) loot: Vec<(i32, i32)>,
+    pub(crate) world_mode: u8, pub(crate) map_data_version: u8,
 }
 
 impl Default for SaveData {
@@ -79,7 +80,7 @@ impl Default for SaveData {
             gfx: GfxSettings::default_platform(!cfg!(target_os = "android")),
             keys: Bindings::default(),
             quest: None, quest_cds: Vec::new(),
-            social: Vec::new(), loot: Vec::new(),
+            social: Vec::new(), loot: Vec::new(), world_mode: 1, map_data_version: 1,
         }
     }
 }
@@ -107,7 +108,7 @@ pub(crate) fn save_serialize(d: &SaveData) -> String {
         .map(|(x, y)| format!("{x},{y}"))
         .collect::<Vec<_>>().join(";");
     format!(
-        "version={}\nseed={}\nlevel={}\nxp={}\nhp={}\nkills={}\n\
+        "version={}\nworld_mode={}\nmap_data_version={}\nseed={}\nlevel={}\nxp={}\nhp={}\nkills={}\n\
          koin={}\nbahan={}\nikan={}\ndaging_mentah={}\ninti={}\nweapon={}\n\
          weapon_up={}\nmage_element={}\nbow_class={}\nmage_cd={}\nleader={}\npos={:.1},{:.1}\n\
          outfit_sel={},{}\noutfit_owned={},{}\ntool_owned={}\n\
@@ -116,7 +117,7 @@ pub(crate) fn save_serialize(d: &SaveData) -> String {
          golem_kills={}\nponggo_kills={}\nclock={:.1}\n\
          mirror={}\nbtn_scale={:.3}\ncam_sens={:.3}\ncam_invert={}\ncam_mode={}\nvol={}\nmuted={}\nperf={}\nquality={}\nchunk={}\ngrafis={}\npartikel={}\nshadow={}\ncahaya={}\n\
          quest={}\nquest_cds={}\nsocial={}\nloot={}\nkeys={}\n",
-        SAVE_VERSION, d.seed, d.level, d.xp, d.hp, d.kills,
+        SAVE_VERSION, d.world_mode, d.map_data_version, d.seed, d.level, d.xp, d.hp, d.kills,
         d.koin, d.bahan, d.ikan, d.daging_mentah, d.inti, d.weapon,
         csv_i32(&d.weapon_up), d.mage_element, d.bow_class.min(2),
         csv_f32(&[d.mage_switch_cd, d.mage_heal_cd,
@@ -150,6 +151,7 @@ pub(crate) fn save_parse(text: &str) -> Option<SaveData> {
     let mut d = SaveData::default();
     let (mut have_version, mut have_seed, mut have_level) =
         (false, false, false);
+    let mut save_version = 1i64;
     // pengaturan grafis: kumpulkan dulu, terapkan sesudah
     // loop (urutan field di file tidak boleh menentukan
     // hasil). Field baru menang; yang hilang/rusak jatuh
@@ -168,8 +170,10 @@ pub(crate) fn save_parse(text: &str) -> Option<SaveData> {
                 if ver > SAVE_VERSION as i64 || ver < 1 {
                     return None; // save build lebih baru: tolak
                 }
-                have_version = true;
+                have_version = true; save_version = ver;
             }
+            "world_mode" => d.world_mode = i(v).unwrap_or(1).clamp(0,1) as u8,
+            "map_data_version" => d.map_data_version = i(v).unwrap_or(1).clamp(0,255) as u8,
             "seed" => { d.seed = v.parse::<u64>().ok()?; have_seed = true; }
             "level" => {
                 d.level = i(v)?.clamp(1, LEVEL_MAX as i64) as i32;
@@ -223,8 +227,7 @@ pub(crate) fn save_parse(text: &str) -> Option<SaveData> {
                 let mut it = v.split(',');
                 if let (Some(x), Some(y)) =
                     (it.next().and_then(f), it.next().and_then(f)) {
-                    let lim = WORLD_HALF as f32 * T;
-                    d.pos = (x.clamp(-lim, lim), y.clamp(-lim, lim));
+                    d.pos = (x.clamp(MAP1_X_MIN as f32*T, MAP1_X_MAX as f32*T), y.clamp(MAP1_Y_MIN as f32*T, MAP1_Y_MAX as f32*T));
                 }
             }
             "outfit_sel" => {
@@ -262,8 +265,7 @@ pub(crate) fn save_parse(text: &str) -> Option<SaveData> {
                                  it.next().and_then(f),
                                  it.next().and_then(i));
                 if let (Some(x), Some(y)) = (x, y) {
-                    let lim = WORLD_HALF as f32 * T;
-                    d.boat = (x.clamp(-lim, lim), y.clamp(-lim, lim),
+                    d.boat = (x.clamp(MAP1_X_MIN as f32*T, MAP1_X_MAX as f32*T), y.clamp(MAP1_Y_MIN as f32*T, MAP1_Y_MAX as f32*T),
                               a.unwrap_or(0) != 0);
                 }
             }
@@ -329,7 +331,7 @@ pub(crate) fn save_parse(text: &str) -> Option<SaveData> {
                 };
                 if let Some(n) = n {
                     if n.len() == 10 && (1..=5).contains(&n[0]) {
-                        let c = |j: usize| n[j].clamp(-500, 500) as i32;
+                        let c = |j: usize| n[j].clamp(MAP1_X_MIN as i64, MAP1_X_MAX as i64) as i32;
                         d.quest = Some(SideQuest {
                             kind: n[0] as u8,
                             stage: n[1].clamp(1, 2) as u8,
@@ -348,8 +350,8 @@ pub(crate) fn save_parse(text: &str) -> Option<SaveData> {
                         .map(|s| s.parse::<f32>().ok()
                             .filter(|x| x.is_finite())).collect();
                     n.filter(|n| n.len() == 3).map(|n| (
-                        (n[0].clamp(-500.0, 500.0) as i32,
-                         n[1].clamp(-500.0, 500.0) as i32),
+                        (n[0].clamp(MAP1_X_MIN as f32, MAP1_X_MAX as f32) as i32,
+                         n[1].clamp(MAP1_Y_MIN as f32, MAP1_Y_MAX as f32) as i32),
                         n[2].clamp(0.0, 3600.0)))
                 }).collect();
             }
@@ -375,8 +377,8 @@ pub(crate) fn save_parse(text: &str) -> Option<SaveData> {
                     let n: Option<Vec<i32>> = e.split(',')
                         .map(|s| s.parse().ok()).collect();
                     if let Some(n) = n.filter(|n| n.len() == 2) {
-                        let t = (n[0].clamp(-500, 500),
-                                 n[1].clamp(-500, 500));
+                        let t = (n[0].clamp(MAP1_X_MIN, MAP1_X_MAX),
+                                 n[1].clamp(MAP1_Y_MIN, MAP1_Y_MAX));
                         if !loot.contains(&t) {
                             loot.push(t);
                         }
@@ -406,6 +408,15 @@ pub(crate) fn save_parse(text: &str) -> Option<SaveData> {
         let (lv, xp, _) = gain_xp(d.level, d.xp, 0);
         d.level = lv; d.xp = xp;
         d.hp = d.hp.min(max_hp(d.level));
+        if save_version < 2 || d.world_mode == 0 {
+            // migrasi Fase 1: progres terbawa, posisi dunia PCG
+            // tidak dipetakan paksa -> dermaga Danau Limboto
+            d.world_mode = 1; d.map_data_version = 1;
+            d.pos = (16.0, 11.0*T-2.0);
+            d.boat = (8.0*T+16.0, 185.0*T+16.0, false);
+            d.visited = 1; d.quest = None; d.quest_cds.clear();
+            d.loot.clear(); d.social.clear(); d.rep.clear();
+        }
         Some(d)
     } else { None }
 }

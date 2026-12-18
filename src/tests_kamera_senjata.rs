@@ -984,7 +984,7 @@ fn kamera_orbit_review_r5_prefilter_banner_perahu_chunk_aspect() {
     // dunia nyata (spawn kampus, 8 yaw x 3 pitch): daftar
     // kecil tidak membuang penghalang mana pun, dan ukurannya
     // jauh di bawah total bangunan/interest/POI dunia
-    pcg_init(DEFAULT_SEED);
+    pcg_init_legacy(DEFAULT_SEED);
     with_world(|w| {
         let shops = shop_buildings(w);
         let pois = pois(w, &shops);
@@ -2429,7 +2429,7 @@ fn fase2_preset_kualitas_dan_budget() {
     // ukur host (bukan HP): bangun semua chunk preset di
     // hub, vertex + ms total; budget bangun 4 ms/frame
     // menyebar isinya, angka ini biaya isi penuhnya
-    pcg_init(DEFAULT_SEED);
+    pcg_init_legacy(DEFAULT_SEED);
     let shops = with_world(|w| shop_buildings(w));
     for q in 0..=2u8 {
         let rad = quality_preset(q).chunk_radius;
@@ -2889,7 +2889,7 @@ fn tps_review_crosshair_pullin_settings_perahu_pendamping_strafe() {
     // 3) aim ikut hadap karakter semua mode: terdekat di
     // kerucut depan menang, belakang/samping >69 derajat
     // ditolak (bukan snap kamera/crosshair)
-    pcg_init(DEFAULT_SEED);
+    pcg_init_legacy(DEFAULT_SEED);
     let from = vec2(0.0, 10.0 * T);
     let facing = vec2(1.0, 0.0);
     let near = (from + vec2(100.0, 10.0), vec2(0.0, 0.0), 1.0);

@@ -73,7 +73,7 @@ pub(crate) fn zone_level(dist_m: f32, biome: usize, height_m: f32) -> i32 {
         1 | 5 | 8 | 13 => 1,
         _ => 0,
     };
-    (1 + (dist_m / 160.0) as i32 + tier
+    (1 + (dist_m / 160.0).sqrt() as i32 + tier
         + (height_m / 6.0).max(0.0) as i32).clamp(1, 15)
 }
 
