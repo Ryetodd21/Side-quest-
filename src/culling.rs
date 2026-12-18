@@ -147,18 +147,22 @@ pub(crate) fn occluded(cam: Vec3, lo: Vec3, hi: Vec3,
                 if t0 > 2.0 && t0 < dist - 4.0 { return true; }
             }
         }
-        // terrain: march 2 m, lewati 15% awal (tanah di
-        // bawah kamera) dan berhenti 4 m sebelum target
-        // (terrain target sendiri bukan penghalang)
+        // terrain HZB-style: langkah march hierarkis
+        // membesar 2->16 m seiring jarak (piramida kasar:
+        // segmen jauh cukup sampel tengahnya; punggung
+        // sempit yang terlewat = terlihat, konservatif).
+        // Lewati 15% awal, berhenti 4 m sebelum target.
         let mut s = (dist * 0.15).max(4.0);
         while s < dist - 4.0 {
-            let p = cam + dir * s;
+            let step = (s * 0.08).clamp(2.0, 16.0)
+                .min(dist - 4.0 - s);
+            let p = cam + dir * (s + step * 0.5);
             match height_fn(p.x, p.z) {
                 Some(h) if h > p.y + 0.5 => return true,
                 Some(_) => {}
                 None => return false, // ragu = terlihat
             }
-            s += 2.0;
+            s += step;
         }
         false
     })
@@ -219,6 +223,12 @@ mod tests {
         // bangunan kecil tidak menutup semua titik sampel
         let small = [(vec3(-1.0, 0.0, 40.0), vec3(1.0, 3.0, 42.0))];
         assert!(!occluded(cam, lo, hi, &|_, _| Some(0.0), &small));
+        // HZB: query height jauh lebih sedikit dari march 2 m
+        let n = std::cell::Cell::new(0usize);
+        let flat = |_: f32, _: f32| { n.set(n.get() + 1); Some(0.0) };
+        assert!(!occluded(cam, lo, hi, &flat, &[]));
+        // march lama: 9 titik x ~40 langkah = ~360 query
+        assert!(n.get() < 120, "query HZB {}", n.get());
         // target dekat tidak pernah dioklusi
         assert!(!occluded(cam, vec3(-4.0, 0.0, 16.0),
                           vec3(4.0, 4.0, 24.0), &hill, &occ));
