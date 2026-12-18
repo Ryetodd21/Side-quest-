@@ -395,6 +395,23 @@ impl PcgWorld {
     pub(crate) fn height_at(&self, tx: i32, ty: i32) -> f32 {
         self.height_level(tx, ty) as f32 * HEIGHT_STEP
     }
+    /// Tinggi hanya bila sector sudah di cache: occlusion
+    /// culling tidak boleh memicu loading sector jauh.
+    /// None = tidak diketahui (pemanggil konservatif).
+    pub(crate) fn height_at_cached(&self, tx: i32, ty: i32)
+        -> Option<f32> {
+        if !self.big {
+            return idx(tx, ty)
+                .map(|i| self.height[i] as f32 * HEIGHT_STEP);
+        }
+        if !(MAP1_X_MIN..MAP1_X_MAX).contains(&tx)
+            || !(MAP1_Y_MIN..MAP1_Y_MAX).contains(&ty) {
+            return None;
+        }
+        let cache = self.sectors.lock().ok()?;
+        cache.map.get(&sector_key(tx, ty)).map(|s|
+            s.height[sector_idx(tx, ty)] as f32 * HEIGHT_STEP)
+    }
     // jarak ke darat alami (0 = darat, 1 = air menempel darat,
     // 55 = cap laut dalam); luar dunia = dalam
     pub(crate) fn water_dist(&self, tx: i32, ty: i32) -> i32 {

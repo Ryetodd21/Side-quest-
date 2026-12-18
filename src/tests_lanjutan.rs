@@ -4335,3 +4335,66 @@ fn streaming_cell_ring_prioritas_hysteresis_dan_12km() {
     assert!(st.queued + st.loading + st.ready >= 9, "{st:?}");
     assert!(w.sector_cache_len() <= CELL_MAX);
 }
+
+#[test]
+fn culling_ukur_adegan_sama_dan_winding_keluar() {
+    // adegan deterministik: grid instance kubus 0,6 m
+    // mengelilingi kamera + chunk di balik punggung bukit.
+    // Sebelum: semua terkirim. Sesudah frustum+small+
+    // occlusion: hanya yang terlihat; yang di depan kamera
+    // tidak boleh ikut hilang (regresi objek salah cull).
+    let fovy = 58.0f32.to_radians();
+    let frustum = crate::culling::Frustum::new(
+        vec3(0.0, 3.0, 0.0), vec3(0.0, 3.0, 10.0), Vec3::Y,
+        fovy, 16.0 / 9.0, 0.1, 200.0);
+    let (mut before, mut after, mut front_kept) = (0, 0, 0);
+    for gx in -15..=15 {
+        for gz in -10..=30 {
+            let c = vec3(gx as f32 * 4.0, 1.0, gz as f32 * 4.0);
+            before += 1;
+            let half = vec3(0.3, 0.3, 0.3);
+            let dist = (c - vec3(0.0, 3.0, 0.0)).length();
+            let kept = frustum.aabb_visible(c - half, c + half, 2.0)
+                && !crate::culling::small_object(
+                    half.length(), dist, fovy, 720.0);
+            if kept { after += 1; }
+            if c.z > 8.0 && c.z < 40.0 && c.x.abs() < 8.0 {
+                assert!(kept, "objek depan kamera hilang {c:?}");
+                front_kept += 1;
+            }
+        }
+    }
+    assert!(front_kept > 0 && after * 5 < before * 3,
+            "frustum+small memangkas >40%: {before}->{after}");
+    // chunk: datar terlihat, di balik bukit teroklusi,
+    // height tak diketahui konservatif terlihat
+    let cam = vec3(0.0, 3.0, 0.0);
+    let (lo, hi) = (vec3(-16.0, 0.0, 80.0), vec3(16.0, 20.0, 112.0));
+    assert!(!crate::culling::occluded(
+        cam, lo, hi, &|_, _| Some(0.0), &[]));
+    let hill = |_x: f32, z: f32|
+        Some(if (36.0..52.0).contains(&z) { 34.0 } else { 0.0 });
+    assert!(crate::culling::occluded(cam, lo, hi, &hill, &[]));
+    assert!(!crate::culling::occluded(cam, lo, hi, &|_, _| None, &[]));
+    // winding obox keluar: normal tiap quad menjauhi pusat
+    // kotak (syarat backface culling entitas dinamis)
+    let mut b = B::new();
+    obox(&mut b, vec3(0.0, 0.0, 0.0), Vec2::new(1.0, 0.0),
+         Vec2::new(0.0, 1.0), 0.4, 0.3, 0.0, 1.8, 0,
+         Color::new(1.0, 1.0, 1.0, 1.0));
+    let center = vec3(0.0, 0.9, 0.0);
+    assert_eq!(b.i.len() % 3, 0);
+    for t in b.i.chunks(3) {
+        let (a, bb, c) = (b.v[t[0] as usize].position,
+                          b.v[t[1] as usize].position,
+                          b.v[t[2] as usize].position);
+        let n = (bb - a).cross(c - a);
+        let mid = (a + bb + c) / 3.0;
+        assert!(n.dot(mid - center) > 0.0,
+                "winding masuk di {mid:?}");
+    }
+    // tri terkirim: instance 10 tri, backface ~separuh
+    println!("CULLSTAT instance {before}->{} tri {}->{} \
+              (frustum+small, adegan grid sama)",
+             after, before * 10, after * 5);
+}

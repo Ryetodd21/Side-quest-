@@ -1315,6 +1315,7 @@ impl Game {
                                    self.settings.render3d.last_verts / 1000),
                           px + 8.0 * fr.s, py + 41.0 * fr.s,
                           11.5 * fr.s, Color::new(0.85, 0.93, 1.0, 1.0));
+                let cs=crate::platform::cull_stats();
                 let st=with_world(|w|w.stream_stats());
                 draw_text(&format!("npc {} {} {} {} label<=6",
                     self.settings.npc_counts[0],
@@ -1323,17 +1324,18 @@ impl Game {
                     self.settings.npc_counts[3]),
                     px + 8.0 * fr.s, py + 54.0 * fr.s,
                     11.0 * fr.s, Color::new(1.0, 0.85, 0.65, 1.0));
-                draw_text(&format!("lod0 {} lod1 {} hlod {} draw {}",
+                draw_text(&format!("lod{}/{}/{} cull o{} f{}",
                                    self.settings.render3d.lod_counts[0],
                                    self.settings.render3d.lod_counts[1],
                                    self.settings.render3d.lod_counts[2],
-                                   self.settings.render3d.lod_draws),
+                                   self.settings.render3d.cull_occluded,
+                                   cs.frustum),
                           px + 8.0 * fr.s, py + 67.0 * fr.s,
                           11.0 * fr.s, Color::new(0.85, 1.0, 0.75, 1.0));
-                draw_text(&format!("cell a{} q{} l{} e{} {:.1}MB",
+                draw_text(&format!("cell a{} q{} l{} e{} s{} bf{}k",
                                    st.active,st.queued,st.loading,
-                                   st.evicted,
-                                   st.bytes as f32/1048576.0),
+                                   st.evicted, cs.small,
+                                   cs.backface_tri/1000),
                           px + 8.0 * fr.s, py + 80.0 * fr.s,
                           11.0 * fr.s, Color::new(0.75, 0.90, 1.0, 1.0));
                 // budget subsystem Fase 2: ms/budget, merah
