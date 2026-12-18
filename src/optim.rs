@@ -5,21 +5,22 @@
 
 // ---- Simulation LOD (§7) ----
 // Radius/periode pilihan agent (user tidak menentukan angka):
-// Near <=40 m tiap frame; Mid <=64 m tiap 4 frame; Far <=95 m
-// tiap 8 frame (dt terakumulasi, jadi kecepatan/timer jadwal
+// Near <=24 m tiap frame; Mid <=48 m tiap 6 frame; Far <=80 m
+// tiap 12 frame (PS2 agresif: dekat terlihat tetap penuh,
+// jauh tetap bergerak dt terakumulasi, dorman >80 m) (dt terakumulasi, jadi kecepatan/timer jadwal
 // kira-kira sama -- steering/separasi yang disampel lebih
 // jarang bisa membuat jalur/posisi drift dari hasil Near,
-// bukan identik); Dormant >95 m = jalur lama npc_far_lod_step
+// bukan identik); Dormant >80 m = jalur lama npc_far_lod_step
 // (skip + teleport fase), bukan di sini, dan gerbang Dormant
 // itu jalan SEBELUM force_near di pemanggil: force_near
 // (bandit/tempur/dialog/quest/status) hanya menang di
-// <=95 m, di atasnya semua Dormant + status dibersihkan.
+// <=80 m, di atasnya semua Dormant + status dibersihkan.
 // Batas inklusif di tingkat yang lebih dekat.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum SimLod { Near, Mid, Far, Dormant }
-pub(crate) const SIM_NEAR_M: f32 = 40.0;
-pub(crate) const SIM_MID_M: f32 = 64.0;
-pub(crate) const SIM_FAR_M: f32 = 95.0;
+pub(crate) const SIM_NEAR_M: f32 = 24.0;
+pub(crate) const SIM_MID_M: f32 = 48.0;
+pub(crate) const SIM_FAR_M: f32 = 80.0;
 pub(crate) fn sim_lod(dist_m: f32, force_near: bool) -> SimLod {
     if force_near || !(dist_m > SIM_NEAR_M) { SimLod::Near }
     else if dist_m <= SIM_MID_M { SimLod::Mid }
@@ -28,7 +29,7 @@ pub(crate) fn sim_lod(dist_m: f32, force_near: bool) -> SimLod {
 }
 pub(crate) fn sim_period(lod: SimLod) -> u64 {
     match lod { SimLod::Near | SimLod::Dormant => 1,
-                SimLod::Mid => 4, SimLod::Far => 8 }
+                SimLod::Mid => 6, SimLod::Far => 12 }
 }
 /// Giliran deterministik: indeks menyebar rata dalam periode,
 /// jadi warga Mid/Far tidak menumpuk di frame yang sama.
@@ -42,6 +43,15 @@ pub(crate) fn sim_step_due(frame: u64, index: usize, lod: SimLod)
 /// satu langkah gerak raksasa menembus dinding/arrival radius.
 pub(crate) fn sim_acc_dt(acc: f32, dt: f32) -> f32 {
     (acc.max(0.0) + dt.max(0.0)).min(0.45)
+}
+/// Budget langkah sim damai per frame (PS2): hostile/fokus
+/// tidak pernah ditunda, damai selebihnya dt terakumulasi
+/// ke frame berikut. Batas keras CPU sim/frame.
+pub(crate) const SIM_STEP_BUDGET: usize = 20;
+pub(crate) const CROWD_STEP_BUDGET: usize = 24;
+pub(crate) fn sim_budget_take(used: usize, force: bool,
+        budget: usize) -> bool {
+    force || used < budget
 }
 
 // ---- Prioritas chunk (§5) ----
@@ -419,7 +429,7 @@ pub(crate) fn cahaya_preset(q: u8) -> (usize, bool, f32, f32) {
 pub(crate) const PERF_BUDGET_MS: [f32; 5] =
     [5.0, 2.0, 4.0, 6.0, 2.0]; // update, AI, chunk, render, UI
 pub(crate) const PERF_LABELS: [&str; 5] =
-    ["upd", "ai", "chunk", "submit", "ui"];
+    ["upd", "sim", "chunk", "submit", "ui"];
 /// EMA sampel ms: nilai rusak (NaN/negatif) tidak meracuni
 /// overlay; sampel dibatasi 100 ms seperti perf_ms frame.
 pub(crate) fn perf_ema(prev: f32, sample_ms: f32) -> f32 {
@@ -440,8 +450,12 @@ pub(crate) fn npc_label_pick(dist_m: &[f32],
     let mut order: Vec<usize> = (0..dist_m.len())
         .filter(|&i| dist_m[i].is_finite()
             && dist_m[i] <= NPC_LABEL_M).collect();
-    order.sort_by(|&a, &b| dist_m[a].total_cmp(&dist_m[b])
-        .then(a.cmp(&b)));
+    if order.len() > NPC_LABEL_MAX {
+        order.select_nth_unstable_by(NPC_LABEL_MAX - 1,
+            |&a, &b| dist_m[a].total_cmp(&dist_m[b])
+                .then(a.cmp(&b)));
+        order.truncate(NPC_LABEL_MAX);
+    }
     let mut show = vec![false; dist_m.len()];
     for &i in order.iter().take(NPC_LABEL_MAX) { show[i] = true; }
     if let Some(f) = focus { if f < show.len() { show[f] = true; } }
@@ -452,25 +466,46 @@ pub(crate) fn npc_label_pick(dist_m: &[f32],
 pub(crate) fn npc_hash_cell(x_m: f32, y_m: f32) -> (i32, i32) {
     ((x_m / 2.0).floor() as i32, (y_m / 2.0).floor() as i32)
 }
-pub(crate) fn npc_hash_neighbors(cells: &[(i32, i32)],
-        i: usize) -> Vec<usize> {
-    if i >= cells.len() { return Vec::new(); }
+/// Indeks hash sungguhan: bangun sekali/frame, query
+/// tetangga hanya 9 sel sekitar (dulu pindai semua sel
+/// per NPC = O(n^2) menyamar spatial hash).
+pub(crate) fn npc_hash_build(cells: &[(i32, i32)])
+    -> std::collections::HashMap<(i32, i32), Vec<usize>> {
+    let mut map: std::collections::HashMap<(i32, i32),
+        Vec<usize>> = std::collections::HashMap::new();
+    for (i, &c) in cells.iter().enumerate() {
+        map.entry(c).or_default().push(i);
+    }
+    map
+}
+pub(crate) fn npc_hash_neighbors_into(
+        map: &std::collections::HashMap<(i32, i32),
+            Vec<usize>>,
+        cells: &[(i32, i32)], i: usize,
+        out: &mut Vec<usize>) {
+    out.clear();
+    if i >= cells.len() { return; }
     let (cx, cy) = cells[i];
-    cells.iter().enumerate()
-        .filter(|&(j, &(x, y))| j != i
-            && (x - cx).abs() <= 1 && (y - cy).abs() <= 1)
-        .map(|(j, _)| j).collect()
+    for dy in -1..=1 { for dx in -1..=1 {
+        if let Some(v) = map.get(&(cx + dx, cy + dy)) {
+            out.extend(v.iter().copied().filter(|&j| j != i));
+        }
+    } }
 }
 /// Cap NPC aktif penuh per frame (PS2): Near diurut jarak,
 /// selebihnya turun Mid. Hostile/fokus tidak pernah diturunkan.
-pub(crate) const NPC_ACTIVE_CAP: usize = 24;
+pub(crate) const NPC_ACTIVE_CAP: usize = 16;
 pub(crate) fn npc_active_rank(dist_m: &[f32],
         force: &[bool]) -> Vec<bool> {
     let mut order: Vec<usize> = (0..dist_m.len())
         .filter(|&i| !force.get(i).copied().unwrap_or(false)
             && dist_m[i].is_finite()).collect();
-    order.sort_by(|&a, &b| dist_m[a].total_cmp(&dist_m[b])
-        .then(a.cmp(&b)));
+    if order.len() > NPC_ACTIVE_CAP {
+        order.select_nth_unstable_by(NPC_ACTIVE_CAP - 1,
+            |&a, &b| dist_m[a].total_cmp(&dist_m[b])
+                .then(a.cmp(&b)));
+        order.truncate(NPC_ACTIVE_CAP);
+    }
     let mut full = vec![false; dist_m.len()];
     for i in 0..dist_m.len() {
         if force.get(i).copied().unwrap_or(false) { full[i] = true; }
@@ -502,14 +537,14 @@ pub(crate) fn dyn_res_step(cur: f32, ema_ms: f32) -> f32 {
 // ---- Crowd PS2: banyak NPC terlihat, budget CPU tetap ----
 // FSM 2 state (idle/jalan waypoint), tick bergilir per
 // jarak, persepsi pemain berkala, fisik lingkaran separasi
-// spatial hash, dorman >95 m. Pool tetap, tanpa alokasi
+// spatial hash, dorman >80 m. Pool tetap, tanpa alokasi
 // per frame di jalur crowd.
 pub(crate) const CROWD_PER_NODE: usize = 24;
 pub(crate) const CROWD_VISIBLE_CAP: usize = 96;
 pub(crate) fn crowd_period(dist_m: f32) -> u64 {
-    if dist_m <= 30.0 { 2 }
-    else if dist_m <= 60.0 { 6 }
-    else if dist_m <= 95.0 { 12 }
+    if dist_m <= 24.0 { 3 }
+    else if dist_m <= 48.0 { 8 }
+    else if dist_m <= 80.0 { 16 }
     else { 0 } // dorman
 }
 /// Satu langkah FSM crowd murni (meter). state 0 idle,
@@ -535,8 +570,8 @@ pub(crate) fn crowd_step(pos: (f32, f32), target: (f32, f32),
 /// Tick crowd per frame untuk N NPC tersebar tier: bukti
 /// budget tetap walau jumlah naik (time-slicing).
 pub(crate) fn crowd_ticks_per_frame(n: usize) -> f32 {
-    // asumsi sebaran: 1/4 dekat /2, 1/4 tengah /6,
-    // 1/4 jauh /12, 1/4 dorman 0
+    // asumsi sebaran: 1/4 dekat /3, 1/4 tengah /8,
+    // 1/4 jauh /16, 1/4 dorman 0
     let q = n as f32 / 4.0;
-    q / 2.0 + q / 6.0 + q / 12.0
+    q / 3.0 + q / 8.0 + q / 16.0
 }

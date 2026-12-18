@@ -2143,12 +2143,12 @@ fn optim_batas_lod_prioritas_budget_mesh() {
     // Sim LOD: tepat di batas = tingkat lebih dekat; sedikit
     // di atasnya turun tingkat; force_near menang di mana pun;
     // NaN tidak pernah men-throttle (Near).
-    assert_eq!(sim_lod(40.0, false), SimLod::Near);
-    assert_eq!(sim_lod(40.01, false), SimLod::Mid);
-    assert_eq!(sim_lod(64.0, false), SimLod::Mid);
-    assert_eq!(sim_lod(64.01, false), SimLod::Far);
-    assert_eq!(sim_lod(95.0, false), SimLod::Far);
-    assert_eq!(sim_lod(95.01, false), SimLod::Dormant);
+    assert_eq!(sim_lod(24.0, false), SimLod::Near);
+    assert_eq!(sim_lod(24.01, false), SimLod::Mid);
+    assert_eq!(sim_lod(48.0, false), SimLod::Mid);
+    assert_eq!(sim_lod(48.01, false), SimLod::Far);
+    assert_eq!(sim_lod(80.0, false), SimLod::Far);
+    assert_eq!(sim_lod(80.01, false), SimLod::Dormant);
     assert_eq!(sim_lod(500.0, true), SimLod::Near);
     assert_eq!(sim_lod(f32::NAN, false), SimLod::Near);
     assert_eq!(sim_lod(-1.0, false), SimLod::Near);
