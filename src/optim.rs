@@ -477,3 +477,45 @@ pub(crate) fn dyn_res_step(cur: f32, ema_ms: f32) -> f32 {
     else if ema_ms < 13.0 { (cur + 0.025).min(1.0) }
     else { cur }
 }
+
+// ---- Crowd PS2: banyak NPC terlihat, budget CPU tetap ----
+// FSM 2 state (idle/jalan waypoint), tick bergilir per
+// jarak, persepsi pemain berkala, fisik lingkaran separasi
+// spatial hash, dorman >95 m. Pool tetap, tanpa alokasi
+// per frame di jalur crowd.
+pub(crate) const CROWD_PER_NODE: usize = 24;
+pub(crate) const CROWD_VISIBLE_CAP: usize = 96;
+pub(crate) fn crowd_period(dist_m: f32) -> u64 {
+    if dist_m <= 30.0 { 2 }
+    else if dist_m <= 60.0 { 6 }
+    else if dist_m <= 95.0 { 12 }
+    else { 0 } // dorman
+}
+/// Satu langkah FSM crowd murni (meter). state 0 idle,
+/// 1 jalan ke waypoint. Mengembalikan (pos, state, timer).
+pub(crate) fn crowd_step(pos: (f32, f32), target: (f32, f32),
+        state: u8, timer: f32, dt: f32, speed: f32)
+        -> ((f32, f32), u8, f32) {
+    let dt = dt.clamp(0.0, 0.45);
+    if state == 0 {
+        let t = timer - dt;
+        return (pos, if t <= 0.0 { 1 } else { 0 }, t);
+    }
+    let (dx, dy) = (target.0 - pos.0, target.1 - pos.1);
+    let d = (dx * dx + dy * dy).sqrt();
+    let step = speed.max(0.0) * dt;
+    if d <= step.max(0.05) {
+        (target, 0, 2.0 + (target.0.abs() % 5.0))
+    } else {
+        ((pos.0 + dx / d * step, pos.1 + dy / d * step),
+         1, timer)
+    }
+}
+/// Tick crowd per frame untuk N NPC tersebar tier: bukti
+/// budget tetap walau jumlah naik (time-slicing).
+pub(crate) fn crowd_ticks_per_frame(n: usize) -> f32 {
+    // asumsi sebaran: 1/4 dekat /2, 1/4 tengah /6,
+    // 1/4 jauh /12, 1/4 dorman 0
+    let q = n as f32 / 4.0;
+    q / 2.0 + q / 6.0 + q / 12.0
+}

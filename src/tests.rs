@@ -5066,3 +5066,36 @@ fn engine_wgpu_dyn_res_adaptif() {
     assert_eq!(dyn_res_step(0.9, 16.0), 0.9); // hysteresis
     assert_eq!(dyn_res_step(f32::NAN, 30.0), 0.95);
 }
+
+#[test]
+fn crowd_ps2_benchmark_budget() {
+    assert_eq!(crowd_period(10.0), 2);
+    assert_eq!(crowd_period(50.0), 6);
+    assert_eq!(crowd_period(80.0), 12);
+    assert_eq!(crowd_period(120.0), 0);
+    // benchmark host: FSM crowd time-slicing N NPC,
+    // 600 frame, ms CPU per frame rata-rata
+    for n in [50usize, 100, 200, 400] {
+        let mut pos: Vec<(f32, f32)> = (0..n)
+            .map(|i| (i as f32 % 40.0, i as f32 / 40.0)).collect();
+        let mut state = vec![1u8; n];
+        let mut timer = vec![2.0f32; n];
+        let t0 = std::time::Instant::now();
+        for frame in 0..600u64 {
+            for i in 0..n {
+                let dist = [20.0, 50.0, 80.0, 120.0][i % 4];
+                let period = crowd_period(dist);
+                if period == 0
+                    || (frame + i as u64) % period != 0 { continue; }
+                let (np, ns, nt) = crowd_step(pos[i],
+                    (30.0, 30.0), state[i], timer[i],
+                    1.0 / 60.0 * period as f32, 1.1);
+                pos[i] = np; state[i] = ns; timer[i] = nt;
+            }
+        }
+        let ms = t0.elapsed().as_secs_f32() * 1000.0 / 600.0;
+        println!("crowd {n} npc tick/frame {:.1} cpu {ms:.4} ms/frame",
+            crowd_ticks_per_frame(n));
+        assert!(ms < 1.0, "crowd {n} terlalu berat {ms} ms");
+    }
+}
