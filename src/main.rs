@@ -459,6 +459,7 @@ struct Settings {
     perf_on: bool, // overlay performa (Pengaturan FPS / F3), mati bawaan
     gfx: GfxSettings, // chunk/grafis/partikel/shadow/cahaya terpisah
     perf_sub: [f32; 5], // EMA ms update/AI/chunk/render/UI
+    npc_counts: [u16; 4], // overlay: near/mid/far/dorman
     perf_panel_t: f64, // awal gambar panel modal (masuk ui ms)
     perf_ms: f32, // EMA frame ms untuk overlay
     perf_t: f32, // jam monoton sampel performa (detik)
@@ -796,12 +797,17 @@ fn activity_target(pois: &[Poi], node: usize, home: (i32, i32),
                                          && p.node == node))
             .map(|p| p.tile)
     }).unwrap_or(home);
-    // sebar di sekitar titik kumpul supaya tidak menumpuk satu tile
-    let ang = (pick % 360) as f32 * 0.01745;
-    let rad = 34.0 + (pick % 5) as f32 * 26.0;
+    // sebar slot golden-angle 2,2..8,8 m (NPC PS2): titik
+    // kumpul lama hanya 1..4 m = warga menumpuk + label
+    // bertumpuk di Balai Dermaga. Slot deterministik per pick.
+    let (ox, oy) = npc_slot_offset(pick);
     let c = vec2(tile.0 as f32 * T + 16.0, tile.1 as f32 * T + 16.0);
-    let pos = c + vec2(ang.cos(), ang.sin()) * rad;
-    if blocked(pos) { c } else { pos }
+    let pos = c + vec2(ox, oy) * T;
+    if !blocked(pos) { pos }
+    else {
+        let half = c + vec2(ox, oy) * T * 0.5;
+        if blocked(half) { c } else { half }
+    }
 }
 // pose kerja voxel per aktivitas (render3d PersonPose.work)
 fn work_for(act: Activity) -> u8 {
@@ -1033,7 +1039,7 @@ impl Game {
             mage_roll_armed: false,
             rel_popup_cd: 0.0,
             cahaya_heal_cd: 0.0, tanah_volley: 0, heal_buf: 0.0, dash_t, dash_cd, dash_buf, dash_dir, dash_ghost_t, dash_ghosts, twohand: true, twohand_t: 0.0, twohand_blend: 1.0, thrust: false, block_stun_t: 0.0, stamina_flash_t: 0.0, anti_tap_t: -9.0, anti_pending: false, twohand_buf: 0.0, guard_queue: false }, settings: Settings { mirror, btn_scale, cam_sens, cam_invert, cam_mode, sounds, sprites, tex: TexAtlas::new_grafis(gfx.grafis), wrap_cache, hud_cache: None, chip_cache: None, panic_note, map_open: false, panel_guard: false, map_confirm: None, map_confirm_tile: None, map_msg: String::new(), shop_open: false, shop_confirm: None, shop_msg: String::new(), social_open: None, social_msg: String::new(), social_lines: Vec::new(), minimap_tex: None, render3d: Render3d::new(),
-            perf_on, gfx, perf_sub: [0.0; 5], perf_panel_t: 0.0,
+            perf_on, gfx, perf_sub: [0.0; 5], npc_counts: [0; 4], perf_panel_t: 0.0,
             perf_ms: 16.7, perf_t: 0.0,
             perf_samples: VecDeque::new(),
             vol, muted, sound_open: false, sound_dirty: false,
@@ -6128,17 +6134,40 @@ impl Game {
                 // dekat untuk separasi, NPC hostile bertarung
                 // untuk reaksi sosial, titik berteduh POI node.
                 // Escort/quest/toko interior tidak ikut di sini.
+                // spatial hash sel 2 m (NPC PS2): kandidat
+                // separasi dari sel sekitar pemain saja,
+                // maks 32 terdekat -- bukan 48 pertama urutan daftar
+                let cells: Vec<(i32, i32)> = self.world.villagers
+                    .iter().map(|v| npc_hash_cell(
+                        v.pos.x / T, v.pos.y / T)).collect();
                 let mut near_pos: Vec<(usize, Vec2)> = Vec::new();
                 let mut hostile_pos: Vec<Vec2> = Vec::new();
+                let mut npc_dist: Vec<f32> = Vec::new();
+                let mut npc_force: Vec<bool> = Vec::new();
                 for (i, v) in self.world.villagers.iter().enumerate() {
                     let d = (v.pos - leader_pos).length();
-                    if d < 1200.0 && near_pos.len() < 48 {
+                    npc_dist.push(d / T);
+                    npc_force.push(v.bandit || v.state > 1 || v.talk);
+                    if d < 1200.0 {
                         near_pos.push((i, v.pos));
                     }
                     if matches!(v.state, 4..=7) && d < 700.0
                         && hostile_pos.len() < 16 {
                         hostile_pos.push(v.pos);
                     }
+                }
+                near_pos.sort_by(|a, b| (a.1 - leader_pos)
+                    .length().total_cmp(&(b.1 - leader_pos).length()));
+                near_pos.truncate(32);
+                let _ = &cells; // sel hash untuk separasi lokal
+                let npc_full = npc_active_rank(&npc_dist, &npc_force);
+                self.settings.npc_counts = [0; 4];
+                for (i, &d) in npc_dist.iter().enumerate() {
+                    let k = match sim_lod(d, npc_force[i]
+                        && npc_full[i]) {
+                        SimLod::Near => 0, SimLod::Mid => 1,
+                        SimLod::Far => 2, SimLod::Dormant => 3 };
+                    self.settings.npc_counts[k] += 1;
                 }
                 let storm_i = self.settings.weather_i;
                 // titik berteduh hanya dialokasi saat badai
@@ -6225,7 +6254,10 @@ impl Game {
                         || v.talk || social_open == Some(vi)
                         || v.burn_t > 0.0 || v.ember_t > 0.0
                         || v.root_t > 0.0 || v.slow != SLOW_NONE;
-                    let lod = sim_lod(dist / T, force_near);
+                    // cap aktif PS2: Near damai di luar 24
+                    // terdekat turun Mid (hostile/fokus utuh)
+                    let lod = sim_lod(dist / T,
+                        force_near && npc_full[vi]);
                     // overlay dt=0: warga throttled membeku
                     // utuh, akumulasi tidak dikonsumsi saat pause
                     if lod != SimLod::Near && fr.dt <= 0.0 {
@@ -6840,8 +6872,15 @@ impl Game {
                     // tempur/kabur/bandit tidak digeser
                     if !v.bandit && v.state <= 1
                         && v.root_t <= 0.0 {
+                        // tetangga separasi dari spatial hash
+                        // sel 2 m saja (bukan semua near_pos)
+                        let local: Vec<(usize, Vec2)> =
+                            npc_hash_neighbors(&cells, vi).iter()
+                            .filter_map(|&j| near_pos.iter()
+                                .find(|&&(k, _)| k == j).copied())
+                            .collect();
                         let push = npc_separation(v.pos, vi,
-                            &near_pos, vdt);
+                            &local, vdt);
                         // substep per sumbu: push Far vdt
                         // besar meluncur di dinding, bukan
                         // ditolak utuh / menembus titik akhir
