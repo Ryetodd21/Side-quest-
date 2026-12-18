@@ -291,6 +291,211 @@ pub(crate) fn wrist_point(elbow: (f32, f32, f32),
      elbow.2 + (hand.2 - elbow.2) * t)
 }
 
+
+// ---- Skeleton sendi manusia (remake Muse) ----
+// Hierarki nyata: pelvis->spine_bawah->spine_atas->chest->
+// clavicle->shoulder->elbow->wrist->finger, neck->head,
+// hip->knee->ankle->toe. FK torso, IK dua tulang lengan/kaki,
+// batas sendi manusia, badan mengikuti arc senjata.
+pub(crate) const J_PELVIS: usize = 0;
+pub(crate) const J_SPINE_LO: usize = 1;
+pub(crate) const J_SPINE_HI: usize = 2;
+pub(crate) const J_CHEST: usize = 3;
+pub(crate) const J_NECK: usize = 4;
+pub(crate) const J_HEAD: usize = 5;
+// per sisi s=0 kiri,1 kanan: clav,sh,el,wr,finger,hip,knee,ank,toe
+pub(crate) fn j_side(s: usize, k: usize) -> usize { 6 + s * 9 + k }
+pub(crate) const JOINTS: usize = 24;
+// batas sudut sendi manusia (rad): elbow/knee hanya menekuk
+// satu arah, spine/chest yaw terbatas, ankle/toe terbatas.
+pub(crate) const LIMITS: [(f32, f32); 8] = [
+    (-0.7, 0.7),   // pelvis yaw/pitch
+    (-0.55, 0.55), // spine yaw
+    (-0.45, 0.85), // chest pitch
+    (-1.2, 1.2),   // neck/head yaw
+    (0.08, 2.55),  // elbow
+    (-1.1, 1.1),   // wrist
+    (0.03, 2.35),  // knee
+    (-0.75, 0.75), // ankle/toe
+];
+fn lim(v: f32, k: usize) -> f32 { cl(v, LIMITS[k].0, LIMITS[k].1) }
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct WeaponMotion {
+    pub body_yaw: f32,    // putaran badan penuh (spin)
+    pub pelvis_yaw: f32, pub chest_yaw: f32,
+    pub chest_pitch: f32, pub pelvis_pitch: f32,
+    pub head_yaw: f32,    // counter agar pandangan stabil
+    pub crouch: f32, pub foot_pivot: f32, // tumit/jari pivot
+}
+/// Badan mengikuti senjata: H torso twist mengikuti sweep,
+/// V torso mundur saat ancang lalu membungkuk saat slam,
+/// spin badan berputar 360 (bukan hanya bilah).
+/// kind: 0 horizontal, 1 vertikal, 2 spin, 3 lain.
+pub(crate) fn weapon_motion(weapon: i8, atk: f32, kind: u8,
+                            sign: f32, guard: bool) -> WeaponMotion {
+    let z = WeaponMotion { body_yaw: 0.0, pelvis_yaw: 0.0,
+        chest_yaw: 0.0, chest_pitch: 0.0, pelvis_pitch: 0.0,
+        head_yaw: 0.0, crouch: 0.0, foot_pivot: 0.0 };
+    if weapon < 0 || atk < 0.0 {
+        return if guard { WeaponMotion { chest_yaw: -0.35,
+            pelvis_yaw: -0.15, chest_pitch: 0.18,
+            head_yaw: 0.20, crouch: 0.05, ..z } } else { z };
+    }
+    let a = cl(atk, 0.0, 1.0);
+    let sg = if sign < 0.0 { -1.0 } else { 1.0 };
+    // fase ancang-aksi-pulih sama timing combo lama
+    let sweep = sm((a - 0.18) / 0.55);
+    match (weapon, kind) {
+        (0, 2) => { // spin: karakter yang memutar 360
+            let p = sm((a - 0.10) / 0.72);
+            WeaponMotion { body_yaw: sg * std::f32::consts::TAU * p,
+                pelvis_yaw: sg * 0.25 * (p * std::f32::consts::PI).sin(),
+                chest_yaw: sg * 0.35 * (p * std::f32::consts::PI).sin(),
+                chest_pitch: 0.22 * (p * std::f32::consts::PI).sin(),
+                head_yaw: -sg * 0.30 * (p * std::f32::consts::PI).sin(),
+                crouch: 0.08 * (p * std::f32::consts::PI).sin(),
+                foot_pivot: (p * std::f32::consts::TAU).sin(),
+                ..z }
+        }
+        (0, 1) => { // vertikal: tangan atas->bawah, torso ikut
+            let (pitch, crouch) = if a < 0.34 {
+                (-0.38 * sm(a / 0.34), -0.03 * sm(a / 0.34))
+            } else if a < 0.64 {
+                let k = sm((a - 0.34) / 0.30);
+                (-0.38 + 1.05 * k, -0.03 + 0.16 * k)
+            } else {
+                let k = sm((a - 0.64) / 0.36);
+                (0.67 - 0.52 * k, 0.13 - 0.13 * k)
+            };
+            WeaponMotion { chest_pitch: pitch,
+                pelvis_pitch: pitch * 0.45, crouch,
+                chest_yaw: 0.12, pelvis_yaw: 0.05,
+                head_yaw: -0.06, foot_pivot: pitch * 0.5, ..z }
+        }
+        (0, _) => { // horizontal: twist pelvis->chest berurutan
+            let tw = sg * (-0.95 + 1.90 * sweep);
+            WeaponMotion { chest_yaw: tw, pelvis_yaw: tw * 0.48,
+                chest_pitch: 0.16 + 0.10 * sweep,
+                head_yaw: -tw * 0.42, crouch: 0.06,
+                foot_pivot: tw * 0.35, ..z }
+        }
+        (1, _) => WeaponMotion { chest_yaw: -0.5 + sweep,
+            pelvis_yaw: -0.25 + 0.5 * sweep, chest_pitch: 0.25,
+            head_yaw: 0.2 - 0.4 * sweep, crouch: 0.07, ..z },
+        (2, _) => WeaponMotion { chest_yaw: -0.55,
+            pelvis_yaw: -0.2, head_yaw: 0.35, crouch: 0.04, ..z },
+        _ => WeaponMotion { chest_pitch: -0.15 + 0.4 * sweep,
+            chest_yaw: 0.3 * (sweep - 0.5), crouch: 0.03, ..z },
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Skeleton {
+    pub joints: [[f32; 3]; JOINTS], // (lat, fwd, up) lokal
+    pub angles: [f32; 8],           // ter-clamp LIMITS
+    pub grip_err: f32,              // m, 0 = tangan persis grip
+}
+type V3 = [f32; 3];
+fn vadd(a: V3, b: V3) -> V3 { [a[0]+b[0], a[1]+b[1], a[2]+b[2]] }
+fn vsub(a: V3, b: V3) -> V3 { [a[0]-b[0], a[1]-b[1], a[2]-b[2]] }
+fn vmul(a: V3, k: f32) -> V3 { [a[0]*k, a[1]*k, a[2]*k] }
+fn vdot(a: V3, b: V3) -> f32 { a[0]*b[0]+a[1]*b[1]+a[2]*b[2] }
+fn vlen(a: V3) -> f32 { vdot(a, a).sqrt() }
+fn vnorm(a: V3) -> V3 { let l = vlen(a).max(1e-5); vmul(a, 1.0/l) }
+/// IK dua tulang analitik: sendi tengah + sudut tekuk.
+fn ik2(root: V3, target: V3, l1: f32, l2: f32, pole: V3)
+       -> (V3, f32, f32) {
+    let d = vsub(target, root);
+    let raw = vlen(d).max(1e-5);
+    let dist = raw.min((l1 + l2) * 0.995);
+    let dir = vmul(d, 1.0 / raw);
+    let a = ((l1*l1 - l2*l2 + dist*dist) / (2.0*dist))
+        .clamp(-l1, l1);
+    let h = (l1*l1 - a*a).max(0.0).sqrt();
+    let bend = vnorm(vsub(pole, vmul(dir, vdot(pole, dir))));
+    let mid = vadd(vadd(root, vmul(dir, a)), vmul(bend, h));
+    // sudut tekuk dari hukum cosinus
+    let cosang = ((l1*l1 + l2*l2 - dist*dist)
+                  / (2.0*l1*l2)).clamp(-1.0, 1.0);
+    (mid, std::f32::consts::PI - cosang.acos(), raw - dist)
+}
+/// FK torso + IK lengan ke grip + IK kaki gait.
+/// grips: (kanan, kiri) lokal (lat,fwd,up) hand_anchors.
+pub(crate) fn solve_skeleton(pose: RigPose, m: WeaponMotion,
+                             grips: (V3, V3)) -> Skeleton {
+    let mut j = [[0.0f32; 3]; JOINTS];
+    let py = lim(m.pelvis_yaw + pose.pelvis_yaw, 0);
+    let pp = lim(m.pelvis_pitch, 0);
+    let cy = lim(m.chest_yaw + pose.chest_yaw, 1);
+    let cp = lim(m.chest_pitch + pose.chest_pitch, 2);
+    // rantai torso: tiap segmen pitch/yaw bertahap (bebas,
+    // tidak satu kotak kaku)
+    let seg = |from: V3, len: f32, yaw: f32, pitch: f32| -> V3 {
+        vadd(from, [len * yaw.sin() * 0.6,
+                    len * pitch.sin(),
+                    len * pitch.cos() * yaw.cos().abs().max(0.7)])
+    };
+    j[J_PELVIS] = [pose.weight_shift, 0.0, 0.92 + pose.pelvis_y
+                   - m.crouch];
+    j[J_SPINE_LO] = seg(j[J_PELVIS], 0.15, py * 0.5, pp + cp * 0.25);
+    j[J_SPINE_HI] = seg(j[J_SPINE_LO], 0.15,
+                        (py + cy) * 0.5, pp + cp * 0.55);
+    j[J_CHEST] = seg(j[J_SPINE_HI], 0.16, cy, cp * 0.85);
+    let hy = lim(m.head_yaw + pose.head_yaw, 3);
+    j[J_NECK] = seg(j[J_CHEST], 0.11, cy * 0.4 + hy * 0.4,
+                    cp * 0.4 + pose.neck_pitch);
+    j[J_HEAD] = seg(j[J_NECK], 0.17, hy, pose.head_pitch);
+    let mut grip_err = 0.0f32;
+    let mut elbow_a = 0.0f32;
+    let mut knee_a = 0.0f32;
+    for s in 0..2 {
+        let sgn = if s == 0 { -1.0 } else { 1.0 };
+        // clavicle berputar ikut chest, shoulder lift rig
+        let clav = vadd(j[J_CHEST],
+            [sgn * 0.16 * cy.cos(), -sgn * 0.16 * cy.sin(),
+             0.10 + pose.shoulder_lift[s] * 0.5]);
+        let sh = vadd(clav,
+            [sgn * 0.18 * cy.cos(), -sgn * 0.18 * cy.sin(),
+             pose.shoulder_lift[s] * 0.5]);
+        j[j_side(s, 0)] = clav;
+        j[j_side(s, 1)] = sh;
+        let grip = if s == 1 { grips.0 } else { grips.1 };
+        // pole siku: keluar-belakang-bawah (manusia)
+        let (elb, ea, err) = ik2(sh, grip, 0.34, 0.36,
+                                 [sgn, -0.55, -0.85]);
+        grip_err = grip_err.max(err);
+        elbow_a = elbow_a.max(ea);
+        j[j_side(s, 2)] = elb;
+        // wrist sebelum grip, finger melengkung menggenggam
+        let fore = vnorm(vsub(grip, elb));
+        j[j_side(s, 3)] = vsub(grip, vmul(fore, 0.09));
+        j[j_side(s, 4)] = vadd(grip, [sgn * 0.03, 0.02, -0.045]);
+        // kaki: hip dari pelvis yaw, foot target gait/stance,
+        // knee pole ke depan, toe pivot tumit-jari
+        let hip = vadd(j[J_PELVIS],
+            [sgn * 0.17 * py.cos(), -sgn * 0.17 * py.sin(), -0.06]);
+        let fwd = pose.hip_swing[s].sin() * (0.22 + pose.stride * 0.4)
+            + m.foot_pivot * sgn * 0.05;
+        let lift = pose.knee_bend[s].clamp(0.0, 1.6) * 0.10;
+        let foot = [sgn * 0.19, fwd, lift.max(0.02)];
+        let (knee, ka, _) = ik2(hip, foot, 0.44, 0.44,
+                                [0.0, 1.0, 0.15]);
+        knee_a = knee_a.max(ka);
+        j[j_side(s, 5)] = hip;
+        j[j_side(s, 6)] = knee;
+        j[j_side(s, 7)] = foot;
+        j[j_side(s, 8)] = [foot[0],
+            foot[1] + 0.15 * pose.ankle_pitch[s].cos(),
+            (foot[2] + 0.15 * pose.ankle_pitch[s].sin()
+             + m.foot_pivot * 0.03).max(0.01)];
+    }
+    Skeleton { joints: j, grip_err,
+        angles: [py, cy, cp, hy, lim(elbow_a, 4),
+                 lim(pose.wrist_bend[1], 5), lim(knee_a, 6),
+                 lim(pose.ankle_pitch[1], 7)] }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -420,5 +625,64 @@ mod tests {
         assert!(p.pelvis_y.is_finite() && p.stride.is_finite());
         assert!(p.ribbon_sway[0].is_finite()
                 && p.hakama_sway.is_finite());
+    }
+
+    #[test]
+    fn skeleton_vertikal_tangan_atas_ke_bawah() {
+        // grip vertikal ancang (atas) -> slam (bawah): y turun,
+        // torso pitch ikut membungkuk
+        let pose = solve_rig(RigInput { armor: 1.0, combat: 1.0,
+                                        ..inp() });
+        let up = weapon_motion(0, 0.30, 1, 1.0, false);
+        let down = weapon_motion(0, 0.62, 1, 1.0, false);
+        assert!(up.chest_pitch < -0.2 && down.chest_pitch > 0.4);
+        let sk_up = solve_skeleton(pose, up,
+            ([0.05, 0.20, 1.60], [-0.05, 0.12, 1.55]));
+        let sk_dn = solve_skeleton(pose, down,
+            ([0.06, 0.62, 0.78], [-0.04, 0.52, 0.82]));
+        assert!(sk_up.joints[j_side(1, 3)][2]
+                > sk_dn.joints[j_side(1, 3)][2] + 0.5);
+        assert!(sk_up.grip_err < 0.05 && sk_dn.grip_err < 0.05);
+    }
+    #[test]
+    fn skeleton_spin_badan_memutar() {
+        let a = weapon_motion(0, 0.12, 2, 1.0, false);
+        let b = weapon_motion(0, 0.50, 2, 1.0, false);
+        let c = weapon_motion(0, 0.95, 2, 1.0, false);
+        assert!(b.body_yaw > 2.5, "badan memutar {}", b.body_yaw);
+        assert!(c.body_yaw > 5.5 && a.body_yaw < 0.5);
+        // horizontal: twist dada mengikuti sweep dua arah
+        let h0 = weapon_motion(0, 0.05, 0, 1.0, false);
+        let h1 = weapon_motion(0, 0.85, 0, 1.0, false);
+        assert!(h0.chest_yaw < -0.7 && h1.chest_yaw > 0.7);
+        assert!(h1.pelvis_yaw.abs() < h1.chest_yaw.abs());
+        assert!(h1.head_yaw * h1.chest_yaw < 0.0);
+    }
+    #[test]
+    fn skeleton_sendi_dalam_batas_grip_kecil() {
+        for (weapon, kind, atk) in [(0, 0, 0.5), (0, 1, 0.5),
+                                    (0, 2, 0.5), (1, 3, 0.5),
+                                    (2, 3, 0.0), (3, 3, 0.5)] {
+            let pose = solve_rig(RigInput { armor: 1.0,
+                combat: 1.0, ..inp() });
+            let m = weapon_motion(weapon, atk, kind, 1.0, false);
+            let sk = solve_skeleton(pose, m,
+                ([0.24, 0.42, 1.05], [0.08, 0.34, 1.00]));
+            for (i, ang) in sk.angles.iter().enumerate() {
+                assert!(*ang >= LIMITS[i].0 - 1e-4
+                        && *ang <= LIMITS[i].1 + 1e-4,
+                        "sendi {i} sudut {ang}");
+            }
+            assert!(sk.grip_err < 0.05, "grip err {}", sk.grip_err);
+            // hierarki: chest di atas pelvis, head di atas chest,
+            // toe di depan ankle, finger dekat grip
+            assert!(sk.joints[J_CHEST][2] > sk.joints[J_PELVIS][2]);
+            assert!(sk.joints[J_HEAD][2] > sk.joints[J_CHEST][2]);
+            assert!(sk.joints[j_side(1, 8)][1]
+                    > sk.joints[j_side(1, 7)][1]);
+        }
+        // kaki tidak skating: stride sama seperti rig lama
+        let p = solve_rig(RigInput { armor: 1.0, ..inp() });
+        assert!(p.stride > 0.2);
     }
 }

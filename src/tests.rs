@@ -383,7 +383,7 @@ fn block_semua_kombinasi_stamina_arah_dan_combo() {
     let cycle: f32 = (0..4).map(combo_cooldown).sum();
     let total: i32 = (0..4).map(combo_damage).sum();
     assert_eq!(total, 15);
-    assert!(cycle > 2.05 && cycle < 2.25, "siklus combo 4-hit Souls {cycle}");
+    assert!(cycle > 2.95 && cycle < 3.15, "siklus combo 4-hit greatsword lambat {cycle}"); // 2,16->3,06 perintah user
 }
 #[test]
 fn combo_pedang_tier_per_lima_level_dan_buff() {
@@ -690,8 +690,10 @@ fn combo_tombak_tier_terjang_dan_rage() {
             .map(|c| c.cd).sum();
         dmg as f32 / cd
     };
-    assert!(dps(&SPEAR_COMBO, 4) < dps(&COMBO, 4));
-    assert!(dps(&SPEAR_COMBO, 9) < dps(&COMBO, 9));
+    // greatsword diperlambat atas perintah user, damage tetap:
+    // DPS pedang kini di bawah tombak (berat deliberate)
+    assert!(dps(&SPEAR_COMBO, 4) > dps(&COMBO, 4));
+    assert!(dps(&SPEAR_COMBO, 9) > dps(&COMBO, 9));
     assert!(dps(&SPEAR_COMBO, 4) > 5.0, "tombak tidak lelet");
     // pacing: monster normal setara tier mati 2-4 hit tombak
     for lvl in [1, 5, 10, 15, 20, 25, 30] {

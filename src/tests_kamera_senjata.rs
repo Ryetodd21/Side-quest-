@@ -3195,9 +3195,11 @@ fn animasi_souls_fase_stance_hitstop_ik_dan_dps() {
         t[..n].iter().map(|c| c.dmg).sum::<i32>() as f32
             / t[..n].iter().map(|c| c.cd).sum::<f32>()
     };
-    assert!((5.8..7.6).contains(&dps(&COMBO, 3)),
+    // greatsword diperlambat perintah user, damage tetap:
+    // DPS basis turun 6,9 -> 4,85, di bawah tombak
+    assert!((4.5..5.2).contains(&dps(&COMBO, 3)),
             "DPS pedang basis {}", dps(&COMBO, 3));
-    assert!(dps(&SPEAR_COMBO, 3) < dps(&COMBO, 3));
+    assert!(dps(&SPEAR_COMBO, 3) > dps(&COMBO, 3));
     // tangan kiri selalu di gagang (dua tangan permanen)
     let (r_guard, l_guard) = hand_anchors_ex(0, -1.0, -1.0,
         true, 0.0, 0.0, 0.0, 0.0, false, false, 0, 1.0, 1.0,
