@@ -5075,13 +5075,20 @@ fn npc_ps2_label_hash_cap_sebar() {
     // spatial hash: tetangga hanya sel sekitar
     let cells = vec![npc_hash_cell(0.5, 0.5),
         npc_hash_cell(1.5, 0.5), npc_hash_cell(50.0, 50.0)];
-    assert_eq!(npc_hash_neighbors(&cells, 0), vec![1]);
-    // cap aktif: 30 damai -> 24 penuh, hostile selalu penuh
+    let mut nb = Vec::new();
+    npc_hash_neighbors_into(&npc_hash_build(&cells), &cells, 0,
+        &mut nb);
+    assert_eq!(nb, vec![1]);
+    // cap aktif: 30 damai -> 16 penuh, hostile selalu penuh
     let dist: Vec<f32> = (0..31).map(|i| i as f32).collect();
     let mut force = vec![false; 31]; force[30] = true;
     let full = npc_active_rank(&dist, &force);
-    assert_eq!(full.iter().filter(|&&x| x).count(), 25);
-    assert!(full[30] && !full[29]);
+    assert_eq!(full.iter().filter(|&&x| x).count(), 17);
+    assert!(full[30] && full[15] && !full[16] && !full[29]);
+    // budget langkah: damai ditunda, hostile tidak
+    assert!(sim_budget_take(19, false, SIM_STEP_BUDGET));
+    assert!(!sim_budget_take(20, false, SIM_STEP_BUDGET));
+    assert!(sim_budget_take(99, true, SIM_STEP_BUDGET));
     // sebaran slot titik kumpul tidak menumpuk
     let pts: Vec<(f32, f32)> = (0..12).map(|k|
         npc_slot_offset(100 + k * 37)).collect();
@@ -5090,7 +5097,7 @@ fn npc_ps2_label_hash_cap_sebar() {
         let (dx, dy) = (pts[i].0 - pts[j].0, pts[i].1 - pts[j].1);
         min_d = min_d.min((dx * dx + dy * dy).sqrt());
     } }
-    println!("npc ps2 sebar min {min_d:.2} m label 6/10 cap 24");
+    println!("npc ps2 sebar min {min_d:.2} m label 6/10 cap 16");
     assert!(min_d > 0.8, "slot masih menumpuk {min_d}");
 }
 
@@ -5110,9 +5117,10 @@ fn engine_wgpu_dyn_res_adaptif() {
 
 #[test]
 fn crowd_ps2_benchmark_budget() {
-    assert_eq!(crowd_period(10.0), 2);
-    assert_eq!(crowd_period(50.0), 6);
-    assert_eq!(crowd_period(80.0), 12);
+    assert_eq!(crowd_period(10.0), 3);
+    assert_eq!(crowd_period(50.0), 16);
+    assert_eq!(crowd_period(80.0), 16);
+    assert_eq!(crowd_period(80.01), 0);
     assert_eq!(crowd_period(120.0), 0);
     // benchmark host: FSM crowd time-slicing N NPC,
     // 600 frame, ms CPU per frame rata-rata
@@ -5139,4 +5147,52 @@ fn crowd_ps2_benchmark_budget() {
             crowd_ticks_per_frame(n));
         assert!(ms < 1.0, "crowd {n} terlalu berat {ms} ms");
     }
+}
+
+#[test]
+fn sim_lod_benchmark_adegan_padat() {
+    // Adegan padat Limboto per fase, 600 frame host:
+    // collision, separasi hash, rank/label.
+    pcg_init(DEFAULT_SEED);
+    let center = vec2(-2626.0 * T, -1072.0 * T);
+    let _ = blocked(center);
+    let cells: Vec<(i32, i32)> = (0..276)
+        .map(|i| npc_hash_cell(-2626.0 + (i % 24) as f32,
+                               -1072.0 + (i / 24) as f32))
+        .collect();
+    let dist: Vec<f32> = (0..276)
+        .map(|i| (i % 90) as f32).collect();
+    let force = vec![false; 276];
+    let mut sink = 0usize;
+    let t0 = std::time::Instant::now();
+    for _ in 0..600 {
+        for i in 0..40 {
+            let p = center + vec2((i % 20) as f32 * T,
+                                  (i / 20) as f32 * T);
+            if blocked(p) { sink += 1; }
+            if blocked(p + vec2(T, 0.0)) { sink += 1; }
+        }
+    }
+    let ms_blocked = t0.elapsed().as_secs_f32() * 1000.0 / 600.0;
+    let t0 = std::time::Instant::now();
+    for _ in 0..600 {
+        let hash = npc_hash_build(&cells);
+        let mut nb = Vec::new();
+        for i in 0..276 {
+            npc_hash_neighbors_into(&hash, &cells, i, &mut nb);
+            sink += nb.len();
+        }
+    }
+    let ms_hash = t0.elapsed().as_secs_f32() * 1000.0 / 600.0;
+    let t0 = std::time::Instant::now();
+    for _ in 0..600 {
+        sink += npc_active_rank(&dist, &force)
+            .iter().filter(|&&x| x).count();
+        sink += npc_label_pick(&dist, None)
+            .iter().filter(|&&x| x).count();
+    }
+    let ms_rank = t0.elapsed().as_secs_f32() * 1000.0 / 600.0;
+    let ms = ms_blocked + ms_hash + ms_rank;
+    println!("sim padat cpu {ms:.4} ms/frame         (blocked {ms_blocked:.4} hash {ms_hash:.4}         rank {ms_rank:.4}) sink {sink}");
+    assert!(ms < 2.0, "sim padat terlalu berat {ms} ms/frame");
 }

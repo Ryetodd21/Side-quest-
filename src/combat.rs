@@ -2121,12 +2121,12 @@ pub(crate) fn npc_schedule_target(bandit: bool, ambush: Vec2,
                                   village: Vec2) -> Vec2 {
     if bandit { ambush } else { village }
 }
-// reset jadwal NPC jauh: >95 tile dari pemain, NPC
+// reset jadwal NPC jauh: >80 tile dari pemain, NPC
 // kabur/kesal/tempur tidak disimulasikan (LOD) -- tanpa reset
 // ia membeku di state itu selamanya (kesal state 3 timernya
 // tidak pernah jalan di LOD jauh) dan fase jadwalnya basi.
-// Tepat 95 tile masih disimulasikan normal, batas eksklusif.
-pub(crate) const NPC_FAR_RESET_DIST: f32 = 95.0 * 32.0;
+// Tepat 80 tile masih disimulasikan normal, batas eksklusif.
+pub(crate) const NPC_FAR_RESET_DIST: f32 = 80.0 * 32.0; // = SIM_FAR_M
 pub(crate) fn npc_far_combat_reset(state: u8, dist: f32) -> bool {
     dist > NPC_FAR_RESET_DIST
         && matches!(state, 2..=7)

@@ -1002,15 +1002,19 @@ pub(crate) fn cam_ray_lists(w: &PcgWorld, shops: &[Building],
         Vec<(f32, f32, f32, u8)>, Vec<(f32, f32, f32)>,
         Option<(i32, i32)>) {
     // footprint diperluas overhang/teras selatan 1,15
-    let buildings = w.buildings_near(
-            ((a.x+b.x)/2.0) as i32, ((a.y+b.y)/2.0) as i32, 320)
-        .into_iter()
-        .filter(|bd| seg_rect(a, b,
-            (bd.x as f32 - 0.4, (bd.x + bd.w) as f32 + 0.4,
-             bd.y as f32 - 0.4, (bd.y + bd.h) as f32 + 1.2),
-            1.2))
-        .map(|bd| (bd, shops.contains(&bd)))
-        .collect();
+    let mut buildings = Vec::new();
+    w.buildings_near_each(
+        ((a.x+b.x)/2.0) as i32, ((a.y+b.y)/2.0) as i32, 320,
+        |bd| {
+            if seg_rect(a, b,
+                (bd.x as f32 - 0.4, (bd.x + bd.w) as f32 + 0.4,
+                 bd.y as f32 - 0.4, (bd.y + bd.h) as f32 + 1.2),
+                1.2) {
+                buildings.push((bd.clone(),
+                                shops.contains(bd)));
+            }
+            true
+        });
     // gerbang: node jauh dari segmen dilewati SEBELUM
     // arrival_tile (tile tiba <=30 dari pusat node)
     let mut gates = Vec::new();
@@ -8161,22 +8165,25 @@ fn draw_world_chunks(g: &mut Game, fr: &Frame, wc: &WorldCam,
 // (height belum ter-cache) = terlihat, tidak pernah
 // memicu loading sector jauh.
 fn occluders_near(cam: Vec3) -> Vec<(Vec3, Vec3)> {
-    with_world(|w| w.buildings_near(cam.x as i32,cam.z as i32,256)
-        .iter()
-        .filter(|b| {
+    // tanpa clone ribuan bangunan/frame: iterasi sector,
+    // berhenti di 384 occluder terdekat-pertama
+    let mut out = Vec::new();
+    with_world(|w| w.buildings_near_each(
+        cam.x as i32, cam.z as i32, 256, |b| {
             let (cx, cz) = (b.x as f32 + b.w as f32 / 2.0,
                             b.y as f32 + b.h as f32 / 2.0);
-            (cx - cam.x).hypot(cz - cam.z) < 220.0
-        })
-        .take(384)
-        .map(|b| {
-            let base = w.height_at_cached(
-                b.x + b.w / 2, b.y + b.h / 2).unwrap_or(0.0);
-            (vec3(b.x as f32, base - 1.0, b.y as f32),
-             vec3((b.x + b.w) as f32,
-                  base + b.wall_h + b.roof_h,
-                  (b.y + b.h) as f32))
-        }).collect())
+            if (cx - cam.x).hypot(cz - cam.z) < 220.0 {
+                let base = w.height_at_cached(
+                    b.x + b.w / 2, b.y + b.h / 2).unwrap_or(0.0);
+                out.push((vec3(b.x as f32, base - 1.0,
+                               b.y as f32),
+                    vec3((b.x + b.w) as f32,
+                         base + b.wall_h + b.roof_h,
+                         (b.y + b.h) as f32)));
+            }
+            out.len() < 384
+        }));
+    out
 }
 fn area_occluded(cam: Vec3, x0: f32, z0: f32, x1: f32, z1: f32,
                  occluders: &[(Vec3, Vec3)]) -> bool {

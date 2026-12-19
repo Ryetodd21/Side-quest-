@@ -231,6 +231,11 @@ impl SectorCache {
         }
     }
 }
+thread_local! {
+    static LAST_SECTOR: std::cell::RefCell<Option<
+        ((u64,usize,usize),(i32,i32),Arc<Sector>)>> =
+        const { std::cell::RefCell::new(None) };
+}
 fn sector_key(tx:i32,ty:i32)->(i32,i32){
     ((tx-MAP1_X_MIN).div_euclid(SECTOR),
      (ty-MAP1_Y_MIN).div_euclid(SECTOR))
@@ -284,8 +289,27 @@ impl PcgWorld {
     fn sector_at(&self, tx:i32, ty:i32) -> Option<Arc<Sector>> {
         if !(MAP1_X_MIN..MAP1_X_MAX).contains(&tx) || !(MAP1_Y_MIN..MAP1_Y_MAX).contains(&ty) { return None; }
         let key=sector_key(tx,ty);
-        if let Ok(cache)=self.sectors.lock() {
-            if let Some(s)=cache.map.get(&key) { return Some(s.clone()); }
+        // Cache sector terakhir per thread: query tile/height
+        // collision+render ribuan/frame, mayoritas sector sama;
+        // tanpa ini tiap query Mutex+HashMap+clone Arc.
+        // Kunci dunia = seed + identitas daftar bangunan.
+        let wid=(self.seed,self.buildings.as_ptr() as usize,
+                 self.buildings.len());
+        if let Some(s)=LAST_SECTOR.with(|c| {
+            let c=c.borrow();
+            match &*c {
+                Some((w,k,s)) if *w==wid && *k==key =>
+                    Some(s.clone()),
+                _ => None,
+            }
+        }) { return Some(s); }
+        let found=if let Ok(cache)=self.sectors.lock() {
+            cache.map.get(&key).cloned()
+        } else { None };
+        if let Some(s)=found {
+            LAST_SECTOR.with(|c| *c.borrow_mut()=
+                Some((wid,key,s.clone())));
+            return Some(s);
         }
         // Fallback sinkron: cell aktif tidak pernah berlubang
         // walau worker prefetch belum selesai.
@@ -294,6 +318,8 @@ impl PcgWorld {
             cache.stream().set_center(key);
             cache.insert(key,sec.clone(),true);
         }
+        LAST_SECTOR.with(|c| *c.borrow_mut()=
+            Some((wid,key,sec.clone())));
         Some(sec)
     }
     pub(crate) fn sector_cache_len(&self)->usize{
@@ -2821,18 +2847,29 @@ pub(crate) fn buildings_sector<'a>(all:&'a [Building],
     &all[lo..hi]
 }
 impl PcgWorld {
-    /// Bangunan sekitar titik (index sector; legacy = semua).
+    /// Bangunan sekitar titik tanpa clone Vec (index sector;
+    /// legacy = semua). Radius 256 m di Limboto padat =
+    /// ribuan bangunan: clone per frame = hotspot CPU.
+    /// f return false = berhenti awal.
     pub(crate) fn buildings_near(&self,x:i32,y:i32,r:i32)
         ->Vec<Building>{
-        if !self.big { return self.buildings.clone(); }
         let mut out=Vec::new();
+        self.buildings_near_each(x,y,r,|b|{out.push(b.clone());true});
+        out
+    }
+    pub(crate) fn buildings_near_each(&self,x:i32,y:i32,r:i32,
+            mut f:impl FnMut(&Building)->bool){
+        if !self.big {
+            for b in &self.buildings { if !f(b) { return; } }
+            return;
+        }
         let (sx0,sy0)=sector_key(x-r,y-r);
         let (sx1,sy1)=sector_key(x+r,y+r);
         for sy in sy0..=sy1 { for sx in sx0..=sx1 {
-            out.extend_from_slice(buildings_sector(
-                &self.buildings,(sx,sy)));
+            for b in buildings_sector(&self.buildings,(sx,sy)) {
+                if !f(b) { return; }
+            }
         }}
-        out
     }
 }
 

@@ -749,11 +749,11 @@ fn clear_npc_status(v: &mut Villager) {
     v.root_immune_t = 0.0; v.root_chain = 0;
     v.root_chain_t = 0.0; v.flash = 0.0;
 }
-// LOD jauh (>95 tile): NPC tidak disimulasikan, jadi status
+// LOD jauh (>80 tile): NPC tidak disimulasikan, jadi status
 // tempurnya dibersihkan sekalian -- tanpa ini NPC damai
 // ber-bara/slow/root membeku utuh dan status basi itu lanjut
 // lagi saat pemain kembali (reset jadwal/fase belum tentu
-// jalan). Tepat 95 tile masih disimulasikan normal.
+// jalan). Tepat 80 tile masih disimulasikan normal.
 // berteduh selesai/dibersihkan: target+kerja kembali jadwal
 // (bandit ke sergapan), bukan tertinggal di titik berteduh;
 // state damai jalan lagi, state kabur/tempur tidak diganggu
@@ -6173,7 +6173,9 @@ impl Game {
                 let cells: Vec<(i32, i32)> = self.world.villagers
                     .iter().map(|v| npc_hash_cell(
                         v.pos.x / T, v.pos.y / T)).collect();
-                let mut near_pos: Vec<(usize, Vec2)> = Vec::new();
+                let hash = npc_hash_build(&cells);
+                let pos_snap: Vec<Vec2> = self.world.villagers
+                    .iter().map(|v| v.pos).collect();
                 let mut hostile_pos: Vec<Vec2> = Vec::new();
                 let mut npc_dist: Vec<f32> = Vec::new();
                 let mut npc_force: Vec<bool> = Vec::new();
@@ -6181,18 +6183,11 @@ impl Game {
                     let d = (v.pos - leader_pos).length();
                     npc_dist.push(d / T);
                     npc_force.push(v.bandit || v.state > 1 || v.talk);
-                    if d < 1200.0 {
-                        near_pos.push((i, v.pos));
-                    }
                     if matches!(v.state, 4..=7) && d < 700.0
                         && hostile_pos.len() < 16 {
                         hostile_pos.push(v.pos);
                     }
                 }
-                near_pos.sort_by(|a, b| (a.1 - leader_pos)
-                    .length().total_cmp(&(b.1 - leader_pos).length()));
-                near_pos.truncate(32);
-                let _ = &cells; // sel hash untuk separasi lokal
                 let npc_full = npc_active_rank(&npc_dist, &npc_force);
                 self.settings.npc_counts = [0; 4];
                 for (i, &d) in npc_dist.iter().enumerate() {
@@ -6222,19 +6217,23 @@ impl Game {
                 // villagers, wrapper bus/mute dipanggil sesudahnya
                 let mut npc_sfx: Vec<(usize, f32)> = Vec::new();
                 // sim LOD (optim.rs): frame penghitung stagger +
-                // warga panel sosial Near di <=95 m (Dormant
-                // >95 m menang untuk semua). Escort/quest
+                // warga panel sosial Near di <=80 m (Dormant
+                // >80 m menang untuk semua). Escort/quest
                 // penghuni bukan Villager (jalur sendiri, penuh).
                 self.world.sim_frame =
                     self.world.sim_frame.wrapping_add(1);
                 let sim_frame = self.world.sim_frame;
                 let social_open = self.settings.social_open;
+                let mut sim_steps = 0usize;
+                let mut nb_buf: Vec<usize> = Vec::new();
+                let mut local_buf: Vec<(usize, Vec2)> =
+                    Vec::new();
                 for (vi, v) in self.world.villagers.iter_mut()
                         .enumerate() {
                     let dist = (v.pos - leader_pos).length();
                     // reset jadwal: ganti fase (ditunda saat
                     // tempur/kabur dekat pemain) ATAU NPC
-                    // tempur/kabur >95 tile (tidak disimulasikan,
+                    // tempur/kabur >80 tile (tidak disimulasikan,
                     // tanpa reset membeku hostile selamanya).
                     // Bandit dikecualikan dari jadwal desa:
                     // targetnya selalu titik sergapan.
@@ -6275,7 +6274,7 @@ impl Game {
                     // status/dialog: bandit, tempur/kabur/kesal
                     // (2..=7), talk, panel sosial, burn/bara/
                     // slow/root Near tiap frame -- tapi hanya
-                    // di <=95 m; gerbang Dormant di atas menang
+                    // di <=80 m; gerbang Dormant di atas menang
                     // di jarak lebih jauh untuk semua. Reset
                     // fase jadwal + far-LOD di atas tetap jalan
                     // tiap frame, jadi jadwal tidak tertunda;
@@ -6300,6 +6299,14 @@ impl Game {
                         v.lod_acc += fr.dt;
                         continue;
                     }
+                    // budget keras langkah damai/frame (PS2):
+                    // selebihnya ditunda, dt terakumulasi
+                    if !sim_budget_take(sim_steps, force_near,
+                            SIM_STEP_BUDGET) {
+                        v.lod_acc += fr.dt;
+                        continue;
+                    }
+                    if !force_near { sim_steps += 1; }
                     // dt=0 (overlay): langkah Near jalan
                     // dengan vdt 0 seperti dulu, akumulasi
                     // Mid/Far yang pending tidak dikonsumsi
@@ -6907,13 +6914,13 @@ impl Game {
                         && v.root_t <= 0.0 {
                         // tetangga separasi dari spatial hash
                         // sel 2 m saja (bukan semua near_pos)
-                        let local: Vec<(usize, Vec2)> =
-                            npc_hash_neighbors(&cells, vi).iter()
-                            .filter_map(|&j| near_pos.iter()
-                                .find(|&&(k, _)| k == j).copied())
-                            .collect();
+                        npc_hash_neighbors_into(&hash, &cells,
+                            vi, &mut nb_buf);
+                        local_buf.clear();
+                        local_buf.extend(nb_buf.iter()
+                            .map(|&j| (j, pos_snap[j])));
                         let push = npc_separation(v.pos, vi,
-                            &local, vdt);
+                            &local_buf, vdt);
                         // substep per sumbu: push Far vdt
                         // besar meluncur di dinding, bukan
                         // ditolak utuh / menembus titik akhir
@@ -6923,19 +6930,17 @@ impl Game {
                     }
                 }
                 self.world.pois = pois;
-                // budget AI Fase 2: loop warga/bandit saja
-                // (subset update; monster di loop tempur)
-                self.settings.perf_sub[1] = perf_ema(
-                    self.settings.perf_sub[1],
-                    ((get_time() - t_ai) * 1000.0) as f32);
                 for (i, vol) in npc_sfx { self.play_sfx(i, vol); }
                 // crowd PS2: tick bergilir per jarak, dorman
-                // >95 m, persepsi pemain hanya saat tick,
+                // >80 m, persepsi pemain hanya saat tick,
                 // separasi lingkaran spatial hash sel 2 m
                 if fr.dt > 0.0 {
                     let cells: Vec<(i32, i32)> = self.world.crowd
                         .iter().map(|c| npc_hash_cell(
                             c.pos.x / T, c.pos.y / T)).collect();
+                    let hash = npc_hash_build(&cells);
+                    let mut crowd_steps = 0usize;
+                    let mut nb_buf: Vec<usize> = Vec::new();
                     let snapshot: Vec<Vec2> = self.world.crowd
                         .iter().map(|c| c.pos).collect();
                     for (ci, c) in self.world.crowd.iter_mut()
@@ -6948,6 +6953,11 @@ impl Game {
                         if (sim_frame + ci as u64) % period != 0 {
                             continue;
                         }
+                        if !sim_budget_take(crowd_steps, false,
+                                CROWD_STEP_BUDGET) {
+                            continue; // acc tetap, frame berikut
+                        }
+                        crowd_steps += 1;
                         let dt = c.acc.min(0.45); c.acc = 0.0;
                         if c.state == 0 && c.timer - dt <= 0.0 {
                             let (ox, oy) = npc_slot_offset(
@@ -6979,7 +6989,9 @@ impl Game {
                         }
                         c.state = ns; c.timer = nt;
                         // separasi lingkaran 0,9 m tetangga hash
-                        for j in npc_hash_neighbors(&cells, ci) {
+                        npc_hash_neighbors_into(&hash, &cells,
+                            ci, &mut nb_buf);
+                        for j in nb_buf.iter().copied() {
                             let d = c.pos - snapshot[j];
                             let dl = d.length();
                             if dl > 0.01 && dl < 0.9 * T {
@@ -6992,6 +7004,11 @@ impl Game {
                         }
                     }
                 }
+                // overlay sim ms: warga+crowd (dulu crowd di
+                // luar pengukuran, angka ai kecil palsu)
+                self.settings.perf_sub[1] = perf_ema(
+                    self.settings.perf_sub[1],
+                    ((get_time() - t_ai) * 1000.0) as f32);
             }
 
             // restock warung: +1/item tiap 3 menit waktu main sampai

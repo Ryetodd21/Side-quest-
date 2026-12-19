@@ -1515,7 +1515,7 @@ fn mage_review_round5_stagger_bandit_far_dps_ombak() {
     // 3. NPC kabur/kesal/tempur >95 tile: reset jadwal; tepat
     // 95 tile masih disimulasikan; state damai jauh tidak
     // reset paksa (ganti fase yang memindahkannya)
-    assert_eq!(NPC_FAR_RESET_DIST, 95.0 * 32.0);
+    assert_eq!(NPC_FAR_RESET_DIST, 80.0 * 32.0);
     for state in [2u8, 3, 4, 5, 6, 7] {
         assert!(npc_far_combat_reset(state,
                     NPC_FAR_RESET_DIST + 0.01),
@@ -1938,7 +1938,7 @@ fn mage_review_round8_lod_banner_cincin() {
                "di batas status utuh");
     assert!(v.moving);
     assert!(npc_far_lod_step(v, NPC_FAR_RESET_DIST + 0.01, &[]),
-            "lewat 95 tile = LOD jauh");
+            "lewat 80 tile = LOD jauh");
     assert!(!v.moving);
     assert_eq!((v.burn_t, v.burn_acc, v.ember_t, v.ember_acc),
                (0.0, 0.0, 0.0, 0.0), "burn/bara bersih");

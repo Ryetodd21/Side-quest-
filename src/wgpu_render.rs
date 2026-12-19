@@ -60,8 +60,7 @@ fn greedy_uv(uv: vec2<f32>, flag: f32) -> vec2<f32> {
     let cell = t - floor(t / 128.0) * 128.0;
     let cx = cell - floor(cell / 8.0) * 8.0;
     let cy = floor(cell / 8.0);
-    let dims = vec2<f32>(textureDimensions(tex));
-    let rows = max(dims.y / max(dims.x, 1.0) * 8.0, 1.0);
+    let rows = __ATLAS_ROWS__.0;
     var f = fract(uv);
     // tepi luar persegi (uv bulat > 0) = ujung sel, bukan awal
     f = select(f, vec2<f32>(1.0),
@@ -122,8 +121,7 @@ fn greedy_uv(uv: vec2<f32>, flag: f32) -> vec2<f32> {
         // wind vertex murah berakar: bobot kuadrat fraksi
         // tinggi dalam sel atlas (akar uv bawah = 0 diam,
         // ujung = 1); fase posisi dunia, tanpa tekstur noise
-        let dims = vec2<f32>(textureDimensions(tex));
-        let rows = max(dims.y / max(dims.x, 1.0) * 8.0, 1.0);
+        let rows = __ATLAS_ROWS__.0;
         let hfrac = clamp(1.0 - fract(uv.y * rows), 0.0, 1.0);
         let wgt = hfrac * hfrac;
         let ph = u.time * 1.7 + pos.x * 0.35 + pos.z * 0.27;
@@ -565,9 +563,16 @@ struct BlitVs {
     return c;
 }
 "#;
+/// WGSL final: baris atlas konstan compile-time (publik 11,
+/// pribadi 12) menggantikan textureDimensions(tex) per
+/// vertex vegetasi/greedy di GPU kentang.
+pub(crate) fn shader_source() -> String {
+    SHADER.replace("__ATLAS_ROWS__",
+        &crate::atlas::ATLAS_ROWS.to_string())
+}
 // Visibility per binding = satu sumber kebenaran layout +
-// tes naga. vs memakai textureDimensions(tex) untuk wind
-// vegetasi, jadi binding 1 WAJIB VERTEX|FRAGMENT di layout
+// tes naga. Binding 1 tetap VERTEX|FRAGMENT (aman bila
+// wind vegetasi kembali membaca tekstur di vertex) di layout
 // utama DAN shadow (pipeline shadow memakai vs yang sama);
 // FRAGMENT saja = validation error create_render_pipeline
 // di HP (log 2026-12-19).
@@ -1255,7 +1260,7 @@ impl Renderer {
             &device, &layout_shadow, &uniform, &font_view,
             &sampler_linear);
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: None, source: wgpu::ShaderSource::Wgsl(SHADER.into()) });
+            label: None, source: wgpu::ShaderSource::Wgsl(shader_source().into()) });
         let pl_layout = device.create_pipeline_layout(
             &wgpu::PipelineLayoutDescriptor { label: None,
                 bind_group_layouts: &[Some(&layout)], immediate_size: 0 });
@@ -3001,7 +3006,7 @@ mod tests {
         // Naga memvalidasi WGSL + memberi global yang
         // benar-benar dipakai tiap entry point; cocokkan
         // ke visibility layout utama dan shadow.
-        let module = naga::front::wgsl::parse_str(SHADER)
+        let module = naga::front::wgsl::parse_str(&shader_source())
             .expect("WGSL parse");
         let info = naga::valid::Validator::new(
             naga::valid::ValidationFlags::all(),
