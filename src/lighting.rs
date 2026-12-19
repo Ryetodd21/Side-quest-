@@ -177,3 +177,59 @@ pub(crate) fn emissive_strength(amb_lum: f32, night: f32) -> f32 {
             else { 0.0 };
     ((0.35 - a) * 3.0).clamp(0.0, 0.9).max(n * 0.8)
 }
+
+/// Inti pijar emissive (flag 6) sebelum tonemap: masker
+/// luminans memisahkan kaca terang dari kusen gelap, lalu
+/// warna hangat HDR ditambahkan (bukan tekstur biru siang
+/// dikali): kaca 16px biru (lum ~0,53) dan 32px hangat
+/// (lum ~0,85) sama-sama jadi inti >1 malam hari, kusen
+/// (lum ~0,25) tidak ikut menyala. Cermin rumus WGSL.
+pub(crate) fn emissive_core(tex_rgb: [f32; 3], strength: f32)
+    -> [f32; 3] {
+    let lum = tex_rgb[0] * 0.299 + tex_rgb[1] * 0.587
+        + tex_rgb[2] * 0.114;
+    let k = ((lum - 0.28) / 0.34).clamp(0.0, 1.0);
+    let mask = k * k * (3.0 - 2.0 * k);
+    let s = if strength.is_finite() {
+        strength.clamp(0.0, 1.2) } else { 0.0 } * mask * 1.70;
+    [1.45 * s, 0.88 * s, 0.40 * s]
+}
+
+// ---- Halo pijar billboard (pengganti bloom fullscreen) ----
+// Angka pilihan agent: cap halo terdekat + skala radius/
+// intensitas per kategori Cahaya x Grafis. Rendah/Rendah
+// = 15 halo kecil redup (HP bukti FPS33 tidak membayar
+// bloom), Tinggi/Tinggi = 64. Satu halo = 1 quad additive
+// (4 vertex/2 tri), tanpa pass/target tambahan.
+pub(crate) fn halo_preset(cahaya: u8, grafis: u8)
+    -> (usize, f32, f32) {
+    let (cap, r, i) = match cahaya.min(2) {
+        0 => (20usize, 0.72f32, 0.62f32),
+        2 => (56, 1.08, 1.0),
+        _ => (36, 0.90, 0.85),
+    };
+    let (gc, gr, gi) = match grafis.min(2) {
+        0 => (0.75f32, 0.85f32, 0.85f32),
+        2 => (1.15, 1.10, 1.05),
+        _ => (1.0, 1.0, 1.0),
+    };
+    (((cap as f32 * gc).round() as usize).max(1),
+     r * gr, i * gi)
+}
+/// Kekuatan halo dari faktor malam: mati siang (tidak
+/// washout), naik halus senja/fajar, penuh malam. Api
+/// yang memang menyala siang (obor/api unggun) memakai
+/// lantai sendiri di pemanggil, bukan di sini.
+pub(crate) fn halo_night_k(night: f32) -> f32 {
+    if !night.is_finite() { return 0.0; }
+    let k = ((night - 0.03) * 1.7).clamp(0.0, 1.0);
+    k * k * (3.0 - 2.0 * k)
+}
+/// Flicker api/lentera deterministik dari fase posisi +
+/// waktu: amplitudo kecil (+-11%), tidak pernah padam/
+/// meledak, dua sumber beda fase tidak berkedip serempak.
+pub(crate) fn halo_flicker(phase: f32, t: f32) -> f32 {
+    if !phase.is_finite() || !t.is_finite() { return 1.0; }
+    1.0 + 0.07 * (t * 9.0 + phase).sin()
+        + 0.04 * (t * 23.0 + phase * 1.7).sin()
+}

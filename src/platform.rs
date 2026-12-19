@@ -170,7 +170,13 @@ pub(crate) struct DrawTextureParams {
 pub(crate) struct Vertex {
     pub(crate) position: Vec3,
     pub(crate) uv: Vec2,
-    pub(crate) color: [u8; 4],
+    // HDR f32: tint pijar/api >1 harus sampai shader
+    // sebelum tonemap. Dulu u8 meng-clamp semua tint
+    // 1,45..2,55 jadi 1,0, jadi sumber cahaya tidak
+    // pernah lebih terang dari permukaan biasa dan
+    // hanya pool tanahnya yang terlihat (screenshot
+    // fajar FPS33). Alpha tetap 0..1.
+    pub(crate) color: [f32; 4],
     pub(crate) normal: Vec4,
 }
 impl Vertex {
@@ -178,11 +184,16 @@ impl Vertex {
         Vertex::new2(vec3(x, y, z), vec2(u, v), color)
     }
     pub(crate) fn new2(position: Vec3, uv: Vec2, color: Color) -> Vertex {
-        let q = |c: f32| (c.clamp(0.0, 1.0) * 255.0).round() as u8;
-        Vertex { position, uv,
-                 color: [q(color.r), q(color.g), q(color.b), q(color.a)],
+        Vertex { position, uv, color: hdr_color(color),
                  normal: vec4(0.0, 1.0, 0.0, 0.0) }
     }
+}
+/// Warna vertex/instance aman HDR: rgb 0..4 (inti pijar),
+/// alpha 0..1, NaN/inf jadi 0 (tidak meracuni frame).
+pub(crate) fn hdr_color(c: Color) -> [f32; 4] {
+    let q = |v: f32, hi: f32| if v.is_finite() {
+        v.clamp(0.0, hi) } else { 0.0 };
+    [q(c.r, 4.0), q(c.g, 4.0), q(c.b, 4.0), q(c.a, 1.0)]
 }
 static NEXT_MESH: AtomicU64 = AtomicU64::new(1);
 pub(crate) struct MeshInner {
@@ -350,7 +361,7 @@ pub(crate) fn draw_mesh_cull_lod(mesh: &Mesh, lod_far: bool) {
         st.draws.push(DrawCmd::Mesh { mesh: mesh.clone(), camera,
                                       material, cast: true,
                                       cast_only: false,
-                                      cull_back: true, lod_far });
+                                      cull_back: true, lod_far, additive: false });
     });
 }
 // Mesh yang tidak boleh masuk shadow map (skirt horizon,
@@ -368,7 +379,22 @@ pub(crate) fn draw_mesh_cast_only(mesh: &Mesh, lod_far: bool) {
         st.draws.push(DrawCmd::Mesh { mesh: mesh.clone(), camera,
                                       material, cast: true,
                                       cast_only: true,
-                                      cull_back: true, lod_far });
+                                      cull_back: true, lod_far, additive: false });
+    });
+}
+// Mesh halo pijar: blend additive, depth-test nyala,
+// depth-write mati, tidak cast shadow (renderer).
+pub(crate) fn draw_mesh_additive(mesh: &Mesh) {
+    STATE.with(|s| {
+        let mut st = s.borrow_mut();
+        let camera = st.camera.unwrap_or_default();
+        let material = st.material.as_ref().map(|m| m.uniforms());
+        st.draws.push(DrawCmd::Mesh { mesh: mesh.clone(), camera,
+                                      material, cast: false,
+                                      cast_only: false,
+                                      cull_back: false,
+                                      lod_far: false,
+                                      additive: true });
     });
 }
 fn draw_mesh_cast(mesh: &Mesh, cast: bool, cull_back: bool) {
@@ -379,7 +405,7 @@ fn draw_mesh_cast(mesh: &Mesh, cast: bool, cull_back: bool) {
         st.draws.push(DrawCmd::Mesh { mesh: mesh.clone(), camera,
                                       material, cast,
                                       cast_only: false, cull_back,
-                                      lod_far: false });
+                                      lod_far: false, additive: false });
     });
 }
 
@@ -518,7 +544,7 @@ pub(crate) fn draw_instanced_cubes(tex: &Texture2D,
 pub(crate) enum DrawCmd {
     // segitiga 2D piksel layar; tex None = putih polos.
     Tri2 { tex: Option<TexRef>, verts: Vec<GpuVertex>, indices: Vec<u32> },
-    Mesh { mesh: Mesh, camera: Camera3D, material: Option<MaterialUniforms>, cast: bool, cast_only: bool, cull_back: bool, lod_far: bool },
+    Mesh { mesh: Mesh, camera: Camera3D, material: Option<MaterialUniforms>, cast: bool, cast_only: bool, cull_back: bool, lod_far: bool, additive: bool },
     Instanced { tex: Texture2D, instances: Vec<CubeInstance>, camera: Camera3D, material: Option<MaterialUniforms> },
 }
 fn push_tri2(tex: Option<TexRef>, verts: Vec<GpuVertex>, indices: Vec<u32>) {
@@ -1161,9 +1187,13 @@ mod tests {
         assert_eq!(vec2(3.0, 4.0).length(), 5.0);
         assert_eq!(vec3(1.0, 0.0, 0.0).cross(vec3(0.0, 1.0, 0.0)),
                    vec3(0.0, 0.0, 1.0));
+        // HDR >1 lolos ke shader (inti pijar), negatif/
+        // alpha ter-clamp, NaN jadi 0
         assert_eq!(Vertex::new2(Vec3::ZERO, Vec2::ZERO,
                    Color::new(2.0, 0.5, -1.0, 1.0)).color,
-                   [255, 128, 0, 255]);
+                   [2.0, 0.5, 0.0, 1.0]);
+        assert_eq!(hdr_color(Color::new(f32::NAN, 9.0,
+                   f32::INFINITY, 2.0)), [0.0, 4.0, 0.0, 1.0]);
     }
     #[test]
     fn rand_dalam_rentang() {

@@ -324,14 +324,18 @@ pub(crate) fn glow_quad(b: &mut B, cx: f32, y: f32, cz: f32, r: f32,
 pub(crate) fn flame_fx(b: &mut B, x: f32, y: f32, z: f32, s: f32, t: f32,
             seed: u32, night: f32, wind: f32, n: &mut usize,
             cap: usize) {
-    let flick = 0.9 + 0.18 * (t * 11.0 + seed as f32).sin()
-        + 0.08 * (t * 23.0).sin();
+    // flicker halus terbatas (halo_flicker +-11%),
+    // fase deterministik dari seed posisi sumber
+    let flick = halo_flicker((seed % 628) as f32 / 100.0, t);
     b.cross(x, y, z, 0.68 * s * flick, 0.92 * s * flick, TX_FLAME,
             Color::new(2.25, 1.55, 0.95, 1.0));
     b.cross(x, y + 0.04 * s, z, 0.36 * s * flick, 0.56 * s * flick,
             TX_FLAME, Color::new(2.55, 2.30, 1.65, 0.95));
+    // pool tanah tetap gradasi radial linear; alpha
+    // diturunkan karena tint HDR kini benar-benar >1
+    // sampai shader (dulu ter-clamp u8 di vertex)
     glow_quad(b, x, y + 0.03, z, 1.25 * s,
-              Color::new(2.15, 1.25, 0.42, 0.38 + night * 0.58));
+              Color::new(1.55, 0.95, 0.38, 0.20 + night * 0.34));
     for k in 0..3 {
         if *n >= cap { return; }
         let cyc = (t * (0.38 + k as f32 * 0.12)
@@ -348,6 +352,74 @@ pub(crate) fn flame_fx(b: &mut B, x: f32, y: f32, z: f32, s: f32, t: f32,
         *n += 1;
     }
 }
+// ---- Halo pijar billboard additive (flag 9) ----
+// Pengganti bloom fullscreen: 1 quad additive per sumber
+// terdekat (cap halo_preset per Cahaya x Grafis), depth-
+// test nyala/depth-write mati di renderer. Kandidat
+// dikumpulkan array tetap tanpa alokasi, yang jauh
+// dibuang sebelum emit (cap terdekat, bukan urutan scan).
+#[derive(Clone, Copy)]
+pub(crate) struct HaloSrc {
+    pub(crate) pos: Vec3,
+    pub(crate) radius: f32,
+    pub(crate) col: [f32; 3],
+    pub(crate) k: f32, // kekuatan 0..1 (malam/api siang)
+    pub(crate) phase: f32, // <0 = stabil (jendela)
+    pub(crate) d2: f32,
+}
+impl HaloSrc {
+    pub(crate) const EMPTY: HaloSrc = HaloSrc {
+        pos: Vec3::ZERO, radius: 0.0, col: [0.0; 3],
+        k: 0.0, phase: -1.0, d2: f32::MAX };
+}
+pub(crate) const HALO_CAND_CAP: usize = 256;
+pub(crate) fn halo_push(arr: &mut [HaloSrc], n: &mut usize,
+                        focus: Vec3, mut src: HaloSrc) {
+    if src.k <= 0.003 || !(src.radius > 0.01) { return; }
+    src.d2 = (src.pos.x - focus.x).powi(2)
+        + (src.pos.z - focus.z).powi(2);
+    if *n < arr.len() {
+        arr[*n] = src;
+        *n += 1;
+        return;
+    }
+    // penuh: ganti kandidat terjauh bila ini lebih dekat
+    let (mut far, mut far_d2) = (usize::MAX, -1.0f32);
+    for (i, h) in arr.iter().enumerate() {
+        if h.d2 > far_d2 { far = i; far_d2 = h.d2; }
+    }
+    if src.d2 < far_d2 { arr[far] = src; }
+}
+/// Sumbu billboard kamera (right, up) dari yaw/pitch TPS.
+pub(crate) fn halo_axes(yaw: f32, pitch: f32) -> (Vec3, Vec3) {
+    let r2 = cam_right2(yaw);
+    let right = vec3(r2.x, 0.0, r2.y);
+    let fwd = -cam_offset(yaw, pitch, 1.0).normalize_or_zero();
+    let up = right.cross(fwd).normalize_or_zero();
+    (right, if up.length_squared() < 0.5 {
+        Vec3::Y } else { up })
+}
+/// Emit halo terdekat ke builder additive `hb`; return
+/// jumlah teremit (bukti biaya host: x4 vertex/x2 tri).
+pub(crate) fn halo_emit(hb: &mut B, arr: &mut [HaloSrc],
+                        cap: usize, r_scale: f32, i_scale: f32,
+                        right: Vec3, up: Vec3, t: f32) -> usize {
+    arr.sort_by(|a, b| a.d2.total_cmp(&b.d2));
+    let mut emitted = 0usize;
+    for h in arr.iter().take(cap) {
+        let flick = if h.phase >= 0.0 {
+            halo_flicker(h.phase, t) } else { 1.0 };
+        let i = i_scale * flick;
+        hb.halo(h.pos, h.radius * r_scale, right, up,
+                Color::new(h.col[0] * i, h.col[1] * i,
+                           h.col[2] * i, h.k));
+        emitted += 1;
+    }
+    emitted
+}
+pub(crate) const HALO_WARM: [f32; 3] = [1.30, 0.78, 0.34];
+pub(crate) const HALO_WINDOW: [f32; 3] = [1.12, 0.68, 0.30];
+
 // asap cerobong/dapur: kepulan 3-nada bergulung membesar lalu menyusut halus
 pub(crate) fn smoke_fx(b: &mut B, x: f32, y: f32, z: f32, t: f32,
             seed: u32, wind: f32, n: &mut usize, cap: usize) {
@@ -397,7 +469,7 @@ pub(crate) fn ambient_boat_clear(w: &PcgWorld, tx: i32, ty: i32)
     (-1..=1).all(|dy| (-1..=1).all(|dx|
         w.tile(tx + dx, ty + dy) == TK_WATER))
 }
-pub(crate) fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
+pub(crate) fn nature_fx(b: &mut B, hb: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
     let t = fr.time;
     let hour = clock_hour(g.world.clock);
     let night = night_factor(hour);
@@ -411,6 +483,11 @@ pub(crate) fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
     // cap hewan dari Grafis (Sedang = 420/64 lama)
     let env_cap = partikel_env_cap(g.settings.gfx.partikel);
     let animal_cap = grafis_preset(g.settings.gfx.grafis).1;
+    // halo pijar: kandidat sumber cahaya frame ini,
+    // di-emit terdekat sesudah pindai (cap Cahaya x Grafis)
+    let mut halos = [HaloSrc::EMPTY; HALO_CAND_CAP];
+    let mut n_halo = 0usize;
+    let night_k = halo_night_k(night);
     let mut n = 0usize; // partikel bersama vs env_cap
     // sub-cap sendiri, TIDAK makan n: cipratan SPLASH_CAP +
     // overlay kanopi CANOPY_OVERLAY_CAP; total pindai ini
@@ -938,8 +1015,11 @@ pub(crate) fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                         if south_edge && night > 0.08 && h % 3 == 0 {
                             glow_quad(b, tx as f32 + 0.5, 0.04,
                                       ty as f32 + 1.3, 1.7,
-                                      Color::new(2.1, 1.3, 0.45,
-                                                 0.18 + night * 0.68));
+                                      Color::new(1.55, 0.95, 0.38,
+                                                 0.10 + night * 0.36));
+                            // halo jendela dari data bangunan
+                            // di bawah (posisi jendela nyata),
+                            // bukan tile ini (anti dobel)
                             b.quad([vec3(tx as f32 + 0.28, 1.05, ty as f32 + 1.03),
                                     vec3(tx as f32 + 0.72, 1.05, ty as f32 + 1.03),
                                     vec3(tx as f32 + 0.72, 1.6, ty as f32 + 1.03),
@@ -983,9 +1063,17 @@ pub(crate) fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                             glow_quad(b, lx + 0.07, 0.05,
                                       lz + 0.07,
                                       1.6 + night * 2.3,
-                                      Color::new(2.1, 1.35, 0.5,
-                                          0.12 + night * 0.72));
+                                      Color::new(1.55, 0.98, 0.40,
+                                          0.07 + night * 0.38));
                             n += 1;
+                            halo_push(&mut halos, &mut n_halo,
+                                focus, HaloSrc {
+                                pos: vec3(lx + 0.07,
+                                    b.y_off + 2.80, lz + 0.07),
+                                radius: 1.25, col: HALO_WARM,
+                                k: night_k,
+                                phase: (h % 628) as f32 / 100.0,
+                                d2: 0.0 });
                             if night > 0.08 {
                                 flame_fx(b, lx + 0.07,
                                          2.55, lz + 0.07,
@@ -1104,12 +1192,28 @@ pub(crate) fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
             } else { 2.5 };
             glow_quad(b, hp.x / T, ground_y(hp) + 0.06, hp.y / T,
                       r * pulse * (0.55 + night * 0.45),
-                      Color::new(2.0, 1.45, 0.7, night * 0.52));
+                      Color::new(1.55, 1.05, 0.50, night * 0.30));
+            // lentera pendamping (point light-nya ada):
+            // halo kecil di badan pendamping malam hari
+            if f != g.player.leader {
+                halo_push(&mut halos, &mut n_halo, focus,
+                    HaloSrc { pos: vec3(hp.x / T,
+                        ground_y(hp) + 1.25, hp.y / T),
+                        radius: 0.70, col: HALO_WARM,
+                        k: night_k * 0.8, phase: 1.7,
+                        d2: 0.0 });
+            }
         }
         if g.world.boat.aboard {
             let bp = g.world.boat.pos;
             glow_quad(b, bp.x / T, 0.10, bp.y / T, 4.2 * pulse,
-                      Color::new(2.1, 1.5, 0.65, night * 0.58));
+                      Color::new(1.55, 1.05, 0.45, night * 0.34));
+            let bd2 = g.world.boat.dir.normalize_or_zero();
+            halo_push(&mut halos, &mut n_halo, focus,
+                HaloSrc { pos: vec3(bp.x / T + bd2.x * 1.62,
+                    1.18, bp.y / T + bd2.y * 1.62),
+                    radius: 0.85, col: HALO_WARM,
+                    k: night_k, phase: 2.9, d2: 0.0 });
         }
     }
     // obor di tangan pemimpin: api kecil selalu terlihat
@@ -1122,6 +1226,12 @@ pub(crate) fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                  ground_y(hp) + 1.05, hp.y / T + dir.y * 0.35,
                  0.55, t, 77, night.max(0.35), wind,
                  &mut n, env_cap);
+        halo_push(&mut halos, &mut n_halo, focus, HaloSrc {
+            pos: vec3(hp.x / T + dir.x * 0.35,
+                      ground_y(hp) + 1.30,
+                      hp.y / T + dir.y * 0.35),
+            radius: 0.85, col: HALO_WARM,
+            k: night_k.max(0.45), phase: 0.77, d2: 0.0 });
     }
     // ---- POI desa/kota: api unggun pasar/pelataran,
     // spanduk berkibar, asap warung, air mancur pelataran ----
@@ -1140,6 +1250,12 @@ pub(crate) fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                 flame_fx(b, px, 0.15, py, 1.0, t,
                          hash2(poi.tile.0, poi.tile.1), night,
                          wind, &mut n, env_cap);
+                halo_push(&mut halos, &mut n_halo, focus,
+                    HaloSrc { pos: vec3(px, b.y_off + 0.62, py),
+                        radius: 1.45, col: HALO_WARM,
+                        k: night_k.max(0.35),
+                        phase: (hash2(poi.tile.0, poi.tile.1)
+                            % 628) as f32 / 100.0, d2: 0.0 });
                 // spanduk pasar di dua tiang, berkibar angin
                 for side in [-1.0f32, 1.0] {
                     let bx = px + side * MARKET_BANNER_OFF;
@@ -1167,6 +1283,12 @@ pub(crate) fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                 flame_fx(b, px + 0.9, 0.35, py + 0.9, 0.6, t,
                          hash2(poi.tile.1, poi.tile.0), night,
                          wind, &mut n, env_cap);
+                halo_push(&mut halos, &mut n_halo, focus,
+                    HaloSrc { pos: vec3(px + 0.9,
+                        b.y_off + 0.68, py + 0.9),
+                        radius: 0.85, col: HALO_WARM,
+                        k: night_k.max(0.30), phase: 3.1,
+                        d2: 0.0 });
             }
             POI_MOSQUE => {
                 // lentera halaman masjid malam
@@ -1175,6 +1297,15 @@ pub(crate) fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
                         flame_fx(b, px + side * 2.2, 1.7, py + 1.6,
                                  0.7, t, hash2(poi.tile.0, side as i32),
                                  night, wind, &mut n, env_cap);
+                        halo_push(&mut halos, &mut n_halo,
+                            focus, HaloSrc {
+                            pos: vec3(px + side * 2.2,
+                                b.y_off + 2.02, py + 1.6),
+                            radius: 1.0, col: HALO_WARM,
+                            k: night_k,
+                            phase: if side < 0.0 { 1.3 }
+                                   else { 4.1 },
+                            d2: 0.0 });
                     }
                 }
             }
@@ -1296,6 +1427,161 @@ pub(crate) fn nature_fx(b: &mut B, g: &Game, fr: &Frame, focus: Vec3) {
     // burung melintas: nonhuman/burung.rs
     b.y_off = focus.y;
     if n < env_cap { n += burung::render_flock(b, t, focus); }
+    // ---- halo jendela/lentera bangunan + titik minat:
+    // posisi sama persis building()/chunk (jendela selatan/
+    // utara/samping, lentera teras/pintu/halaman, api kemah,
+    // lentera kuil/Ponggo, mercusuar), kandidat saja;
+    // cap terdekat diputuskan halo_emit di bawah.
+    if night_k > 0.003 {
+        with_world(|w| {
+            for bd in &w.buildings {
+                let (x0, z0) = (bd.x as f32, bd.y as f32);
+                let (x1, z1) = (x0 + bd.w as f32,
+                                z0 + bd.h as f32);
+                let (bcx, bcz) = ((x0 + x1) / 2.0,
+                                  (z0 + z1) / 2.0);
+                if (bcx - focus.x).abs() > 40.0
+                    || (bcz - focus.z).abs() > 40.0 {
+                    continue;
+                }
+                let gy = w.height_at(bd.x + bd.w / 2,
+                                     bd.y + bd.h / 2);
+                let gudang = bd.kind == TK_HOUSE
+                    && bd.variant >= 10;
+                if !gudang {
+                    let wh = bd.wall_h;
+                    let rows: &[f32] = if wh > 5.0 {
+                        &[0.78, 0.38] } else { &[0.66] };
+                    let cols = ((bd.w as f32 / 2.0).round()
+                        as i32).max(2);
+                    for &rf in rows {
+                        for c in 0..cols {
+                            let wx = x0 + 0.55 + c as f32
+                                * (bd.w as f32 - 1.1)
+                                / (cols - 1).max(1) as f32;
+                            if (wx - bcx).abs() < 1.45 {
+                                // koridor pintu: selatan
+                                // kosong, utara tetap ada
+                                halo_push(&mut halos,
+                                    &mut n_halo, focus,
+                                    HaloSrc { pos: vec3(wx,
+                                        gy + wh * rf,
+                                        z0 - 0.10),
+                                        radius: 0.95,
+                                        col: HALO_WINDOW,
+                                        k: night_k,
+                                        phase: -1.0, d2: 0.0 });
+                                continue;
+                            }
+                            for zz in [z1 + 0.10, z0 - 0.10] {
+                                halo_push(&mut halos,
+                                    &mut n_halo, focus,
+                                    HaloSrc { pos: vec3(wx,
+                                        gy + wh * rf, zz),
+                                        radius: 0.95,
+                                        col: HALO_WINDOW,
+                                        k: night_k,
+                                        phase: -1.0, d2: 0.0 });
+                            }
+                        }
+                    }
+                    if bd.kind == TK_HOUSE {
+                        // jendela samping timur/barat
+                        for sx in [x1 + 0.10, x0 - 0.10] {
+                            halo_push(&mut halos,
+                                &mut n_halo, focus, HaloSrc {
+                                pos: vec3(sx,
+                                    gy + wh * 0.42 + 0.52, bcz),
+                                radius: 0.85,
+                                col: HALO_WINDOW, k: night_k,
+                                phase: -1.0, d2: 0.0 });
+                        }
+                        // lentera teras + samping pintu
+                        if house_porch_half(bd).is_some() {
+                            halo_push(&mut halos,
+                                &mut n_halo, focus, HaloSrc {
+                                pos: vec3(bcx, gy + 2.18,
+                                          z1 + 0.92),
+                                radius: 0.95, col: HALO_WARM,
+                                k: night_k, phase: 0.9,
+                                d2: 0.0 });
+                        }
+                        halo_push(&mut halos, &mut n_halo,
+                            focus, HaloSrc {
+                            pos: vec3(bcx + 1.16, gy + 1.87,
+                                      z1 + 0.20),
+                            radius: 0.80, col: HALO_WARM,
+                            k: night_k, phase: 2.2, d2: 0.0 });
+                        // lampu halaman (prop h%4==3 sama
+                        // building(): lamp di x1-0,35,z1+0,4)
+                        if hash2(bd.x * 3 + 7, bd.y * 5 + 11)
+                            % 4 == 3 {
+                            halo_push(&mut halos,
+                                &mut n_halo, focus, HaloSrc {
+                                pos: vec3(x1 - 0.28,
+                                    gy + 2.80, z1 + 0.47),
+                                radius: 1.15, col: HALO_WARM,
+                                k: night_k, phase: 5.0,
+                                d2: 0.0 });
+                        }
+                    }
+                }
+            }
+            for &(ix, iy, kind) in &w.interest {
+                let (x, z) = (ix as f32 + 0.5,
+                              iy as f32 + 0.5);
+                if (x - focus.x).abs() > 42.0
+                    || (z - focus.z).abs() > 42.0 {
+                    continue;
+                }
+                let gy = w.height_at(ix, iy);
+                match kind {
+                    IP_KEMAH => halo_push(&mut halos,
+                        &mut n_halo, focus, HaloSrc {
+                        pos: vec3(x, gy + 0.55, z + 0.72),
+                        radius: 1.05, col: HALO_WARM,
+                        k: night_k.max(0.35), phase: 1.1,
+                        d2: 0.0 }),
+                    IP_KUIL => halo_push(&mut halos,
+                        &mut n_halo, focus, HaloSrc {
+                        pos: vec3(x, gy + 0.90, z + 1.02),
+                        radius: 0.95, col: HALO_WARM,
+                        k: night_k, phase: 2.6, d2: 0.0 }),
+                    IP_PONGGO => {
+                        for dx in [-1.6f32, 1.6] {
+                            halo_push(&mut halos,
+                                &mut n_halo, focus, HaloSrc {
+                                pos: vec3(x + dx, gy + 0.90,
+                                          z + 1.02),
+                                radius: 0.95,
+                                col: [0.85, 0.45, 1.25],
+                                k: night_k, phase: 3.8,
+                                d2: 0.0 });
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            let (lx, lz) = lighthouse_pos(w);
+            halo_push(&mut halos, &mut n_halo, focus,
+                HaloSrc { pos: vec3(lx as f32, 8.15,
+                    lz as f32), radius: 1.60,
+                    col: HALO_WARM, k: night_k,
+                    phase: -1.0, d2: 0.0 });
+        });
+    }
+    // emit halo terdekat saja (cap per Cahaya x Grafis);
+    // builder terpisah -> draw additive sesudah entitas,
+    // sebelum overlay malam/label/HUD (HUD tidak ikut glow)
+    {
+        let (cap, r_scale, i_scale) = halo_preset(
+            g.settings.gfx.cahaya, g.settings.gfx.grafis);
+        let (_, pitch, _) = cam_effective(
+            g.player.cam_yaw_s, g.player.cam_pitch_s, false);
+        let (right, up) = halo_axes(g.player.cam_yaw_s, pitch);
+        halo_emit(hb, &mut halos[..n_halo], cap, r_scale,
+                  i_scale, right, up, t);
+    }
     b.y_off = 0.0;
     debug_assert!(n <= env_cap + 16
         && n_splash <= SPLASH_CAP

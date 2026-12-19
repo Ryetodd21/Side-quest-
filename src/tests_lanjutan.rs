@@ -2589,19 +2589,16 @@ fn platform_mesh_sintetis_marka_buih_lis_aus() {
     let quads = |m: &MeshData, cell: usize, tint: Color, y: f32| {
         let (u0, v0, u1, v1) = cell_uv(cell);
         m.vertices.chunks(4).filter(|q| {
-            // warna vertex byte ter-clamp 0..255; y di dalam
+            // warna vertex HDR f32; y di dalam
             // rentang vertikal quad (muka/lis tegak)
             q.iter().map(|v| v.position.y).fold(f32::MAX, f32::min)
                 <= y + 0.01
                 && q.iter().map(|v| v.position.y)
                     .fold(f32::MIN, f32::max) >= y - 0.01
                 && q.iter().all(|v| true
-                && (v.color[0] as f32
-                    - tint.r.clamp(0.0, 1.0) * 255.0).abs() < 2.0
-                && (v.color[1] as f32
-                    - tint.g.clamp(0.0, 1.0) * 255.0).abs() < 2.0
-                && (v.color[2] as f32
-                    - tint.b.clamp(0.0, 1.0) * 255.0).abs() < 2.0)
+                && (v.color[0] - tint.r).abs() < 0.01
+                && (v.color[1] - tint.g).abs() < 0.01
+                && (v.color[2] - tint.b).abs() < 0.01)
                 && ((q.iter().any(|v| (v.uv.x - u0).abs() < 0.001
                     && (v.uv.y - v0).abs() < 0.001)
                 && q.iter().any(|v| (v.uv.x - u1).abs() < 0.001
@@ -2707,11 +2704,10 @@ fn platform_mesh_sintetis_marka_buih_lis_aus() {
         w.test_finish();
         let m = chunk(&w);
         let h = level as f32 * HEIGHT_STEP;
-        // tint lis selatan/timur ter-clamp putih byte yang sama:
-        // hitung putih sekali + utara + barat
-        let lips = quads(&m, TX_PEAK,
-                Color::new(2.0, 2.0, 2.0, 1.0), h - 0.07).len()
-            + [0.62f32, 0.70].iter()
+        // tint lis HDR per arah (dulu selatan/timur
+        // ter-clamp putih byte yang sama, kini beda):
+        // 0,94/0,78/0,62/0,70 x 1,30
+        let lips = [0.94f32, 0.78, 0.62, 0.70].iter()
             .map(|&dir| quads(&m, TX_PEAK,
                 Color::new(dir * 1.30, dir * 1.30, dir * 1.30, 1.0), h - 0.07).len()).sum::<usize>();
         assert_eq!(lips, lip_n, "lis level {level}");
@@ -2734,9 +2730,10 @@ fn platform_mesh_sintetis_marka_buih_lis_aus() {
     let m = chunk(&w);
     let h = 7.0 * HEIGHT_STEP;
     // lis sisi utara air (tile 10,10 menghadap selatan):
-    // quad putih di z=11, x 10..11 (sisi lain tint beda)
-    let lips = quads(&m, TX_PEAK, Color::new(2.0, 2.0, 2.0, 1.0),
-                     h - 0.07);
+    // quad lis HDR selatan di z=11, x 10..11
+    let lips = quads(&m, TX_PEAK,
+                     Color::new(0.94 * 1.30, 0.94 * 1.30,
+                                0.94 * 1.30, 1.0), h - 0.07);
     assert_eq!(lips.iter().filter(|q| (q.2 - 11.0).abs() < 0.05
         && (q.0 - 10.0).abs() < 0.05 && q.1 - q.0 > 0.9).count(), 1,
         "lis tebing ke air {lips:?}");
@@ -2754,12 +2751,9 @@ fn platform_ronde2_3_lampu_jembatan_muka_kontur_perahu() {
                 && q.iter().map(|v| v.position.y)
                     .fold(f32::MIN, f32::max) >= y - 0.01
                 && q.iter().all(|v|
-                    (v.color[0] as f32
-                        - tint.r.clamp(0.0, 1.0) * 255.0).abs() < 2.0
-                    && (v.color[1] as f32
-                        - tint.g.clamp(0.0, 1.0) * 255.0).abs() < 2.0
-                    && (v.color[2] as f32
-                        - tint.b.clamp(0.0, 1.0) * 255.0).abs() < 2.0)
+                    (v.color[0] - tint.r).abs() < 0.01
+                    && (v.color[1] - tint.g).abs() < 0.01
+                    && (v.color[2] - tint.b).abs() < 0.01)
                 && ((q.iter().any(|v| (v.uv.x - u0).abs() < 0.001
                     && (v.uv.y - v0).abs() < 0.001)
                 && q.iter().any(|v| (v.uv.x - u1).abs() < 0.001
@@ -2962,8 +2956,9 @@ fn platform_ronde2_3_lampu_jembatan_muka_kontur_perahu() {
         w.test_finish();
         let m = chunk_of(&w, 10, 10);
         let h = level as f32 * HEIGHT_STEP;
-        let lips = quads(&m, TX_PEAK, Color::new(2.0, 2.0, 2.0, 1.0),
-                         h - 0.07);
+        let lips = quads(&m, TX_PEAK,
+                         Color::new(0.94 * 1.30, 0.94 * 1.30,
+                                    0.94 * 1.30, 1.0), h - 0.07);
         assert_eq!(lips.iter().filter(|q| (q.2 - 11.0).abs() < 0.05
             && (q.0 - 10.0).abs() < 0.05 && q.1 - q.0 > 0.9).count(),
             lip_n, "lis level {level} ke air darat {lips:?}");

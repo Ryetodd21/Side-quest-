@@ -1647,6 +1647,9 @@ pub(crate) struct MeshData {
 pub(crate) fn material_flag(forced: f32, cell: usize,
                             tint: Color) -> f32 {
     if forced < 0.5 { return 0.0; }
+    // flag 9 = halo pijar billboard additive (shader
+    // radial, tanpa sample tekstur); dipaksa pemanggil
+    if forced > 8.5 { return 9.0; }
     // flag 8 = scatter kecil chunk ber-LOD jarak (shader
     // dither fade + tidak cast shadow); dipaksa pemanggil
     if forced > 7.5 { return 8.0; }
@@ -1919,6 +1922,24 @@ impl B {
             }
         }
     }
+    // Halo pijar satu quad billboard menghadap kamera
+    // (right/up kamera): uv 0..1 untuk falloff radial
+    // shader flag 9, warna = intensitas HDR premultiplied
+    // di alpha. y_off TIDAK dipakai: pusat absolut.
+    pub(crate) fn halo(&mut self, center: Vec3, radius: f32,
+                       right: Vec3, up: Vec3, tint: Color) {
+        if !(radius > 0.01) || tint.a <= 0.003 { return; }
+        let (r, u) = (right * radius, up * radius);
+        let old_flag = self.flag;
+        let old_y = self.y_off;
+        self.flag = 9.0;
+        self.y_off = 0.0;
+        self.quad_uv([center - r - u, center + r - u,
+                      center + r + u, center - r + u],
+                     (0.0, 0.0, 1.0, 1.0), tint);
+        self.flag = old_flag;
+        self.y_off = old_y;
+    }
     pub(crate) fn quad_tints(&mut self, p: [Vec3; 4],
                   tints: [Color; 4]) {
         if self.v.len() + 4 > BATCH_VERT_CAP {
@@ -1986,14 +2007,13 @@ impl B {
             let tint = Color::new(tint.r, tint.g, tint.b,
                                   tint.a * self.alpha_mul);
             let uv = cell_uv(cell);
-            let q = |c: f32| c.clamp(0.0, 1.0);
             self.inst.push(CubeInstance {
                 center_flag: [(x0 + x1) * 0.5,
                     (y0 + y1) * 0.5 + self.y_off, (z0 + z1) * 0.5,
                     material_flag(self.flag, cell, tint)],
                 scale: [x1 - x0, y1 - y0, z1 - z0, 0.0],
                 uv: [uv.0, uv.1, uv.2, uv.3],
-                color: [q(tint.r), q(tint.g), q(tint.b), q(tint.a)],
+                color: hdr_color(tint),
             });
             return;
         }
@@ -2656,7 +2676,7 @@ fn building(b: &mut B, bd: &Building, is_shop: bool, vk: u8) {
             }
             b.cube(dcx0 - 0.14, 2.02, z1 + 0.78, dcx0 + 0.14,
                    2.34, z1 + 1.06, TX_WINDOW,
-                   Color::new(1.9, 1.45, 0.70, 1.0));
+                   Color::new(3.0, 1.95, 0.80, 1.0));
             b.cube(dcx0 - 0.20, 2.34, z1 + 0.72, dcx0 + 0.20,
                    2.44, z1 + 1.12, TX_WOOD, shade(WHITE, 0.8));
         }
@@ -2686,7 +2706,7 @@ fn building(b: &mut B, bd: &Building, is_shop: bool, vk: u8) {
                    2.44, z1 + 0.16, TX_WOOD, accent);
             b.cube(dcx + 1.02, 1.72, z1 + 0.06, dcx + 1.30,
                    2.02, z1 + 0.34, TX_WINDOW,
-                   Color::new(1.9, 1.45, 0.70, 1.0));
+                   Color::new(3.0, 1.95, 0.80, 1.0));
             b.quad([vec3(dcx - 0.85, 0.045, z1 + 1.55),
                     vec3(dcx + 0.85, 0.045, z1 + 1.55),
                     vec3(dcx + 0.65, 0.045, z1 + 0.30),
@@ -2978,8 +2998,10 @@ fn building(b: &mut B, bd: &Building, is_shop: bool, vk: u8) {
 fn lamp(b: &mut B, x: f32, z: f32) {
     b.cube(x, 0.0, z, x + 0.14, 2.6, z + 0.14, TX_WOOD,
            Color::new(0.45, 0.36, 0.30, 1.0));
+    // kepala lampu inti pijar hangat HDR: tint mengalahkan
+    // kaca biru 16px jadi putih-emas >1 sebelum tonemap
     b.cube(x - 0.16, 2.6, z - 0.16, x + 0.30, 3.0, z + 0.30,
-           TX_WINDOW, Color::new(1.9, 1.6, 0.85, 1.0));
+           TX_WINDOW, Color::new(3.1, 2.0, 0.85, 1.0));
     b.cube(x - 0.24, 3.0, z - 0.24, x + 0.38, LAMP_TOP, z + 0.38,
            TX_ROOF_BROWN, WHITE);
 }
@@ -5372,7 +5394,7 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                        } else { WHITE });
             }
             b.cube(x - 0.45, 7.8, z - 0.45, x + 0.45, 8.5, z + 0.45,
-                   TX_WALL_WHITE, Color::new(1.9, 1.6, 0.6, 1.0));
+                   TX_WALL_WHITE, Color::new(2.6, 1.9, 0.75, 1.0));
             b.cube(x - 0.65, 8.5, z - 0.65, x + 0.65,
                    LIGHTHOUSE_TOP, z + 0.65,
                    TX_ROOF_BROWN, shade(WHITE, 0.6));
@@ -6565,7 +6587,7 @@ pub(crate) fn interior_mesh(interior: &Interior, shop: bool) -> MeshData {
             b.cube(lx + 0.10, 2.10, 1.0, lx + 0.20, 2.20, 1.24,
                    TX_WOOD, shade(WHITE, 0.8));
             b.cube(lx, 1.80, 1.10, lx + 0.30, 2.12, 1.38,
-                   TX_WINDOW, Color::new(1.9, 1.45, 0.70, 1.0));
+                   TX_WINDOW, Color::new(3.0, 1.95, 0.80, 1.0));
         }
     }
     // karpet tengah + tiang pintu selatan di kolom keset
@@ -8731,7 +8753,9 @@ fn draw_world_combat_vfx(g: &mut Game, fr: &Frame, wc: &WorldCam,
     }
     bt.y_off = 0.0;
     // lapisan alam/desa hidup Codixel (api/air/angin/daun/dll)
-    nature_fx(&mut bt, g, fr, focus);
+    // + builder halo pijar terpisah (additive, sesudah entitas)
+    let mut hb = B::new();
+    nature_fx(&mut bt, &mut hb, g, fr, focus);
     bt.y_off = 0.0;
     // satu mesh entitas atlas tekstur (orang voxel + efek +
     // skirt): renderer menggabungkan batch se-texture sampai
@@ -8747,6 +8771,14 @@ fn draw_world_combat_vfx(g: &mut Game, fr: &Frame, wc: &WorldCam,
     draw_instanced_cubes(&tex, std::mem::take(&mut bt.inst));
     bt.instanced = false;
     g.settings.render3d.scratch_bt = bt;
+    // halo pijar additive: sesudah opak+alpha entitas
+    // (depth sudah penuh -> dinding menghalangi inti),
+    // sebelum overlay malam/label/HUD
+    if !hb.v.is_empty() {
+        g.settings.render3d.last_verts += hb.v.len();
+        let mesh = Mesh::new(hb.v, hb.i, Some(tex.clone()));
+        draw_mesh_additive(&mesh);
+    }
     if wc.mat.is_some() { gl_use_default_material(); }
     set_default_camera();
 }
@@ -9309,7 +9341,7 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
                      ground_y(hp) + 1.05, hp.y / T + dir.y * 0.35,
                      0.55, fr.time, 77, 0.8, 0.0, &mut tn, 64);
             glow_quad(&mut bt, hp.x / T, ground_y(hp) + 0.06,
-                      hp.y / T, 3.2, Color::new(2.0, 1.45, 0.7, 0.4));
+                      hp.y / T, 3.2, Color::new(1.55, 1.05, 0.5, 0.24));
         }
         if f == leader && g.guard.bow_fire_t > 0.0 {
             let lpos = g.player.hero_pos[f];
@@ -9502,6 +9534,49 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
     // cincin/partikel skill/switch/heal interior (koordinat
     // lokal ruangan, sama seperti proyektil di atas)
     draw_fx_rings_particles(&mut bt, &g.entities.world);
+    // halo pijar interior: lentera sudut utara + jendela
+    // utara malam + obor pemimpin; cap/skala sama luar
+    let mut hb = B::new();
+    {
+        let nf_h = night_factor(clock_hour(g.world.clock));
+        let nk = halo_night_k(nf_h);
+        let mut halos = [HaloSrc::EMPTY; 32];
+        let mut nh = 0usize;
+        if interior.building.kind == TK_HOUSE {
+            for lx in [2.35f32, interior.w as f32 - 2.65] {
+                halo_push(&mut halos, &mut nh, focus, HaloSrc {
+                    pos: vec3(lx + 0.15, 1.96, 1.30),
+                    radius: 0.85, col: HALO_WARM,
+                    k: nk.max(0.35), phase: lx, d2: 0.0 });
+            }
+        }
+        if nk > 0.003 {
+            for tx in 0..interior.w {
+                if tx % 3 == 1 {
+                    halo_push(&mut halos, &mut nh, focus,
+                        HaloSrc { pos: vec3(tx as f32 + 0.5,
+                            1.70, 1.08), radius: 0.80,
+                            col: HALO_WINDOW, k: nk,
+                            phase: -1.0, d2: 0.0 });
+                }
+            }
+        }
+        if g.progress.tool_equipped == 3 {
+            let hp = g.player.hero_pos[leader];
+            let dir = g.player.hero_dir[leader];
+            halo_push(&mut halos, &mut nh, focus, HaloSrc {
+                pos: vec3(hp.x / T + dir.x * 0.35,
+                          ground_y(hp) + 1.30,
+                          hp.y / T + dir.y * 0.35),
+                radius: 0.85, col: HALO_WARM,
+                k: nk.max(0.45), phase: 0.77, d2: 0.0 });
+        }
+        let (cap, r_scale, i_scale) = halo_preset(
+            g.settings.gfx.cahaya, g.settings.gfx.grafis);
+        let (right, up) = halo_axes(cam_yaw, cam_pitch);
+        halo_emit(&mut hb, &mut halos[..nh], cap, r_scale,
+                  i_scale, right, up, fr.time);
+    }
     if !bt.v.is_empty() {
         let mesh = Mesh::new(std::mem::take(&mut bt.v),
                           std::mem::take(&mut bt.i),
@@ -9512,6 +9587,10 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
     draw_instanced_cubes(&tex, std::mem::take(&mut bt.inst));
     bt.instanced = false;
     g.settings.render3d.scratch_bt = bt;
+    if !hb.v.is_empty() {
+        let mesh = Mesh::new(hb.v, hb.i, Some(tex.clone()));
+        draw_mesh_additive(&mesh);
+    }
     if mat.is_some() { gl_use_default_material(); }
     set_default_camera();
     // tint malam koheren jam dunia (label/HUD sesudahnya tetap
