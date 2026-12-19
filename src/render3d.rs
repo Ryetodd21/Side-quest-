@@ -8124,6 +8124,24 @@ fn draw_world_entities(g: &mut Game, fr: &Frame, wc: &WorldCam,
                                   ..Default::default() },
                      person_scale([1.68, 1.65, 1.76][i]), 1.0);
     }
+    // crowd ambient PS2: rig far murah, cap terlihat 96,
+    // tanpa label; skala nyata per umur
+    {
+        let mut drawn = 0usize;
+        for c in &g.world.crowd {
+            if drawn >= CROWD_VISIBLE_CAP { break; }
+            let d_m = (vec2(cam_pos.x, cam_pos.z) * T - c.pos)
+                .length() / T;
+            if person_lod_grafis(d_m, wc.fog_far,
+                    g.settings.gfx.grafis) == 2
+                || !ent_vis(c.pos) { continue; }
+            voxel_person_far(&mut bt, c.pos, c.dir,
+                npc_style_v(c.variant, c.role, c.node),
+                age_scale_seed(c.age, c.pick as u32),
+                c.walk, c.moving);
+            drawn += 1;
+        }
+    }
     // warga aktif luar ruangan (jadwal pasar/masjid/sawah/kampus)
     for v in &g.world.villagers {
         let vdist_m = (vec2(cam_pos.x, cam_pos.z) * T - v.pos)

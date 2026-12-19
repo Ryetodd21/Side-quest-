@@ -125,6 +125,7 @@ struct TileWorld {
     resident_up: Option<Resident>, // penghuni lantai dua (dialog saja)
     door_grace: f32, // jeda auto-masuk sesudah keluar pintu
     villagers: Vec<Villager>, // warga aktif luar ruangan (jadwal harian)
+    crowd: Vec<CrowdNpc>, // crowd ambient PS2 pool tetap, tanpa label/save
     pois: Vec<Poi>, // lokasi aktif bernama (pasar/masjid/kolam/sawah)
     clock: f32, // jam dunia detik
     rep: Vec<i32>, // reputasi per desa: 0 hub, i+1 node i
@@ -162,6 +163,36 @@ struct Villager {
     lod_acc: f32, // dt terakumulasi sim LOD Mid/Far (optim.rs)
 }
 
+// crowd ambient ala PS2: FSM 2 state, tick bergilir,
+// waypoint slot node, fisik lingkaran, dorman jauh.
+struct CrowdNpc {
+    pos: Vec2, dir: Vec2, walk: f32, moving: bool,
+    center: Vec2, target: Vec2, state: u8, timer: f32,
+    variant: usize, role: usize, node: usize, pick: usize,
+    age: u8, acc: f32,
+}
+fn make_crowd(seed: u64) -> Vec<CrowdNpc> {
+    let nodes = with_world(|w| w.nodes.clone());
+    let mut out = Vec::with_capacity(nodes.len() * CROWD_PER_NODE);
+    for (ni, &(nx, ny, _)) in nodes.iter().enumerate() {
+        let center = vec2(nx as f32 * T, ny as f32 * T);
+        for k in 0..CROWD_PER_NODE {
+            let pick = (seed as usize).wrapping_add(ni * 977 + k * 131);
+            let (ox, oy) = npc_slot_offset(pick);
+            let mut pos = center + vec2(ox, oy) * T * 2.2;
+            if blocked(pos) { pos = center + vec2(ox, oy) * T; }
+            if blocked(pos) { pos = center; }
+            out.push(CrowdNpc { pos, dir: vec2(0.0, 1.0),
+                walk: k as f32, moving: false, center,
+                target: pos, state: (k % 2) as u8,
+                timer: 1.0 + (k % 7) as f32,
+                variant: k % 6, role: k % 6, node: ni + 1,
+                pick, age: if k % 9 == 8 { 1 } else { 0 },
+                acc: 0.0 });
+        }
+    }
+    out
+}
 // penghuni escort: mengikuti pemain di dunia luar, tidak bisa mati
 // (mundur/menunggu saat dikeroyok), timeout = pulang, quest tetap
 #[derive(Clone, Copy)]
@@ -1028,7 +1059,7 @@ impl Game {
                      GfxSettings::default_platform(DESKTOP),
                      cam_mode),
         };
-        Game { world: TileWorld { edits, seed, visited, interior: None, shops, stocks, restock_t, escort: None, resident: None, resident_up: None, door_grace: 0.0, villagers, pois, clock, rep, boat, sim_frame: 0 }, player: Player { hero_pos, hero_dir, hero_walk, leader, vel, trail, follower_speed, follower_vel, cam, cam_yaw: 0.0, cam_pitch: cam_pitch_default(), cam_yaw_s: 0.0, cam_pitch_s: cam_pitch_default(), cam_dist_s: cam_effective(0.0, cam_pitch_default(), false).2, cam_pitch_eff: cam_pitch_default(), last_view_w, orbit_id: None, orbit_last: vec2(0.0, 0.0), orbit2_id: None, orbit2_last: vec2(0.0, 0.0), mouse_orbit: None, mouse_last: vec2(0.0, 0.0), mouse_dragging: false, joy_id, joy_origin, joy_pos, anim_speed, hurt_t, hurt, jump_z: [0.0; 2], jump_v: [0.0; 2], jump_buf: 0.0, land_t: [0.0; 2], turn_lean: [0.0; 2], turn_prev: hero_dir }, progress: Progress { state, weapon, hp, invuln, kills, level: 1, xp: 0, inti: 0, weapon_up: [0; 4], boss_cd: 0.0, ponggo_cd: 0.0, golem_kills: 0, ponggo_kills: 0, save_t: 0.0, fear_t: 0.0, saved, title_confirm: false, popups: Vec::new(), bahan, ikan, daging_mentah, koin, fish_state, fish_t, bobber, talk_npc, talk_line, talk_text: Vec::new(), talk_name: String::new(), quest, quest_cds, loot_claimed: Vec::new(), talk_action: TalkAction::None, outfit_sel, outfit_owned, tool_owned: tool_owned_m, tool_equipped, title_seed: seed, keypad: None, splash_t: 0.0, splash_sting: 0 }, entities: Entities { world: World::new(), spawn_timer, kingdom_cd: 0.0 }, combat: Combat { cooldown, slash, slash_dur, atk_buf, banner, banner_timer, banner_prio, banner_queue, trauma, hit_stop, atk_gate, cue_cd, contact_cue_cd, lock_monster: None, lock_villager: None, lock_pos: None, lock_boss: false, lock_los_t: 0.0, lock_flick: 0.0, melee_hit_t: 0.0, melee_dir: vec2(0.0, 1.0), melee_bonus: 0, melee_weapon: 0, melee_step: 0, melee_thrust: false, melee_twohand: false, melee_spear_mode: 0, input_dir: vec2(0.0, 0.0), variant: 0, melee_variant: 0, bow_variant: 0, mage_variant: 0, fov_kick_t: 0.0, fov_kick_deg: 0.0 }, companion: Companion { comp_cd, cmd_cd, comp_atk, volley, volley_t, callout, callout_t, callout_cd, low_hp_warned, dash_t: comp_dash_t, dash_cd: comp_dash_cd, dash_dir: comp_dash_dir, dash_ghost_t: comp_dash_ghost_t, target_id: u64::MAX, behind_off: vec2(0.0, 0.0), mode: 0, mode_t: 0.0 }, guard: Guard { parry_t, parry_cd, counter_t, parry_fx_t, counter_swing, block_armed, blocking, block_hit, block_brute, prev_parry_held, block_held_t, block_recover, stamina, stamina_idle, guard_break_t, combo_step, swing_step, combo_t, skill_cd, sword_buff_t, sword_skill_cd, rage_t, rage_cd, spear_dash: false, spear_dash_dmg: 0, spear_dash_hit: Vec::new(), spear_dash_npc: Vec::new(), skill_buf, skill2_buf, skill_t, bow_draw_t, bow_fire_t: 0.0, bow_gap_t: 0.0, bow_gap_max: 1.0, bow_volley_seq: 0, bow_roll_t: 0.0, bow_roll_armed: false, bow_rolling: false, bow_class: 0, mage_element: 0, mage_switch_cd: 0.0,
+        Game { world: TileWorld { edits, seed, visited, interior: None, shops, stocks, restock_t, escort: None, resident: None, resident_up: None, door_grace: 0.0, villagers, crowd: make_crowd(seed), pois, clock, rep, boat, sim_frame: 0 }, player: Player { hero_pos, hero_dir, hero_walk, leader, vel, trail, follower_speed, follower_vel, cam, cam_yaw: 0.0, cam_pitch: cam_pitch_default(), cam_yaw_s: 0.0, cam_pitch_s: cam_pitch_default(), cam_dist_s: cam_effective(0.0, cam_pitch_default(), false).2, cam_pitch_eff: cam_pitch_default(), last_view_w, orbit_id: None, orbit_last: vec2(0.0, 0.0), orbit2_id: None, orbit2_last: vec2(0.0, 0.0), mouse_orbit: None, mouse_last: vec2(0.0, 0.0), mouse_dragging: false, joy_id, joy_origin, joy_pos, anim_speed, hurt_t, hurt, jump_z: [0.0; 2], jump_v: [0.0; 2], jump_buf: 0.0, land_t: [0.0; 2], turn_lean: [0.0; 2], turn_prev: hero_dir }, progress: Progress { state, weapon, hp, invuln, kills, level: 1, xp: 0, inti: 0, weapon_up: [0; 4], boss_cd: 0.0, ponggo_cd: 0.0, golem_kills: 0, ponggo_kills: 0, save_t: 0.0, fear_t: 0.0, saved, title_confirm: false, popups: Vec::new(), bahan, ikan, daging_mentah, koin, fish_state, fish_t, bobber, talk_npc, talk_line, talk_text: Vec::new(), talk_name: String::new(), quest, quest_cds, loot_claimed: Vec::new(), talk_action: TalkAction::None, outfit_sel, outfit_owned, tool_owned: tool_owned_m, tool_equipped, title_seed: seed, keypad: None, splash_t: 0.0, splash_sting: 0 }, entities: Entities { world: World::new(), spawn_timer, kingdom_cd: 0.0 }, combat: Combat { cooldown, slash, slash_dur, atk_buf, banner, banner_timer, banner_prio, banner_queue, trauma, hit_stop, atk_gate, cue_cd, contact_cue_cd, lock_monster: None, lock_villager: None, lock_pos: None, lock_boss: false, lock_los_t: 0.0, lock_flick: 0.0, melee_hit_t: 0.0, melee_dir: vec2(0.0, 1.0), melee_bonus: 0, melee_weapon: 0, melee_step: 0, melee_thrust: false, melee_twohand: false, melee_spear_mode: 0, input_dir: vec2(0.0, 0.0), variant: 0, melee_variant: 0, bow_variant: 0, mage_variant: 0, fov_kick_t: 0.0, fov_kick_deg: 0.0 }, companion: Companion { comp_cd, cmd_cd, comp_atk, volley, volley_t, callout, callout_t, callout_cd, low_hp_warned, dash_t: comp_dash_t, dash_cd: comp_dash_cd, dash_dir: comp_dash_dir, dash_ghost_t: comp_dash_ghost_t, target_id: u64::MAX, behind_off: vec2(0.0, 0.0), mode: 0, mode_t: 0.0 }, guard: Guard { parry_t, parry_cd, counter_t, parry_fx_t, counter_swing, block_armed, blocking, block_hit, block_brute, prev_parry_held, block_held_t, block_recover, stamina, stamina_idle, guard_break_t, combo_step, swing_step, combo_t, skill_cd, sword_buff_t, sword_skill_cd, rage_t, rage_cd, spear_dash: false, spear_dash_dmg: 0, spear_dash_hit: Vec::new(), spear_dash_npc: Vec::new(), skill_buf, skill2_buf, skill_t, bow_draw_t, bow_fire_t: 0.0, bow_gap_t: 0.0, bow_gap_max: 1.0, bow_volley_seq: 0, bow_roll_t: 0.0, bow_roll_armed: false, bow_rolling: false, bow_class: 0, mage_element: 0, mage_switch_cd: 0.0,
             mage_heal_cd: 0.0, mage_skill_cd: [0.0; 5],
             mage_cast_t: 0.0, mage_cast_dur: 0.0,
             mage_cast_kind: MAGE_CAST_NONE, mage_cast_element: 0,
@@ -6896,6 +6927,69 @@ impl Game {
                     self.settings.perf_sub[1],
                     ((get_time() - t_ai) * 1000.0) as f32);
                 for (i, vol) in npc_sfx { self.play_sfx(i, vol); }
+                // crowd PS2: tick bergilir per jarak, dorman
+                // >95 m, persepsi pemain hanya saat tick,
+                // separasi lingkaran spatial hash sel 2 m
+                if fr.dt > 0.0 {
+                    let cells: Vec<(i32, i32)> = self.world.crowd
+                        .iter().map(|c| npc_hash_cell(
+                            c.pos.x / T, c.pos.y / T)).collect();
+                    let snapshot: Vec<Vec2> = self.world.crowd
+                        .iter().map(|c| c.pos).collect();
+                    for (ci, c) in self.world.crowd.iter_mut()
+                            .enumerate() {
+                        let dist_m = (c.pos - leader_pos)
+                            .length() / T;
+                        let period = crowd_period(dist_m);
+                        if period == 0 { c.moving = false; continue; }
+                        c.acc += fr.dt;
+                        if (sim_frame + ci as u64) % period != 0 {
+                            continue;
+                        }
+                        let dt = c.acc.min(0.45); c.acc = 0.0;
+                        if c.state == 0 && c.timer - dt <= 0.0 {
+                            let (ox, oy) = npc_slot_offset(
+                                c.pick + (sim_frame / 60) as usize);
+                            let t = c.center
+                                + vec2(ox, oy) * T * 2.2;
+                            c.target = if blocked(t) { c.center }
+                                else { t };
+                        }
+                        // persepsi berkala: pemain <2 m minggir
+                        let away = c.pos - leader_pos;
+                        if away.length() < 2.0 * T
+                            && away.length() > 0.01 {
+                            c.target = c.pos + away.normalize()
+                                * 2.0 * T;
+                            c.state = 1;
+                        }
+                        let (np, ns, nt) = crowd_step(
+                            (c.pos.x / T, c.pos.y / T),
+                            (c.target.x / T, c.target.y / T),
+                            c.state, c.timer, dt, 1.1);
+                        let cand = vec2(np.0 * T, np.1 * T);
+                        c.moving = cand != c.pos && !blocked(cand);
+                        if c.moving {
+                            c.dir = (cand - c.pos).normalize_or_zero();
+                            c.pos = cand;
+                            c.walk = (c.walk + dt * 6.0)
+                                % std::f32::consts::TAU;
+                        }
+                        c.state = ns; c.timer = nt;
+                        // separasi lingkaran 0,9 m tetangga hash
+                        for j in npc_hash_neighbors(&cells, ci) {
+                            let d = c.pos - snapshot[j];
+                            let dl = d.length();
+                            if dl > 0.01 && dl < 0.9 * T {
+                                let push = d / dl
+                                    * (0.9 * T - dl) * 0.5;
+                                if !blocked(c.pos + push) {
+                                    c.pos += push;
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             // restock warung: +1/item tiap 3 menit waktu main sampai
