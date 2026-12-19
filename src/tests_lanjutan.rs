@@ -4531,3 +4531,62 @@ fn fase3_kanal_dermaga_selatan_quest() {
     let bad = save_serialize(&d).replace("fase3=3", "fase3=99");
     assert_eq!(save_parse(&bad).unwrap().fase3, 4);
 }
+
+#[test]
+fn danau_limboto_eceng_keramba_gubuk_perahu() {
+    use crate::pcg::*;
+    let w = generate_map1(DEFAULT_SEED);
+    // rute quest + kanal bebas dekor (perahu tidak tersangkut)
+    for t in 0..=40 {
+        let x = 320 + (540 - 320) * t / 40;
+        let y = 620 + (2500 - 620) * t / 40;
+        assert_eq!(lake_decor(x, y), LAKE_DECOR_NONE,
+            "rute quest bebas dekor {x},{y}");
+    }
+    assert_eq!(lake_decor(100, 300), LAKE_DECOR_NONE, "kanal bebas");
+    // eceng berkelompok ada di danau, tidak menutup semua air
+    let (mut eceng, mut water, mut keramba) = (0, 0, 0);
+    for y in (700..2600).step_by(3) {
+        for x in (-900..700).step_by(3) {
+            if w.tile(x, y) == TK_WATER {
+                water += 1;
+                match lake_decor(x, y) {
+                    LAKE_DECOR_ECENG => eceng += 1,
+                    LAKE_DECOR_KERAMBA => keramba += 1,
+                    _ => {}
+                }
+            }
+        }
+    }
+    assert!(water > 1000 && eceng > water / 20,
+        "eceng hadir berkelompok {eceng}/{water}");
+    let keramba_full = (700..2600)
+        .flat_map(|y| (-900..700).map(move |x| (x, y)))
+        .filter(|&(x, y)| lake_decor(x, y) == LAKE_DECOR_KERAMBA
+            && w.tile(x, y) == TK_WATER).count();
+    assert!(keramba_full > 0, "tiang keramba ada");
+    assert!(eceng < water * 3 / 4,
+        "eceng tidak menutup danau {eceng}/{water}");
+    // gubuk authored di air + perahu tambat prosedural ada
+    for (x, y) in [(430, 2050), (120, 1450)] {
+        assert_eq!(w.tile(x, y), TK_WATER, "gubuk di air {x},{y}");
+        assert_eq!(lake_decor(x, y), LAKE_DECOR_GUBUK);
+    }
+    let boats = (700..2600).step_by(1)
+        .flat_map(|y| (-900..700).map(move |x| (x, y)))
+        .filter(|&(x, y)| lake_decor(x, y) == LAKE_DECOR_PERAHU
+            && w.tile(x, y) == TK_WATER).count();
+    assert!(boats >= 3, "perahu tambat nelayan ada: {boats}");
+    // budget vertex chunk danau: dekor merged, tier detail
+    // eceng tidak dikirim jauh; chunk air penuh terbatas
+    for (cx, cy) in [(6, 19), (12, 37), (0, 78), (-20, 60)] {
+        let m = build_chunk(&w, &std::collections::HashSet::new(),
+                            &[], &[], cx, cy);
+        eprintln!("danau chunk ({cx},{cy}): {} vertex",
+                  m.vertices.len());
+        assert!(m.vertices.len() < 9000,
+            "budget vertex chunk danau ({cx},{cy}): {}",
+            m.vertices.len());
+        assert_eq!(m.tri_tier.len(), m.indices.len() / 3);
+    }
+}

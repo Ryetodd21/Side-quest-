@@ -270,7 +270,7 @@ fn blocked_for(pos: Vec2, leader_door: bool) -> bool {
 // tidak ada beli/sewa, jadi tidak ada arbitrase ekonomi; posisi
 // + status naik tersimpan supaya tutup aplikasi di tengah laut
 // aman). Lambung hanya boleh di tile air: lima titik sampel
-// (haluan, buritan, dua cadik, tengah) semua harus TK_WATER,
+// (haluan, buritan, dua sisi lambung, tengah) semua TK_WATER,
 // gerak per sumbu supaya meluncur di pantai/dermaga/batu dan
 // tidak pernah terdampar soft-lock (physics-tuning: substep
 // segmen, kecepatan maks 5 m/dtk = lebih cepat dari sprint
@@ -298,11 +298,21 @@ pub(crate) fn boat_spawn(seed: u64) -> Boat {
 }
 pub(crate) fn boat_water_ok(pos: Vec2, dir: Vec2) -> bool {
     let side = vec2(-dir.y, dir.x);
-    [Vec2::ZERO, dir * 42.0, dir * -42.0,
-     side * 27.0, side * -27.0].iter().all(|&o| {
+    // kano mesh +-3,43x0,59 m: sampel ujung/sisi/sudut +
+    // dekor padat danau (gubuk/perahu tambat/keramba)
+    // menabrak, eceng gondok tembus
+    [Vec2::ZERO, dir * 104.0, dir * -104.0,
+     side * 19.0, side * -19.0,
+     dir * 84.0 + side * 17.0, dir * 84.0 - side * 17.0,
+     dir * -84.0 + side * 17.0, dir * -84.0 - side * 17.0]
+    .iter().all(|&o| {
         let p = pos + o;
-        is_water((p.x / T).floor() as i32,
-                 (p.y / T).floor() as i32)
+        let (tx, ty) = ((p.x / T).floor() as i32,
+                        (p.y / T).floor() as i32);
+        is_water(tx, ty) && matches!(
+            crate::pcg::lake_decor(tx, ty),
+            crate::pcg::LAKE_DECOR_NONE
+            | crate::pcg::LAKE_DECOR_ECENG)
     })
 }
 // satu langkah berlayar murni: input joystick -1..1, akselerasi

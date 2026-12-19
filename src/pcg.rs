@@ -2922,6 +2922,68 @@ pub(crate) fn in_boat_channel(x:i32,y:i32)->bool{
     seg_dist(x as f32,y as f32,(10.0,185.0),(200.0,400.0))<7.0
         || seg_dist(x as f32,y as f32,(200.0,400.0),(320.0,620.0))<7.0
 }
+
+// Dekor Danau Limboto (referensi foto user + Republika:
+// eceng gondok menutup ~70% danau): predikat murni per tile,
+// deterministik hash, hanya dievaluasi build_chunk untuk tile
+// air di ring player (tidak memuat sector luar ring).
+// 0 kosong, 1 eceng gondok, 2 tiang keramba/jermal,
+// 3 gubuk panggung nelayan, 4 perahu tambat nelayan.
+// Jalur kanal + rute quest dermaga awal -> Dermaga Selatan
+// bebas dekor selebar 16 m supaya perahu tidak tersangkut
+// visual; eceng berkelompok (sel 20 m) bukan hamparan rata.
+pub(crate) const LAKE_DECOR_NONE: u8 = 0;
+pub(crate) const LAKE_DECOR_ECENG: u8 = 1;
+pub(crate) const LAKE_DECOR_KERAMBA: u8 = 2;
+pub(crate) const LAKE_DECOR_GUBUK: u8 = 3;
+pub(crate) const LAKE_DECOR_PERAHU: u8 = 4;
+pub(crate) fn lake_route_clear(x:i32,y:i32)->bool{
+    let (fx,fy)=(x as f32,y as f32);
+    seg_dist(fx,fy,(10.0,185.0),(200.0,400.0))<16.0
+        || seg_dist(fx,fy,(200.0,400.0),(320.0,620.0))<16.0
+        || seg_dist(fx,fy,(320.0,620.0),(540.0,2500.0))<16.0
+        || (x-8).pow(2)+(y-185).pow(2)<28*28
+        || (x-560).pow(2)+(y-2500).pow(2)<34*34
+}
+fn lake_anchor(x:i32,y:i32,cell:i32,salt:i32,keep:u32)->bool{
+    let (cx,cy)=(x.div_euclid(cell),y.div_euclid(cell));
+    let h=crate::hash2(cx*7+salt,cy*13+salt*3);
+    if h%100>=keep { return false; }
+    let ax=cx*cell+8+((h>>8)%(cell-16) as u32) as i32;
+    let ay=cy*cell+8+((h>>16)%(cell-16) as u32) as i32;
+    x==ax && y==ay
+}
+pub(crate) fn lake_decor(x:i32,y:i32)->u8{
+    if lake_route_clear(x,y) { return LAKE_DECOR_NONE; }
+    // gubuk authored dekat rute (terbaca saat quest) +
+    // prosedural jarang sel 160 m
+    if matches!((x,y),(430,2050)|(120,1450)|(-260,950)|(760,2750))
+        || lake_anchor(x,y,160,41,30) {
+        return LAKE_DECOR_GUBUK;
+    }
+    if lake_anchor(x,y,72,17,34) { return LAKE_DECOR_PERAHU; }
+    // keramba/jermal: baris tiang bambu grid 6x18 m di sel
+    // 48 m terpilih (referensi: tiang-tiang rapat di air)
+    let (cx,cy)=(x.div_euclid(48),y.div_euclid(48));
+    if crate::hash2(cx*3+5,cy*11+9)%100<36
+        && x.rem_euclid(6)==0 && y.rem_euclid(18)==0 {
+        return LAKE_DECOR_KERAMBA;
+    }
+    // eceng gondok berkelompok: sel 20 m, ~62% sel berklaster
+    // radius 4-8 m, tile dalam klaster 55% tertutup daun
+    let (cx,cy)=(x.div_euclid(20),y.div_euclid(20));
+    let h=crate::hash2(cx*3+11,cy*5+7);
+    if h%100<62 {
+        let ax=cx*20+4+((h>>8)%12) as i32;
+        let ay=cy*20+4+((h>>16)%12) as i32;
+        let r=4+((h>>24)%5) as i32;
+        if (x-ax).pow(2)+(y-ay).pow(2)<=r*r
+            && crate::hash2(x,y)%100<55 {
+            return LAKE_DECOR_ECENG;
+        }
+    }
+    LAKE_DECOR_NONE
+}
 // pier + plaza dermaga selatan: dek 4 m menjorok ke air di
 // barat, plaza layanan di darat timur (skala nyata Fase 1).
 pub(crate) fn south_dock_tile(x:i32,y:i32)->Option<u8>{
