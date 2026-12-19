@@ -19,6 +19,20 @@ public class MainActivity extends NativeActivity {
     }
 
     @Override
+    protected void onDestroy() {
+        // winit 0.30 tidak pernah keluar loop saat Destroy
+        // (TODO warn di vendor winit) dan EventLoop tidak bisa
+        // dibuat ulang di proses yang sama: activity mati =
+        // proses harus mati, kalau tidak relaunch kena
+        // RecreationAttempt / keluar sekali. Bunuh SEBELUM
+        // super, karena super menunggu thread
+        // native berhenti padahal loop-nya tidak pernah
+        // berhenti. Save sudah autosave saat onPause/suspended.
+        android.os.Process.killProcess(android.os.Process.myPid());
+        super.onDestroy();
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         applyImmersive();

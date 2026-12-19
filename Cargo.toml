@@ -1,6 +1,6 @@
 [package]
 name = "pixel"
-version = "0.6.76"
+version = "0.6.84"
 # edition 2024: APK dibangun tools/build-apk.sh (cargo cdylib +
 # aapt2/d8/apksigner resmi), bukan cargo-quad-apk yang parser
 # Cargo-nya menolak edition 2024 (teruji 2026-12-12).
@@ -14,6 +14,11 @@ bytemuck = { version = "1", features = ["derive"] }
 pollster = "0.4"
 fontdue = "0.9"
 lewton = "0.9"
+
+[dev-dependencies]
+# Tes validasi WGSL/layout saja; sudah dependensi wgpu,
+# tidak masuk APK/binary rilis.
+naga = { version = "31", default-features = false, features = ["wgsl-in"] }
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
 cpal = "0.15"

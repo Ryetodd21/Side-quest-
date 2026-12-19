@@ -565,6 +565,23 @@ struct BlitVs {
     return c;
 }
 "#;
+// Visibility per binding = satu sumber kebenaran layout +
+// tes naga. vs memakai textureDimensions(tex) untuk wind
+// vegetasi, jadi binding 1 WAJIB VERTEX|FRAGMENT di layout
+// utama DAN shadow (pipeline shadow memakai vs yang sama);
+// FRAGMENT saja = validation error create_render_pipeline
+// di HP (log 2026-12-19).
+pub(crate) const BINDING_VIS: [wgpu::ShaderStages; 5] = [
+    wgpu::ShaderStages::VERTEX.union(wgpu::ShaderStages::FRAGMENT),
+    wgpu::ShaderStages::VERTEX.union(wgpu::ShaderStages::FRAGMENT),
+    wgpu::ShaderStages::FRAGMENT,
+    wgpu::ShaderStages::FRAGMENT,
+    wgpu::ShaderStages::FRAGMENT,
+];
+// Layout shadow hanya binding 0..2 (3/4 sedang ditulis).
+pub(crate) const BINDING_VIS_SHADOW: [wgpu::ShaderStages; 3] = [
+    BINDING_VIS[0], BINDING_VIS[1], BINDING_VIS[2],
+];
 const UNIFORM_SIZE: usize = 1152;
 const UNIFORM_STRIDE: usize = 1280;
 const INIT_UNIFORMS: usize = 64;
@@ -1111,33 +1128,32 @@ impl Renderer {
         let layout = device.create_bind_group_layout(
             &wgpu::BindGroupLayoutDescriptor { label: None, entries: &[
                 wgpu::BindGroupLayoutEntry { binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX
-                        | wgpu::ShaderStages::FRAGMENT,
+                    visibility: BINDING_VIS[0],
                     ty: wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Uniform,
                         has_dynamic_offset: true,
                         min_binding_size: wgpu::BufferSize::new(UNIFORM_SIZE as u64) },
                     count: None },
                 wgpu::BindGroupLayoutEntry { binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    visibility: BINDING_VIS[1],
                     ty: wgpu::BindingType::Texture {
                         sample_type: wgpu::TextureSampleType::Float { filterable: true },
                         view_dimension: wgpu::TextureViewDimension::D2,
                         multisampled: false },
                     count: None },
                 wgpu::BindGroupLayoutEntry { binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    visibility: BINDING_VIS[2],
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None },
                 wgpu::BindGroupLayoutEntry { binding: 3,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    visibility: BINDING_VIS[3],
                     ty: wgpu::BindingType::Texture {
                         sample_type: wgpu::TextureSampleType::Depth,
                         view_dimension: wgpu::TextureViewDimension::D2,
                         multisampled: false },
                     count: None },
                 wgpu::BindGroupLayoutEntry { binding: 4,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    visibility: BINDING_VIS[4],
                     ty: wgpu::BindingType::Texture {
                         sample_type: wgpu::TextureSampleType::Depth,
                         view_dimension: wgpu::TextureViewDimension::D2,
@@ -1147,22 +1163,21 @@ impl Renderer {
         let layout_shadow = device.create_bind_group_layout(
             &wgpu::BindGroupLayoutDescriptor { label: None, entries: &[
                 wgpu::BindGroupLayoutEntry { binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX
-                        | wgpu::ShaderStages::FRAGMENT,
+                    visibility: BINDING_VIS_SHADOW[0],
                     ty: wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Uniform,
                         has_dynamic_offset: true,
                         min_binding_size: wgpu::BufferSize::new(UNIFORM_SIZE as u64) },
                     count: None },
                 wgpu::BindGroupLayoutEntry { binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    visibility: BINDING_VIS_SHADOW[1],
                     ty: wgpu::BindingType::Texture {
                         sample_type: wgpu::TextureSampleType::Float { filterable: true },
                         view_dimension: wgpu::TextureViewDimension::D2,
                         multisampled: false },
                     count: None },
                 wgpu::BindGroupLayoutEntry { binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    visibility: BINDING_VIS_SHADOW[2],
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None },
             ]});
@@ -2976,5 +2991,53 @@ mod tests {
             assert_eq!(push_uniform(&mut uniforms, b), i);
         }
         assert_eq!(next_uniform_cap(INIT_UNIFORMS, uniforms.len()), 128);
+    }
+
+    #[test]
+    fn binding_visibility_cocok_wgsl_semua_pipeline() {
+        // Regresi log HP 2026-12-19: vs memakai
+        // textureDimensions(tex) binding 1, layout lama
+        // FRAGMENT saja -> create_render_pipeline panic.
+        // Naga memvalidasi WGSL + memberi global yang
+        // benar-benar dipakai tiap entry point; cocokkan
+        // ke visibility layout utama dan shadow.
+        let module = naga::front::wgsl::parse_str(SHADER)
+            .expect("WGSL parse");
+        let info = naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::all())
+            .validate(&module).expect("WGSL valid");
+        let stage_of = |st: naga::ShaderStage| match st {
+            naga::ShaderStage::Vertex =>
+                wgpu::ShaderStages::VERTEX,
+            naga::ShaderStage::Fragment =>
+                wgpu::ShaderStages::FRAGMENT,
+            naga::ShaderStage::Compute =>
+                wgpu::ShaderStages::COMPUTE,
+            _ => wgpu::ShaderStages::empty(),
+        };
+        // pipeline shadow: vs/vs_inst + fs_shadow/tanpa
+        // fragment; sisanya layout utama.
+        let shadow_eps = ["vs", "vs_inst", "fs_shadow"];
+        for (i, ep) in module.entry_points.iter().enumerate() {
+            let uses = &info.get_entry_point(i).global_uses;
+            for (handle, var) in module.global_variables.iter() {
+                if uses[handle.index()].is_empty() { continue; }
+                let Some(rb) = &var.binding else { continue };
+                assert_eq!(rb.group, 0, "{} group", ep.name);
+                let vis = BINDING_VIS[rb.binding as usize];
+                assert!(vis.contains(stage_of(ep.stage)),
+                    "{} binding {} butuh {:?}, layout {:?}",
+                    ep.name, rb.binding, ep.stage, vis);
+                if shadow_eps.contains(&ep.name.as_str()) {
+                    let svis = BINDING_VIS_SHADOW
+                        .get(rb.binding as usize);
+                    assert!(svis.is_some_and(
+                        |v| v.contains(stage_of(ep.stage))),
+                        "shadow {} binding {} di luar layout",
+                        ep.name, rb.binding);
+                }
+            }
+        }
     }
 }

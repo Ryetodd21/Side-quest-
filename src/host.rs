@@ -428,15 +428,61 @@ pub(crate) fn run_windowed() {
     let mut app = App::new();
     el.run_app(&mut app).expect("run");
 }
+// winit EventLoop hanya bisa dibuat sekali per proses.
+// Activity yang dibuat ulang di proses lama (relaunch sesudah
+// exit/Back, config change) memanggil android_main lagi:
+// jangan panic RecreationAttempt, keluar bersih supaya
+// peluncuran berikutnya mulai proses segar.
+fn loop_sudah_dibuat() -> bool {
+    static SUDAH: std::sync::atomic::AtomicBool =
+        std::sync::atomic::AtomicBool::new(false);
+    SUDAH.swap(true, std::sync::atomic::Ordering::SeqCst)
+}
 #[cfg(target_os = "android")]
 pub(crate) fn run_android(app: android_activity::AndroidApp) {
     use winit::platform::android::EventLoopBuilderExtAndroid;
+    if loop_sudah_dibuat() {
+        eprintln!("Muse N One android_main kedua di proses lama; \
+                   keluar untuk restart bersih");
+        std::process::exit(0);
+    }
     crate::panic::set_android_data_dir(app.internal_data_path());
     crate::install_panic_hook();
-    let el = winit::event_loop::EventLoop::builder()
-        .with_android_app(app).build().expect("event loop");
+    let el = match winit::event_loop::EventLoop::builder()
+        .with_android_app(app).build() {
+        Ok(el) => el,
+        Err(e) => {
+            eprintln!("Muse N One event loop gagal ({e}); \
+                       keluar untuk restart bersih");
+            std::process::exit(0);
+        }
+    };
     let mut a = App::new();
-    el.run_app(&mut a).expect("run");
+    let _ = el.run_app(&mut a);
+    // Loop selesai (exit/Back): akhiri proses, jangan tinggalkan
+    // proses basi yang membuat relaunch kena RecreationAttempt.
+    std::process::exit(0);
+}
+#[cfg(test)]
+mod tes_host {
+    #[test]
+    fn event_loop_kedua_terdeteksi() {
+        // Panggilan pertama bebas, kedua harus terdeteksi agar
+        // run_android keluar bersih, bukan panic.
+        let _ = super::loop_sudah_dibuat();
+        assert!(super::loop_sudah_dibuat());
+    }
+    #[test]
+    fn ondestroy_bunuh_proses_sebelum_super() {
+        // Regresi relaunch: guard android_main kedua saja tidak
+        // cukup (relaunch pertama keluar sekali). Activity mati
+        // harus membunuh proses sebelum super.onDestroy()
+        // menunggu thread native yang loop-nya tak pernah keluar.
+        let java = include_str!("../tools/android/MainActivity.java");
+        let kill = java.find("killProcess").expect("killProcess ada");
+        let sup = java.find("super.onDestroy()").expect("super ada");
+        assert!(kill < sup, "killProcess harus sebelum super.onDestroy");
+    }
 }
 // Headless: jalankan N frame game asli (dt tetap 1/60) lalu
 // render frame terakhir offscreen ke PPM. Bukti pipeline +
