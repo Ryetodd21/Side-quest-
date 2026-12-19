@@ -111,6 +111,11 @@ pub(crate) fn slime_jump_height(kind: u8, state_t: f32) -> f32 {
     let p = (state_t / slime_jump_time(kind)).clamp(0.0, 1.0);
     4.0 * p * (1.0 - p) * if kind == MON_BRUTE { 2.6 } else { 2.1 }
 }
+pub(crate) fn slime_jump_speed(kind: u8, dist: f32) -> f32 {
+    // mendarat tepat di cincin telegraph, termasuk jarak dekat
+    (dist.max(0.0) / slime_jump_time(kind)).clamp(90.0, 520.0)
+}
+pub(crate) const SLIME_SPLIT_TELEGRAPH: f32 = 0.45;
 pub(crate) fn slime_landing_r(kind: u8) -> f32 {
     if kind == MON_BRUTE { 82.0 } else { 62.0 }
 }
@@ -369,6 +374,7 @@ pub(crate) struct MonsterDraw {
     pub(crate) y0: f32,
     pub(crate) generasi: u8,
     pub(crate) rage: bool,
+    pub(crate) split_t: f32,
     pub(crate) state_t: f32,
     pub(crate) flash: f32,
     pub(crate) slow_t: f32,

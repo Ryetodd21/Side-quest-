@@ -10783,8 +10783,9 @@ impl Game {
                             .max(3);
                         let spots = [
                             (MON_BRUTE, vec2(center.x, center.y - 5.5 * T)),
+                            // 1 penjaga saja: total awal 2,
+                            // sesuai cap gerombolan kecil
                             (MON_SLIME, vec2(center.x - 6.0 * T, center.y + 1.0 * T)),
-                            (MON_SLIME, vec2(center.x + 6.0 * T, center.y + 1.0 * T)),
                         ];
                         for (kind, p) in spots {
                             if blocked(p)
@@ -10942,6 +10943,8 @@ impl Game {
                 .filter(|(_, m)| slime_family(m.kind)).count();
             let mut pending_splits: Vec<(Entity, Vec2, Monster, i32, i32)> =
                 Vec::new();
+            let mut splitting_n = self.entities.world.monster.iter()
+                .filter(|(_, m)| m.split_t > 0.0).count();
             let mut windup_count = self.entities.world.ai.iter()
                 .filter(|(_, a)| a.state == SlimeState::Windup)
                 .count();
@@ -11020,7 +11023,7 @@ impl Game {
                         && raja_rage_ready(mon.kind, health.hp,
                                            health.max_hp) {
                         mon.rage = true;
-                        a.atk_cd = a.atk_cd.min(0.25);
+                        a.atk_cd = a.atk_cd.max(0.65); // jeda rage adil
                         self.show_banner(
                             "RAJA SLIME RAGE! Damage x1,5!".into(),
                             2.4, BANNER_IMPORTANT);
@@ -11029,21 +11032,35 @@ impl Game {
                             pos - vec2(0.0, 18.0),
                             Color::new(1.0, 0.30, 0.22, 1.0));
                     }
-                    if slime_split_ready(mon.kind, mon.generasi,
+                    // pecah tidak instan: retak 0,45 dtk,
+                    // induk rentan; mati saat telegraph = batal.
+                    if mon.split_t > 0.0 {
+                        mon.split_t -= fr.dt;
+                        vel = Vec2::ZERO;
+                        if mon.split_t <= 0.0 {
+                            mon.split_t = 0.0;
+                            pending_splits.push((e, pos, mon,
+                                health.hp, health.max_hp));
+                            a.state = SlimeState::Recover;
+                            a.state_t = 0.0;
+                        }
+                    } else if slime_split_ready(mon.kind, mon.generasi,
                             mon.split_done, health.hp,
                             health.max_hp,
-                            family_n + pending_splits.len())
+                            family_n + pending_splits.len() + splitting_n)
                         && matches!(a.state, SlimeState::Chase
                             | SlimeState::Recover
                             | SlimeState::Alert) {
                         mon.split_done = true;
-                        pending_splits.push((e, pos, mon,
-                            health.hp, health.max_hp));
-                        // induk berhenti frame ini; anak lahir
-                        // sesudah loop (tidak mengubah iterasi).
+                        mon.split_t = SLIME_SPLIT_TELEGRAPH;
+                        splitting_n += 1;
                         vel = Vec2::ZERO;
                         a.state = SlimeState::Recover;
                         a.state_t = 0.0;
+                        self.entities.world.spawn_ring(
+                            pos - vec2(0.0, 10.0),
+                            Color::new(0.75, 1.0, 0.50, 1.0));
+                        self.play_sfx(SND_SPLASH, 0.45);
                     }
                 }
                 // root Tanah = diam total + momentum dinolkan
@@ -11081,6 +11098,7 @@ impl Game {
                 let jump_ready = !slime_family(mon.kind)
                     || a.ability_t <= 0.0;
                 let mut next = slime_transition(a.state, a.state_t, dist, a.atk_cd <= 0.0 && jump_ready, windup_time(mon.kind), windup_range(mon.kind), brain.react);
+                if mon.split_t > 0.0 { next = SlimeState::Recover; }
                 if slime_family(mon.kind)
                     && a.state == SlimeState::Lunge {
                     next = if a.state_t >= slime_jump_time(mon.kind) {
@@ -11163,7 +11181,7 @@ impl Game {
                             a.lunge_target = self.player
                                 .hero_pos[self.player.leader]
                                 + self.player.vel * if slime_family(mon.kind) {
-                                    0.22
+                                    0.0 // cincin = titik mendarat persis
                                 } else { brain.predict };
                             fb.cue_done = false; // serangan baru, penanda baru
                             windup_count += 1;
@@ -11191,9 +11209,8 @@ impl Game {
                                 // AoE kecil di titik target.
                                 let delta = a.lunge_target - pos;
                                 let d = delta.normalize_or_zero();
-                                let speed = (delta.length()
-                                    / slime_jump_time(mon.kind))
-                                    .clamp(230.0, 520.0);
+                                let speed = slime_jump_speed(
+                                    mon.kind, delta.length());
                                 vel = d * speed;
                                 a.phase &= !1;
                                 a.ability_t = if mon.kind == MON_BRUTE {
@@ -11483,7 +11500,7 @@ impl Game {
                         self.entities.world.spawn_particle(self.player.hero_pos[self.player.leader] - vec2(0.0, 16.0), vec2(a.cos(), a.sin()) * 240.0, 0.4, Color::new(0.91, 0.71, 0.30, 1.0));
                     }
                     self.show_banner(format!("PARRY! Musuh kena {} damage. Counter siap!", PARRY_DAMAGE), 1.4, BANNER_NORMAL);
-                } else if self.progress.invuln <= 0.0 && !dash_invulnerable(self.guard.dash_t)
+                } else if mon.split_t <= 0.0 && self.progress.invuln <= 0.0 && !dash_invulnerable(self.guard.dash_t)
                     && self.player.jump_z[self.player.leader] < 0.55
                     && !slime_airborne
                     && (pos - self.player.hero_pos[self.player.leader]).length()
@@ -11634,8 +11651,8 @@ impl Game {
                     self.entities.world.ai.with_mut(ce, |a| {
                         a.state = SlimeState::Chase;
                         a.home = pos;
-                        a.atk_cd = 0.9;
-                        a.ability_t = 1.4;
+                        a.atk_cd = 1.1;
+                        a.ability_t = 1.8;
                     });
                     for i in 0..7 {
                         let ang = i as f32 * 0.9 + sgn;

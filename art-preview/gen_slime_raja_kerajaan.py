@@ -35,7 +35,7 @@ def slime(cx, cy, s, body, dark, lite, king=False, rage=False, squash=0.0):
     if king:
         gold=(245,190,65)
         d.rectangle([cx-s*0.55, cy-h*1.02, cx+s*0.55, cy-h*0.86], fill=gold)
-        for dx,hh in ((-0.42,0.34),(0,0.5),(0.42,0.34)):
+        for dx,hh in ((-0.45,0.28),(-0.22,0.42),(0,0.54),(0.22,0.42),(0.45,0.28)):
             x=cx+dx*s
             d.polygon([(x-s*0.14,cy-h*0.98),(x,cy-h*(0.98+hh)),(x+s*0.14,cy-h*0.98)], fill=gold)
         d.ellipse([cx-10,cy-h*1.0,cx+10,cy-h*0.82], fill=(255,70,110))
@@ -45,19 +45,19 @@ def slime(cx, cy, s, body, dark, lite, king=False, rage=False, squash=0.0):
             x=cx+math.cos(a)*s*1.05; y=cy-s*0.75+math.sin(a*2)*18
             d.polygon([(x,y-18),(x+12,y+10),(x-12,y+10)], fill=(255,105,45))
 
-panel(24,24,390,330,"SLIME — gel squash-stretch")
+panel(24,24,390,330,"SLIME GEL 5 LAPIS")
 slime(150,205,92,(86,205,92),(38,120,62),(150,240,120),squash=0.12)
 slime(315,225,52,(130,235,105),(55,150,70),(190,255,150))
-d.text((48,312),"inti + gelembung + wajah hadap",font=f,fill=(220,235,220))
+d.text((48,312),"kulit alpha + inti opak + rim + pipi",font=f,fill=(220,235,220))
 
-panel(438,24,390,330,"PECAH SEKALI -> 2 ANAK")
+panel(438,24,390,330,"RETAK -> PECAH SEKALI")
 slime(535,170,68,(86,205,92),(38,120,62),(150,240,120),squash=0.25)
 d.text((615,145),"=>",font=F,fill=(255,220,120))
 slime(715,205,46,(130,235,105),(55,150,70),(190,255,150))
 slime(790,245,46,(130,235,105),(55,150,70),(190,255,150))
 d.text((462,312),"anak gen-1 tidak pecah lagi • cap 4",font=f,fill=(220,235,220))
 
-panel(852,24,404,330,"RAJA SLIME — RAGE x1,5")
+panel(852,24,404,330,"RAJA MAHKOTA 5 — RAGE x1,5")
 slime(1055,215,105,(92,190,215),(45,105,150),(150,235,225),king=True,rage=True)
 d.rectangle([900,306,1210,322],fill=(70,20,20))
 d.rectangle([900,306,1055,322],fill=(220,45,45))
@@ -74,9 +74,9 @@ slime(90,610,48,(86,205,92),(38,120,62),(150,240,120),squash=0.3)
 slime(305,455,52,(86,205,92),(38,120,62),(150,240,120),squash=-0.15)
 d.ellipse([455,625,590,680],outline=(255,70,50),width=6)
 d.ellipse([500,640,545,665],outline=(255,180,80),width=4)
-d.text((48,690),"telegraph cincin target • parabola • AoE kecil • parry/block",font=f,fill=(220,235,220))
+d.text((48,690),"tanpa prediksi • mendarat tepat cincin • parry/block",font=f,fill=(220,235,220))
 
-panel(648,378,608,358,"KERAJAAN SLIME — peta wilayah")
+panel(648,378,608,358,"KERAJAAN MEGAH")
 # top-down: plaza, palace north, pools, fence, gate, road
 x0,y0=700,455
 d.rectangle([x0,y0,x0+500,y0+220],fill=(150,145,125))
@@ -92,7 +92,7 @@ d.rectangle([x0+355,y0+72,x0+390,y0+102],fill=(150,95,45),outline=(245,190,65),w
 slime(x0+250,y0+105,34,(92,190,215),(45,105,150),(150,235,225),king=True)
 slime(x0+120,y0+205,24,(86,205,92),(38,120,62),(150,240,120))
 slime(x0+380,y0+205,24,(86,205,92),(38,120,62),(150,240,120))
-d.text((672,690),"istana/tahta gel • 2 kolam • gerbang • jalan • peti 80 koin",font=f,fill=(220,235,220))
+d.text((672,690),"jendela/banner/patung • kolam emas • 1 penjaga",font=f,fill=(220,235,220))
 
 out=os.path.join(os.path.dirname(__file__),"slime-raja-kerajaan-preview.png")
 img.save(out)

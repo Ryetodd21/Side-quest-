@@ -86,6 +86,7 @@ pub(crate) struct Monster {
     pub(crate) generasi: u8, // slime hasil pecah = 1, tidak pecah lagi
     pub(crate) split_done: bool,
     pub(crate) rage: bool, // Raja Slime HP <= 50%
+    pub(crate) split_t: f32, // telegraph pecah; 0 = belum mulai
 }
 // timer umpan balik slime: kilat kena, penanda cue parry, peringatan kontak
 #[derive(Clone, Copy, Default)]
@@ -261,7 +262,7 @@ impl World {
             last_known: pos, search_t: 0.0 });
         self.brute.insert(e, Brute(brute));
         self.monster.insert(e, Monster { kind, lvl, elite,
-            generasi: 0, split_done: false, rage: false });
+            generasi: 0, split_done: false, rage: false, split_t: 0.0 });
         self.feedback.insert(e, Feedback { flash: 0.0, cue_done: false,
             cue_mark_t: 0.0, warn_cd: 0.0, slow: SLOW_NONE,
             root_t: 0.0, root_immune_t: 0.0,
