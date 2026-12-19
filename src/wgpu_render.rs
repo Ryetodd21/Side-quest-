@@ -593,7 +593,28 @@ pub(crate) const BINDING_VIS: [wgpu::ShaderStages; 5] = [
 pub(crate) const BINDING_VIS_SHADOW: [wgpu::ShaderStages; 3] = [
     BINDING_VIS[0], BINDING_VIS[1], BINDING_VIS[2],
 ];
-const UNIFORM_SIZE: usize = 1152;
+const UNIFORM_SIZE: usize = 1168;
+// Offset member struct U dalam indeks f32 (layout uniform
+// WGSL: vec3/mat align 16 B, jadi pad_t sesudah time TIDAK
+// rapat: time 164, pad_t 168, local_mvp 172, local_params
+// 284, origin 288). Dites persis lawan offset Naga semua
+// member; penulisan vals wajib lewat tabel ini.
+const U_OFFSETS: &[(&str, usize)] = &[
+    ("mvp", 0), ("cam_pos", 16), ("fog_near", 19),
+    ("fog_color", 20), ("fog_far", 23), ("screen", 24),
+    ("mode", 26), ("srgb", 27), ("light_dir", 28),
+    ("shadow_radius", 31), ("light_color", 32),
+    ("shadow_res", 35), ("ambient_sky", 36),
+    ("shadow_pcf", 39), ("ambient_ground", 40),
+    ("exposure", 43), ("shadow_center", 44),
+    ("shadow_strength", 47), ("cascade_params", 48),
+    ("cascade_bounds", 52), ("cascade_mvp", 56),
+    ("point_pos", 120), ("point_color", 136),
+    ("spot_pos", 152), ("spot_dir", 156),
+    ("spot_color", 160), ("time", 164), ("pad_t", 168),
+    ("local_mvp", 172), ("local_params", 284),
+    ("origin", 288), ("origin_pad", 291),
+];
 const UNIFORM_STRIDE: usize = 1280;
 const INIT_UNIFORMS: usize = 64;
 
@@ -1765,7 +1786,7 @@ impl Renderer {
         match cam {
             Some((c, mat)) => {
                 let origin = render_origin(c.position);
-                vals[284] = origin.x; vals[286] = origin.z;
+                vals[288] = origin.x; vals[290] = origin.z;
                 let rel_cam = Camera3D {
                     position: c.position - origin,
                     target: c.target - origin, ..*c };
@@ -1810,8 +1831,8 @@ impl Renderer {
                     vals[47] = if self.shadow_supported {
                         m.shadow_params[0] } else { 0.0 };
                     vals[164] = m.time.rem_euclid(6283.185);
-                    vals[165] = m.night;
-                    vals[167] = m.emissive_scale;
+                    vals[168] = m.night; // pad_t.x
+                    vals[170] = m.emissive_scale; // pad_t.z
                     vals[48..52].copy_from_slice(&m.cascade_params);
                     let count = (m.cascade_params[0] as usize)
                         .clamp(1, MAX_CASCADES)
@@ -1879,15 +1900,15 @@ impl Renderer {
                             && m.local_shadow[1]
                             && rig.points[0].range > 0.1
                             && rig.points[0].shadow_enabled;
-                        vals[280] = 256.0; vals[281] = 128.0;
-                        vals[282] = if spot_on { 1.0 } else { 0.0 };
-                        vals[283] = if point_on { 1.0 } else { 0.0 };
+                        vals[284] = 256.0; vals[285] = 128.0;
+                        vals[286] = if spot_on { 1.0 } else { 0.0 };
+                        vals[287] = if point_on { 1.0 } else { 0.0 };
                         let sp = &rig.spot;
                         let sm = perspective_mvp(
                             vec3(sp.position[0], sp.position[1], sp.position[2]),
                             vec3(sp.direction[0], sp.direction[1], sp.direction[2]),
                             sp.outer_angle * 2.0, sp.range);
-                        vals[168..184].copy_from_slice(&sm);
+                        vals[172..188].copy_from_slice(&sm);
                         let pt = &rig.points[0];
                         let dirs = [vec3(1.0,0.0,0.0), vec3(-1.0,0.0,0.0),
                             vec3(0.0,1.0,0.0), vec3(0.0,-1.0,0.0),
@@ -1896,7 +1917,7 @@ impl Renderer {
                             let pm = perspective_mvp(
                                 vec3(pt.position[0], pt.position[1], pt.position[2]),
                                 *d, std::f32::consts::FRAC_PI_2, pt.range);
-                            vals[184 + i * 16..200 + i * 16]
+                            vals[188 + i * 16..204 + i * 16]
                                 .copy_from_slice(&pm);
                         }
                     }
@@ -1905,7 +1926,7 @@ impl Renderer {
                             let li = (i - 10).min(6);
                             let mut lm = [0.0f32; 16];
                             lm.copy_from_slice(
-                                &vals[168 + li * 16..184 + li * 16]);
+                                &vals[172 + li * 16..188 + li * 16]);
                             vals[..16].copy_from_slice(&lm);
                         } else {
                         let cm = cascade_mvp(m, i, tile, count, origin);
@@ -1917,7 +1938,7 @@ impl Renderer {
             None => { vals[0] = 1.0; vals[5] = 1.0; vals[10] = 1.0;
                       vals[15] = 1.0; }
         }
-        vals[166] = self.cur_scale;
+        vals[169] = self.cur_scale; // pad_t.y
         vals[24] = w as f32; vals[25] = h as f32;
         vals[26] = mode; vals[27] = if self.srgb() { 1.0 } else { 0.0 };
         let mut out = [0u8; UNIFORM_SIZE];
@@ -2989,7 +3010,7 @@ mod tests {
         // layout memuatnya (binding tidak berubah)
         assert!(SHADER.contains("origin: vec3<f32>"));
         assert!(SHADER.contains("pos - u.origin"));
-        assert_eq!(UNIFORM_SIZE, 1152);
+        assert_eq!(UNIFORM_SIZE, 1168);
     }
     #[test]
     fn mvp_near_far_dan_tengah() {
@@ -3175,6 +3196,39 @@ mod tests {
             naga::valid::ValidationFlags::all(),
             naga::valid::Capabilities::all())
             .validate(&module).expect("WGSL valid");
+        // Regresi log HP 2026-12-19: struct U tumbuh
+        // (origin floating origin) tetapi UNIFORM_SIZE/
+        // min_binding_size tertinggal -> validation
+        // create_render_pipeline "structure 1168 >
+        // min_binding_size 1152". Ukuran Naga harus
+        // persis UNIFORM_SIZE (semua layout/bind group
+        // memakai konstanta yang sama).
+        let u_ty = module.global_variables.iter()
+            .find(|(_, v)| v.binding.as_ref()
+                .is_some_and(|b| b.group == 0 && b.binding == 0))
+            .map(|(_, v)| v.ty).expect("uniform binding 0");
+        let (span, members) = match &module.types[u_ty].inner {
+            naga::TypeInner::Struct { span, members } =>
+                (*span, members),
+            other => panic!("uniform bukan struct: {other:?}"),
+        };
+        assert_eq!(span as usize, UNIFORM_SIZE,
+            "ukuran struct WGSL != UNIFORM_SIZE: {:?}",
+            members.iter().map(|m| (m.name.clone(), m.offset))
+                .collect::<Vec<_>>());
+        // SEMUA member: offset Naga persis tabel offset
+        // Rust U_OFFSETS (indeks f32 penulisan vals).
+        // Regresi review: pad_t/local_mvp/local_params
+        // dulu ditulis 3-4 float terlalu awal karena
+        // align vec3 diabaikan.
+        assert_eq!(members.len(), U_OFFSETS.len(),
+            "jumlah member U berubah, perbarui U_OFFSETS");
+        for (m, &(name, idx)) in members.iter().zip(U_OFFSETS) {
+            assert_eq!(m.name.as_deref(), Some(name),
+                "urutan member U berubah");
+            assert_eq!(m.offset as usize, idx * 4,
+                "offset {name} WGSL != vals[{idx}]");
+        }
         let stage_of = |st: naga::ShaderStage| match st {
             naga::ShaderStage::Vertex =>
                 wgpu::ShaderStages::VERTEX,
