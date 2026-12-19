@@ -24,7 +24,7 @@ fn save_progres_roundtrip_korup_dan_versi_baru() {
         vol: [0.8, 0.6, 1.0, 0.4],
         muted: true, perf_on: true,
         gfx: GfxSettings { chunk: 2, grafis: 0, partikel: 1, shadow: 0, cahaya: 2 },
-        keys: Bindings::default(), fase3: 2,
+        keys: Bindings::default(), fase3: 2, fase4: 3,
         quest: Some(SideQuest { kind: QUEST_SLAY, stage: QUEST_ACTIVE,
             giver: (10, 20), target: (10, 20), need: 3, progress: 1,
             reward_koin: 20, reward_bahan: 2 }),
@@ -4206,7 +4206,7 @@ fn peta1_fase1_streaming_dan_migrasi() {
     assert_eq!(w.nodes[0], (-2626, -1072, 340)); // Limboto
     assert_eq!(w.tile(SPAWN_TILE.0, SPAWN_TILE.1), TK_PLAZA);
     assert_eq!(w.tile(8, 185), TK_WATER); // perahu dermaga
-    assert_eq!(w.tile(-2626, -1072), TK_ROAD);
+    assert_eq!(w.tile(-2626, -1072), TK_PLAZA); // plaza kota Fase 4
     assert!(w.buildings.len() > 30000, "bangunan bake OSM {}", w.buildings.len());
     // empat sudut + tengah: sector dibuat malas, cache terbatas
     for (x,y) in [(MAP1_X_MIN+10,MAP1_Y_MIN+10),(MAP1_X_MAX-10,MAP1_Y_MIN+10),
@@ -4589,4 +4589,98 @@ fn danau_limboto_eceng_keramba_gubuk_perahu() {
             m.vertices.len());
         assert_eq!(m.tri_tier.len(), m.indices.len() / 3);
     }
+}
+
+// Fase 4: patokan FPS kota = chunk jalan terpadat Limboto
+// (node 0). Vertex dekat (tier 0+1+3) vs jauh (0+2), draw =
+// 1 merged mesh/chunk, sim crowd/NPC di benchmark optim.rs.
+#[test]
+fn fase4_limboto_chunk_terpadat_budget() {
+    let w = generate_map1(DEFAULT_SEED);
+    let shops = shop_buildings(&w);
+    let (nx, ny, _) = w.nodes[0];
+    let (mut dense, mut dense_v) = ((0, 0), 0usize);
+    for cy in (ny / CHUNK - 6)..=(ny / CHUNK + 6) {
+        for cx in (nx / CHUNK - 6)..=(nx / CHUNK + 6) {
+            let m = build_chunk(&w, &std::collections::HashSet::new(),
+                                &shops, &[], cx, cy);
+            if m.vertices.len() > dense_v {
+                dense_v = m.vertices.len(); dense = (cx, cy);
+            }
+        }
+    }
+    let m = build_chunk(&w, &std::collections::HashSet::new(),
+                        &shops, &[], dense.0, dense.1);
+    let tier_v = |want: &[u8]| m.tri_tier.iter()
+        .filter(|t| want.contains(t)).count() * 3;
+    let (near, far) = (tier_v(&[0, 1, 3]), tier_v(&[0, 2]));
+    eprintln!("limboto terpadat chunk {:?}: {} vertex total, \
+               dekat {near}, jauh {far}, draw 1/chunk",
+              dense, m.vertices.len());
+    assert!(m.vertices.len() < 65536, "muat u16");
+    assert!(far < near, "LOD jauh lebih ringan");
+    // 9 chunk ring player di sekitar terpadat: budget vertex
+    let mut total9 = 0usize;
+    for dy in -1..=1 { for dx in -1..=1 {
+        total9 += build_chunk(&w, &std::collections::HashSet::new(),
+            &shops, &[], dense.0 + dx, dense.1 + dy).vertices.len();
+    } }
+    eprintln!("limboto 9 chunk terpadat: {total9} vertex, draw 9");
+    assert!(total9 < 70_000, "9 chunk kota {total9}");
+}
+
+#[test]
+fn fase4_limboto_kota_poi_quest() {
+    let w = generate_map1(DEFAULT_SEED);
+    let shops = shop_buildings(&w);
+    let limboto: Vec<Building> = shops.iter().copied().filter(|b|
+        (b.x + 2626).pow(2) + (b.y + 1072).pow(2) <= 348 * 348)
+        .collect();
+    assert_eq!(limboto.len(), 3, "3 warung/toko Limboto");
+    for b in &limboto {
+        assert!(w.doors.contains(&(b.x + b.w / 2, b.y + b.h - 1)),
+            "pintu toko terpilih terdaftar {b:?}");
+        let r = resident_for(DEFAULT_SEED, &shops, &w, b)
+            .expect("pedagang toko ada");
+        assert!(r.shop && r.node == 1, "reputasi Limboto node 1");
+    }
+    // rumah OSM non-POI tetap tertutup (interior POI saja)
+    let non_poi = w.buildings.iter().copied().find(|b|
+        b.kind == TK_HOUSE && !shops.contains(b)
+        && (b.x + 2626).pow(2) + (b.y + 1072).pow(2) < 300 * 300)
+        .expect("rumah non-POI Limboto ada");
+    assert!(!w.doors.contains(
+        &(non_poi.x + non_poi.w / 2, non_poi.y + non_poi.h - 1)));
+    // landmark publik + POI kota bernama, tile bisa diinjak
+    let ps = pois(&w, &shops);
+    for name in ["Pasar Limboto", "Masjid Agung Limboto",
+                 "Balai Kota Limboto", "Warung Limboto",
+                 "Toko Limboto", "Warung Danau Limboto"] {
+        let p = ps.iter().find(|p| p.name == name)
+            .unwrap_or_else(|| panic!("POI {name} ada"));
+        assert_eq!(p.node, 1);
+        assert!(!matches!(w.tile(p.tile.0, p.tile.1), TK_HOUSE | TK_LANDMARK | TK_CAMPUS | TK_WATER | TK_TREE | TK_FENCE),
+            "POI {name} bisa diinjak {:?}", p.tile);
+    }
+    assert!(w.doors.contains(&(-2586, -1097)),
+        "pintu Balai Kota terdaftar");
+    // fast travel Limboto tiba di tile jalan kaki
+    let a = arrival_tile(&w, 1);
+    assert!((a.0 + 2626).abs() < 30 && (a.1 + 1072).abs() < 30,
+        "tiba Limboto di kota, bukan spawn {a:?}");
+    assert!(!matches!(w.tile(a.0, a.1), TK_HOUSE | TK_LANDMARK | TK_CAMPUS | TK_WATER) && w.is_reachable(a.0, a.1));
+    // NPC bernama Limboto: 9 lama + 4 kota; jadwal dari peran
+    let vs = villagers(DEFAULT_SEED, &w, &shops);
+    assert!(vs.iter().filter(|v| v.node == 1).count() >= 13,
+        "warga bernama Limboto >=13");
+    // quest kota urut, tidak bisa loncat, selesai sekali
+    let mut s = 0u8;
+    for ev in [1u8, 2, 3, 0, 2, 1, 3, 2, 3, 3] {
+        s = fase4_advance(s, ev);
+    }
+    assert_eq!(s, FASE4_DONE);
+    assert!(fase4_objective(FASE4_DONE).is_none());
+    let mut d = SaveData::default();
+    d.fase4 = 99;
+    assert_eq!(save_parse(&save_serialize(&d)).unwrap().fase4, 4);
 }
