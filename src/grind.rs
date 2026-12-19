@@ -76,6 +76,17 @@ pub(crate) fn zone_level(dist_m: f32, biome: usize, height_m: f32) -> i32 {
     (1 + (dist_m / 160.0).sqrt() as i32 + tier
         + (height_m / 6.0).max(0.0) as i32).clamp(1, 15)
 }
+// Zonasi monster koridor Fase 6 (angka pilihan agent):
+// pita level per zona sepanjang koridor Saleh Kadir,
+// selatan dekat Pentadio lebih ringan, utara Telaga lebih
+// berat; base dari zone_level tetap dipakai di dalam pita.
+pub(crate) fn fase6_zone_level(zone: u8, base: i32) -> i32 {
+    match zone {
+        0 => base.clamp(3, 5),
+        1 => base.clamp(5, 7),
+        _ => base.clamp(6, 8),
+    }
+}
 
 // ---- loot titik minat (gamedev-rpg: cache kecil sekali ambil,
 // rarity 60/25/10/5, tanpa inti supaya upgrade tetap grinding,

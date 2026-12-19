@@ -541,12 +541,12 @@ pub(crate) fn dyn_res_step(cur: f32, ema_ms: f32) -> f32 {
 // per frame di jalur crowd.
 pub(crate) const CROWD_PER_NODE: usize = 24;
 // kuota warga latar per node peta 1:1: Limboto kota 36,
-// Kayubulan/Pentadio Barat 30, node lain 24 (AI ringan PS2;
-// budget sim tetap membatasi langkah/frame).
+// Kayubulan/Pentadio Barat/Telaga 30, node lain 24 (AI
+// ringan PS2; budget sim tetap membatasi langkah/frame).
 pub(crate) fn crowd_quota(ni: usize, nodes: usize) -> usize {
     if nodes != 9 { CROWD_PER_NODE }
     else if ni == 0 { CROWD_PER_NODE + 12 }
-    else if ni <= 2 { CROWD_PER_NODE + 6 }
+    else if ni <= 2 || ni == 4 { CROWD_PER_NODE + 6 }
     else { CROWD_PER_NODE }
 }
 pub(crate) const CROWD_VISIBLE_CAP: usize = 96;

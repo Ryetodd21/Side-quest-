@@ -24,7 +24,7 @@ fn save_progres_roundtrip_korup_dan_versi_baru() {
         vol: [0.8, 0.6, 1.0, 0.4],
         muted: true, perf_on: true,
         gfx: GfxSettings { chunk: 2, grafis: 0, partikel: 1, shadow: 0, cahaya: 2 },
-        keys: Bindings::default(), fase3: 2, fase4: 3, fase5: 1,
+        keys: Bindings::default(), fase3: 2, fase4: 3, fase5: 1, fase6: 2,
         quest: Some(SideQuest { kind: QUEST_SLAY, stage: QUEST_ACTIVE,
             giver: (10, 20), target: (10, 20), need: 3, progress: 1,
             reward_koin: 20, reward_bahan: 2 }),
@@ -4852,11 +4852,11 @@ fn fase5_koridor_timur_rute_poi_quest() {
     // prioritas objektif: Fase 5 berjalan menang atas
     // Fase 3/4 belum mulai; belum ada yang berjalan =
     // urutan Fase 3 -> 4 -> 5
-    assert!(quest_objective(0, 0, 2).unwrap().contains("Pentadio"));
-    assert!(quest_objective(0, 2, 0).unwrap().contains("warung"));
-    assert!(quest_objective(0, 0, 0).unwrap().contains("Peta"));
-    assert!(quest_objective(4, 4, 0).unwrap().contains("Kayubulan"));
-    assert!(quest_objective(4, 4, 4).is_none());
+    assert!(quest_objective(0, 0, 2, 0).unwrap().contains("Pentadio"));
+    assert!(quest_objective(0, 2, 0, 0).unwrap().contains("warung"));
+    assert!(quest_objective(0, 0, 0, 0).unwrap().contains("Peta"));
+    assert!(quest_objective(4, 4, 0, 0).unwrap().contains("Kayubulan"));
+    assert!(quest_objective(4, 4, 4, 4).is_none());
     assert_eq!(node_place_label(1), "Kota Limboto");
     assert_eq!(node_place_label(2), "Desa Kayubulan");
     assert_eq!(node_place_label(3), "Desa Pentadio Barat");
@@ -4915,4 +4915,304 @@ fn fase5_koridor_timur_rute_poi_quest() {
         "jalan kaki Limboto -> Kayubulan slope nyata");
     assert!(route((-2295, -648), (1002, -181)).is_some(),
         "jalan kaki Kayubulan -> Pentadio slope nyata");
+}
+
+
+
+// Fase 6: koridor Jl. Kyai Hj. Saleh Kadir + Telaga.
+// Audit bake: jalan OSM Pentadio Barat -> Telaga tersambung
+// ~3,85 km (trunk ~880 m), tanpa penyeberangan sungai di
+// rute terpendek, sawah landuse kosong -> prosedural sisi
+// jalan, pusat node Telaga 223 m dari jalan bake terdekat
+// -> plaza/Balai/jalan masuk authored fiksi.
+#[test]
+fn fase6_koridor_saleh_kadir_telaga_rute_poi_quest() {
+    use crate::pcg::baked_class;
+    let w = generate_map1(DEFAULT_SEED);
+    let shops = shop_buildings(&w);
+    // BFS jalan bake Pentadio -> Telaga tersambung
+    let bfs = |start: (i32, i32), goal: (i32, i32)| -> Option<usize> {
+        let mut seen = std::collections::HashSet::new();
+        let mut q = std::collections::VecDeque::from([(start, 0usize)]);
+        seen.insert(start);
+        while let Some(((x, y), d)) = q.pop_front() {
+            if (x, y) == goal {
+                return Some(d);
+            }
+            for (nx, ny) in [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)] {
+                if seen.contains(&(nx, ny))
+                    || !(1..=3).contains(&baked_class(nx, ny)) { continue; }
+                seen.insert((nx, ny));
+                q.push_back(((nx, ny), d + 1));
+            }
+        }
+        None
+    };
+    let dist = bfs((982, -201), (1634, -1742))
+        .expect("jalan bake Pentadio->Telaga tersambung");
+    eprintln!("fase6 jalan bake Pentadio->Telaga {dist} m");
+    assert!((3000..5000).contains(&dist), "rute koridor {dist} m");
+    // tidak ada air kelas 4 di sekitar jalur koridor
+    // (rute darat Saleh Kadir tanpa penyeberangan sungai)
+    let mut water_near = 0usize;
+    for y in -2800..200 { for x in 700..2100 {
+        if baked_class(x, y) == 4
+            && fase6_corridor_pos(x, y).0 < 60.0 {
+            water_near += 1;
+        }
+    } }
+    assert_eq!(water_near, 0, "air kelas4 dekat koridor");
+    // grading relatif profil jalan: tinggi sepanjang
+    // poliline mengikuti terrain (bukan datar 12),
+    // slope antar sampel 2 m <= WALK_STEP, ujung plaza 12
+    let (mut prev, mut hmax) = (None::<i32>, 0i32);
+    for seg in crate::pcg::FASE6_CORRIDOR.windows(2) {
+        let (a, b) = (seg[0], seg[1]);
+        let len = (((b.0 - a.0) as f32).powi(2)
+            + ((b.1 - a.1) as f32).powi(2)).sqrt();
+        let mut t = 0.0f32;
+        while t <= len {
+            let x = a.0 + ((b.0 - a.0) as f32 * t / len) as i32;
+            let y = a.1 + ((b.1 - a.1) as f32 * t / len) as i32;
+            let h = w.height_level(x, y);
+            if let Some(ph) = prev {
+                assert!((h - ph).abs() <= WALK_STEP_LEVELS,
+                    "slope profil koridor di ({x},{y}) {ph}->{h}");
+            }
+            prev = Some(h); hmax = hmax.max(h);
+            t += 2.0;
+        }
+    }
+    eprintln!("fase6 profil jalan maks level {hmax}");
+    assert!(hmax > 100, "jalan mengikuti terrain {hmax}");
+    assert_eq!(w.height_level(1002, -181), 12);
+    assert_eq!(w.height_level(1750, -1550), 12);
+    // beda tepi grading: sebelum fix d<14 >2 = 5788/184144
+    // (3,1%, maks 145), pita 14-70 >2 = 25027 (maks 149)
+    for (name, lo, hi, cap) in [("tepi", 0.0f32, 14.0f32, 100usize),
+                                 ("pita", 14.0, 70.0, 300)] {
+        let (mut n, mut gt2, mut gt10, mut mx) = (0usize, 0usize, 0usize, 0i32);
+        for y in -2600..0 { for x in 900..1900 {
+            let d = fase6_corridor_pos(x, y).0;
+            if !(lo..hi).contains(&d) { continue; }
+            for (nx, ny) in [(x + 1, y), (x, y + 1)] {
+                let diff = (w.height_level(x, y)
+                    - w.height_level(nx, ny)).abs();
+                n += 1; gt2 += (diff > 2) as usize;
+                gt10 += (diff > 10) as usize; mx = mx.max(diff);
+            }
+        } }
+        eprintln!("fase6 grading {name} n={n} >2={gt2} >10={gt10} maks={mx}");
+        assert!(gt2 < cap, "grading {name} >2 {gt2}/{n}");
+        if name == "tepi" {
+            assert_eq!(gt10, 0, "tebing >10 level di tepi jalan");
+        }
+    }
+    // sawah koridor teras: tinggi genap (undakan 2 level)
+    // dan mengikuti terrain jauh di atas cap lama 12
+    let (mut terrace, mut terrace_max) = (0usize, 0i32);
+    for y in -2600..0 { for x in 900..1900 {
+        let d = fase6_corridor_pos(x, y).0;
+        let node = crate::pcg::MAP1_NODES.iter().any(
+            |&(nx, ny, r)| (x - nx).pow(2) + (y - ny).pow(2) < r * r);
+        if w.tile(x, y) == TK_FIELD && baked_class(x, y) == 0
+            && !node && (9.0..40.0).contains(&d)
+            && x.rem_euclid(40) != 0 && y.rem_euclid(30) != 0
+            && (x.div_euclid(80) + y.div_euclid(60)) % 2 == 0 {
+            terrace += 1;
+            let h = w.height_level(x, y);
+            assert_eq!(h % 2, 0, "teras sawah genap ({x},{y}) {h}");
+            terrace_max = terrace_max.max(h);
+        }
+    } }
+    eprintln!("fase6 sawah teras tile={terrace} maks level {terrace_max}");
+    assert!(terrace > 1000 && terrace_max > 50,
+        "sawah teras mengikuti terrain {terrace} maks {terrace_max}");
+    // fast-travel Telaga tiba persis plaza authored aman
+    assert_eq!(arrival_tile(&w, 5), (1750, -1550));
+    assert_eq!(w.tile(1750, -1550), TK_PLAZA);
+    assert!(w.is_reachable(1750, -1550));
+    assert_eq!(node_place_label(5), "Telaga");
+    // warung terpilih 2: pintu, pedagang node 5, non-POI tertutup
+    let mine: Vec<Building> = shops.iter().copied().filter(|b|
+        w.nodes.iter().enumerate().min_by_key(|&(_, &(nx, ny, _))|
+            (b.x - nx).pow(2) + (b.y - ny).pow(2))
+            .map_or(0, |(i, _)| i + 1) == 5).collect();
+    assert_eq!(mine.len(), 2, "2 warung Telaga");
+    for b in &mine {
+        assert!(w.doors.contains(&(b.x + b.w / 2, b.y + b.h - 1)),
+            "pintu warung Telaga {b:?}");
+        let r = resident_for(DEFAULT_SEED, &shops, &w, b)
+            .expect("pedagang Telaga ada");
+        assert!(r.shop && r.node == 5);
+        assert!(!matches!(w.tile(b.x + b.w / 2, b.y + b.h),
+            TK_HOUSE | TK_LANDMARK | TK_CAMPUS | TK_WATER),
+            "depan pintu warung Telaga bisa diinjak {b:?}");
+    }
+    let non_poi = w.buildings.iter().copied().find(|b|
+        b.kind == TK_HOUSE && !shops.contains(b)
+        && (b.x - 1750).pow(2) + (b.y + 1550).pow(2) < 600 * 600)
+        .expect("rumah non-POI Telaga ada");
+    assert!(!w.doors.contains(
+        &(non_poi.x + non_poi.w / 2, non_poi.y + non_poi.h - 1)),
+        "non-POI Telaga tertutup");
+    // POI bernama Telaga, tile bisa diinjak
+    let ps = pois(&w, &shops);
+    for name in ["Plaza Telaga", "Balai Telaga",
+                 "Warung Telaga", "Toko Telaga"] {
+        let p = ps.iter().find(|p| p.name == name)
+            .unwrap_or_else(|| panic!("POI {name} ada"));
+        assert_eq!(p.node, 5, "POI {name} node");
+        assert!(!matches!(w.tile(p.tile.0, p.tile.1),
+            TK_HOUSE | TK_LANDMARK | TK_CAMPUS | TK_WATER
+            | TK_TREE | TK_FENCE),
+            "POI {name} bisa diinjak {:?}", p.tile);
+    }
+    assert!(w.doors.contains(&(1774, -1575)),
+        "pintu Balai Telaga terdaftar");
+    // NPC bernama 9 lama + 3 Fase 6; crowd latar 30
+    let vs = villagers(DEFAULT_SEED, &w, &shops);
+    assert!(vs.iter().filter(|v| v.node == 5).count() >= 12,
+        "warga bernama Telaga >=12");
+    assert_eq!(crowd_quota(4, 9), 30);
+    // sawah prosedural sisi koridor ada (sebelum Fase 6 = 0
+    // di sampel koridor), pematang tetap bukan sawah penuh
+    let (mut field, mut bund_field) = (0usize, 0usize);
+    for by in (-2600..0).step_by(256) {
+        for bx in (900..1900).step_by(256) {
+            for y in (by..(by + 256).min(0)).step_by(2) {
+                for x in (bx..(bx + 256).min(1900)).step_by(2) {
+                    if w.tile(x, y) == TK_FIELD {
+                        field += 1;
+                        if x.rem_euclid(40) == 0
+                            || y.rem_euclid(30) == 0 {
+                            bund_field += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    eprintln!("fase6 sawah koridor sampel2m={field} pematang={bund_field}");
+    assert!(field > 500, "sawah sisi koridor {field}");
+    assert_eq!(bund_field, 0, "pematang bukan tile sawah");
+    // zonasi monster koridor per zona + pita level agent
+    assert_eq!(fase6_corridor_zone(1068, -615), Some(0));
+    assert_eq!(fase6_corridor_zone(1218, -2215), Some(1));
+    assert_eq!(fase6_corridor_zone(1732, -2003), Some(2));
+    assert_eq!(fase6_corridor_zone(1750, -1550), Some(2));
+    assert_eq!(fase6_corridor_zone(0, 0), None);
+    assert_eq!(fase6_zone_level(0, 1), 3);
+    assert_eq!(fase6_zone_level(0, 99), 5);
+    assert_eq!(fase6_zone_level(1, 1), 5);
+    assert_eq!(fase6_zone_level(1, 99), 7);
+    assert_eq!(fase6_zone_level(2, 1), 6);
+    assert_eq!(fase6_zone_level(2, 99), 8);
+    // quest urut, tidak bisa loncat/diualng hadiah
+    let mut s = 0u8;
+    for ev in [1u8, 2, 3, 0, 2, 1, 3, 2, 3, 3] {
+        s = fase6_advance(s, ev);
+    }
+    assert_eq!(s, FASE6_DONE);
+    assert!(fase6_objective(0).unwrap().contains("Saleh Kadir"));
+    assert!(fase6_objective(FASE6_DONE).is_none());
+    // prioritas objektif: Fase 6 berjalan menang; belum ada
+    // yang berjalan = urutan Fase 3 -> 4 -> 5 -> 6
+    assert!(quest_objective(0, 0, 0, 2).unwrap().contains("warung"));
+    assert!(quest_objective(0, 0, 2, 0).unwrap().contains("Pentadio"));
+    assert!(quest_objective(4, 4, 4, 0).unwrap().contains("Saleh Kadir"));
+    assert!(quest_objective(4, 4, 4, 4).is_none());
+    // save roundtrip + clamp korup + save lama tanpa fase6 = 0
+    let mut d = SaveData::default();
+    d.fase6 = 3;
+    assert_eq!(save_parse(&save_serialize(&d)).unwrap().fase6, 3);
+    d.fase6 = 99;
+    assert_eq!(save_parse(&save_serialize(&d)).unwrap().fase6, 4);
+    let old = save_serialize(&SaveData::default())
+        .replace("fase6=0\n", "");
+    assert_eq!(save_parse(&old).unwrap().fase6, 0);
+    // rute gameplay walkable + slope <= WALK_STEP plaza
+    // Pentadio -> plaza Telaga (jalan bake + jalan masuk)
+    let (x0, y0, x1, y1) = (800, -2600, 2000, 0);
+    let (gw, gh) = ((x1 - x0) as usize, (y1 - y0) as usize);
+    let mut walk = vec![false; gw * gh];
+    let mut lvl = vec![0i16; gw * gh];
+    for by in (y0..y1).step_by(256) {
+        for bx in (x0..x1).step_by(256) {
+            for y in by..(by + 256).min(y1) {
+                for x in bx..(bx + 256).min(x1) {
+                    let i = (y - y0) as usize * gw + (x - x0) as usize;
+                    walk[i] = !matches!(w.tile(x, y),
+                        TK_WATER | TK_TREE | TK_HOUSE | TK_LANDMARK
+                        | TK_CAMPUS | TK_ROCK | TK_FENCE | TK_WELL);
+                    lvl[i] = w.height_level(x, y) as i16;
+                }
+            }
+        }
+    }
+    let route = |start: (i32, i32), goal: (i32, i32)| -> Option<usize> {
+        use std::cmp::Reverse;
+        let idx = |p: (i32, i32)|
+            (p.1 - y0) as usize * gw + (p.0 - x0) as usize;
+        let h = |p: (i32, i32)| (p.0 - goal.0).abs() + (p.1 - goal.1).abs();
+        let mut g = vec![i32::MAX; gw * gh];
+        g[idx(start)] = 0;
+        let mut heap = std::collections::BinaryHeap::from(
+            [(Reverse(h(start)), start)]);
+        while let Some((_, (x, y))) = heap.pop() {
+            if (x, y) == goal { return Some(g[idx(goal)] as usize); }
+            let gc = g[idx((x, y))];
+            for (nx, ny) in [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)] {
+                if !(x0..x1).contains(&nx) || !(y0..y1).contains(&ny) {
+                    continue;
+                }
+                let ni = idx((nx, ny));
+                if !walk[ni] || gc + 1 >= g[ni] { continue; }
+                if (lvl[ni] as i32 - lvl[idx((x, y))] as i32).abs()
+                    > WALK_STEP_LEVELS { continue; }
+                g[ni] = gc + 1;
+                heap.push((Reverse(gc + 1 + h((nx, ny))), (nx, ny)));
+            }
+        }
+        None
+    };
+    let walk_dist = route((1002, -181), (1750, -1550))
+        .expect("jalan kaki Pentadio -> Telaga slope nyata");
+    eprintln!("fase6 rute jalan kaki Pentadio->Telaga {walk_dist} m");
+    // budget vertex chunk Telaga + koridor: sebelum fix
+    // grading Telaga total9 21804/terpadat 2828, koridor
+    // 61314/10376 (parit datar level 12 mudah digabung);
+    // sesudah grading terrain nyata Telaga 55720/9504,
+    // koridor 77634/12530, tetap << batas u16 per chunk
+    for (name, cx, cy, cap) in [("telaga", 1750 / 32, -1550 / 32, 65_000usize),
+                                ("koridor", 1170 / 32, -1513 / 32, 90_000)] {
+        let (mut total9, mut dense) = (0usize, 0usize);
+        for dy in -1..=1 { for dx in -1..=1 {
+            let m = build_chunk(&w, &std::collections::HashSet::new(),
+                                &shops, &[], cx + dx, cy + dy);
+            total9 += m.vertices.len();
+            dense = dense.max(m.vertices.len());
+        } }
+        eprintln!("fase6 {name} chunk terpadat {dense}, 9 chunk {total9}");
+        assert!(dense < 65536, "muat u16 {name}");
+        assert!(total9 < cap, "9 chunk {name} {total9}");
+    }
+}
+
+// Regresi review Fase 6: anggota pack monster tidak
+// boleh spawn di jalan/plaza/path atau biome desa/
+// kampus, bukan hanya pemimpin pack.
+#[test]
+fn monster_pack_spawn_safe_tile() {
+    for tile in [TK_ROAD, TK_PLAZA, TK_PATH] {
+        assert!(!monster_spawn_safe(tile, BI_PADANG as usize),
+            "tile {tile} aman spawn");
+    }
+    for biome in [BI_DESA, BI_KAMPUS] {
+        assert!(!monster_spawn_safe(TK_GRASS, biome as usize),
+            "biome {biome} aman spawn");
+        assert!(!monster_spawn_safe(TK_FIELD, biome as usize));
+    }
+    assert!(monster_spawn_safe(TK_GRASS, BI_PADANG as usize));
+    assert!(monster_spawn_safe(TK_FIELD, BI_SAWAH as usize));
 }

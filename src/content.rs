@@ -38,6 +38,7 @@ pub(crate) fn node_place_label(dest: usize) -> String {
     match dest {
         0 => "Dermaga Danau Limboto".into(),
         1 => "Kota Limboto".into(),
+        5 => "Telaga".into(),
         9 => "Dermaga Selatan".into(),
         _ => format!("Desa {}", village_name(dest - 1)),
     }
@@ -45,13 +46,15 @@ pub(crate) fn node_place_label(dest: usize) -> String {
 // objektif HUD quest fase: tahap yang SEDANG berjalan
 // (terbaru dulu) menang atas quest belum mulai, supaya
 // progres Fase 5 tidak tertutup objektif Fase 3/4.
-pub(crate) fn quest_objective(f3: u8, f4: u8, f5: u8)
+pub(crate) fn quest_objective(f3: u8, f4: u8, f5: u8, f6: u8)
     -> Option<&'static str> {
+    if (1..FASE6_DONE).contains(&f6) { return fase6_objective(f6); }
     if (1..FASE5_DONE).contains(&f5) { return fase5_objective(f5); }
     if (1..FASE4_DONE).contains(&f4) { return fase4_objective(f4); }
     if f3 < FASE3_DONE { return fase3_objective(f3); }
     if f4 < FASE4_DONE { return fase4_objective(f4); }
-    fase5_objective(f5)
+    if f5 < FASE5_DONE { return fase5_objective(f5); }
+    fase6_objective(f6)
 }
 
 // ---- penghuni interior + toko (dialogue-systems: data, bukan kode;
@@ -692,6 +695,28 @@ pub(crate) fn fase5_objective(stage: u8) -> Option<&'static str> {
 }
 pub(crate) fn fase5_advance(stage: u8, event: u8) -> u8 {
     if stage < FASE5_DONE && event == stage { stage + 1 } else { stage }
+}
+
+// Quest koridor Fase 6 Jl. Kyai Hj. Saleh Kadir + Telaga:
+// ikuti jalan bake utara dari Pentadio Barat ke Telaga ->
+// sapa warga -> masuk warung -> transaksi. Urut, hadiah
+// sekali; angka pilihan agent: 60 koin + 50 XP (rute bake
+// ~3,9 km dari Pentadio, di atas quest koridor timur
+// 50/40), reputasi Telaga +2.
+pub(crate) const FASE6_DONE: u8 = 4;
+pub(crate) const FASE6_REWARD_KOIN: i32 = 60;
+pub(crate) const FASE6_REWARD_XP: i32 = 50;
+pub(crate) fn fase6_objective(stage: u8) -> Option<&'static str> {
+    match stage {
+        0 => Some("Quest Koridor Saleh Kadir: ikuti jalan utara Pentadio Barat ke Telaga"),
+        1 => Some("Quest Koridor Saleh Kadir: sapa warga Telaga"),
+        2 => Some("Quest Koridor Saleh Kadir: masuk warung/toko Telaga"),
+        3 => Some("Quest Koridor Saleh Kadir: beli atau jual di warung Telaga"),
+        _ => None,
+    }
+}
+pub(crate) fn fase6_advance(stage: u8, event: u8) -> u8 {
+    if stage < FASE6_DONE && event == stage { stage + 1 } else { stage }
 }
 pub(crate) fn fase3_objective(stage: u8) -> Option<&'static str> {
     match stage {
