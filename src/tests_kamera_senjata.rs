@@ -4218,7 +4218,8 @@ fn karakter_gorontalo_atlas_style_dan_identitas() {
                 "sel Gorontalo {cell} warna {}", uniq.len());
     }
     assert!(HEROES[0].contains("Hulontalo") && HEROES[1].contains("Bili'u"));
-    assert_eq!(hero_style(0, 0).hat, 4, "Muse pakai Paluwala");
+    assert_eq!(hero_style(0, 0).hat, 8, "Muse helm zirah crest Paluwala");
+    assert!(hero_style(0, 0).armor && !hero_style(1, 0).armor);
     assert_eq!(hero_style(1, 0).hat, 5, "Hana pakai Bili'u");
     assert_eq!(hub_style(0).hat, 7, "Kakek Gen pakai Upia Karanji");
     assert!(!hub_style(0).long_hair, "Kakek Gen berambut pendek");

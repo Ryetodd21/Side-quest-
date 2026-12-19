@@ -3460,6 +3460,12 @@ fn sosial_reputasi_dan_pakaian() {
     for hero in 0..2 {
         for o in &OUTFITS[hero] { assert!(!o.name.is_empty()); }
     }
+    // Muse berzirah semua outfit, Hana tidak berubah
+    for o in 0..OUTFIT_COUNT {
+        assert!(hero_style(0, o).armor && hero_style(0, o).hat == 8);
+        assert!(!hero_style(1, o).armor);
+        assert!(OUTFITS[0][o].name.starts_with("Zirah"));
+    }
 }
 
 #[test]
@@ -3472,7 +3478,7 @@ fn karakter_voxel_terbaca() {
         .fold(0.0f32, f32::max);
     let min_y = m.vertices.iter().map(|v| v.position.y)
         .fold(0.0f32, f32::min);
-    assert!((1.75..=1.95).contains(&max_y) && min_y > -0.50, // kaki IK lereng
+    assert!((1.75..=2.05).contains(&max_y) && min_y > -0.50, // kaki IK lereng
             "tinggi orang voxel {max_y:.2} min {min_y:.2} m");
     let width = m.vertices.iter().map(|v| v.position.x)
         .fold(0.0f32, f32::max)

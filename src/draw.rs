@@ -696,6 +696,44 @@ pub(crate) fn draw_hero(atlas: &SpriteAtlas, kind: usize, cx: f32, feet_y: f32, 
             dcx, dfy, spr_w, spr_h, flip < 0.0, WHITE,
             lean2 * 0.004 + twist * 0.002);
     }
+    if kind == 0 { // overlay zirah splash/homescreen: helm terbuka,
+        // pauldrons, cuirass baja, tabard biru Karawo (wajah tetap)
+        let st = Color::new(0.58, 0.64, 0.74, 1.0);
+        let st_d = Color::new(0.34, 0.38, 0.48, 1.0);
+        let st_l = Color::new(0.84, 0.88, 0.94, 1.0);
+        let by = bob;
+        // cuirass + tabard
+        quad((-8.5, 24.0 + by), (8.5, 24.0 + by), (7.0, 38.0 + by),
+             (-7.0, 38.0 + by), ink);
+        quad((-7.5, 24.8 + by), (7.5, 24.8 + by), (6.2, 37.2 + by),
+             (-6.2, 37.2 + by), st);
+        quad((-2.6, 18.0 + by), (2.6, 18.0 + by), (2.6, 37.2 + by),
+             (-2.6, 37.2 + by), top);
+        ln(0.0, 18.0 + by, 0.0, 37.2 + by, 1.6, gold);
+        ln(-6.5, 33.0 + by, 6.5, 33.0 + by, 1.4, st_l);
+        // pauldrons berlapis
+        for sgn in [-1.0f32, 1.0] {
+            circ(sgn * 10.5, 36.5 + by, 5.2, ink);
+            circ(sgn * 10.5, 36.8 + by, 4.4, st);
+            circ(sgn * 11.5, 33.8 + by, 3.6, st_d);
+            circ(sgn * 10.5, 39.5 + by, 1.3, gold);
+        }
+        // helm: kubah + visor brow + nasal + crest Paluwala emas
+        quad((-7.0, 47.0 + by), (7.0, 47.0 + by), (5.5, 54.5 + by),
+             (-5.5, 54.5 + by), ink);
+        quad((-6.2, 47.6 + by), (6.2, 47.6 + by), (4.8, 53.8 + by),
+             (-4.8, 53.8 + by), st);
+        r(0.0, 47.8 + by, 13.0, 2.2, st_d);
+        r(0.0, 44.5 + by, 2.0, 5.0, st);
+        quad((-1.2, 53.5 + by), (1.2, 53.5 + by), (0.8, 57.5 + by),
+             (-0.8, 57.5 + by), gold);
+        // greaves
+        for sgn in [-1.0f32, 1.0] {
+            r(sgn * 4.5, 6.0, 5.0, 11.0, ink);
+            r(sgn * 4.5, 6.0, 4.0, 10.0, st_d);
+            ln(sgn * 4.5, 1.5, sgn * 4.5, 10.5, 1.2, st_l);
+        }
+    }
     // jangkar tangan/bahu untuk overlay senjata + tameng prosedural
     let sh_tilt = walk.sin() * 1.8 * sp * (1.0 - env);
     let sh_r = (7.0 + twist, 27.0 + bob - sh_tilt);
