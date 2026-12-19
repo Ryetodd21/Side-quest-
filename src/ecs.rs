@@ -136,6 +136,13 @@ pub(crate) struct Storage<T> {
 #[allow(dead_code)]
 impl<T> Storage<T> {
     pub(crate) fn new() -> Storage<T> { Storage { ids: Vec::new(), data: Vec::new() } }
+    // pooling: kapasitas dipesan di muka, spawn/despawn
+    // steady-state tanpa alokasi ulang Vec
+    pub(crate) fn with_capacity(n: usize) -> Storage<T> {
+        Storage { ids: Vec::with_capacity(n),
+                  data: Vec::with_capacity(n) }
+    }
+    pub(crate) fn capacity(&self) -> usize { self.data.capacity() }
     pub(crate) fn len(&self) -> usize { self.data.len() }
     pub(crate) fn contains(&self, e: Entity) -> bool { self.ids.binary_search(&e).is_ok() }
     pub(crate) fn ids(&self) -> &[Entity] { &self.ids }
@@ -218,6 +225,7 @@ pub(crate) fn join3_mut<A, B, C>(a: &mut Storage<A>, b: &mut Storage<B>,
 // Dunia ECS: satu storage per tipe komponen.
 pub(crate) struct World {
     pub(crate) next_id: u64,
+    pub(crate) particle_count: usize,
     pub(crate) pos: Storage<Position>,
     pub(crate) vel: Storage<Velocity>,
     pub(crate) life: Storage<Life>,
@@ -234,11 +242,21 @@ pub(crate) struct World {
 #[allow(dead_code)]
 impl World {
     pub(crate) fn new() -> World {
-        World { next_id: 0, pos: Storage::new(), vel: Storage::new(),
-            life: Storage::new(), age: Storage::new(), tint: Storage::new(),
-            health: Storage::new(), ai: Storage::new(), brute: Storage::new(),
-            monster: Storage::new(),
-            feedback: Storage::new(), shot: Storage::new() }
+        // pool kapasitas: partikel cap 256 + cincin, proyektil
+        // volley, monster gerombolan; tidak tumbuh di steady
+        // state (respawn memakai slot Vec yang sama)
+        World { next_id: 0, particle_count: 0,
+            pos: Storage::with_capacity(512),
+            vel: Storage::with_capacity(512),
+            life: Storage::with_capacity(384),
+            age: Storage::with_capacity(64),
+            tint: Storage::with_capacity(320),
+            health: Storage::with_capacity(64),
+            ai: Storage::with_capacity(64),
+            brute: Storage::with_capacity(64),
+            monster: Storage::with_capacity(64),
+            feedback: Storage::with_capacity(64),
+            shot: Storage::with_capacity(128) }
     }
     pub(crate) fn spawn(&mut self) -> Entity {
         let e = Entity(self.next_id);
@@ -325,19 +343,17 @@ impl World {
     pub(crate) fn spawn_particle_fx(&mut self, pos: Vec2,
             vel: Vec2, life: f32, color: Color, fx: u8,
             anchor: Vec2) -> Entity {
-        let mut active = self.tint.ids().iter()
-            .filter(|e| self.life.contains(**e)).count();
-        while active >= ECS_PARTICLE_CAP {
+        while self.particle_count >= ECS_PARTICLE_CAP {
             let Some(old) = self.tint.ids().iter().copied()
                 .find(|e| self.life.contains(*e)) else { break };
             self.despawn(old);
-            active -= 1;
         }
         let e = self.spawn();
         self.pos.insert(e, Position(pos));
         self.vel.insert(e, Velocity(vel));
         self.life.insert(e, Life(life));
         self.tint.insert(e, Tint { color, fx, anchor });
+        self.particle_count += 1;
         e
     }
     pub(crate) fn spawn_ring(&mut self, pos: Vec2, color: Color) -> Entity {
@@ -355,6 +371,9 @@ impl World {
     }
     // despawn: lepas semua komponen entitas dari semua storage
     pub(crate) fn despawn(&mut self, e: Entity) -> bool {
+        if self.life.contains(e) && self.tint.contains(e) {
+            self.particle_count = self.particle_count.saturating_sub(1);
+        }
         let mut any = false;
         any |= self.pos.remove(e).is_some();
         any |= self.vel.remove(e).is_some();
