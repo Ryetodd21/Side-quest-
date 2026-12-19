@@ -4657,7 +4657,7 @@ fn cascade_mvp_pusat_dan_clamp_tile_device() {
         points: [PointLight::OFF; MAX_POINT_LIGHTS],
         spot: SpotLight::OFF, exposure: 1.0 });
     for idx in 0..3 {
-        let cm = crate::wgpu_render::cascade_mvp(&m, idx, 768, 3);
+        let cm = crate::wgpu_render::cascade_mvp(&m, idx, 768, 3, Vec3::ZERO);
         let v = [100.0f32, 5.0, 100.0, 1.0];
         let mut o = [0.0f32; 4];
         for r in 0..4 {

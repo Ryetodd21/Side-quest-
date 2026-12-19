@@ -1053,7 +1053,8 @@ fn mat_mul(a: [[f32; 4]; 4], b: [[f32; 4]; 4]) -> [f32; 16] {
 // penuh seperti Bevy; bounds eksponensial + overlap blend
 // tetap. Nilai rusak -> identitas aman.
 pub(crate) fn cascade_mvp(m: &MaterialUniforms, idx: usize,
-                          tile_res: u32, count: usize) -> [f32; 16] {
+                          tile_res: u32, count: usize,
+                          origin: Vec3) -> [f32; 16] {
     let count = count.clamp(1, MAX_CASCADES);
     let bounds = cascade_bounds(count, m.shadow_params[1]);
     let radius = bounds[idx.min(MAX_CASCADES - 1)];
@@ -1075,10 +1076,14 @@ pub(crate) fn cascade_mvp(m: &MaterialUniforms, idx: usize,
     let up = right.cross(ldir);
     let texel = 2.0 * radius / res;
     let snap = |v: f32| (v / texel).round() * texel;
-    let cx = snap(center.dot(right));
-    let cy = snap(center.dot(up));
+    // snap grid texel di koordinat dunia (center relatif
+    // origin + origin), lalu kembali relatif: fase grid
+    // tidak melompat saat floating origin pindah sel
+    let world = center + origin;
+    let cx = snap(world.dot(right));
+    let cy = snap(world.dot(up));
     let snapped = right * cx + up * cy
-        + ldir * center.dot(ldir);
+        + ldir * world.dot(ldir) - origin;
     let eye = snapped + ldir * (radius + 35.0);
     let fwd = ldir * -1.0;
     let view = [
@@ -1816,7 +1821,7 @@ impl Renderer {
                     vals[52..56].copy_from_slice(
                         &cascade_bounds(count, m.shadow_params[1]));
                     for i in 0..count {
-                        let cm = cascade_mvp(m, i, tile, count);
+                        let cm = cascade_mvp(m, i, tile, count, origin);
                         vals[56 + i * 16..72 + i * 16]
                             .copy_from_slice(&cm);
                     }
@@ -1903,7 +1908,7 @@ impl Renderer {
                                 &vals[168 + li * 16..184 + li * 16]);
                             vals[..16].copy_from_slice(&lm);
                         } else {
-                        let cm = cascade_mvp(m, i, tile, count);
+                        let cm = cascade_mvp(m, i, tile, count, origin);
                         vals[..16].copy_from_slice(&cm);
                         }
                     }
