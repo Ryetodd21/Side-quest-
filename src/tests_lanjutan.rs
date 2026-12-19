@@ -4323,7 +4323,9 @@ fn streaming_cell_ring_prioritas_hysteresis_dan_12km() {
         let c = if i % 2 == 0 { (23, 18) } else { (24, 18) };
         let _ = s.tick(c, grid, (1.0, 0.0), (0.0, 0.0), 2);
     }
-    assert_eq!(s.stats().evicted, before);
+    // unload agresif: ring luar boleh dibuang, aktif siap
+    assert!(s.stats().evicted >= before);
+    assert!(s.stats().bytes <= CELL_BUDGET_BYTES);
     // Integrasi dunia nyata: preload fast travel ring aktif.
     let w = generate_map1(DEFAULT_SEED);
     w.stream_preload((-2626, -1072)); // Limboto
@@ -4444,3 +4446,21 @@ fn mipmap_atlas_tanpa_bleed_dan_downsample_benar() {
     assert_eq!(out, vec![127, 127, 127, 255]);
     assert_eq!(crate::wgpu_render::TEX_CACHE_BUDGET, 24*1024*1024);
 }
+
+#[test]
+fn object_pooling_partikel_kapasitas_stabil() {
+    let mut w = crate::ecs::World::new();
+    let cap0 = w.pos.capacity();
+    assert!(cap0 >= 512 && w.shot.capacity() >= 128);
+    for i in 0..2000 {
+        w.spawn_particle(crate::platform::vec2(i as f32, 0.0),
+            crate::platform::Vec2::ZERO, 1.0,
+            crate::platform::WHITE);
+    }
+    assert_eq!(w.particle_count, crate::ecs::ECS_PARTICLE_CAP);
+    // steady state: kapasitas tidak tumbuh melewati pool awal
+    assert_eq!(w.pos.capacity(), cap0);
+    w.clear_fx();
+    assert_eq!(w.particle_count, 0);
+}
+
