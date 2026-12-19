@@ -181,7 +181,7 @@ pub(crate) fn save_parse(text: &str) -> Option<SaveData> {
             "bahan" => d.bahan = i(v).unwrap_or(0).clamp(0, 1_000_000) as i32,
             "ikan" => d.ikan = i(v).unwrap_or(0).clamp(0, 1_000_000) as i32,
             "inti" => d.inti = i(v).unwrap_or(0).clamp(0, 1_000_000) as i32,
-            "weapon" => d.weapon = i(v).unwrap_or(0).clamp(0, 3) as usize,
+            "weapon" => d.weapon = weapon_allowed(i(v).unwrap_or(0).clamp(0, 3) as usize),
             "weapon_up" => {
                 for (j, part) in v.split(',').take(4).enumerate() {
                     d.weapon_up[j] = part.parse::<i32>().unwrap_or(0)

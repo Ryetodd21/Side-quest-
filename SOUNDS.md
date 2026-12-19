@@ -212,13 +212,19 @@ sesudah kilat, interior 0,32 vs luar 0,85.
 
 ## Greatsword dua tangan (2026-12-18)
 
-- Indeks 190-192 ayunan berat 3 take: StarNinjas
-  `sword.9.ogg`, `sword.10.ogg`, `sword.2.ogg` dari
-  "20 Sword Sound Effects (Attacks and Clashes)",
-  OpenGameArt https://opengameart.org/content/20-sword-sound-effects-attacks-and-clashes
-  lisensi CC0 (kredit StarNinjas). Diproses: pitch turun
-  x0,82/x0,85/x0,80, trim 0,80/0,78/0,78 dtk, fade-out
-  80 ms, stereo 44,1 kHz, puncak -1 dB.
+- Indeks 190-192 ayunan berat 3 take (revisi 2026-12-18,
+  take lama StarNinjas terdengar clash pedang-vs-pedang):
+  whoosh udara asli, layer artisticdude `swing.wav`/
+  `swing2.wav`/`swing3.wav` ("RPG Sound Pack",
+  https://opengameart.org/content/rpg-sound-pack, CC0,
+  pitch x0,82/x0,88/x0,76) + badan rendah qubodup
+  `swosh-40/43/13.flac` ("Swish - bamboo stick weapon
+  swhoshes", https://opengameart.org/content/swish-bamboo-stick-weapon-swhoshes,
+  CC0, pitch x0,9, volume 0,30). Highpass 150 Hz,
+  fade-out, limiter -1 dB, stereo 44,1 kHz, ~0,5 dtk.
+  Verifikasi spektral: centroid 278-491 Hz, energi
+  >3 kHz <=1,2% (clash indeks 194: centroid 8,7 kHz,
+  >3 kHz 98%) - tidak ada denting logam di ayunan.
 - Indeks 193 kena daging: Kenney `chop.ogg` (RPG Audio,
   https://kenney.nl/assets/rpg-audio, CC0), pitch x0,90,
   puncak -1 dB.

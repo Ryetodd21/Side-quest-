@@ -8,7 +8,7 @@ fn save_progres_roundtrip_korup_dan_versi_baru() {
     // roundtrip penuh: semua field kembali persis
     let d = SaveData {
         seed: 777, level: 14, xp: 321, hp: 9, kills: 456,
-        koin: 890, bahan: 12, ikan: 3, inti: 5, weapon: 2,
+        koin: 890, bahan: 12, ikan: 3, inti: 5, weapon: 3,
         weapon_up: [3, 1, 0, 2], mage_element: 3, bow_class: 2,
         mage_switch_cd: 4.0, mage_heal_cd: 20.0,
         mage_skill_cd: [1.0, 2.0, 3.0, 4.0, 5.0],
@@ -4070,4 +4070,19 @@ fn ai_hana_fsm_utility_ancaman_callout_catchup() {
     assert!(companion_callout(false, 2, 0.0).is_some());
     assert_eq!(companion_callout(true, 3, 1.0), None);
     assert_eq!(companion_callout(false, 1, 0.0), None);
+}
+
+#[test]
+fn tombak_panah_terkunci_pedang_mage_bebas() {
+    assert!(!weapon_locked(0) && weapon_locked(1)
+        && weapon_locked(2) && !weapon_locked(3));
+    // save lama memakai tombak/panah migrasi ke pedang
+    assert_eq!(weapon_allowed(1), 0);
+    assert_eq!(weapon_allowed(2), 0);
+    assert_eq!(weapon_allowed(0), 0);
+    assert_eq!(weapon_allowed(3), 3);
+    assert_eq!(weapon_allowed(99), 0);
+    // spek/kode lama tidak dihapus, mudah dibuka lagi
+    assert_eq!(WEAPONS[1].0, "Tombak");
+    assert_eq!(WEAPONS[2].0, "Panah");
 }
