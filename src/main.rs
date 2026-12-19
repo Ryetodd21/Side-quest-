@@ -36,6 +36,7 @@ mod ui_anim;
 mod lighting;
 mod modpack;
 mod optim;
+mod streaming;
 mod panic;
 mod save;
 mod skala;
@@ -65,6 +66,7 @@ pub(crate) use render_alam::*;
 pub(crate) use lighting::*;
 pub(crate) use modpack::*;
 pub(crate) use optim::*;
+pub(crate) use streaming::*;
 pub(crate) use panic::*;
 pub(crate) use save::*;
 pub(crate) use skala::*;
@@ -2280,6 +2282,7 @@ impl Game {
         let boat_moved = (self.world.boat.pos - boat_home.pos)
             .length() > 1.0;
         self.world.boat = boat_home;
+        with_world(|w|w.stream_preload(tile));
         let pos = vec2(tile.0 as f32 * T + 16.0, (tile.1 + 1) as f32 * T - 2.0);
         self.player.hero_pos[self.player.leader] = pos;
         self.player.hero_pos[1 - self.player.leader] = pos - vec2(42.0, 0.0);
@@ -5973,6 +5976,12 @@ impl Game {
             idx_clamp(self.progress.tool_equipped, 4);
         self.update_ambient(fr, weather_advances(
             self.progress.state == State::Play, fr.dt));
+        if self.progress.state != State::Title {
+            let tile=self.player_tile();
+            let view=cam_forward2(self.player.cam_yaw_s);
+            let vel=(self.player.vel.x/T,self.player.vel.y/T);
+            with_world(|w|w.stream_tick(tile,(view.x,view.y),vel));
+        }
         let was_play = self.progress.state == State::Play;
         if self.progress.state == State::Talk {
             self.update_talk(fr);

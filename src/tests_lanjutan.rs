@@ -4274,3 +4274,64 @@ fn skala_nyata_fase1_manusia_rumah_pohon_jalan() {
     let f = cam_hero_screen_frac(TPS_DIST);
     assert!((0.28..=0.32).contains(&f), "fraksi Muse {f}");
 }
+
+#[test]
+fn streaming_cell_ring_prioritas_hysteresis_dan_12km() {
+    let grid = (47, 36); // 12.000x9.000 m / cell 256 m
+    // Prioritas: arah kamera+kecepatan timur mendahulukan
+    // cell timur dibanding barat pada ring yang sama.
+    let mut s = CellStream::new();
+    let (jobs, _) = s.tick((23, 18), grid, (1.0, 0.0),
+                           (3.5, 0.0), CELL_JOBS_PER_FRAME);
+    assert_eq!(jobs.len(), CELL_JOBS_PER_FRAME);
+    assert!(jobs.iter().all(|k| k.0 >= 23), "job {jobs:?}");
+    assert!(s.stats().queued + s.stats().loading >= 23);
+    // Lintasan 12 km barat->timur: job selesai tertunda
+    // 3 tick, budget 2/tick; ring aktif selalu siap sebelum
+    // masuk sector berikutnya, cache tidak lewat budget.
+    let mut s = CellStream::new();
+    let mut pending: Vec<((i32, i32), u32)> = Vec::new();
+    for cx in 0..47 {
+        for _ in 0..24 {
+            let (jobs, evict) = s.tick((cx, 18), grid,
+                (1.0, 0.0), (3.5, 0.0), CELL_JOBS_PER_FRAME);
+            for k in evict { pending.retain(|(p, _)| *p != k); }
+            for k in jobs { pending.push((k, 3)); }
+            let mut done = Vec::new();
+            for (k, t) in pending.iter_mut() {
+                *t -= 1; if *t == 0 { done.push(*k); }
+            }
+            pending.retain(|(_, t)| *t > 0);
+            for k in done { s.mark_ready(k, false); }
+            let st = s.stats();
+            assert!(st.bytes <= CELL_BUDGET_BYTES);
+            assert!(st.ready <= CELL_MAX);
+        }
+        for dy in -1..=1 { for dx in -1..=1 {
+            let k = (cx + dx, 18 + dy);
+            if (0..47).contains(&k.0) {
+                assert!(s.is_ready(k), "lubang aktif {k:?} cx={cx}");
+            }
+        }}
+    }
+    assert!(s.stats().evicted > 0);
+    // Hysteresis: bolak-balik batas sector, cell ring
+    // retain tidak dibuang/dimuat ulang.
+    for _ in 0..30 { let _ = s.tick((23, 18), grid, (1.0, 0.0), (0.0, 0.0), 2); }
+    let before = s.stats().evicted;
+    for i in 0..40 {
+        let c = if i % 2 == 0 { (23, 18) } else { (24, 18) };
+        let _ = s.tick(c, grid, (1.0, 0.0), (0.0, 0.0), 2);
+    }
+    assert_eq!(s.stats().evicted, before);
+    // Integrasi dunia nyata: preload fast travel ring aktif.
+    let w = generate_map1(DEFAULT_SEED);
+    w.stream_preload((-2626, -1072)); // Limboto
+    let st = w.stream_stats();
+    assert!(st.active >= 9 && st.preloaded >= 1, "{st:?}");
+    assert!(st.bytes <= CELL_BUDGET_BYTES);
+    w.stream_tick((-2626, -1072), (1.0, 0.0), (3.5, 0.0));
+    let st = w.stream_stats();
+    assert!(st.queued + st.loading + st.ready >= 9, "{st:?}");
+    assert!(w.sector_cache_len() <= CELL_MAX);
+}

@@ -1315,6 +1315,13 @@ impl Game {
                                    self.settings.render3d.last_verts / 1000),
                           px + 8.0 * fr.s, py + 41.0 * fr.s,
                           11.5 * fr.s, Color::new(0.85, 0.93, 1.0, 1.0));
+                let st=with_world(|w|w.stream_stats());
+                draw_text(&format!("cell a{} q{} l{} e{} {:.1}MB",
+                                   st.active,st.queued,st.loading,
+                                   st.evicted,
+                                   st.bytes as f32/1048576.0),
+                          px + 8.0 * fr.s, py + 80.0 * fr.s,
+                          11.0 * fr.s, Color::new(0.75, 0.90, 1.0, 1.0));
                 // budget subsystem Fase 2: ms/budget, merah
                 // bila lewat (AI subset upd, chunk subset
                 // render: tidak dijumlahkan)
