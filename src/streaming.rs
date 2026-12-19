@@ -1,6 +1,6 @@
 // World streaming/cell 12x9 km: scheduler murni, tanpa I/O.
-// Ring aktif 3x3 wajib siap, prefetch 5x5 async, cache
-// dipertahankan sampai ring 7x7 (hysteresis) dengan budget
+// Ring aktif 3x3 wajib siap, prefetch 5x5 async, di luar
+// ring player langsung unload (hysteresis 30 frame) budget
 // memori keras. Pipeline OSM/DEM nanti hanya mengganti
 // produsen isi cell, bukan state machine ini.
 use std::collections::HashMap;
@@ -8,13 +8,13 @@ use std::collections::HashMap;
 pub(crate) const CELL_M: i32 = 256;
 pub(crate) const CELL_ACTIVE_R: i32 = 1;
 pub(crate) const CELL_PREFETCH_R: i32 = 2;
-pub(crate) const CELL_RETAIN_R: i32 = 3;
-pub(crate) const CELL_MAX: usize = 36;
+pub(crate) const CELL_RETAIN_R: i32 = 2; // unload agresif: hanya ring player
+pub(crate) const CELL_MAX: usize = 25; // ring prefetch 5x5 saja
 pub(crate) const CELL_BYTES: usize = 256 * 256 * 5;
 pub(crate) const CELL_BUDGET_BYTES: usize = CELL_MAX * CELL_BYTES;
 pub(crate) const CELL_JOBS_PER_FRAME: usize = 2;
 pub(crate) const CELL_INFLIGHT_MAX: usize = 4;
-const CELL_MIN_RESIDENT_FRAMES: u64 = 180;
+const CELL_MIN_RESIDENT_FRAMES: u64 = 30;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum CellState { Queued, Loading, Ready, Prefetch }
@@ -33,7 +33,7 @@ pub(crate) struct StreamStats {
 pub(crate) struct CellStream {
     cells: HashMap<(i32, i32), Cell>,
     frame: u64,
-    center: (i32, i32),
+    center: (i32, i32), center_set: bool,
     evicted: u64,
     sync_loads: u64,
     preloaded: u64,
@@ -48,7 +48,7 @@ fn ring(k: (i32, i32), c: (i32, i32)) -> i32 {
 
 impl CellStream {
     pub(crate) fn new() -> Self {
-        Self { cells: HashMap::new(), frame: 0, center: (0, 0),
+        Self { cells: HashMap::new(), frame: 0, center: (0, 0), center_set: false,
                evicted: 0, sync_loads: 0, preloaded: 0 }
     }
     pub(crate) fn is_ready(&self, k: (i32, i32)) -> bool {
@@ -69,8 +69,10 @@ impl CellStream {
     pub(crate) fn forget(&mut self, k: (i32, i32)) {
         if self.cells.remove(&k).is_some() { self.evicted += 1; }
     }
+    pub(crate) fn center(&self) -> Option<(i32, i32)> {
+        self.center_set.then_some(self.center) }
     pub(crate) fn set_center(&mut self, c: (i32, i32)) {
-        self.center = c;
+        self.center = c; self.center_set = true;
     }
     pub(crate) fn note_preload(&mut self, n: usize) {
         self.preloaded += n as u64;
@@ -84,7 +86,7 @@ impl CellStream {
         grid: (i32, i32), view: (f32, f32), vel_mps: (f32, f32),
         budget: usize) -> (Vec<(i32, i32)>, Vec<(i32, i32)>) {
         self.frame += 1;
-        self.center = center;
+        self.center = center; self.center_set = true;
         for dy in -CELL_PREFETCH_R..=CELL_PREFETCH_R {
             for dx in -CELL_PREFETCH_R..=CELL_PREFETCH_R {
                 let k = (center.0 + dx, center.1 + dy);

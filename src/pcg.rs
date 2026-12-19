@@ -311,11 +311,23 @@ impl PcgWorld {
                 Some((wid,key,s.clone())));
             return Some(s);
         }
+        // Hanya ring player yang boleh di-load: query jauh
+        // (minimap/NPC dorman/HLOD) tidak memicu decode/
+        // generate sector; pemanggil memakai default.
+        // Belum ada center (spawn pertama) = izinkan.
+        if let Ok(cache)=self.sectors.lock() {
+            if let Some(c)=cache.stream.as_ref()
+                .and_then(|st| st.center()) {
+                if (key.0-c.0).abs().max((key.1-c.1).abs())
+                    > crate::CELL_PREFETCH_R {
+                    return None;
+                }
+            }
+        }
         // Fallback sinkron: cell aktif tidak pernah berlubang
         // walau worker prefetch belum selesai.
         let sec=Arc::new(make_sector(self.seed,key,buildings_sector(&self.buildings,key)));
         if let Ok(mut cache)=self.sectors.lock() {
-            cache.stream().set_center(key);
             cache.insert(key,sec.clone(),true);
         }
         LAST_SECTOR.with(|c| *c.borrow_mut()=

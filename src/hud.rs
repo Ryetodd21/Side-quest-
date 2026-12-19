@@ -1332,9 +1332,12 @@ impl Game {
                                    cs.frustum),
                           px + 8.0 * fr.s, py + 67.0 * fr.s,
                           11.0 * fr.s, Color::new(0.85, 1.0, 0.75, 1.0));
-                draw_text(&format!("cell a{} q{} l{} e{} s{} bf{}k",
+                draw_text(&format!("cell a{} q{} l{} e{} {:.1}/{:.1}MB s{} bf{}k",
                                    st.active,st.queued,st.loading,
-                                   st.evicted, cs.small,
+                                   st.evicted,
+                                   st.bytes as f32/1048576.0,
+                                   crate::CELL_BUDGET_BYTES as f32/1048576.0,
+                                   cs.small,
                                    cs.backface_tri/1000),
                           px + 8.0 * fr.s, py + 80.0 * fr.s,
                           11.0 * fr.s, Color::new(0.75, 0.90, 1.0, 1.0));
