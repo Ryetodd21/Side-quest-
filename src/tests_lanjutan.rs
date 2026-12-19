@@ -4004,3 +4004,52 @@ fn greedy_meshing_tanah_dan_sisi_tebing() {
     assert!(packed(TX_GRASS) || packed(TX_GRASS_DARK),
             "rumput flag 1 terkemas");
 }
+#[test]
+fn ai_hana_fsm_utility_ancaman_callout_catchup() {
+    use SlimeState::*;
+    // FSM + hysteresis Mundur/Dukung
+    assert_eq!(companion_mode(0, 9.0, false, 0, 40.0, false), 0);
+    assert_eq!(companion_mode(0, 9.0, false, 0, 40.0, true), 1);
+    assert_eq!(companion_mode(1, 9.0, true, 0, 40.0, true), 2);
+    assert_eq!(companion_mode(2, 0.1, false, 0, 40.0, false), 2);
+    assert_eq!(companion_mode(2, 9.0, true, 2, 40.0, true), 3);
+    assert_eq!(companion_mode(3, 0.2, true, 1, 40.0, true), 3);
+    assert_eq!(companion_mode(0, 9.0, false, 0, 200.0, false), 4);
+    // utility v2: windup mengancam pemimpin mengalahkan
+    // chase dekat Hana; lock menambah; Wander veto engaged
+    let mk = |id, x, st, dl, w, l| CompCand { id,
+        pos: vec2(x, 0.0), state: st, hp: 5, max_hp: 5,
+        dist_leader: dl, windup_at_leader: w, locked: l,
+        penting: false };
+    let cands = [mk(1, 60.0, Chase, 300.0, false, false),
+                 mk(2, 200.0, Windup, 60.0, true, false)];
+    assert_eq!(companion_pick2(&cands, vec2(0.0, 0.0), 350.0,
+        true, u64::MAX, false), Some(1));
+    let cands = [mk(1, 100.0, Chase, 200.0, false, false),
+                 mk(2, 110.0, Chase, 200.0, false, true)];
+    assert_eq!(companion_pick2(&cands, vec2(0.0, 0.0), 350.0,
+        true, u64::MAX, false), Some(1));
+    let cands = [mk(1, 50.0, Wander, 50.0, false, false)];
+    assert_eq!(companion_pick2(&cands, vec2(0.0, 0.0), 350.0,
+        true, u64::MAX, false), None);
+    // garis lock dibersihkan, titik aman tidak digeser
+    let p = companion_clear_lock(vec2(100.0, 0.0),
+        vec2(0.0, 0.0), vec2(200.0, 0.0), 1.0);
+    assert!(segment_distance(vec2(0.0, 0.0),
+        vec2(200.0, 0.0), p) >= 46.0);
+    assert_eq!(companion_clear_lock(vec2(100.0, 80.0),
+        vec2(0.0, 0.0), vec2(200.0, 0.0), 1.0),
+        vec2(100.0, 80.0));
+    // catch-up: terlihat = boost, tak terlihat/jauh = teleport
+    assert_eq!(companion_catchup(100.0, true), 0);
+    assert_eq!(companion_catchup(200.0, true), 1);
+    assert_eq!(companion_catchup(400.0, true), 1);
+    assert_eq!(companion_catchup(400.0, false), 2);
+    assert_eq!(companion_catchup(600.0, true), 2);
+    // callout prioritas + anti-spam
+    assert_eq!(companion_callout(true, 3, 0.0).unwrap().0,
+        "Di belakangmu, awas!");
+    assert!(companion_callout(false, 2, 0.0).is_some());
+    assert_eq!(companion_callout(true, 3, 1.0), None);
+    assert_eq!(companion_callout(false, 1, 0.0), None);
+}

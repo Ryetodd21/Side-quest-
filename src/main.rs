@@ -326,6 +326,7 @@ struct Companion {
     dash_ghost_t: f32,
     target_id: u64, // target utility kini (inertia anti-thrash)
     behind_off: Vec2, // offset bahu TPS terhalus (hysteresis)
+    mode: u8, mode_t: f32, // FSM pendamping (karakter/pendamping.rs)
 }
 
 // parry/block/stamina/combo/skill
@@ -1015,7 +1016,7 @@ impl Game {
                      GfxSettings::default_platform(DESKTOP),
                      cam_mode),
         };
-        Game { world: TileWorld { edits, seed, visited, interior: None, shops, stocks, restock_t, escort: None, resident: None, resident_up: None, door_grace: 0.0, villagers, pois, clock, rep, boat, sim_frame: 0 }, player: Player { hero_pos, hero_dir, hero_walk, leader, vel, trail, follower_speed, follower_vel, cam, cam_yaw: 0.0, cam_pitch: cam_pitch_default(), cam_yaw_s: 0.0, cam_pitch_s: cam_pitch_default(), cam_dist_s: cam_effective(0.0, cam_pitch_default(), false).2, cam_pitch_eff: cam_pitch_default(), last_view_w, orbit_id: None, orbit_last: vec2(0.0, 0.0), orbit2_id: None, orbit2_last: vec2(0.0, 0.0), mouse_orbit: None, mouse_last: vec2(0.0, 0.0), mouse_dragging: false, joy_id, joy_origin, joy_pos, anim_speed, hurt_t, hurt, jump_z: [0.0; 2], jump_v: [0.0; 2], jump_buf: 0.0, land_t: [0.0; 2], turn_lean: [0.0; 2], turn_prev: hero_dir }, progress: Progress { state, weapon, hp, invuln, kills, level: 1, xp: 0, inti: 0, weapon_up: [0; 4], boss_cd: 0.0, ponggo_cd: 0.0, golem_kills: 0, ponggo_kills: 0, save_t: 0.0, fear_t: 0.0, saved, title_confirm: false, popups: Vec::new(), bahan, ikan, koin, fish_state, fish_t, bobber, talk_npc, talk_line, talk_text: Vec::new(), talk_name: String::new(), quest, quest_cds, loot_claimed: Vec::new(), talk_action: TalkAction::None, outfit_sel, outfit_owned, tool_owned: tool_owned_m, tool_equipped, title_seed: seed, keypad: None, splash_t: 0.0, splash_sting: 0 }, entities: Entities { world: World::new(), spawn_timer }, combat: Combat { cooldown, slash, slash_dur, atk_buf, banner, banner_timer, banner_prio, banner_queue, trauma, hit_stop, atk_gate, cue_cd, contact_cue_cd, lock_monster: None, lock_villager: None, lock_pos: None, lock_boss: false, lock_los_t: 0.0, lock_flick: 0.0, melee_hit_t: 0.0, melee_dir: vec2(0.0, 1.0), melee_bonus: 0, melee_weapon: 0, melee_step: 0, melee_thrust: false, melee_twohand: false, melee_spear_mode: 0, input_dir: vec2(0.0, 0.0), variant: 0, melee_variant: 0, bow_variant: 0, mage_variant: 0, fov_kick_t: 0.0, fov_kick_deg: 0.0 }, companion: Companion { comp_cd, cmd_cd, comp_atk, volley, volley_t, callout, callout_t, callout_cd, low_hp_warned, dash_t: comp_dash_t, dash_cd: comp_dash_cd, dash_dir: comp_dash_dir, dash_ghost_t: comp_dash_ghost_t, target_id: u64::MAX, behind_off: vec2(0.0, 0.0) }, guard: Guard { parry_t, parry_cd, counter_t, parry_fx_t, counter_swing, block_armed, blocking, block_hit, block_brute, prev_parry_held, block_held_t, block_recover, stamina, stamina_idle, guard_break_t, combo_step, swing_step, combo_t, skill_cd, sword_buff_t, sword_skill_cd, rage_t, rage_cd, spear_dash: false, spear_dash_dmg: 0, spear_dash_hit: Vec::new(), spear_dash_npc: Vec::new(), skill_buf, skill2_buf, skill_t, bow_draw_t, bow_fire_t: 0.0, bow_gap_t: 0.0, bow_gap_max: 1.0, bow_volley_seq: 0, bow_roll_t: 0.0, bow_roll_armed: false, bow_rolling: false, bow_class: 0, mage_element: 0, mage_switch_cd: 0.0,
+        Game { world: TileWorld { edits, seed, visited, interior: None, shops, stocks, restock_t, escort: None, resident: None, resident_up: None, door_grace: 0.0, villagers, pois, clock, rep, boat, sim_frame: 0 }, player: Player { hero_pos, hero_dir, hero_walk, leader, vel, trail, follower_speed, follower_vel, cam, cam_yaw: 0.0, cam_pitch: cam_pitch_default(), cam_yaw_s: 0.0, cam_pitch_s: cam_pitch_default(), cam_dist_s: cam_effective(0.0, cam_pitch_default(), false).2, cam_pitch_eff: cam_pitch_default(), last_view_w, orbit_id: None, orbit_last: vec2(0.0, 0.0), orbit2_id: None, orbit2_last: vec2(0.0, 0.0), mouse_orbit: None, mouse_last: vec2(0.0, 0.0), mouse_dragging: false, joy_id, joy_origin, joy_pos, anim_speed, hurt_t, hurt, jump_z: [0.0; 2], jump_v: [0.0; 2], jump_buf: 0.0, land_t: [0.0; 2], turn_lean: [0.0; 2], turn_prev: hero_dir }, progress: Progress { state, weapon, hp, invuln, kills, level: 1, xp: 0, inti: 0, weapon_up: [0; 4], boss_cd: 0.0, ponggo_cd: 0.0, golem_kills: 0, ponggo_kills: 0, save_t: 0.0, fear_t: 0.0, saved, title_confirm: false, popups: Vec::new(), bahan, ikan, koin, fish_state, fish_t, bobber, talk_npc, talk_line, talk_text: Vec::new(), talk_name: String::new(), quest, quest_cds, loot_claimed: Vec::new(), talk_action: TalkAction::None, outfit_sel, outfit_owned, tool_owned: tool_owned_m, tool_equipped, title_seed: seed, keypad: None, splash_t: 0.0, splash_sting: 0 }, entities: Entities { world: World::new(), spawn_timer }, combat: Combat { cooldown, slash, slash_dur, atk_buf, banner, banner_timer, banner_prio, banner_queue, trauma, hit_stop, atk_gate, cue_cd, contact_cue_cd, lock_monster: None, lock_villager: None, lock_pos: None, lock_boss: false, lock_los_t: 0.0, lock_flick: 0.0, melee_hit_t: 0.0, melee_dir: vec2(0.0, 1.0), melee_bonus: 0, melee_weapon: 0, melee_step: 0, melee_thrust: false, melee_twohand: false, melee_spear_mode: 0, input_dir: vec2(0.0, 0.0), variant: 0, melee_variant: 0, bow_variant: 0, mage_variant: 0, fov_kick_t: 0.0, fov_kick_deg: 0.0 }, companion: Companion { comp_cd, cmd_cd, comp_atk, volley, volley_t, callout, callout_t, callout_cd, low_hp_warned, dash_t: comp_dash_t, dash_cd: comp_dash_cd, dash_dir: comp_dash_dir, dash_ghost_t: comp_dash_ghost_t, target_id: u64::MAX, behind_off: vec2(0.0, 0.0), mode: 0, mode_t: 0.0 }, guard: Guard { parry_t, parry_cd, counter_t, parry_fx_t, counter_swing, block_armed, blocking, block_hit, block_brute, prev_parry_held, block_held_t, block_recover, stamina, stamina_idle, guard_break_t, combo_step, swing_step, combo_t, skill_cd, sword_buff_t, sword_skill_cd, rage_t, rage_cd, spear_dash: false, spear_dash_dmg: 0, spear_dash_hit: Vec::new(), spear_dash_npc: Vec::new(), skill_buf, skill2_buf, skill_t, bow_draw_t, bow_fire_t: 0.0, bow_gap_t: 0.0, bow_gap_max: 1.0, bow_volley_seq: 0, bow_roll_t: 0.0, bow_roll_armed: false, bow_rolling: false, bow_class: 0, mage_element: 0, mage_switch_cd: 0.0,
             mage_heal_cd: 0.0, mage_skill_cd: [0.0; 5],
             mage_cast_t: 0.0, mage_cast_dur: 0.0,
             mage_cast_kind: MAGE_CAST_NONE, mage_cast_element: 0,
@@ -7741,8 +7742,9 @@ impl Game {
             // target utility: dekat + ancang + HP rendah,
             // inertia target kini anti-thrash; hanya musuh
             // terlibat untuk stance (Wander santai diabaikan)
-            let comp_candidates: Vec<(u64, Vec2, SlimeState,
-                i32, i32)> = if self.world.interior.is_some() {
+            let leader_now = self.player.hero_pos[self.player.leader];
+            let comp_candidates: Vec<CompCand> =
+                if self.world.interior.is_some() {
                 Vec::new()
             } else {
                 join2(&self.entities.world.ai,
@@ -7750,13 +7752,28 @@ impl Game {
                     .map(|(e, a, p)| {
                         let h = self.entities.world.health
                             .get_or_default(e);
-                        (e.0, p.0, a.state, h.hp, h.max_hp)
+                        let m = self.entities.world.monster
+                            .get_or_default(e);
+                        CompCand { id: e.0, pos: p.0,
+                            state: a.state, hp: h.hp,
+                            max_hp: h.max_hp,
+                            dist_leader: (p.0 - leader_now).length(),
+                            windup_at_leader: matches!(a.state,
+                                SlimeState::Windup
+                                | SlimeState::Lunge)
+                                && (a.lunge_target - leader_now)
+                                    .length() < 70.0,
+                            locked: self.combat.lock_monster
+                                .map_or(false, |l| l.0 == e.0),
+                            penting: m.elite
+                                || matches!(m.kind,
+                                    MON_BOSS | MON_PONGGO) }
                     }).collect()
             };
             // stance dari posisi+garis pandang pendamping
             // sendiri (bukan pemimpin): target yang tertutup
             // dari pendamping tidak dipilih untuk stance
-            let enemy_e = companion_pick(&comp_candidates,
+            let enemy_e = companion_pick2(&comp_candidates,
                     self.player.hero_pos[follower],
                     420.0, true, self.companion.target_id, true)
                 .map(|i| self.entities.world.ai.entity_at(i));
@@ -7863,6 +7880,48 @@ impl Game {
                     }
                 }
             }
+            // FSM eksplisit + seruan kontekstual + garis lock
+            {
+                let gap0 = (self.player.hero_pos[follower]
+                    - leader_now).length();
+                let mode = companion_mode(self.companion.mode,
+                    self.companion.mode_t, enemy_e.is_some(),
+                    crowded, gap0,
+                    self.player.vel.length() > 20.0);
+                if mode != self.companion.mode {
+                    self.companion.mode = mode;
+                    self.companion.mode_t = 0.0;
+                } else { self.companion.mode_t += fr.dt; }
+                if let Some(e) = enemy_e {
+                    let cleared = companion_clear_lock(target_f,
+                        leader_now, self.entities.world.pos_of(e),
+                        side);
+                    if !blocked(cleared) { target_f = cleared; }
+                }
+                // santai: berdiri di sisi pemimpin, bukan
+                // persis di belakang (eksplorasi terasa hidup);
+                // escort aktif: jaga sisi escort
+                if mode == 0 && enemy_e.is_none() {
+                    let anchor = self.world.escort
+                        .map_or(leader_now, |e| e.pos);
+                    let side_pt = anchor + behind_off * 1.6
+                        - self.player.hero_dir[self.player.leader]
+                            * 30.0;
+                    if !blocked(side_pt) { target_f = side_pt; }
+                }
+                let behind_windup = comp_candidates.iter().any(|c|
+                    c.windup_at_leader && c.hp > 0
+                    && (c.pos - leader_now).normalize_or_zero()
+                        .dot(self.player.hero_dir[
+                            self.player.leader]) < -0.2);
+                if let Some((msg, cd)) = companion_callout(
+                        behind_windup, crowded,
+                        self.companion.callout_cd) {
+                    self.companion.callout = msg.into();
+                    self.companion.callout_t = 1.8;
+                    self.companion.callout_cd = cd;
+                }
+            }
             // jangan berdiri di garis ancang/terjangan
             // musuh MANA PUN, bukan hanya target terpilih
             {
@@ -7885,7 +7944,12 @@ impl Game {
             }
             let to_f = target_f - self.player.hero_pos[follower];
             self.player.follower_speed = 0.0;
-            if (self.player.hero_pos[follower] - self.player.hero_pos[self.player.leader]).length() > 340.0 {
+            let gap_now = (self.player.hero_pos[follower]
+                - leader_now).length();
+            let in_view = (self.player.hero_pos[follower]
+                - leader_now).normalize_or_zero()
+                .dot(cam_forward2(self.player.cam_yaw_s)) > 0.1;
+            if companion_catchup(gap_now, in_view) == 2 {
                 // ketinggalan jauh: muncul lagi di belakang pemain
                 let back = self.player.hero_pos[self.player.leader]
                     - self.player.hero_dir[self.player.leader] * 42.0;
@@ -7974,7 +8038,7 @@ impl Game {
                 } else {
                     // kecepatan dikejar halus (akselerasi/deselerasi), melambat
                     // saat dekat target: tidak lagi start-stop kaku
-                    let max_speed: f32 = if to_f.length() > 150.0 { COMP_CATCHUP_SPEED } else { COMP_FOLLOW_SPEED };
+                    let max_speed: f32 = if self.companion.mode == 4 { COMP_CATCHUP_SPEED * 1.35 } else if to_f.length() > 150.0 { COMP_CATCHUP_SPEED } else { COMP_FOLLOW_SPEED };
                     let want = if to_f.length() > 4.0 {
                         to_f.normalize() * max_speed.min(to_f.length() * 4.5)
                     } else { vec2(0.0, 0.0) };
@@ -8027,6 +8091,8 @@ impl Game {
             // Damage kecil supaya pacing pemain (2-4 hit) tidak dicuri.
             let comp_magic = follower == 1; // Hana orb sihir, Muse panah
             let comp_interior = self.world.interior.is_some();
+            let lock_id = self.combat.lock_monster
+                .map_or(u64::MAX, |l| l.0);
             let comp_fire = |world: &mut World, from: Vec2, range: f32,
                                  engaged_only: bool,
                                  current_id: u64| -> Option<u64> {
@@ -8036,18 +8102,31 @@ impl Game {
                 // Tembakan otomatis engaged_only: tidak memulai
                 // pertarungan dengan slime Wander; volley
                 // perintah pemain tidak dibatasi itu.
-                let candidates: Vec<(u64, Vec2, SlimeState,
-                    i32, i32)> = if comp_interior {
+                let candidates: Vec<CompCand> = if comp_interior {
                     Vec::new()
                 } else {
                     join2(&world.ai, &world.pos)
                         .map(|(e, a, p)| {
                             let h = world.health
                                 .get_or_default(e);
-                            (e.0, p.0, a.state, h.hp, h.max_hp)
+                            let m = world.monster
+                                .get_or_default(e);
+                            CompCand { id: e.0, pos: p.0,
+                                state: a.state, hp: h.hp,
+                                max_hp: h.max_hp,
+                                dist_leader: (p.0 - leader_now)
+                                    .length(),
+                                windup_at_leader: matches!(
+                                    a.state, SlimeState::Windup
+                                    | SlimeState::Lunge)
+                                    && (a.lunge_target - leader_now)
+                                        .length() < 70.0,
+                                locked: lock_id == e.0,
+                                penting: m.elite || matches!(
+                                    m.kind, MON_BOSS | MON_PONGGO) }
                         }).collect()
                 };
-                let visible = companion_pick(&candidates,
+                let visible = companion_pick2(&candidates,
                     from, range, engaged_only, current_id, true);
                 match visible {
                     Some(i) => {
