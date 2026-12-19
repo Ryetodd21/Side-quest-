@@ -4473,3 +4473,16 @@ fn baked_light_probe_ao_terkuantisasi() {
     assert_eq!(crate::render3d::baked_probe_ao(&w, 0, 0), 0.94);
 }
 
+#[test]
+fn streaming_hanya_ring_player_yang_dimuat() {
+    assert_eq!(crate::CELL_MAX, 25);
+    assert_eq!(crate::CELL_RETAIN_R, crate::CELL_PREFETCH_R);
+    assert!(crate::CELL_BUDGET_BYTES <= 8 * 1024 * 1024);
+    let w = generate_map1(DEFAULT_SEED);
+    w.stream_preload((0, 0));
+    let before = w.sector_cache_len();
+    // query ujung map jauh: tidak decode/generate sector
+    let _ = w.tile(MAP1_X_MAX - 10, MAP1_Y_MAX - 10);
+    let _ = w.height_at(MAP1_X_MIN + 10, MAP1_Y_MIN + 10);
+    assert_eq!(w.sector_cache_len(), before);
+}
