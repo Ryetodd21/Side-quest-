@@ -4,7 +4,7 @@
 use crate::*;
 pub(crate) const MON_HYENA: u8 = 7;
 pub(crate) const SPEC: MonsterSpec = MonsterSpec {
-    name: "Hyena", hp: 7, dmg: 1, xp: 11, chase: 1.25, windup: 0.30, lunge: 1.25, ranged: false, scale: 1.0, heavy: false };
+    name: "Hyena", hp: 7, dmg: 1, xp: 11, chase: 1.25, windup: 0.30, lunge: 1.25, ranged: false, scale: 0.82, heavy: false };
 // (predict, strafe, kite, retreat_hp, pack) otak per spesies
 pub(crate) const BRAIN: (f32, f32, f32, f32, bool) = (0.30, 0.70, 0.0, 0.35, true);
 // (lemah, tahan) elemen mage: Api0 Air1 Petir2 Tanah3 Cahaya4

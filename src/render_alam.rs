@@ -1069,14 +1069,14 @@ pub(crate) fn nature_fx(b: &mut B, hb: &mut B, g: &Game, fr: &Frame, focus: Vec3
                             halo_push(&mut halos, &mut n_halo,
                                 focus, HaloSrc {
                                 pos: vec3(lx + 0.07,
-                                    b.y_off + 2.80, lz + 0.07),
+                                    b.y_off + 4.80, lz + 0.07),
                                 radius: 1.25, col: HALO_WARM,
                                 k: night_k,
                                 phase: (h % 628) as f32 / 100.0,
                                 d2: 0.0 });
                             if night > 0.08 {
                                 flame_fx(b, lx + 0.07,
-                                         2.55, lz + 0.07,
+                                         4.55, lz + 0.07,
                                          0.55, t, h, night, wind,
                                          &mut n, env_cap);
                             }
@@ -1117,7 +1117,7 @@ pub(crate) fn nature_fx(b: &mut B, hb: &mut B, g: &Game, fr: &Frame, focus: Vec3
                             // terbaca, bukan blob silang
                             // raksasa foreground; akar tetap
                             b.cross_bend(gx, 0.0, gz,
-                                    0.55, 0.40, TX_TUFT,
+                                    0.48, 0.32, TX_TUFT,
                                     Color::new(1.12, 1.32, 0.92, 1.0),
                                     (bx2 * 0.55, bz2 * 0.55));
                             n += 1;
@@ -1321,19 +1321,19 @@ pub(crate) fn nature_fx(b: &mut B, hb: &mut B, g: &Game, fr: &Frame, focus: Vec3
         let (px, py) = (poi.tile.0 as f32 + 3.5, poi.tile.1 as f32 + 0.5);
         if (px - focus.x).abs() < 42.0 && (py - focus.z).abs() < 42.0
             && n < env_cap {
-            b.cube(px - 0.8, 0.0, py - 0.8, px + 0.8, 0.45, py + 0.8,
+            b.cube(px - 1.5, 0.0, py - 1.5, px + 1.5, 0.55, py + 1.5,
                    TX_STONE, WHITE);
-            b.quad([vec3(px - 0.65, 0.47, py + 0.65),
-                    vec3(px + 0.65, 0.47, py + 0.65),
-                    vec3(px + 0.65, 0.47, py - 0.65),
-                    vec3(px - 0.65, 0.47, py - 0.65)], TX_WATER,
+            b.quad([vec3(px - 1.3, 0.57, py + 1.3),
+                    vec3(px + 1.3, 0.57, py + 1.3),
+                    vec3(px + 1.3, 0.57, py - 1.3),
+                    vec3(px - 1.3, 0.57, py - 1.3)], TX_WATER,
                    Color::new(1.2, 1.7, 2.1, 1.0));
             for k in 0..6 {
                 let cyc = (t * 0.85 + k as f32 / 6.0).fract();
                 let a = k as f32 * 1.047;
-                let r = cyc * 0.55;
+                let r = cyc * 0.9;
                 cube_at(b, vec3(px + a.cos() * r,
-                                0.5 + (cyc * 3.14).sin() * 0.85,
+                                0.6 + (cyc * 3.14).sin() * 1.0,
                                 py + a.sin() * r),
                         0.07, TX_WATER,
                         Color::new(1.5, 2.0, 2.4, 0.95));

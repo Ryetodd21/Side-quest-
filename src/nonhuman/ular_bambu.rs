@@ -4,7 +4,7 @@
 use crate::*;
 pub(crate) const MON_SNAKE: u8 = 3;
 pub(crate) const SPEC: MonsterSpec = MonsterSpec {
-    name: "Ular Bambu", hp: 5, dmg: 1, xp: 11, chase: 0.85, windup: 0.45, lunge: 1.0, ranged: true, scale: 0.95, heavy: false };
+    name: "Ular Bambu", hp: 5, dmg: 1, xp: 11, chase: 0.85, windup: 0.45, lunge: 1.0, ranged: true, scale: 0.75, heavy: false };
 // (predict, strafe, kite, retreat_hp, pack) otak per spesies
 pub(crate) const BRAIN: (f32, f32, f32, f32, bool) = (0.35, 0.55, 215.0, 0.30, false);
 // (lemah, tahan) elemen mage: Api0 Air1 Petir2 Tanah3 Cahaya4

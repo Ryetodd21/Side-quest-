@@ -2125,7 +2125,7 @@ fn pcg_deterministik_dan_statistik_masuk_akal() {
     // r1,5/konektor r1,4 (lantai p10), band utama desa 3,3/gang
     // 2,2, tanah tidak menimpa aspal/plaza, alun-alun menimpa
     // strip konektor.
-    assert_eq!(a.grid_hash(), 13734615493722123650, // +Kerajaan Slime 2026-12-18
+    assert_eq!(a.grid_hash(), 4435240093271007494, // +skala nyata 2026-12-18
         "grid_hash bawaan berubah");
     assert_ne!(a.grid_hash(), generate(DEFAULT_SEED + 1).grid_hash());
     assert!(a.reachable_ok, "semua node desa terjangkau dari spawn");
@@ -2176,8 +2176,8 @@ fn pcg_deterministik_dan_statistik_masuk_akal() {
             TK_CAMPUS => assert!(b.w >= 20, "gedung kampus {b:?}"),
             _ => {}
         }
-        assert!(b.wall_h >= 3.0 && b.wall_h <= 7.6
-            && b.roof_h >= 0.7 && b.roof_h <= 2.8, "tinggi {b:?}");
+        assert!(b.wall_h >= 2.8 && b.wall_h <= 7.2
+            && b.roof_h >= 0.7 && b.roof_h <= 3.2, "tinggi {b:?}");
     }
     // lebar jalan utama ~3-3,5 m: rentetan aspal vertikal di spine
     // barat (x=-200) dan lebar sungai selatan ~5 m di x=200
@@ -2287,8 +2287,8 @@ fn pcg_sweep_seed_nol_gagal_konektivitas() {
             assert!(w.is_reachable(sx, sy),
                 "seed {} pintu {:?} tak terjangkau", seed_id, b);
             // data tinggi Fase 2 siap ekstrusi mesh: rentang wajar
-            assert!(b.wall_h >= 3.0 && b.wall_h <= 7.6
-                && b.roof_h >= 0.7 && b.roof_h <= 2.8,
+            assert!(b.wall_h >= 2.8 && b.wall_h <= 7.2
+                && b.roof_h >= 0.7 && b.roof_h <= 3.2,
                 "seed {} tinggi {:?}", seed_id, b);
         }
         // invariant tile<->bangunan: setiap tile bangunan milik
@@ -2871,18 +2871,18 @@ fn fase2_tinggi_varian_bangunan_dan_atlas() {
             let (v, wall, roof) = a;
             match kind {
                 TK_LANDMARK => {
-                    assert!(v < 3 && (4.19..=4.81).contains(&wall)
-                        && roof == 2.8, "{a:?}");
+                    assert!(v < 3 && (4.99..=6.01).contains(&wall)
+                        && roof == 3.2, "{a:?}");
                 }
                 TK_CAMPUS => {
-                    assert!(v < 3 && (4.59..=7.61).contains(&wall)
+                    assert!(v < 3 && (3.59..=7.21).contains(&wall)
                         && roof == 0.7, "{a:?}");
                 }
                 _ if v >= 10 => assert!(v < 12
-                    && (3.19..=3.61).contains(&wall)
-                    && (0.99..=1.31).contains(&roof), "gudang {a:?}"),
-                _ => assert!(v < 10 && (2.99..=3.49).contains(&wall)
-                    && (1.79..=2.41).contains(&roof), "rumah {a:?}"),
+                    && (3.39..=4.01).contains(&wall)
+                    && (1.19..=1.61).contains(&roof), "gudang {a:?}"),
+                _ => assert!(v < 10 && (2.79..=3.21).contains(&wall)
+                    && (1.59..=2.21).contains(&roof), "rumah {a:?}"),
             }
             assert!(wall > 2.0, "dinding di atas pintu 2 m: {a:?}");
         }
@@ -3243,8 +3243,8 @@ fn efek_senjata_interior_3d_fase45() {
     assert!(shop.vertices.len() > 400 && plain.vertices.len() > 400);
     let max_y = plain.vertices.iter().map(|v| v.position.y)
         .fold(0.0f32, f32::max);
-    assert!((2.5..=2.75).contains(&max_y),
-            "dinding utara 2,6 m: {max_y}");
+    assert!((2.8..=3.0).contains(&max_y),
+            "dinding utara 2,9 m: {max_y}");
     let south_max = plain.vertices.iter()
         .filter(|v| v.position.z > interior.h as f32 - 0.5)
         .map(|v| v.position.y).fold(0.0f32, f32::max);

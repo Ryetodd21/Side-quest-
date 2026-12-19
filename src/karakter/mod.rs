@@ -132,6 +132,14 @@ pub(crate) fn activity_age(role: usize, age: u8, phase: Phase,
     }
 }
 pub(crate) fn age_scale(age: u8) -> f32 {
-    match age { anak::AGE => anak::SCALE,
-                lansia::AGE => lansia::SCALE, _ => 0.96 }
+    age_scale_seed(age, 0)
+}
+pub(crate) fn age_scale_seed(age: u8, seed: u32) -> f32 {
+    // Dewasa selalu 165-190 cm; lansia tetap dewasa, anak
+    // 110-134 cm. Seed stabil per warga, bukan acak per frame.
+    person_scale(match age {
+        anak::AGE => child_height(seed),
+        lansia::AGE => elder_height(seed),
+        _ => adult_height(seed),
+    })
 }

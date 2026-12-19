@@ -4,7 +4,7 @@
 use crate::*;
 pub(crate) const MON_BAT: u8 = 9;
 pub(crate) const SPEC: MonsterSpec = MonsterSpec {
-    name: "Kelelawar Gua", hp: 4, dmg: 1, xp: 9, chase: 1.2, windup: 0.28, lunge: 1.3, ranged: false, scale: 0.85, heavy: false };
+    name: "Kelelawar Gua", hp: 4, dmg: 1, xp: 9, chase: 1.2, windup: 0.28, lunge: 1.3, ranged: false, scale: 0.55, heavy: false };
 // (predict, strafe, kite, retreat_hp, pack) otak per spesies
 pub(crate) const BRAIN: (f32, f32, f32, f32, bool) = (0.20, 1.15, 0.0, 0.30, false);
 // (lemah, tahan) elemen mage: Api0 Air1 Petir2 Tanah3 Cahaya4
