@@ -180,9 +180,7 @@ fn make_crowd(seed: u64) -> Vec<CrowdNpc> {
         let center = vec2(nx as f32 * T, ny as f32 * T);
         // Fase 4: kuota warga latar Limboto 36 (kota terpadat),
         // node lain 24; budget sim tetap membatasi langkah/frame.
-        let quota = if ni == 0 && nodes.len() == 9 {
-            CROWD_PER_NODE + 12
-        } else { CROWD_PER_NODE };
+        let quota = crowd_quota(ni, nodes.len());
         for k in 0..quota {
             let pick = (seed as usize).wrapping_add(ni * 977 + k * 131);
             let (ox, oy) = npc_slot_offset(pick);
@@ -295,6 +293,7 @@ struct Progress {
     talk_name: String,
     fase3: u8, // tahap quest pembuka Danau Limboto (Fase 3)
     fase4: u8, // tahap quest kota Limboto (Fase 4)
+    fase5: u8, // tahap quest koridor timur (Fase 5)
     quest: Option<SideQuest>, // satu quest sampingan aktif
     quest_cds: Vec<((i32, i32), f32)>, // cooldown per rumah
     loot_claimed: Vec<(i32, i32)>, // tile cache POI sudah diambil (save)
@@ -893,11 +892,11 @@ fn make_villagers(seed: u64, shops: &[Building], pois: &[Poi],
     // AKHIR daftar supaya indeks sosial warga tidak bergeser.
     // Hostile sejak awal (state kejar saat pemain dekat), tidak
     // bisa disapa, kalah = kabur lalu menyerah (tidak mati).
-    // warga Fase 4 (4 terakhir seed) dipindah ke sesudah bandit
-    // supaya indeks sosial save lama tidak bergeser
+    // warga Fase 4+5 (10 terakhir seed) dipindah ke sesudah
+    // bandit supaya indeks sosial save lama tidak bergeser
     let fase4_warga: Vec<Villager> = if world_is_big()
-        && out.len() >= 4 {
-        out.drain(out.len() - 4..).collect()
+        && out.len() >= 10 {
+        out.drain(out.len() - 10..).collect()
     } else { Vec::new() };
     let nodes = with_world(|w| w.nodes.clone());
     for (i, &(nx, ny, _)) in nodes.iter().enumerate() {
@@ -1075,7 +1074,7 @@ impl Game {
                      GfxSettings::default_platform(DESKTOP),
                      cam_mode),
         };
-        Game { world: TileWorld { edits, seed, visited, interior: None, shops, stocks, restock_t, escort: None, resident: None, resident_up: None, door_grace: 0.0, villagers, crowd: make_crowd(seed), pois, clock, rep, boat, sim_frame: 0 }, player: Player { hero_pos, hero_dir, hero_walk, leader, vel, trail, follower_speed, follower_vel, cam, cam_yaw: 0.0, cam_pitch: cam_pitch_default(), cam_yaw_s: 0.0, cam_pitch_s: cam_pitch_default(), cam_dist_s: cam_effective(0.0, cam_pitch_default(), false).2, cam_pitch_eff: cam_pitch_default(), last_view_w, orbit_id: None, orbit_last: vec2(0.0, 0.0), orbit2_id: None, orbit2_last: vec2(0.0, 0.0), mouse_orbit: None, mouse_last: vec2(0.0, 0.0), mouse_dragging: false, joy_id, joy_origin, joy_pos, anim_speed, hurt_t, hurt, jump_z: [0.0; 2], jump_v: [0.0; 2], jump_buf: 0.0, land_t: [0.0; 2], turn_lean: [0.0; 2], turn_prev: hero_dir }, progress: Progress { state, weapon, hp, invuln, kills, level: 1, xp: 0, inti: 0, weapon_up: [0; 4], boss_cd: 0.0, ponggo_cd: 0.0, golem_kills: 0, ponggo_kills: 0, save_t: 0.0, fear_t: 0.0, saved, title_confirm: false, popups: Vec::new(), bahan, ikan, daging_mentah, koin, fish_state, fish_t, bobber, talk_npc, talk_line, talk_text: Vec::new(), talk_name: String::new(), fase3: 0, fase4: 0, quest, quest_cds, loot_claimed: Vec::new(), talk_action: TalkAction::None, outfit_sel, outfit_owned, tool_owned: tool_owned_m, tool_equipped, title_seed: seed, keypad: None, splash_t: 0.0, splash_sting: 0 }, entities: Entities { world: World::new(), spawn_timer, kingdom_cd: 0.0 }, combat: Combat { cooldown, slash, slash_dur, atk_buf, banner, banner_timer, banner_prio, banner_queue, trauma, hit_stop, atk_gate, cue_cd, contact_cue_cd, lock_monster: None, lock_villager: None, lock_pos: None, lock_boss: false, lock_los_t: 0.0, lock_flick: 0.0, melee_hit_t: 0.0, melee_dir: vec2(0.0, 1.0), melee_bonus: 0, melee_weapon: 0, melee_step: 0, melee_thrust: false, melee_twohand: false, melee_spear_mode: 0, input_dir: vec2(0.0, 0.0), variant: 0, melee_variant: 0, bow_variant: 0, mage_variant: 0, fov_kick_t: 0.0, fov_kick_deg: 0.0 }, companion: Companion { comp_cd, cmd_cd, comp_atk, volley, volley_t, callout, callout_t, callout_cd, low_hp_warned, dash_t: comp_dash_t, dash_cd: comp_dash_cd, dash_dir: comp_dash_dir, dash_ghost_t: comp_dash_ghost_t, target_id: u64::MAX, behind_off: vec2(0.0, 0.0), mode: 0, mode_t: 0.0 }, guard: Guard { parry_t, parry_cd, counter_t, parry_fx_t, counter_swing, block_armed, blocking, block_hit, block_brute, prev_parry_held, block_held_t, block_recover, stamina, stamina_idle, guard_break_t, combo_step, swing_step, combo_t, skill_cd, sword_buff_t, sword_skill_cd, rage_t, rage_cd, spear_dash: false, spear_dash_dmg: 0, spear_dash_hit: Vec::new(), spear_dash_npc: Vec::new(), skill_buf, skill2_buf, skill_t, bow_draw_t, bow_fire_t: 0.0, bow_gap_t: 0.0, bow_gap_max: 1.0, bow_volley_seq: 0, bow_roll_t: 0.0, bow_roll_armed: false, bow_rolling: false, bow_class: 0, mage_element: 0, mage_switch_cd: 0.0,
+        Game { world: TileWorld { edits, seed, visited, interior: None, shops, stocks, restock_t, escort: None, resident: None, resident_up: None, door_grace: 0.0, villagers, crowd: make_crowd(seed), pois, clock, rep, boat, sim_frame: 0 }, player: Player { hero_pos, hero_dir, hero_walk, leader, vel, trail, follower_speed, follower_vel, cam, cam_yaw: 0.0, cam_pitch: cam_pitch_default(), cam_yaw_s: 0.0, cam_pitch_s: cam_pitch_default(), cam_dist_s: cam_effective(0.0, cam_pitch_default(), false).2, cam_pitch_eff: cam_pitch_default(), last_view_w, orbit_id: None, orbit_last: vec2(0.0, 0.0), orbit2_id: None, orbit2_last: vec2(0.0, 0.0), mouse_orbit: None, mouse_last: vec2(0.0, 0.0), mouse_dragging: false, joy_id, joy_origin, joy_pos, anim_speed, hurt_t, hurt, jump_z: [0.0; 2], jump_v: [0.0; 2], jump_buf: 0.0, land_t: [0.0; 2], turn_lean: [0.0; 2], turn_prev: hero_dir }, progress: Progress { state, weapon, hp, invuln, kills, level: 1, xp: 0, inti: 0, weapon_up: [0; 4], boss_cd: 0.0, ponggo_cd: 0.0, golem_kills: 0, ponggo_kills: 0, save_t: 0.0, fear_t: 0.0, saved, title_confirm: false, popups: Vec::new(), bahan, ikan, daging_mentah, koin, fish_state, fish_t, bobber, talk_npc, talk_line, talk_text: Vec::new(), talk_name: String::new(), fase3: 0, fase4: 0, fase5: 0, quest, quest_cds, loot_claimed: Vec::new(), talk_action: TalkAction::None, outfit_sel, outfit_owned, tool_owned: tool_owned_m, tool_equipped, title_seed: seed, keypad: None, splash_t: 0.0, splash_sting: 0 }, entities: Entities { world: World::new(), spawn_timer, kingdom_cd: 0.0 }, combat: Combat { cooldown, slash, slash_dur, atk_buf, banner, banner_timer, banner_prio, banner_queue, trauma, hit_stop, atk_gate, cue_cd, contact_cue_cd, lock_monster: None, lock_villager: None, lock_pos: None, lock_boss: false, lock_los_t: 0.0, lock_flick: 0.0, melee_hit_t: 0.0, melee_dir: vec2(0.0, 1.0), melee_bonus: 0, melee_weapon: 0, melee_step: 0, melee_thrust: false, melee_twohand: false, melee_spear_mode: 0, input_dir: vec2(0.0, 0.0), variant: 0, melee_variant: 0, bow_variant: 0, mage_variant: 0, fov_kick_t: 0.0, fov_kick_deg: 0.0 }, companion: Companion { comp_cd, cmd_cd, comp_atk, volley, volley_t, callout, callout_t, callout_cd, low_hp_warned, dash_t: comp_dash_t, dash_cd: comp_dash_cd, dash_dir: comp_dash_dir, dash_ghost_t: comp_dash_ghost_t, target_id: u64::MAX, behind_off: vec2(0.0, 0.0), mode: 0, mode_t: 0.0 }, guard: Guard { parry_t, parry_cd, counter_t, parry_fx_t, counter_swing, block_armed, blocking, block_hit, block_brute, prev_parry_held, block_held_t, block_recover, stamina, stamina_idle, guard_break_t, combo_step, swing_step, combo_t, skill_cd, sword_buff_t, sword_skill_cd, rage_t, rage_cd, spear_dash: false, spear_dash_dmg: 0, spear_dash_hit: Vec::new(), spear_dash_npc: Vec::new(), skill_buf, skill2_buf, skill_t, bow_draw_t, bow_fire_t: 0.0, bow_gap_t: 0.0, bow_gap_max: 1.0, bow_volley_seq: 0, bow_roll_t: 0.0, bow_roll_armed: false, bow_rolling: false, bow_class: 0, mage_element: 0, mage_switch_cd: 0.0,
             mage_heal_cd: 0.0, mage_skill_cd: [0.0; 5],
             mage_cast_t: 0.0, mage_cast_dur: 0.0,
             mage_cast_kind: MAGE_CAST_NONE, mage_cast_element: 0,
@@ -1671,6 +1670,36 @@ impl Game {
         }
         self.autosave();
     }
+    // quest koridor timur Fase 5: satu pintu peristiwa,
+    // hadiah + reputasi Pentadio Barat sekali
+    fn fase5_event(&mut self, event: u8) {
+        let next = fase5_advance(self.progress.fase5, event);
+        if next == self.progress.fase5 { return; }
+        self.progress.fase5 = next;
+        self.play_sfx(SND_BLIP, 0.9);
+        if next >= FASE5_DONE {
+            self.progress.koin = (self.progress.koin
+                + FASE5_REWARD_KOIN).min(KOIN_MAKS);
+            if self.world.rep.len() > 3 {
+                self.world.rep[3] =
+                    (self.world.rep[3] + 2).clamp(-20, 20);
+            }
+            let (lvl, xp, up) = gain_xp(self.progress.level,
+                self.progress.xp, FASE5_REWARD_XP);
+            self.progress.level = lvl; self.progress.xp = xp;
+            if up {
+                self.progress.hp = (self.progress.hp
+                    + max_hp(lvl) / 2).min(max_hp(lvl));
+            }
+            self.show_banner(format!(
+                "Quest Koridor Timur selesai! +{} koin +{} XP, reputasi Pentadio Barat naik. Kayubulan + Pentadio Barat kini titik perjalanan cepat.",
+                FASE5_REWARD_KOIN, FASE5_REWARD_XP),
+                3.6, BANNER_IMPORTANT);
+        } else if let Some(obj) = fase5_objective(next) {
+            self.show_banner(obj.into(), 3.2, BANNER_NORMAL);
+        }
+        self.autosave();
+    }
     fn complete_quest(&mut self, banner: String, banner_timer: f32) -> bool {
         let Some(q) = self.progress.quest else { return false };
         let w = Wallet { koin: self.progress.koin,
@@ -1793,6 +1822,7 @@ impl Game {
         self.progress.quest = None;
         self.progress.fase3 = 0;
         self.progress.fase4 = 0;
+        self.progress.fase5 = 0;
         self.progress.quest_cds.clear();
         self.progress.loot_claimed.clear();
         self.progress.talk_action = TalkAction::None;
@@ -1952,6 +1982,7 @@ impl Game {
             clock: self.world.clock,
             fase3: self.progress.fase3,
             fase4: self.progress.fase4,
+            fase5: self.progress.fase5,
             quest: self.progress.quest,
             quest_cds: self.progress.quest_cds.clone(),
             loot: self.progress.loot_claimed.clone(), world_mode: 1, map_data_version: 1,
@@ -2030,6 +2061,7 @@ impl Game {
         self.world.clock = d.clock;
         self.progress.fase3 = d.fase3.min(FASE3_DONE);
         self.progress.fase4 = d.fase4.min(FASE4_DONE);
+        self.progress.fase5 = d.fase5.min(FASE5_DONE);
         self.progress.quest = d.quest;
         self.progress.quest_cds = d.quest_cds.clone();
         // saring flag loot ke cache POI asli dunia ini: entri
@@ -2476,9 +2508,7 @@ impl Game {
             return;
         }
         self.progress.koin -= cost;
-        let banner = if dest == 0 {
-            "Tiba di Dermaga Danau Limboto.".into()
-        } else { format!("Tiba di Desa {}.", village_name(dest - 1)) };
+        let banner = format!("Tiba di {}.", node_place_label(dest));
         self.teleport_to(tile, banner);
     }
     // titik bebas: validasi ulang saat konfirmasi (musuh bisa
@@ -2723,7 +2753,7 @@ impl Game {
             let name = match (self.settings.map_confirm,
                               self.settings.map_confirm_tile) {
                 (Some(0), _) => "Dermaga Danau Limboto".to_string(),
-                (Some(dest), _) => format!("Desa {}", village_name(dest - 1)),
+                (Some(dest), _) => node_place_label(dest),
                 _ => "titik pilihanmu".to_string(),
             };
             let dest_tile = match (self.settings.map_confirm,
@@ -2752,7 +2782,7 @@ impl Game {
             let sel = self.settings.map_sel % (nodes.len() + 1);
             let sel_name = if sel == 0 { "Dermaga Danau Limboto".into() }
                 else if self.world.visited & (1u32 << sel) != 0 {
-                    format!("Desa {}", village_name(sel - 1))
+                    node_place_label(sel)
                 } else { "Desa belum ditemukan".into() };
             // legenda penanda: bentuk + label, bukan warna saja
             let legend: [(&str, Color); 6] = [
@@ -2933,6 +2963,8 @@ impl Game {
                         };
                     if self.shopkeeper().map_or(false,
                         |r| r.node == 1) { self.fase4_event(3); }
+                    if self.shopkeeper().map_or(false,
+                        |r| r.node == 3) { self.fase5_event(3); }
                     self.play_sfx(SND_COIN, 0.95);
                 }
                 Err(msg) => {
@@ -2960,6 +2992,8 @@ impl Game {
                         else { "Tombol Gali kini muncul." }, koin);
                     if self.shopkeeper().map_or(false,
                         |r| r.node == 1) { self.fase4_event(3); }
+                    if self.shopkeeper().map_or(false,
+                        |r| r.node == 3) { self.fase5_event(3); }
                     self.play_sfx(SND_COIN, 0.85);
                 }
                 Err(msg) => {
@@ -2974,6 +3008,8 @@ impl Game {
         if matches!(a, ShopAction::OutfitMuse | ShopAction::OutfitHana) {
             let hero = if a == ShopAction::OutfitMuse { 0 } else { 1 };
             let next = outfit_next(self.progress.outfit_sel[hero]);
+            let was_owned = outfit_owned(
+                self.progress.outfit_owned[hero], next);
             match outfit_buy(self.progress.koin,
                              self.progress.outfit_owned[hero], next) {
                 Ok((koin, mask)) => {
@@ -2983,8 +3019,14 @@ impl Game {
                     self.settings.shop_msg = format!(
                         "{} sekarang memakai {}. Koin {}",
                         HEROES[hero], OUTFITS[hero][next].name, koin);
-                    if self.shopkeeper().map_or(false,
-                        |r| r.node == 1) { self.fase4_event(3); }
+                    // ganti pakaian yang sudah dimiliki
+                    // bukan transaksi: quest tidak maju
+                    if !was_owned {
+                        if self.shopkeeper().map_or(false,
+                            |r| r.node == 1) { self.fase4_event(3); }
+                        if self.shopkeeper().map_or(false,
+                            |r| r.node == 3) { self.fase5_event(3); }
+                    }
                     self.play_sfx(SND_COIN, 0.85);
                 }
                 Err(msg) => {
@@ -3018,6 +3060,10 @@ impl Game {
                 if self.shopkeeper().map_or(false,
                     |r| r.node == 1) {
                     self.fase4_event(3);
+                }
+                if self.shopkeeper().map_or(false,
+                    |r| r.node == 3) {
+                    self.fase5_event(3);
                 }
                 self.settings.shop_msg = format!(
                     "Berhasil. Koin {} - Bahan {} - Ikan {} - Daging {} - HP {}/{}",
@@ -3526,6 +3572,10 @@ impl Game {
         if node == 1 && matches!(a,
             SocialAction::Greet | SocialAction::Help) {
             self.fase4_event(1);
+        }
+        if node == 2 && matches!(a,
+            SocialAction::Greet | SocialAction::Help) {
+            self.fase5_event(1);
         }
         let name = RESIDENT_NAMES[name_i % RESIDENT_NAMES.len()];
         let mut lines = social_lines(name, role, &place, phase_of(self.world.clock), mood, rep, a, pick + today as usize);
@@ -6237,7 +6287,7 @@ impl Game {
                     } else if is_ponggo {
                         format!("Desa {} ditemukan! Ini desa PONGGO: malam berbahaya, peti hadiahnya bagus.", village_name(i))
                     } else {
-                        format!("Desa {} ditemukan! Buka Peta untuk perjalanan cepat.", village_name(i))
+                        format!("{} ditemukan! Buka Peta untuk perjalanan cepat.", node_place_label(i + 1))
                     }, 3.2, BANNER_NORMAL);
                     self.play_sfx(SND_BLIP, 0.9);
                 }
@@ -6251,6 +6301,25 @@ impl Game {
                 let city = vec2(-2626.0 * T, -1072.0 * T);
                 if (hp - city).length() < 340.0 * T {
                     self.fase4_event(0);
+                }
+            }
+            if self.world.interior.is_none()
+                && (self.progress.fase5 == 0
+                    || self.progress.fase5 == 2) {
+                let hp = self.player.hero_pos[self.player.leader];
+                if self.progress.fase5 == 0
+                    && (hp - vec2(-2295.0 * T, -648.0 * T)).length()
+                        < 240.0 * T {
+                    self.fase5_event(0);
+                } else if self.progress.fase5 == 2
+                    && ((hp - vec2(1002.0 * T, -181.0 * T)).length()
+                        < 300.0 * T
+                    // tiba dermaga Pentadio via perahu juga
+                    // sah: lanjut jalan ramp ke plaza kota
+                    || (hp - vec2(PENTADIO_DOCK.0 as f32 * T,
+                                  PENTADIO_DOCK.1 as f32 * T))
+                        .length() < 60.0 * T) {
+                    self.fase5_event(2);
                 }
             }
             if self.progress.fase3 == 2 {

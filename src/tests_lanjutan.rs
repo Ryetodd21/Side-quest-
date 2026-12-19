@@ -24,7 +24,7 @@ fn save_progres_roundtrip_korup_dan_versi_baru() {
         vol: [0.8, 0.6, 1.0, 0.4],
         muted: true, perf_on: true,
         gfx: GfxSettings { chunk: 2, grafis: 0, partikel: 1, shadow: 0, cahaya: 2 },
-        keys: Bindings::default(), fase3: 2, fase4: 3,
+        keys: Bindings::default(), fase3: 2, fase4: 3, fase5: 1,
         quest: Some(SideQuest { kind: QUEST_SLAY, stage: QUEST_ACTIVE,
             giver: (10, 20), target: (10, 20), need: 3, progress: 1,
             reward_koin: 20, reward_bahan: 2 }),
@@ -4683,4 +4683,236 @@ fn fase4_limboto_kota_poi_quest() {
     let mut d = SaveData::default();
     d.fase4 = 99;
     assert_eq!(save_parse(&save_serialize(&d)).unwrap().fase4, 4);
+}
+
+// Fase 5: koridor timur Limboto -> Kayubulan -> Pentadio
+// Barat. BFS di grid bake 2 m (kelas jalan 1-3 / air 4):
+// membuktikan rute tanpa memuat sector luar ring player.
+#[test]
+fn fase5_koridor_timur_rute_poi_quest() {
+    use crate::pcg::baked_class;
+    let w = generate_map1(DEFAULT_SEED);
+    let shops = shop_buildings(&w);
+    let bfs = |start: (i32, i32), goal: (i32, i32),
+               water: bool, tol: i32| -> Option<usize> {
+        let ok = |x: i32, y: i32| {
+            let c = baked_class(x, y);
+            if water { c == 4 } else { (1..=3).contains(&c) }
+        };
+        let mut seen = std::collections::HashSet::new();
+        let mut q = std::collections::VecDeque::from([(start, 0usize)]);
+        seen.insert(start);
+        while let Some(((x, y), d)) = q.pop_front() {
+            if (x - goal.0).abs() <= tol && (y - goal.1).abs() <= tol {
+                return Some(d);
+            }
+            for (nx, ny) in [(x + 2, y), (x - 2, y), (x, y + 2), (x, y - 2)] {
+                if seen.contains(&(nx, ny)) || !ok(nx, ny) { continue; }
+                seen.insert((nx, ny));
+                q.push_back(((nx, ny), d + 1));
+            }
+        }
+        None
+    };
+    let road_near = |cx: i32, cy: i32| {
+        for r in (0..400i32).step_by(2) {
+            for dy in (-r..=r).step_by(2) {
+                for dx in (-r..=r).step_by(2) {
+                    if dx.abs().max(dy.abs()) != r { continue; }
+                    if (1..=3).contains(&baked_class(cx + dx, cy + dy)) {
+                        return (cx + dx, cy + dy);
+                    }
+                }
+            }
+        }
+        (cx, cy)
+    };
+    // rute darat tersambung jalan bake (jembatan = jalan
+    // menyeberangi air di kelas bake yang sama)
+    let (r0, r1, r2) = (road_near(-2626, -1072),
+                        road_near(-2295, -648), road_near(1002, -181));
+    assert!(bfs(r0, r1, false, 60).is_some(),
+        "jalan Limboto->Kayubulan tersambung");
+    assert!(bfs(r1, r2, false, 60).is_some(),
+        "jalan Kayubulan->Pentadio tersambung");
+    // sungai koridor + jalan bersebelahan air (jembatan) ada
+    let (mut wat, mut bridge) = (0, 0);
+    for y in (-1200..100).step_by(2) {
+        for x in (-2700..1200).step_by(2) {
+            let c = baked_class(x, y);
+            if c == 4 { wat += 1; }
+            if (1..=3).contains(&c) && [(2, 0), (-2, 0), (0, 2), (0, -2)]
+                .iter().any(|&(dx, dy)| baked_class(x + dx, y + dy) == 4) {
+                bridge += 1;
+            }
+        }
+    }
+    assert!(wat > 1000 && bridge > 0,
+        "sungai + jembatan koridor {wat}/{bridge}");
+    // rute perahu: air danau tersambung ke pantai dermaga
+    // Pentadio; pier plaza menjorok ke air, rute bebas eceng
+    assert!(bfs((320, 620), (618, 203), true, 60).is_some(),
+        "air danau sampai pantai Pentadio");
+    assert_eq!(w.tile(PENTADIO_DOCK.0, PENTADIO_DOCK.1), TK_PLAZA);
+    assert_eq!(w.tile(580, 198), TK_PLAZA, "ujung pier di air");
+    assert_eq!(w.tile(560, 198), TK_WATER, "air di ujung pier");
+    for t in 0..=20 {
+        let x = 320 + (560 - 320) * t / 20;
+        let y = 620 + (198 - 620) * t / 20;
+        assert_eq!(lake_decor(x, y), LAKE_DECOR_NONE,
+            "rute perahu Pentadio bebas dekor {x},{y}");
+    }
+    // fast-travel kedua titik tiba persis di plaza pusat
+    for (dest, cx, cy) in [(2usize, -2295, -648), (3, 1002, -181)] {
+        assert_eq!(arrival_tile(&w, dest), (cx, cy),
+            "tiba fast-travel plaza node {dest}");
+        assert_eq!(w.tile(cx, cy), TK_PLAZA);
+        assert!(w.is_reachable(cx, cy));
+    }
+    // warung terpilih 2+2: pintu terdaftar, pedagang node
+    // benar, rumah non-POI tetap tertutup
+    for (node, cx, cy) in [(2usize, -2295, -648), (3, 1002, -181)] {
+        let mine: Vec<Building> = shops.iter().copied().filter(|b|
+            w.nodes.iter().enumerate().min_by_key(|&(_, &(nx, ny, _))|
+                (b.x - nx).pow(2) + (b.y - ny).pow(2))
+                .map_or(0, |(i, _)| i + 1) == node).collect();
+        assert_eq!(mine.len(), 2, "2 warung node {node}");
+        for b in &mine {
+            assert!(w.doors.contains(&(b.x + b.w / 2, b.y + b.h - 1)),
+                "pintu warung terpilih {b:?}");
+            let r = resident_for(DEFAULT_SEED, &shops, &w, b)
+                .expect("pedagang warung ada");
+            assert!(r.shop && r.node == node);
+            assert!(!matches!(w.tile(b.x + b.w / 2, b.y + b.h),
+                TK_HOUSE | TK_LANDMARK | TK_CAMPUS | TK_WATER),
+                "depan pintu warung bisa diinjak {b:?}");
+        }
+        let non_poi = w.buildings.iter().copied().find(|b|
+            b.kind == TK_HOUSE && !shops.contains(b)
+            && (b.x - cx).pow(2) + (b.y - cy).pow(2) < 300 * 300)
+            .expect("rumah non-POI ada");
+        assert!(!w.doors.contains(
+            &(non_poi.x + non_poi.w / 2, non_poi.y + non_poi.h - 1)),
+            "non-POI tertutup node {node}");
+    }
+    // POI bernama koridor, tile bisa diinjak
+    let ps = pois(&w, &shops);
+    for (name, node) in [("Plaza Kayubulan", 2usize),
+            ("Balai Kayubulan", 2), ("Warung Kayubulan", 2),
+            ("Toko Kayubulan", 2), ("Plaza Pentadio Barat", 3),
+            ("Balai Pentadio Barat", 3),
+            ("Dermaga Pentadio Barat", 3),
+            ("Warung Pentadio Barat", 3),
+            ("Warung Danau Pentadio", 3)] {
+        let p = ps.iter().find(|p| p.name == name)
+            .unwrap_or_else(|| panic!("POI {name} ada"));
+        assert_eq!(p.node, node, "POI {name} node");
+        assert!(!matches!(w.tile(p.tile.0, p.tile.1),
+            TK_HOUSE | TK_LANDMARK | TK_CAMPUS | TK_WATER
+            | TK_TREE | TK_FENCE),
+            "POI {name} bisa diinjak {:?}", p.tile);
+    }
+    assert!(w.doors.contains(&(-2271, -673)),
+        "pintu Balai Kayubulan terdaftar");
+    assert!(w.doors.contains(&(1026, -206)),
+        "pintu Balai Pentadio terdaftar");
+    // NPC bernama 9 lama + 3 Fase 5 per node; crowd latar 30
+    let vs = villagers(DEFAULT_SEED, &w, &shops);
+    for node in [2usize, 3] {
+        assert!(vs.iter().filter(|v| v.node == node).count() >= 12,
+            "warga bernama node {node} >=12");
+    }
+    assert_eq!(crowd_quota(0, 9), 36);
+    assert_eq!(crowd_quota(1, 9), 30);
+    assert_eq!(crowd_quota(2, 9), 30);
+    assert_eq!(crowd_quota(3, 9), 24);
+    // quest koridor urut, tidak bisa loncat/diualng hadiah
+    let mut s = 0u8;
+    for ev in [1u8, 2, 3, 0, 2, 1, 3, 2, 3, 3] {
+        s = fase5_advance(s, ev);
+    }
+    assert_eq!(s, FASE5_DONE);
+    assert!(fase5_objective(2).unwrap().contains("Pentadio"));
+    assert!(fase5_objective(FASE5_DONE).is_none());
+    // save roundtrip + clamp korup + save lama tanpa fase5 = 0
+    let mut d = SaveData::default();
+    d.fase5 = 3;
+    assert_eq!(save_parse(&save_serialize(&d)).unwrap().fase5, 3);
+    d.fase5 = 99;
+    assert_eq!(save_parse(&save_serialize(&d)).unwrap().fase5, 4);
+    let old = save_serialize(&SaveData::default())
+        .replace("fase5=0\n", "");
+    assert_eq!(save_parse(&old).unwrap().fase5, 0);
+    // POI kolam node 3 = Dermaga Pentadio Fase 5 (nelayan
+    // tidak lagi berkumpul di mercusuar legacy dekat spawn)
+    let pond3: Vec<&Poi> = ps.iter()
+        .filter(|p| p.kind == POI_POND && p.node == 3).collect();
+    assert_eq!(pond3.len(), 1);
+    assert_eq!(pond3[0].tile, PENTADIO_DOCK);
+    // prioritas objektif: Fase 5 berjalan menang atas
+    // Fase 3/4 belum mulai; belum ada yang berjalan =
+    // urutan Fase 3 -> 4 -> 5
+    assert!(quest_objective(0, 0, 2).unwrap().contains("Pentadio"));
+    assert!(quest_objective(0, 2, 0).unwrap().contains("warung"));
+    assert!(quest_objective(0, 0, 0).unwrap().contains("Peta"));
+    assert!(quest_objective(4, 4, 0).unwrap().contains("Kayubulan"));
+    assert!(quest_objective(4, 4, 4).is_none());
+    assert_eq!(node_place_label(1), "Kota Limboto");
+    assert_eq!(node_place_label(2), "Desa Kayubulan");
+    assert_eq!(node_place_label(3), "Desa Pentadio Barat");
+    assert_eq!(node_place_label(9), "Dermaga Selatan");
+    // rute gameplay nyata walkable + slope <= WALK_STEP
+    // (bukan kelas bake saja): dermaga->plaza Pentadio
+    // lewat ramp, dan darat Limboto->Kayubulan->Pentadio.
+    // Grid koridor diisi per blok sector supaya cache
+    // sector tidak thrash.
+    let (x0, y0, x1, y1) = (-2850, -1350, 1150, 450);
+    let (gw, gh) = ((x1 - x0) as usize, (y1 - y0) as usize);
+    let mut walk = vec![false; gw * gh];
+    let mut lvl = vec![0i16; gw * gh];
+    for by in (y0..y1).step_by(256) {
+        for bx in (x0..x1).step_by(256) {
+            for y in by..(by + 256).min(y1) {
+                for x in bx..(bx + 256).min(x1) {
+                    let i = (y - y0) as usize * gw + (x - x0) as usize;
+                    walk[i] = !matches!(w.tile(x, y),
+                        TK_WATER | TK_TREE | TK_HOUSE | TK_LANDMARK
+                        | TK_CAMPUS | TK_ROCK | TK_FENCE | TK_WELL);
+                    lvl[i] = w.height_level(x, y) as i16;
+                }
+            }
+        }
+    }
+    let route = |start: (i32, i32), goal: (i32, i32)| -> Option<usize> {
+        use std::cmp::Reverse;
+        let idx = |p: (i32, i32)|
+            (p.1 - y0) as usize * gw + (p.0 - x0) as usize;
+        let h = |p: (i32, i32)| (p.0 - goal.0).abs() + (p.1 - goal.1).abs();
+        let mut g = vec![i32::MAX; gw * gh];
+        g[idx(start)] = 0;
+        let mut heap = std::collections::BinaryHeap::from(
+            [(Reverse(h(start)), start)]);
+        while let Some((_, (x, y))) = heap.pop() {
+            if (x, y) == goal { return Some(g[idx(goal)] as usize); }
+            let gc = g[idx((x, y))];
+            for (nx, ny) in [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)] {
+                if !(x0..x1).contains(&nx) || !(y0..y1).contains(&ny) {
+                    continue;
+                }
+                let ni = idx((nx, ny));
+                if !walk[ni] || gc + 1 >= g[ni] { continue; }
+                if (lvl[ni] as i32 - lvl[idx((x, y))] as i32).abs()
+                    > WALK_STEP_LEVELS { continue; }
+                g[ni] = gc + 1;
+                heap.push((Reverse(gc + 1 + h((nx, ny))), (nx, ny)));
+            }
+        }
+        None
+    };
+    assert!(route(PENTADIO_DOCK, (1002, -181)).is_some(),
+        "jalan kaki dermaga Pentadio -> plaza kota (ramp)");
+    assert!(route((-2626, -1072), (-2295, -648)).is_some(),
+        "jalan kaki Limboto -> Kayubulan slope nyata");
+    assert!(route((-2295, -648), (1002, -181)).is_some(),
+        "jalan kaki Kayubulan -> Pentadio slope nyata");
 }

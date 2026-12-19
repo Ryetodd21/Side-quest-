@@ -2897,6 +2897,10 @@ impl PcgWorld {
 // Titik di darat timur garis pantai bake (air berakhir x~594
 // pada y=2500); pier authored menjorok ke barat ke air.
 pub(crate) const SOUTH_DOCK: (i32,i32) = (660,2500);
+// Fase 5: dermaga Pentadio Barat di pantai timur danau
+// (air bake berakhir x~618 pada y=203; pier authored
+// menjorok ke barat, plaza layanan di darat timur).
+pub(crate) const PENTADIO_DOCK: (i32,i32) = (640,198);
 pub(crate) const MAP1_NODES: [(i32,i32,i32); 9] = [
     (-2626,-1072,340), // Limboto
     (-2295,-648,240),  // Kayubulan
@@ -2947,6 +2951,8 @@ pub(crate) fn lake_route_clear(x:i32,y:i32)->bool{
     seg_dist(fx,fy,(10.0,185.0),(200.0,400.0))<16.0
         || seg_dist(fx,fy,(200.0,400.0),(320.0,620.0))<16.0
         || seg_dist(fx,fy,(320.0,620.0),(540.0,2500.0))<16.0
+        || seg_dist(fx,fy,(320.0,620.0),(560.0,198.0))<16.0
+        || (x-600).pow(2)+(y-198).pow(2)<34*34
         || (x-8).pow(2)+(y-185).pow(2)<28*28
         || (x-560).pow(2)+(y-2500).pow(2)<34*34
 }
@@ -2991,7 +2997,40 @@ pub(crate) fn lake_decor(x:i32,y:i32)->u8{
 }
 // pier + plaza dermaga selatan: dek 4 m menjorok ke air di
 // barat, plaza layanan di darat timur (skala nyata Fase 1).
-pub(crate) fn south_dock_tile(x:i32,y:i32)->Option<u8>{
+// Ramp jalan dermaga Pentadio -> plaza kota: terrain bake
+// timur dermaga level 15-16 (tebing dari plaza dermaga
+// level 3), jadi jalur authored lebar 5 m bergradasi
+// level 3 -> 12 (plaza Pentadio) mengikuti garis pantai
+// timur danau lalu naik ke kota. Beda level antar tile
+// << WALK_STEP_LEVELS, bisa jalan kaki tanpa lompat.
+const PENTADIO_RAMP: &[((f32,f32,i32),(f32,f32,i32))] = &[
+    ((680.0,198.0,3),(800.0,160.0,6)),
+    ((800.0,160.0,6),(900.0,40.0,9)),
+    ((900.0,40.0,9),(980.0,-120.0,11)),
+    ((980.0,-120.0,11),(1002.0,-181.0,12)),
+];
+pub(crate) fn pentadio_ramp_level(x:i32,y:i32)->Option<i32>{
+    let (fx,fy)=(x as f32,y as f32);
+    for &((ax,ay,ah),(bx,by,bh)) in PENTADIO_RAMP {
+        let (vx,vy)=(bx-ax,by-ay);
+        let t=(((fx-ax)*vx+(fy-ay)*vy)/(vx*vx+vy*vy)).clamp(0.0,1.0);
+        let (dx,dy)=(fx-ax-vx*t,fy-ay-vy*t);
+        if dx*dx+dy*dy<6.25 {
+            return Some((ah as f32+(bh-ah) as f32*t).round() as i32);
+        }
+    }
+    None
+}
+pub(crate) fn pentadio_dock_tile(x:i32,y:i32)->Option<u8>{
+    if (576..664).contains(&x) && (196..200).contains(&y) {
+        return Some(TK_PLAZA);
+    }
+    if (664..692).contains(&x) && (188..208).contains(&y) {
+        return Some(TK_PLAZA);
+    }
+    None
+}
+fn south_dock_tile(x:i32,y:i32)->Option<u8>{
     if (560..660).contains(&x) && (2498..2502).contains(&y) {
         return Some(TK_PLAZA);
     }
@@ -3103,7 +3142,9 @@ fn make_sector(seed:u64,key:(i32,i32),buildings:&[Building])->Sector{
             h=h.min(12);
         }
         if cls==4 || in_boat_channel(x,y) { h=h.min(0); }
-        if south_dock_tile(x,y).is_some() { h=h.min(3); }
+        if south_dock_tile(x,y).is_some()
+            || pentadio_dock_tile(x,y).is_some() { h=h.min(3); }
+        if let Some(l)=pentadio_ramp_level(x,y) { h=l; }
         sec.height[i]=h as i16;
         let node=MAP1_NODES.iter().any(|&(nx,ny,r)| (x-nx).pow(2)+(y-ny).pow(2)<r*r);
         // petak sawah nyata 40x30 m dengan pematang 1 m;
@@ -3125,9 +3166,11 @@ fn make_sector(seed:u64,key:(i32,i32),buildings:&[Building])->Sector{
         // dermaga lebar 4 m; plaza layanan di pangkalnya saja.
         // Fase 4: plaza kota Limboto di pusat node (jalan kota
         // bake tetap; bangunan footprint menimpa sesudah ini)
-        sec.tiles[i]=if (-2638..-2614).contains(&x)
-            && (-1080..-1064).contains(&y) && cls!=4 {TK_PLAZA}
+        sec.tiles[i]=if cls!=4 && [(-2626,-1072),(-2295,-648),
+            (1002,-181)].iter().any(|&(cx,cy)|
+            (x-cx).abs()<12 && (y-cy).abs()<8) {TK_PLAZA}
             else if let Some(t)=south_dock_tile(x,y) {t}
+            else if let Some(t)=pentadio_dock_tile(x,y) {t}
             else if in_boat_channel(x,y) {TK_WATER}
             else if (-7..=7).contains(&x) && (-10..14).contains(&y) {TK_PLAZA}
             else if (-2..=8).contains(&x) && (0..175).contains(&y) {TK_PLAZA}
@@ -3135,6 +3178,7 @@ fn make_sector(seed:u64,key:(i32,i32),buildings:&[Building])->Sector{
             else if cls==1 || cls==2 {TK_ROAD}
             else if cls==3 {TK_PATH}
             else if cls==4 {TK_WATER}
+            else if pentadio_ramp_level(x,y).is_some() {TK_PATH}
             else if field {TK_FIELD}
             // tegakan nyata: hutan ~2% tile (jarak rata-rata
             // ~7 m), dataran 0,3%, pekarangan node 0,4%.
@@ -3188,6 +3232,10 @@ pub(crate) fn generate_map1(seed:u64)->PcgWorld{
     // Fase 4 landmark publik Limboto: Balai Kota fiksi 20x12 m
     // di timur Masjid Agung authored, interior POI.
     add(&mut buildings,&mut doors,-2596,-1108,20,12,TK_CAMPUS);
+    // Fase 5: Balai Kayubulan + Balai Pentadio Barat fiksi
+    // 16x10 m di timur masjid node, interior POI.
+    add(&mut buildings,&mut doors,-2279,-682,16,10,TK_CAMPUS);
+    add(&mut buildings,&mut doors,1018,-215,16,10,TK_CAMPUS);
     // Fase 2: 37.795 bangunan OSM nyata (AABB footprint),
     // kecuali area dermaga authored + pusat landmark node.
     for b in baked_buildings() {
@@ -3198,6 +3246,21 @@ pub(crate) fn generate_map1(seed:u64)->PcgWorld{
         }) { continue; }
         if (b.x+b.w/2+2586).abs()<18 && (b.y+b.h/2+1102).abs()<14 {
             continue; // area Balai Kota Limboto authored
+        }
+        // Fase 5: plaza + Balai Kayubulan/Pentadio + dermaga
+        // Pentadio authored bebas footprint OSM (tiba
+        // fast-travel di plaza aman, pier tidak tertutup)
+        if PENTADIO_RAMP.iter().any(|&((ax,ay,_),(bx,by,_))|
+            seg_dist((b.x+b.w/2) as f32,(b.y+b.h/2) as f32,
+                     (ax,ay),(bx,by))<12.0) {
+            continue; // koridor ramp dermaga Pentadio
+        }
+        if [(-2307,-656,24,16),(990,-189,24,16),
+            (-2279,-682,16,10),(1018,-215,16,10),
+            (576,188,116,20)].iter().any(|&(rx,ry,rw,rh)|
+            b.x < rx+rw && b.x+b.w > rx
+            && b.y < ry+rh && b.y+b.h > ry) {
+            continue;
         }
         buildings.push(b);
     }
@@ -3821,12 +3884,29 @@ pub(crate) fn shop_buildings(w: &PcgWorld) -> Vec<Building> {
     let mut out = Vec::new();
     for (ni, &(nx, ny, r)) in w.nodes.iter().enumerate() {
         if r < 68 { continue; }
-        // Fase 4: Limboto kota = 3 warung/toko fiksi bangunan
-        // terpilih tersebar >=48 m; node lain tetap 1.
-        let quota = if w.big && ni == 0 { 3 } else { 1 };
+        // Fase 4/5: Limboto kota 3, Kayubulan + Pentadio
+        // Barat 2 warung/toko bangunan terpilih tersebar
+        // >=48 m; node lain tetap 1.
+        let quota = if !w.big { 1 }
+            else if ni == 0 { 3 }
+            else if ni <= 2 { 2 } else { 1 };
         let mut cand: Vec<Building> = w.buildings.iter().copied()
             .filter(|b| b.kind == TK_HOUSE && !out.contains(b))
             .filter(|b| (b.x - nx).pow(2) + (b.y - ny).pow(2) <= (r + 8).pow(2))
+            // Fase 5: pintu warung koridor timur tidak boleh
+            // tertutup footprint bangunan lain (POI/pintu mati)
+            .filter(|b| !(w.big && ni <= 2) || {
+                let (dx, dy) = (b.x + b.w / 2, b.y + b.h);
+                let mut blocked = false;
+                w.buildings_near_each(dx, dy, 48, |o| {
+                    if o != b && dx >= o.x && dx < o.x + o.w
+                        && dy >= o.y && dy < o.y + o.h {
+                        blocked = true;
+                    }
+                    !blocked
+                });
+                !blocked
+            })
             .collect();
         cand.sort_by_key(|b| (b.x - nx).pow(2) + (b.y - ny).pow(2));
         let mut picked = 0;
@@ -4300,13 +4380,21 @@ pub(crate) fn pois(w: &PcgWorld, shops: &[Building]) -> Vec<Poi> {
     {
         let px = pier_x(w.seed);
         let cy = sea_coast_y(w.seed, px);
-        let node = w.nodes.iter().enumerate()
-            .min_by_key(|&(_, &(nx, ny, _))|
-                (px - nx).pow(2) + (cy - ny).pow(2))
-            .map_or(0, |(i, _)| i + 1);
+        // peta 1:1: pier legacy dekat dermaga awal = POI
+        // hub, bukan node terdekat (dulu Pentadio Barat:
+        // nelayan node 3 berkumpul di mercusuar spawn dan
+        // menutupi Dermaga Pentadio Fase 5)
+        let node = if w.big { 0 } else {
+            w.nodes.iter().enumerate()
+                .min_by_key(|&(_, &(nx, ny, _))|
+                    (px - nx).pow(2) + (cy - ny).pow(2))
+                .map_or(0, |(i, _)| i + 1)
+        };
         out.push(Poi {
-            name: format!("Dermaga {} (mercusuar)",
-                          crate::village_name(node - 1)),
+            name: if w.big { "Dermaga Mercusuar".into() } else {
+                format!("Dermaga {} (mercusuar)",
+                        crate::village_name(node - 1))
+            },
             tile: (px, cy + 29), kind: POI_POND, node });
     }
     for (i, &(sx, sy, lv)) in w.summits.iter().enumerate() {
@@ -4328,8 +4416,24 @@ pub(crate) fn pois(w: &PcgWorld, shops: &[Building]) -> Vec<Poi> {
         out.push(Poi { name: "Balai Kota Limboto".into(),
                        tile: (-2586, -1096), kind: POI_CAMPUS,
                        node: 1 });
+        out.push(Poi { name: "Plaza Kayubulan".into(),
+                       tile: (-2295, -648), kind: POI_PLAZA,
+                       node: 2 });
+        out.push(Poi { name: "Plaza Pentadio Barat".into(),
+                       tile: (1002, -181), kind: POI_PLAZA,
+                       node: 3 });
+        out.push(Poi { name: "Balai Kayubulan".into(),
+                       tile: (-2271, -672), kind: POI_CAMPUS,
+                       node: 2 });
+        out.push(Poi { name: "Balai Pentadio Barat".into(),
+                       tile: (1026, -205), kind: POI_CAMPUS,
+                       node: 3 });
+        out.push(Poi { name: "Dermaga Pentadio Barat".into(),
+                       tile: PENTADIO_DOCK, kind: POI_POND,
+                       node: 3 });
     }
     let mut limboto_shop = 0;
+    let mut fase5_shop = [0usize; 2];
     for b in shops {
         // warung milik node terdekat (reputasi desa yang sama)
         let node = w.nodes.iter().enumerate()
@@ -4340,6 +4444,16 @@ pub(crate) fn pois(w: &PcgWorld, shops: &[Building]) -> Vec<Poi> {
             limboto_shop += 1;
             ["Warung Limboto", "Toko Limboto",
              "Warung Danau Limboto"][limboto_shop.min(3) - 1].into()
+        } else if w.big && (node == 2 || node == 3) {
+            let k = &mut fase5_shop[node - 2];
+            *k += 1;
+            if node == 2 {
+                ["Warung Kayubulan", "Toko Kayubulan"]
+                    [(*k).min(2) - 1].into()
+            } else {
+                ["Warung Pentadio Barat",
+                 "Warung Danau Pentadio"][(*k).min(2) - 1].into()
+            }
         } else {
             format!("Warung {}", crate::village_name(node - 1))
         };
@@ -4481,6 +4595,35 @@ pub(crate) fn villagers(seed: u64, w: &PcgWorld,
                 variant: (h >> 20) as usize % 6,
                 pick: (h >> 32) as usize, age: *age,
             });
+        }
+        // Fase 5: 3 warga bernama Kayubulan + 3 Pentadio
+        // Barat di AKHIR daftar (indeks sosial lama tetap):
+        // pedagang warung terpilih, guru/penjaga masjid,
+        // nelayan danau Pentadio.
+        for (node, cx, cy, roles) in [
+            (2usize, -2295, -648, [(5usize, 0u8), (2, 0), (3, 2)]),
+            (3usize, 1002, -181, [(1usize, 0u8), (5, 0), (3, 2)]),
+        ] {
+            let node_shops: Vec<Building> = shops.iter().copied()
+                .filter(|b| w.nodes.iter().enumerate()
+                    .min_by_key(|&(_, &(nx, ny, _))|
+                        (b.x - nx).pow(2) + (b.y - ny).pow(2))
+                    .map_or(0, |(i, _)| i + 1) == node).collect();
+            let homes = [
+                node_shops.get(1).or_else(|| node_shops.first())
+                    .map_or((cx, cy), |b| door_south(b)),
+                (cx, cy), (cx, cy - 21)];
+            for (k, (role, age)) in roles.iter().enumerate() {
+                let h = h0 ^ 0xF45E_5000 ^ ((node as u64) << 8)
+                    ^ (k as u64) * 0x9E37;
+                out.push(VillagerSeed {
+                    home: homes[k], node, role: *role,
+                    name: (h >> 8) as usize
+                        % crate::RESIDENT_NAMES.len(),
+                    variant: (h >> 20) as usize % 6,
+                    pick: (h >> 32) as usize, age: *age,
+                });
+            }
         }
     }
     out

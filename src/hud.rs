@@ -527,7 +527,8 @@ impl Game {
             self.progress.xp + self.progress.inti * 100_000
                 + self.progress.daging_mentah * 1_000_000
                 + self.progress.fase3 as i32 * 100_000_000
-                + self.progress.fase4 as i32 * 10_000_000);
+                + self.progress.fase4 as i32 * 10_000_000
+                + self.progress.fase5 as i32 * 1_000_000);
         if self.settings.hud_cache.as_ref().map_or(true, |c| c.key != key) {
             let obj = self.progress.quest.map(|q| {
                 let o = if ready {
@@ -535,11 +536,8 @@ impl Game {
                 } else { format!("Tugas: {}", q.objective()) };
                 let ow = measure_text(&o, None, (12.5 * fr.s) as u16, 1.0).width;
                 (o, ow, ready)
-            }).or_else(|| fase3_objective(self.progress.fase3)
-                .or_else(|| if self.progress.fase3 >= FASE3_DONE
-                    || self.progress.fase4 > 0 {
-                    fase4_objective(self.progress.fase4)
-                } else { None })
+            }).or_else(|| quest_objective(self.progress.fase3,
+                self.progress.fase4, self.progress.fase5)
                 .map(|o| {
                     let o = o.to_string();
                     let ow = measure_text(&o, None,

@@ -31,6 +31,28 @@ pub(crate) const VILLAGE_NAMES: [&str; 17] = [
 pub(crate) fn village_name(i: usize) -> &'static str {
     VILLAGE_NAMES[i % VILLAGE_NAMES.len()]
 }
+// label tujuan fast-travel/discovery yang akurat: dest 0
+// hub dermaga, 1 Kota Limboto, 9 Dermaga Selatan, sisanya
+// desa node.
+pub(crate) fn node_place_label(dest: usize) -> String {
+    match dest {
+        0 => "Dermaga Danau Limboto".into(),
+        1 => "Kota Limboto".into(),
+        9 => "Dermaga Selatan".into(),
+        _ => format!("Desa {}", village_name(dest - 1)),
+    }
+}
+// objektif HUD quest fase: tahap yang SEDANG berjalan
+// (terbaru dulu) menang atas quest belum mulai, supaya
+// progres Fase 5 tidak tertutup objektif Fase 3/4.
+pub(crate) fn quest_objective(f3: u8, f4: u8, f5: u8)
+    -> Option<&'static str> {
+    if (1..FASE5_DONE).contains(&f5) { return fase5_objective(f5); }
+    if (1..FASE4_DONE).contains(&f4) { return fase4_objective(f4); }
+    if f3 < FASE3_DONE { return fase3_objective(f3); }
+    if f4 < FASE4_DONE { return fase4_objective(f4); }
+    fase5_objective(f5)
+}
 
 // ---- penghuni interior + toko (dialogue-systems: data, bukan kode;
 // rpg: harga dari pacing hasil masak/memancing yang sudah ada).
@@ -648,6 +670,28 @@ pub(crate) fn fase4_objective(stage: u8) -> Option<&'static str> {
 }
 pub(crate) fn fase4_advance(stage: u8, event: u8) -> u8 {
     if stage < FASE4_DONE && event == stage { stage + 1 } else { stage }
+}
+
+// Quest koridor timur Fase 5 Kayubulan/Pentadio: jalan timur
+// Limboto -> Kayubulan -> sapa warga -> Pentadio Barat (darat
+// atau perahu menyusuri danau) -> transaksi warung Pentadio.
+// Urut, hadiah sekali; angka pilihan agent: 50 koin + 40 XP
+// (rute ~3,6 km, di atas quest kota 40/30), reputasi
+// Pentadio Barat +2.
+pub(crate) const FASE5_DONE: u8 = 4;
+pub(crate) const FASE5_REWARD_KOIN: i32 = 50;
+pub(crate) const FASE5_REWARD_XP: i32 = 40;
+pub(crate) fn fase5_objective(stage: u8) -> Option<&'static str> {
+    match stage {
+        0 => Some("Quest Koridor Timur: ikuti jalan timur ke Kayubulan"),
+        1 => Some("Quest Koridor Timur: sapa warga Kayubulan"),
+        2 => Some("Quest Koridor Timur: ke Pentadio Barat (jalan darat / perahu danau)"),
+        3 => Some("Quest Koridor Timur: beli atau jual di warung Pentadio Barat"),
+        _ => None,
+    }
+}
+pub(crate) fn fase5_advance(stage: u8, event: u8) -> u8 {
+    if stage < FASE5_DONE && event == stage { stage + 1 } else { stage }
 }
 pub(crate) fn fase3_objective(stage: u8) -> Option<&'static str> {
     match stage {
