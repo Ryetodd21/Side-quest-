@@ -11266,14 +11266,13 @@ impl Game {
                 let (tx, ty) = ((pos.x / T).floor() as i32,
                                 (pos.y / T).floor() as i32);
                 let bi = biome(tx, ty);
-                // jalan utama/plaza aman: monster tidak
-                // spawn di tile jalan/pelataran (Fase 6
-                // koridor + plaza semua wilayah)
-                let safe_tile = matches!(tile_at(tx, ty),
-                    TK_ROAD | TK_PLAZA);
-                if !blocked(pos) && !safe_tile
-                    && bi != BI_DESA as usize
-                    && bi != BI_KAMPUS as usize
+                // jalan/plaza/path + desa/kampus aman:
+                // monster tidak spawn di tile itu (Fase 6
+                // koridor + plaza semua wilayah), dan
+                // aturan sama diterapkan ke tiap anggota
+                // pack di bawah, bukan pemimpin saja
+                if !blocked(pos)
+                    && monster_spawn_safe(tile_at(tx, ty), bi)
                     && with_world(|w| w.is_reachable(tx, ty)) {
                     let roll = rand::gen_range(0u32, 10000);
                     // zonasi koridor Fase 6: pita level +
@@ -11326,7 +11325,13 @@ impl Game {
                                  (i % 2) as f32 * 38.0)
                         };
                         let p2 = if i == 0 { pos } else { pos + off };
-                        if blocked(p2) { continue; }
+                        let (px, py) = ((p2.x / T).floor() as i32,
+                                        (p2.y / T).floor() as i32);
+                        if blocked(p2)
+                            || !monster_spawn_safe(tile_at(px, py),
+                                                   biome(px, py)) {
+                            continue;
+                        }
                         let is_young = kind == MON_BOAR
                             && i >= pack.saturating_sub(young);
                         let hp = monster_hp(kind, lvl, elite && i == 0);

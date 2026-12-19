@@ -22,6 +22,15 @@ pub(crate) fn spawn_pos() -> Vec2 {
 pub(crate) fn is_path(tx: i32, ty: i32) -> bool {
     matches!(tile_at(tx, ty), TK_PATH | TK_ROAD | TK_PLAZA)
 }
+// tile aman spawn monster: jalan/plaza/path + biome
+// desa/kampus tidak pernah jadi titik spawn, termasuk
+// tiap anggota pack (offset pack bisa menyeberang ke
+// jalan walau pemimpinnya di tanah aman)
+pub(crate) fn monster_spawn_safe(tile: u8, biome: usize) -> bool {
+    !matches!(tile, TK_ROAD | TK_PLAZA | TK_PATH)
+        && biome != BI_DESA as usize
+        && biome != BI_KAMPUS as usize
+}
 pub(crate) fn is_water(tx: i32, ty: i32) -> bool { tile_at(tx, ty) == TK_WATER }
 pub(crate) fn solid(tx: i32, ty: i32) -> bool { solid_for(tx, ty, false) }
 // tile pintu hanya bebas untuk pemimpin yang mau masuk interior:

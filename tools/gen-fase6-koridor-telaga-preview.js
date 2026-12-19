@@ -1,6 +1,7 @@
 // Preview Codixel Fase 6 koridor Jl. Kyai Hj. Saleh Kadir
-// + Telaga: jalan diagonal selatan-utara, sawah petak sisi
-// jalan dengan pematang, plaza + Balai Telaga + masjid,
+// + Telaga (fix review: grading mengikuti terrain, sawah
+// teras bertingkat, talud taper): jalan diagonal, sawah
+// teras sisi jalan dengan pematang, plaza + Balai + masjid,
 // warung awning, warga latar, monster zonasi di sawah jauh
 // (bukan di jalan/plaza aman).
 const P = require(process.env.HOME +
@@ -17,8 +18,10 @@ b.rect(0, 58, W, H, [112, 168, 92]); // tanah koridor
 for (let gy = 0; gy < 5; gy++) for (let gx = 0; gx < 8; gx++) {
   if ((gx + gy) % 2) continue;
   const x = gx * 42, y = 66 + gy * 24;
-  b.rect(x, y, x + 40, y + 22,
-    gy % 2 ? [86, 172, 96] : [120, 196, 104]);
+  // teras bertingkat: undakan 3 strip mengikuti terrain
+  for (let st = 0; st < 3; st++)
+    b.rect(x, y + st * 7, x + 40, y + st * 7 + 6,
+      [86 + st * 22, 172 + st * 10, 96 + st * 8]);
   for (let i = 0; i < 26; i++) // rumpun padi jarang (patokan dekat)
     b.rect(x + 3 + Math.floor(rng() * 34),
            y + 3 + Math.floor(rng() * 16), x + 5, y + 5,

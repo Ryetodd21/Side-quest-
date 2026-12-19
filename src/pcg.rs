@@ -2918,33 +2918,127 @@ pub(crate) const MAP1_NODES: [(i32,i32,i32); 9] = [
 // ~3,85 km, trunk ~880 m, tanpa penyeberangan sungai di
 // rute terpendek). Ruas terakhir (1732,-2003)->pusat node
 // Telaga adalah jalan masuk plaza authored karena pusat
-// node 192 m dari jalan bake terdekat. Dipakai sawah sisi
-// jalan + zonasi monster; geometri jalan tetap bake.
+// node 223 m dari jalan bake terdekat. Dipakai grading,
+// sawah sisi jalan + zonasi monster; geometri jalan bake.
 pub(crate) const FASE6_CORRIDOR: [(i32,i32); 9] = [
     (1002,-181),(1068,-615),(1130,-1053),(1170,-1513),
     (1218,-2215),(1388,-2393),(1636,-2141),(1732,-2003),
     (1750,-1550),
 ];
-// jarak + fraksi panjang koridor (0 Pentadio, 1 Telaga)
+// panjang ruas + kumulatif + total poliline (konstanta:
+// fase6_corridor_pos dipanggil per tile sector koridor,
+// jangan hitung ulang sqrt total tiap panggilan)
+const FASE6_SEG_LEN: [f32; 8] = [438.98975,442.36636,
+    461.73586,703.6391,246.13818,353.5647,168.1071,453.35748];
+const FASE6_SEG_ACC: [f32; 8] = [0.0,438.98975,881.3561,
+    1343.0919,2046.731,2292.8693,2646.4338,2814.541];
+const FASE6_TOTAL: f32 = 3267.8984;
+// jarak + fraksi panjang koridor (0 Pentadio, 1 Telaga).
+// Jarak kuadrat per ruas, sqrt sekali di akhir; ruas yang
+// bbox-nya sudah lebih jauh dari terbaik dilewati (hasil
+// sama persis: batas bawah bbox >= terbaik tidak menang).
 pub(crate) fn fase6_corridor_pos(x:i32,y:i32)->(f32,f32){
-    let (mut best,mut frac,mut acc,mut total)=(1e9f32,0.0f32,0.0f32,0.0f32);
-    for w in FASE6_CORRIDOR.windows(2) {
-        total+=(((w[1].0-w[0].0) as f32).powi(2)
-            +((w[1].1-w[0].1) as f32).powi(2)).sqrt();
+    let (fx,fy)=(x as f32,y as f32);
+    let (mut best2,mut frac)=(1e18f32,0.0f32);
+    for i in 0..8 {
+        let (a,b)=(FASE6_CORRIDOR[i],FASE6_CORRIDOR[i+1]);
+        let (ax,ay)=(a.0 as f32,a.1 as f32);
+        let (vx,vy)=((b.0-a.0) as f32,(b.1-a.1) as f32);
+        // jarak bbox ruas sebagai batas bawah jarak ruas
+        let bx=(ax.min(ax+vx)-fx).max(fx-ax.max(ax+vx)).max(0.0);
+        let by=(ay.min(ay+vy)-fy).max(fy-ay.max(ay+vy)).max(0.0);
+        if bx*bx+by*by>=best2 { continue; }
+        let t=(((fx-ax)*vx+(fy-ay)*vy)/(vx*vx+vy*vy))
+            .clamp(0.0,1.0);
+        let (dx,dy)=(fx-ax-vx*t,fy-ay-vy*t);
+        let d2=dx*dx+dy*dy;
+        if d2<best2 {
+            best2=d2;
+            frac=(FASE6_SEG_ACC[i]+FASE6_SEG_LEN[i]*t)/FASE6_TOTAL;
+        }
     }
-    for w in FASE6_CORRIDOR.windows(2) {
-        let (a,b)=((w[0].0 as f32,w[0].1 as f32),
-                   (w[1].0 as f32,w[1].1 as f32));
-        let (vx,vy)=(b.0-a.0,b.1-a.1);
-        let len=(vx*vx+vy*vy).sqrt();
-        let t=(((x as f32-a.0)*vx+(y as f32-a.1)*vy)
-            /(vx*vx+vy*vy)).clamp(0.0,1.0);
-        let (dx,dy)=(x as f32-a.0-vx*t,y as f32-a.1-vy*t);
-        let d=(dx*dx+dy*dy).sqrt();
-        if d<best { best=d; frac=(acc+len*t)/total; }
-        acc+=len;
+    (best2.sqrt(),frac)
+}
+// Profil tinggi jalan koridor: DEM bake di sepanjang
+// poliline, dihaluskan rata-rata +-60 m, lalu dibatasi
+// kemiringan 0,4 level/m dari kedua plaza (level 12,
+// datar 48 m di ujung) supaya rute jalan kaki slope
+// <=WALK_STEP dan jalan mengikuti terrain nyata
+// (level ~31 Pentadio -> ~152 trunk -> ~104 Telaga),
+// bukan parit datar level 12 di terrain 15-70 m.
+// Sampel tiap 4 m, dihitung sekali.
+fn fase6_road_profile()->&'static [f32]{
+    static P:std::sync::OnceLock<Vec<f32>>=
+        std::sync::OnceLock::new();
+    P.get_or_init(||{
+        let n=(FASE6_TOTAL/4.0).ceil() as usize+1;
+        let mut dem=vec![0.0f32;n];
+        for (i,v) in dem.iter_mut().enumerate() {
+            let s=(i as f32*4.0).min(FASE6_TOTAL);
+            let seg=FASE6_SEG_ACC.iter().rposition(|&a| a<=s)
+                .unwrap_or(0).min(7);
+            let t=((s-FASE6_SEG_ACC[seg])/FASE6_SEG_LEN[seg])
+                .clamp(0.0,1.0);
+            let (a,b)=(FASE6_CORRIDOR[seg],FASE6_CORRIDOR[seg+1]);
+            let x=(a.0 as f32+(b.0-a.0) as f32*t).round() as i32;
+            let y=(a.1 as f32+(b.1-a.1) as f32*t).round() as i32;
+            *v=baked_height_level(x,y) as f32;
+        }
+        // haluskan +-15 sampel (60 m); ujung plaza datar 12
+        let mut sm=vec![0.0f32;n];
+        for i in 0..n {
+            let (lo,hi)=(i.saturating_sub(15),(i+15).min(n-1));
+            sm[i]=dem[lo..=hi].iter().sum::<f32>()
+                /(hi-lo+1) as f32;
+            if i<12 || i+12>=n { sm[i]=12.0; }
+        }
+        // batasi kemiringan 1,6 level/sampel (0,4/m) dari
+        // kedua ujung; min dua arah tetap Lipschitz sama
+        let (mut fwd,mut bwd)=(sm.clone(),sm);
+        fwd[0]=12.0;
+        for i in 1..n {
+            fwd[i]=fwd[i].clamp(fwd[i-1]-1.6,fwd[i-1]+1.6);
+        }
+        bwd[n-1]=12.0;
+        for i in (0..n-1).rev() {
+            bwd[i]=bwd[i].clamp(bwd[i+1]-1.6,bwd[i+1]+1.6);
+        }
+        (0..n).map(|i| fwd[i].min(bwd[i])).collect()
+    })
+}
+pub(crate) fn fase6_road_level(frac:f32)->f32{
+    let p=fase6_road_profile();
+    let s=(frac.clamp(0.0,1.0)*FASE6_TOTAL/4.0)
+        .min((p.len()-1) as f32);
+    let i=s.floor() as usize;
+    let t=s-i as f32;
+    p[i]+(p[(i+1).min(p.len()-1)]-p[i])*t
+}
+// Grading koridor relatif profil jalan: tinggi DEM tile
+// dijepit kerucut taper 1,5 level/m menjauhi jalan
+// (penuh di d<=7 m), jadi beda tepi <=2 level/tile dan
+// jauh dari jalan terrain DEM utuh tanpa cincin tebing.
+// shortcut: kerucut lurus, bukan smoothstep; naikkan
+// lebar taper bila HP menilai talud terlalu curam.
+pub(crate) fn fase6_grade(d:f32,frac:f32,dem:i32)->i32{
+    let road=fase6_road_level(frac);
+    // apron plaza ujung koridor: cone mulai 24 m dari
+    // jalan di plaza Pentadio/Telaga (Balai/warung/
+    // crowd di tanah datar), menyempit ke 7 m dalam
+    // 240 m pertama/terakhir koridor
+    let s_end=frac.min(1.0-frac)*FASE6_TOTAL;
+    let apron=17.0*(1.0-s_end/240.0).clamp(0.0,1.0);
+    let cone=1.5*(d-7.0-apron).max(0.0);
+    let h=(dem as f32).clamp(road-cone,road+cone);
+    // talud taper (d>9) diteras kelipatan 2 level:
+    // undakan <=WALK_STEP, permukaan atas bisa digabung
+    // greedy meshing per strip kontur (vertex budget);
+    // bahu jalan d<=9 tetap halus mengikuti profil
+    if d>9.0 && h!=dem as f32 {
+        ((h/2.0).round()*2.0) as i32
+    } else {
+        h.round() as i32
     }
-    (best,frac)
 }
 // zona monster koridor: 0 selatan, 1 tengah sawah,
 // 2 utara Telaga; None di luar pita 90 m koridor.
@@ -3052,17 +3146,27 @@ const PENTADIO_RAMP: &[((f32,f32,i32),(f32,f32,i32))] = &[
     ((900.0,40.0,9),(980.0,-120.0,11)),
     ((980.0,-120.0,11),(1002.0,-181.0,12)),
 ];
-pub(crate) fn pentadio_ramp_level(x:i32,y:i32)->Option<i32>{
+// jarak + level ramp terdekat (grading koridor Fase 6
+// menjepit terrain sisi ramp relatif level ini supaya
+// tepi ramp Fase 5 tidak jadi tebing lagi)
+fn pentadio_ramp_pos(x:i32,y:i32)->(f32,i32){
     let (fx,fy)=(x as f32,y as f32);
+    let (mut best,mut lvl)=(1e9f32,12);
     for &((ax,ay,ah),(bx,by,bh)) in PENTADIO_RAMP {
         let (vx,vy)=(bx-ax,by-ay);
         let t=(((fx-ax)*vx+(fy-ay)*vy)/(vx*vx+vy*vy)).clamp(0.0,1.0);
         let (dx,dy)=(fx-ax-vx*t,fy-ay-vy*t);
-        if dx*dx+dy*dy<6.25 {
-            return Some((ah as f32+(bh-ah) as f32*t).round() as i32);
+        let d=(dx*dx+dy*dy).sqrt();
+        if d<best {
+            best=d;
+            lvl=(ah as f32+(bh-ah) as f32*t).round() as i32;
         }
     }
-    None
+    (best,lvl)
+}
+pub(crate) fn pentadio_ramp_level(x:i32,y:i32)->Option<i32>{
+    let (d,l)=pentadio_ramp_pos(x,y);
+    if d<2.5 { Some(l) } else { None }
 }
 pub(crate) fn pentadio_dock_tile(x:i32,y:i32)->Option<u8>{
     if (576..664).contains(&x) && (196..200).contains(&y) {
@@ -3178,33 +3282,56 @@ fn make_sector(seed:u64,key:(i32,i32),buildings:&[Building])->Sector{
         let river=cls==4 && y<=0;
         // DEM nyata; ratakan dekat jalan/node/dermaga
         // (DSM kota) supaya bangunan/jalan tidak melayang
-        let mut h=baked_height_level(x,y);
+        let dem=baked_height_level(x,y);
+        let mut h=dem;
         let node_flat=MAP1_NODES.iter().any(|&(nx,ny,r)|
             (x-nx).pow(2)+(y-ny).pow(2)<r*r);
-        if cls!=0 || node_flat || (x.abs()<180 && (-120..240).contains(&y)) {
+        // node Telaga (Fase 6): cap naik bertahap 2
+        // level/m dari apron plaza r60 ke DEM, bukan
+        // pit datar 12 bertebing cincin di r240
+        let telaga_r=((x-1750).pow(2)+(y+1550).pow(2)) as f32;
+        if telaga_r<240.0*240.0 {
+            let cap=12+(2.0*(telaga_r.sqrt()-60.0).max(0.0)) as i32;
+            h=h.min(cap);
+        } else if cls!=0 || node_flat
+            || (x.abs()<180 && (-120..240).contains(&y)) {
             h=h.min(12);
         }
         if cls==4 || in_boat_channel(x,y) { h=h.min(0); }
         if south_dock_tile(x,y).is_some()
             || pentadio_dock_tile(x,y).is_some() { h=h.min(3); }
-        if let Some(l)=pentadio_ramp_level(x,y) { h=l; }
-        // Fase 6: ratakan jalan bake koridor Saleh Kadir
-        // (DEM dip bikin tebing >WALK_STEP di jalan nyata)
-        // + jalan masuk plaza Telaga authored.
-        let corr=if (900..1900).contains(&x)
-            && (-2600..0).contains(&y) {
+        // Fase 6 grading koridor Saleh Kadir: relatif
+        // profil jalan DEM dihaluskan + taper kerucut
+        // menjauhi jalan (fase6_grade), menggantikan
+        // parit datar level 12 + cap sawah absolut 12.
+        // Pengaruh d<176 m (kerucut lebih lebar dari
+        // beda DEM maksimum, di luar itu DEM utuh);
+        // air, dermaga + ramp Pentadio authored tetap.
+        let corr=if (700..2100).contains(&x)
+            && (-2800..200).contains(&y) {
             fase6_corridor_pos(x,y) } else { (1e9,0.0) };
-        if cls!=4 && corr.0<12.0 {
-            h=h.clamp(10,12);
-        }
         let telaga_path=corr.1>0.87 && corr.0<3.0;
-        if telaga_path { h=h.clamp(10,12); }
-        // petak sawah koridor diratakan (DEM sisi jalan
-        // >14 level, sawah nyata datar beririgasi)
-        if cls==0 && (9.0..64.0).contains(&corr.0)
-            && (x.div_euclid(80)+y.div_euclid(60))%2==0 {
-            h=h.min(12);
+        if cls!=4 && corr.0<176.0
+            && pentadio_dock_tile(x,y).is_none()
+            && pentadio_ramp_level(x,y).is_none() {
+            let graded=fase6_grade(corr.0,corr.1,dem);
+            // transisi cincin pengaruh d96-176 ke tinggi
+            // capped lama (node/jalan level 12) taper
+            // 1,5 level/m: tanpa ini cincin d176 jadi
+            // tebing penghalang rute Kayubulan->Pentadio
+            h=if corr.0>96.0 {
+                let cone=1.5*(176.0-corr.0);
+                (graded as f32).clamp(h as f32-cone,
+                                      h as f32+cone).round() as i32
+            } else { graded };
+            // sisi ramp Pentadio: jepit relatif level
+            // ramp taper 1,5 level/m yang sama
+            let (rd,rl)=pentadio_ramp_pos(x,y);
+            if rd<40.0 {
+                h=h.min(rl+(1.5*rd) as i32);
+            }
         }
+        if let Some(l)=pentadio_ramp_level(x,y) { h=l; }
         sec.height[i]=h as i16;
         let node=MAP1_NODES.iter().any(|&(nx,ny,r)| (x-nx).pow(2)+(y-ny).pow(2)<r*r);
         // petak sawah nyata 40x30 m dengan pematang 1 m;
@@ -3217,9 +3344,17 @@ fn make_sector(seed:u64,key:(i32,i32),buildings:&[Building])->Sector{
         // (landuse OSM kosong, audit field koridor = 0),
         // petak blok 80x60 m berselang, pematang bund yang
         // sama, densitas scatter dekat tidak ditambah.
-        let field=field || (!lake && !river && cls==0 && !node
-            && h<14 && !bund && (9.0..40.0).contains(&corr.0)
-            && (x.div_euclid(80)+y.div_euclid(60))%2==0);
+        // sawah koridor teras bertingkat mengikuti
+        // terrain hasil grading (bukan cap absolut 12):
+        // tinggi dikuantisasi kelipatan 2 level supaya
+        // petak datar berundak <=WALK_STEP antar petak
+        let corr_field=!lake && !river && cls==0 && !node
+            && !bund && (9.0..40.0).contains(&corr.0)
+            && (x.div_euclid(80)+y.div_euclid(60))%2==0;
+        if corr_field {
+            sec.height[i]=(((h+1)/2)*2) as i16;
+        }
+        let field=field || corr_field;
         let hash=crate::hash2(x,y)%1000;
         let forest=h>28 || y< -2200;
         sec.biome[i]=if lake {BI_DANAU} else if river {BI_SUNGAI}
@@ -3260,7 +3395,18 @@ fn make_sector(seed:u64,key:(i32,i32),buildings:&[Building])->Sector{
         for y in b.y..b.y+b.h { for x in b.x..b.x+b.w {
             if x>=ox && x<ox+SECTOR && y>=oy && y<oy+SECTOR {
                 let i=((y-oy)*SECTOR+(x-ox)) as usize;
-                sec.tiles[i]=b.kind; sec.biome[i]=BI_DESA; sec.height[i]=sec.height[i].min(5);
+                sec.tiles[i]=b.kind; sec.biome[i]=BI_DESA;
+                    // bangunan pita koridor Fase 6 ikut
+                    // tinggi grading (min(5) = lubang
+                    // tebing di terrain koridor); di luar
+                    // itu perilaku lama tetap
+                    if !(((700..2100).contains(&x)
+                        && (-2800..200).contains(&y)
+                        && fase6_corridor_pos(x,y).0<176.0)
+                        || (x-1750).pow(2)+(y+1550).pow(2)
+                            <240*240) {
+                        sec.height[i]=sec.height[i].min(5);
+                    }
             }
         }}
         // jalan setapak 1 m dari pintu ke gerbang + pagar
