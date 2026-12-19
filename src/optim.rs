@@ -200,6 +200,27 @@ pub(crate) fn scatter_screen_density(d: f32) -> f32 {
     if !d.is_finite() || d <= 0.0 { return 1.0; }
     scatter_lod_keep(d) * d / 6.0
 }
+/// Vegetasi murah: tanaman scatter dipertahankan utuh
+/// (collapse per tanaman di vertex shader, bukan dither
+/// piksel yang tetap meraster semua quad). Kurva keep
+/// sama scatter_lod_keep: dekat penuh = patokan sedikit,
+/// jauh turun, nol di 52 m. hash01 stabil per tanaman.
+pub(crate) fn veg_plant_keep(d: f32, hash01: f32) -> bool {
+    hash01.is_finite() && hash01 < scatter_lod_keep(d)
+}
+/// Bobot wind vertex: akar (height_frac 0) diam persis,
+/// ujung (1) penuh, kuadrat supaya pangkal tidak geser.
+pub(crate) fn veg_wind_weight(height_frac: f32) -> f32 {
+    if !height_frac.is_finite() { return 0.0; }
+    let h = height_frac.clamp(0.0, 1.0);
+    h * h
+}
+/// Shadow vegetasi hanya dekat (dalam radius cascade
+/// terkecil yang berguna); scatter flag8 tidak cast sama
+/// sekali, pohon LOD1 cast impostor, HLOD tidak cast.
+pub(crate) fn veg_shadow_near(d: f32) -> bool {
+    d.is_finite() && d <= 36.0
+}
 /// Tier LOD entitas orang: 0 penuh <=30 m, 1 siluet
 /// sederhana 30-55 m, 2 tidak digambar >55 m (dulu voxel
 /// penuh sampai 70 m: jauh padat + mahal).

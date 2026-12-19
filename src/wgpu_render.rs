@@ -86,10 +86,50 @@ fn greedy_uv(uv: vec2<f32>, flag: f32) -> vec2<f32> {
     // kecil agar siluet pixel tetap terbaca. Pass shadow
     // memakai waktu yang sama: shadow ikut bergoyang.
     var wpos = pos;
-    if (u.mode > 0.5 && mat_flag(normal.w) > 4.5 && mat_flag(normal.w) < 5.5) {
+    let mflag = mat_flag(normal.w);
+    var veg_collapse = false;
+    if (u.mode > 0.5 && mflag > 7.5 && mflag < 8.5) {
+        // scatter: alpha = hash tanaman*0,5 + bit bidang.
+        // Tanaman gugur LOD di-collapse jadi titik degenerat
+        // di vertex shader: nol raster/overdraw (dither
+        // piksel lama tetap meraster semua quad). Keep =
+        // scatter_lod_keep: dekat penuh patokan, jauh turun.
+        let d = distance(pos, u.cam_pos);
+        var keep = 1.0;
+        if (d > 7.0) {
+            keep = 7.0 / d;
+            if (d > 38.0) {
+                keep *= clamp((52.0 - d) / 14.0, 0.0, 1.0);
+            }
+        }
+        let plant = fract(col.a * 2.0);
+        if (plant >= keep) { veg_collapse = true; }
+        // bidang cross yang nyaris edge-on (>14 m) tidak
+        // menyumbang piksel: collapse bidang itu saja,
+        // bidang menghadap kamera tetap (card tunggal jauh)
+        if (d > 14.0) {
+            let view = normalize(u.cam_pos - pos);
+            let plane_n = select(vec3<f32>(0.0, 0.0, 1.0),
+                                 vec3<f32>(1.0, 0.0, 0.0),
+                                 col.a >= 0.5);
+            if (abs(dot(view, plane_n)) < 0.30) {
+                veg_collapse = true;
+            }
+        }
+    }
+    if (u.mode > 0.5 && ((mflag > 4.5 && mflag < 5.5)
+        || (mflag > 7.5 && mflag < 8.5))) {
+        // wind vertex murah berakar: bobot kuadrat fraksi
+        // tinggi dalam sel atlas (akar uv bawah = 0 diam,
+        // ujung = 1); fase posisi dunia, tanpa tekstur noise
+        let dims = vec2<f32>(textureDimensions(tex));
+        let rows = max(dims.y / max(dims.x, 1.0) * 8.0, 1.0);
+        let hfrac = clamp(1.0 - fract(uv.y * rows), 0.0, 1.0);
+        let wgt = hfrac * hfrac;
         let ph = u.time * 1.7 + pos.x * 0.35 + pos.z * 0.27;
-        wpos.x += sin(ph) * 0.030;
-        wpos.z += cos(ph * 0.83) * 0.020;
+        let amp = select(0.020, 0.030, mflag < 5.5);
+        wpos.x += sin(ph) * amp * wgt;
+        wpos.z += cos(ph * 0.83) * amp * 0.67 * wgt;
         o.world = wpos;
     }
     if (u.mode < 0.5) {
@@ -97,6 +137,9 @@ fn greedy_uv(uv: vec2<f32>, flag: f32) -> vec2<f32> {
                         1.0 - pos.y * 2.0 / u.screen.y, 0.0, 1.0);
     } else {
         o.p = u.mvp * vec4<f32>(wpos, 1.0);
+        if (veg_collapse) {
+            o.p = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+        }
         let d = distance(wpos, u.cam_pos);
         let span = max(u.fog_far - u.fog_near, 0.0001);
         o.fog_f = clamp((d - u.fog_near) / span, 0.0, 1.0);
@@ -125,9 +168,12 @@ fn greedy_uv(uv: vec2<f32>, flag: f32) -> vec2<f32> {
     var wpos = wpos0;
     if (u.mode > 0.5 && mat_flag(i_center.w) > 4.5
         && mat_flag(i_center.w) < 5.5) {
+        // berakar: pos.y lokal -0,5..0,5 -> bobot kuadrat
+        let hfrac = clamp(pos.y + 0.5, 0.0, 1.0);
+        let wgt = hfrac * hfrac;
         let ph = u.time * 1.7 + wpos0.x * 0.35 + wpos0.z * 0.27;
-        wpos.x += sin(ph) * 0.030;
-        wpos.z += cos(ph * 0.83) * 0.020;
+        wpos.x += sin(ph) * 0.030 * wgt;
+        wpos.z += cos(ph * 0.83) * 0.020 * wgt;
         o.world = wpos;
     }
     o.p = u.mvp * vec4<f32>(wpos, 1.0);
@@ -275,22 +321,9 @@ fn range_attenuation(d2: f32, range: f32) -> f32 {
     return lin * lin * (3.0 - 2.0 * lin);
 }
 @fragment fn fs(v: Vs) -> @location(0) vec4<f32> {
-    // LOD scatter (flag 8) sebelum sample: dither per
-    // piksel layar (tanaman larut, tidak teriris batas
-    // tile / berkedip goyangan), keep = scatter_lod_keep.
-    if (u.mode > 0.5 && mat_flag(v.normal.w) > 7.5
-        && mat_flag(v.normal.w) < 8.5) {
-        let d = distance(v.world, u.cam_pos);
-        if (d > 7.0) {
-            // keep = 7/d: okupansi layar jauh = patokan
-            // dekat yang sedikit (bukan dekat ditambah)
-            var keep = 7.0 / d;
-            if (d > 38.0) { keep *= clamp((52.0 - d) / 14.0, 0.0, 1.0); }
-            let ign = fract(52.9829189 * fract(dot(
-                v.p.xy, vec2<f32>(0.06711056, 0.00583715))));
-            if (ign >= keep) { discard; }
-        }
-    }
+    // LOD scatter (flag 8) sudah collapse per tanaman di
+    // vertex shader; fragment tinggal alpha-test tekstur
+    // (tanpa sorting, depth write nyala seperti opak).
     // Halo pijar (flag 9): billboard radial additive,
     // uv 0..1 quad, tanpa sample tekstur (murah, tidak
     // ikut atlas 16/32). Warna vertex = intensitas HDR
@@ -312,7 +345,14 @@ fn range_attenuation(d2: f32, range: f32) -> f32 {
         return vec4<f32>(rgb, 0.0);
     }
     var c = textureSample(tex, samp,
-        greedy_uv(v.uv, v.normal.w)) * v.col;
+        greedy_uv(v.uv, v.normal.w));
+    if (u.mode > 0.5 && mat_flag(v.normal.w) > 7.5
+        && mat_flag(v.normal.w) < 8.5) {
+        // alpha vertex = hash tanaman, bukan alpha tekstur
+        c = vec4<f32>(c.rgb * v.col.rgb, c.a);
+    } else {
+        c = c * v.col;
+    }
     if (u.mode > 0.5) {
         let flag = mat_flag(v.normal.w);
         // flag 0 = FX alpha lembut (pool radial linear,

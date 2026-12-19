@@ -1126,7 +1126,7 @@ pub(crate) fn nature_fx(b: &mut B, hb: &mut B, g: &Game, fr: &Frame, focus: Vec3
                         if h % 13 == 0 {
                             let bob = (t * 3.1 + h as f32).sin() * 0.06
                                 * (0.4 + wind);
-                            b.flag = 8.0;
+                            b.flag = 8.0; b.scatter_a = plant_hash(h);
                             b.cross_bend(tx as f32 + 0.5, 0.0,
                                     ty as f32 + 0.5, 0.5, 0.55,
                                     TX_FLOWER, WHITE, (bob, 0.0));
