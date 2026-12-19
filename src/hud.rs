@@ -47,7 +47,7 @@ impl Game {
                 if self.progress.weapon == 1 {
                     "Gamepad: stik kiri gerak - X serang - RB/RT skill - LB parry - B dash/kembali - A lompat/konfirmasi - Y konteks - Dpad atas 2T 1x - stik kanan kamera".to_string()
                 } else {
-                    "Gamepad: stik kiri gerak - X serang - RB/RT skill - LB parry - B dash/kembali - A lompat/konfirmasi - Y konteks - Dpad atas Anti/2T 2x - stik kanan kamera".to_string()
+                    "Gamepad: stik kiri gerak - X serang - RB/RT skill - LB parry - B dash/kembali - A lompat/konfirmasi - Y konteks - Dpad atas Anti-Sihir - stik kanan kamera".to_string()
                 }
             } else if self.settings.pad_reader.permission_denied {
                 "Gamepad belum terbaca: beri izin /dev/input/js* (grup input), lalu colok ulang".to_string()
@@ -433,7 +433,7 @@ impl Game {
                 2 => "Panah: tahan Serang untuk menarik, lepas untuk menembak.".into(),
                 3 => format!("Sihir elemen {}: ketuk Serang untuk cast, Skill untuk skill elemen.",
                         element_name(self.guard.mage_element)),
-                _ => "Pedang: ketuk Serang beruntun untuk combo, Skill untuk Tameng.".into(),
+                _ => "Pedang dua tangan: ketuk Serang beruntun untuk combo horizontal/vertikal/berputar, Skill untuk Benteng Baja.".into(),
             }
         };
         ui_text_fit(&note, lay.footer.0, lay.footer.1 + 14.0 * fr.s,
@@ -719,7 +719,7 @@ impl Game {
             xp_font, Color::new(0.85, 0.75, 1.0, 1.0));
         // chip senjata: tier combo + status dua skill pedang/
         // tombak. Tampil saat salah satunya terpasang ATAU buff
-        // (Tameng/Anti-Sihir/Rage) masih aktif walau senjata
+        // (Benteng Baja/Anti-Sihir/Rage) masih aktif walau senjata
         // diganti. Teks+lebar di-cache per detik timer; layout
         // murni (draw.rs) membatasi lebar chip saat tumpukan
         // notifikasi ujung atas turun ke baris chip.
@@ -819,7 +819,7 @@ impl Game {
                 fr.view_w as i32];
             if self.settings.chip_cache.as_ref()
                 .map_or(true, |c| c.0 != key) {
-                let short = ["Tameng", "Anti-Sihir"];
+                let short = ["Benteng", "Anti-Sihir"];
                 let st = |i: usize| {
                     if self.guard.sword_buff_t[i] > 0.0 {
                         format!("{} {}d", short[i],
@@ -994,7 +994,7 @@ impl Game {
                     line
                 } else if self.progress.weapon == 0 {
                     let mut line = format!("{} | {} | {}",
-                        if self.guard.twohand { "2T" } else { "1T" },
+                        "2T",
                         st(0), st(1));
                     if self.guard.bow_fire_t > 0.0 {
                         line += &format!(" | Api {}d",
@@ -1488,7 +1488,7 @@ impl Game {
                         Color::new(0.02, 0.03, 0.10, 0.55));
                 }
                 // cooldown skill: cakram + busur radial + detik.
-                // Pedang Tameng/Anti-Sihir + Rage tombak cd 25
+                // Pedang Benteng Baja/Anti-Sihir + Rage tombak cd 25
                 // dtk, cincin terang selama buff aktif 10 dtk;
                 // Terjang tombak cd 6 dtk di tombol 6.
                 let skill_state = if i == 2 && self.progress.weapon == 2

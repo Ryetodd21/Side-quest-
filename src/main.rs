@@ -350,8 +350,8 @@ struct Guard {
     swing_step: u8,
     combo_t: f32,
     skill_cd: [f32; 3], // skill tombak/panah (0 tak dipakai; mage per elemen)
-    sword_buff_t: [f32; 2], // sisa aktif Tameng/Anti-Sihir
-    sword_skill_cd: [f32; 2], // cooldown Tameng/Anti-Sihir
+    sword_buff_t: [f32; 2], // sisa aktif Benteng Baja/Anti-Sihir
+    sword_skill_cd: [f32; 2], // cooldown Benteng Baja/Anti-Sihir
     rage_t: f32, // sisa aktif Rage tombak
     rage_cd: f32, // cooldown Rage (25 dtk sejak cast)
     spear_dash: bool, // dash berjalan = Terjang berdamage
@@ -1026,7 +1026,7 @@ impl Game {
             mage_cast_dir: vec2(0.0, 1.0), mage_roll_t: 0.0,
             mage_roll_armed: false,
             rel_popup_cd: 0.0,
-            cahaya_heal_cd: 0.0, tanah_volley: 0, heal_buf: 0.0, dash_t, dash_cd, dash_buf, dash_dir, dash_ghost_t, dash_ghosts, twohand: false, twohand_t: 0.0, twohand_blend: 0.0, thrust: false, block_stun_t: 0.0, stamina_flash_t: 0.0, anti_tap_t: -9.0, anti_pending: false, twohand_buf: 0.0, guard_queue: false }, settings: Settings { mirror, btn_scale, cam_sens, cam_invert, cam_mode, sounds, sprites, tex: TexAtlas::new_grafis(gfx.grafis), wrap_cache, hud_cache: None, chip_cache: None, panic_note, map_open: false, panel_guard: false, map_confirm: None, map_confirm_tile: None, map_msg: String::new(), shop_open: false, shop_confirm: None, shop_msg: String::new(), social_open: None, social_msg: String::new(), social_lines: Vec::new(), minimap_tex: None, render3d: Render3d::new(),
+            cahaya_heal_cd: 0.0, tanah_volley: 0, heal_buf: 0.0, dash_t, dash_cd, dash_buf, dash_dir, dash_ghost_t, dash_ghosts, twohand: true, twohand_t: 0.0, twohand_blend: 1.0, thrust: false, block_stun_t: 0.0, stamina_flash_t: 0.0, anti_tap_t: -9.0, anti_pending: false, twohand_buf: 0.0, guard_queue: false }, settings: Settings { mirror, btn_scale, cam_sens, cam_invert, cam_mode, sounds, sprites, tex: TexAtlas::new_grafis(gfx.grafis), wrap_cache, hud_cache: None, chip_cache: None, panic_note, map_open: false, panel_guard: false, map_confirm: None, map_confirm_tile: None, map_msg: String::new(), shop_open: false, shop_confirm: None, shop_msg: String::new(), social_open: None, social_msg: String::new(), social_lines: Vec::new(), minimap_tex: None, render3d: Render3d::new(),
             perf_on, gfx, perf_sub: [0.0; 5], perf_panel_t: 0.0,
             perf_ms: 16.7, perf_t: 0.0,
             perf_samples: VecDeque::new(),
@@ -1703,8 +1703,8 @@ impl Game {
         self.progress.weapon = 0;
         self.guard.mage_element = 0; // run baru: Api
         // stance 2T + cast tidak disimpan di save
-        self.guard.twohand = false;
-        self.guard.twohand_blend = 0.0;
+        self.guard.twohand = true; // pedang selalu dua tangan
+        self.guard.twohand_blend = 1.0;
         self.guard.twohand_t = 0.0;
         self.clear_mage_cast();
         self.guard.bow_class = 0; // run baru: Shortbow
@@ -2975,8 +2975,9 @@ impl Game {
             self.guard.sword_buff_t = [0.0; 2]; // buff hilang saat tumbang, cooldown tetap
             // stance dua tangan tidak disimpan: reset 1T saat
             // tumbang / ganti senjata / muat save (README-LINUX)
-            self.guard.twohand = false;
-            self.guard.twohand_blend = 0.0;
+            self.guard.twohand = self.progress.weapon == 0;
+            self.guard.twohand_blend =
+                if self.guard.twohand { 1.0 } else { 0.0 };
             self.guard.twohand_t = 0.0;
             self.guard.block_stun_t = 0.0;
             self.guard.anti_pending = false;
@@ -4449,8 +4450,9 @@ impl Game {
                                 self.progress.weapon = i;
                                 // stance 2T tidak disimpan:
                                 // ganti senjata = kembali 1T
-                                self.guard.twohand = false;
-                                self.guard.twohand_blend = 0.0;
+                                self.guard.twohand = i == 0;
+                                self.guard.twohand_blend =
+                                    if i == 0 { 1.0 } else { 0.0 };
                                 self.guard.twohand_t = 0.0;
                                 self.clear_mage_cast();
                                 self.guard.thrust = false;
@@ -4924,8 +4926,8 @@ impl Game {
         // bila pacul/sekop terpasang, revisi user)
         let mut labels = ["Tas", "", "Serang", "Karakter", "Bantu", "Parry", "Skill", "Dash", "Lompat", "Anti-Sihir", "", "Lock"];
         if self.progress.weapon == 0 {
-            labels[6] = "Tameng"; labels[9] = "Tusuk";
-            labels[10] = "Anti/2T"; // ketuk Anti-Sihir, 2x dua tangan
+            labels[6] = "Benteng"; labels[9] = "Tusuk";
+            labels[10] = "Anti-Sihir"; // pedang selalu dua tangan
         }
         if self.progress.weapon == 1 {
             labels[6] = "Terjang"; labels[9] = "Rage";
@@ -6511,7 +6513,7 @@ impl Game {
                                                 self.player.leader],
                                             -away);
                                     // pukulan NPC/bandit = fisik:
-                                    // Tameng memotong, lantai 1 HP tetap
+                                    // Benteng Baja memotong, lantai 1 HP tetap
                                     let taken = buffed_damage(dmg,
                                         DmgKind::Fisik,
                                         self.guard.sword_buff_t[0],
@@ -8256,7 +8258,7 @@ impl Game {
         {
             // (trigger parry/block ada sebelum gerak: block memperlambat
             // gerak, jadi statusnya harus tahu sebelum velocity dihitung)
-            // dua skill pedang (spek user): Tameng (tombol 6/R/U)
+            // dua skill pedang (spek user): Benteng Baja (tombol 6/R/U)
             // + Anti-Sihir (tombol 9/T), buff 10 dtk cooldown
             // 25 dtk. Cast instan, tidak memutus combo; gerbang
             // sama dengan skill lain (bukan saat block/dash/
@@ -8305,7 +8307,11 @@ impl Game {
                         .map_or(false, is_key_pressed)) {
                 self.guard.heal_buf = skill_buffer_step(self.guard.heal_buf, 0.0, true);
             }
-            if !aboard && (self.progress.weapon <= 1
+            if !aboard && self.progress.weapon == 0
+                && self.act_pressed(ACT_TWOHAND) {
+                self.popup("Pedang selalu dua tangan".into());
+            }
+            if !aboard && (self.progress.weapon == 1
                     || self.progress.weapon == 3)
                 && self.act_pressed(ACT_TWOHAND) {
                 self.guard.twohand_buf = 0.45f32.max(self.combat.slash + 0.10);
@@ -8360,8 +8366,13 @@ impl Game {
             }
             let anti_tap = fr.pressed[10]
                 || self.settings.pad_edge & (1u32 << 11) != 0;
-            if !aboard && (self.progress.weapon == 0
-                    || self.progress.weapon == 3) && anti_tap {
+            if !aboard && self.progress.weapon == 0 && anti_tap {
+                // pedang permanen dua tangan: Anti-Sihir
+                // langsung, tanpa jendela ketuk kedua
+                self.guard.heal_buf = skill_buffer_step(
+                    self.guard.heal_buf, 0.0, true);
+            }
+            if !aboard && self.progress.weapon == 3 && anti_tap {
                 if self.guard.anti_pending
                     && fr.time - self.guard.anti_tap_t < 0.40 {
                     self.guard.anti_pending = false;
@@ -8404,11 +8415,8 @@ impl Game {
                     } else {
                         "Tombak satu tangan: tameng + shield-poke dari guard".into()
                     }
-                } else if self.guard.twohand {
-                    "Dua tangan: dmg +25%, sweep lebar, block rapuh"
-                        .into()
                 } else {
-                    "Satu tangan: tameng siap, block stabil".into()
+                    "Pedang selalu dua tangan".into()
                 });
             }
             // tusuk pedang (Skill2/T): koridor sempit panjang,
@@ -8817,7 +8825,7 @@ impl Game {
                 let dir = self.player.hero_dir[self.player.leader];
                 let bonus = self.dmg_bonus();
                 match self.progress.weapon {
-                    0 => {} // pedang: Tameng/Anti-Sihir di atas
+                    0 => {} // pedang: Benteng Baja/Anti-Sihir di atas
                     1 => { // Terjang: dash biasa + kapsul damage
                         // (i-frame/tabrak/cooldown dash persis dash
                         // biasa; damage diterapkan per frame gerak
@@ -9543,7 +9551,8 @@ impl Game {
                         }
                     }
                     if hit_any {
-                        self.play_sfx(SND_HIT, 0.8);
+                        self.play_sfx(if weapon == 0 {
+                            SND_SWORD_FLESH } else { SND_HIT }, 0.9);
                         if weapon == 0 {
                             let quality = self.settings.gfx.partikel;
                             let twoh = self.combat.melee_twohand;
@@ -9578,11 +9587,7 @@ impl Game {
                             if self.guard.counter_swing || fin {
                                 souls_hitstop(2, false)
                             } else { souls_hitstop(1, false) });
-                        if fin {
-                            self.entities.world.spawn_ring(c,
-                                Color::new(st.col.0, st.col.1,
-                                           st.col.2, 1.0));
-                        }
+                        let _ = st;
                         if weapon == 1 {
                             let quality = self.settings.gfx.partikel;
                             let sp_mode = self.combat.melee_spear_mode;
@@ -10041,7 +10046,7 @@ impl Game {
                         && self.player.jump_z[self.player.leader] < 0.55 {
                         let away = pvel.normalize_or_zero();
                         // ludah racun + cambuk Ponggo = damage sihir:
-                        // Anti-Sihir memotong, Tameng tidak; block
+                        // Anti-Sihir memotong, Benteng Baja tidak; block
                         // dari depan tetap chip 1 (tak menumpuk)
                         let blocked = self.guard.blocking
                             && block_covers(
@@ -10092,7 +10097,7 @@ impl Game {
                                 self.player.hero_pos[self.player.leader]
                                     -= away * slide;
                             }
-                            self.play_sfx(SND_BLOCK, 0.9);
+                            self.play_sfx(if self.progress.weapon == 0 { SND_SWORD_CLASH } else { SND_BLOCK }, 0.9);
                             self.player.hurt_t[self.player.leader] = 0.22;
                             self.player.hurt[self.player.leader] =
                                 vec2(away.x * 0.35, 0.35);
@@ -11270,7 +11275,7 @@ impl Game {
                     self.progress.invuln = 0.6;
                     self.combat.hit_stop = self.combat.hit_stop.max(0.14);
                     self.combat.trauma = (self.combat.trauma + 0.35).min(1.0);
-                    self.play_sfx(SND_PARRY, 1.0);
+                    self.play_sfx(if self.progress.weapon == 0 { SND_SWORD_PARRY } else { SND_PARRY }, 1.0);
                     let away = (pos - self.player.hero_pos[self.player.leader]).normalize_or_zero();
                     vel += away * if brute { 130.0 } else { 280.0 };
                     // parry berhasil MELUKAI penyerang (sekali per parry:
@@ -11321,7 +11326,7 @@ impl Game {
                             self.guard.sword_buff_t[1], true);
                         self.guard.block_hit = true;
                         self.guard.block_brute = brute;
-                        self.play_sfx(SND_BLOCK, 0.9);
+                        self.play_sfx(if self.progress.weapon == 0 { SND_SWORD_CLASH } else { SND_BLOCK }, 0.9);
                         self.progress.invuln = 0.7;
                         self.player.hurt_t[self.player.leader] = 0.22;
                         self.player.hurt[self.player.leader] = vec2(away.x * 0.35, 0.35);

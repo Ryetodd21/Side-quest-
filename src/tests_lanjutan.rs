@@ -3035,39 +3035,57 @@ fn audio_immersive_combo_skill_hewan_permukaan_spasial() {
     // tertunda + fallback dasar + bus efek + bytes berbeda
     // tiap langkah (timbre, bukan cuma volume)
     assert_eq!(SND_COMBO_VAR, 136);
-    assert_eq!(SND_COUNT, 190);
+    assert_eq!(SND_COUNT, 196);
     let mut seen = Vec::new();
     for weapon in 0..4 {
         let mut last_pitch = 0.0f32;
         let mut hashes = Vec::new();
         for step in 0..9u8 {
             let i = combo_sound(weapon, step);
-            assert!((SND_COMBO_VAR..SND_SKILL_VAR).contains(&i));
-            assert!(!seen.contains(&i), "indeks combo unik {i}");
-            seen.push(i);
+            if weapon == 0 {
+                // ayunan berat rekaman CC0 3 take bergiliran
+                assert!((SND_SWORD_SWING..SND_SWORD_FLESH)
+                    .contains(&i));
+            } else {
+                assert!((SND_COMBO_VAR..SND_SKILL_VAR).contains(&i));
+                assert!(!seen.contains(&i), "indeks combo unik {i}");
+                seen.push(i);
+            }
             assert!(combo_pitch(weapon, step) > last_pitch,
                     "ladder naik senjata {weapon} langkah {step}");
             last_pitch = combo_pitch(weapon, step);
-            assert!(sfx_deferred().contains(&i));
-            assert_eq!(pitch_fallback(i), Some(combo_base(weapon)));
             assert_eq!(sfx_bus(i), BUS_SFX);
-            assert!(real_sfx(i).is_none(), "varian sintesis jujur");
-            let w = sfx_bytes(i);
+            let w = if weapon == 0 {
+                assert!(!sfx_deferred().contains(&i));
+                assert!(real_sfx(i).is_some(), "rekaman asli");
+                load_bytes(i)
+            } else {
+                assert!(sfx_deferred().contains(&i));
+                assert_eq!(pitch_fallback(i),
+                           Some(combo_base(weapon)));
+                assert!(real_sfx(i).is_none(),
+                        "varian sintesis jujur");
+                sfx_bytes(i)
+            };
             hashes.push(w.iter().fold(0u64, |h, &v| h
                 .wrapping_mul(1099511628211) ^ v as u64));
         }
         hashes.sort_unstable(); hashes.dedup();
-        assert_eq!(hashes.len(), 9,
-                   "9 langkah senjata {weapon} beda timbre");
+        assert_eq!(hashes.len(), if weapon == 0 { 3 } else { 9 },
+                   "take/timbre senjata {weapon}");
     }
     assert!(combo_pitch(1, 0) < combo_pitch(0, 0));
     assert!(combo_pitch(1, 0) < combo_pitch(2, 0));
     assert!(combo_pitch(0, 8) > 1.15 && combo_pitch(2, 8) > 1.13);
     assert_eq!(combo_sound(99, 99), combo_sound(3, 8));
     assert_eq!(combo_pitch(99, 99), combo_pitch(3, 8));
-    // durasi menyusut ikut pitch naik (bukti pitch, bukan label)
-    assert!(sfx_bytes(combo_sound(0, 0)).len()
-            > sfx_bytes(combo_sound(0, 8)).len());
+    // pedang: 3 take rekaman beda + daging/besi/parry asli
+    for i in SND_SWORD_SWING..SND_COUNT {
+        assert!(real_sfx(i).is_some(), "rekaman {i}");
+        assert_eq!(sfx_bus(i), BUS_SFX);
+    }
+    assert_ne!(load_bytes(SND_SWORD_SWING),
+               load_bytes(SND_SWORD_SWING + 1));
     // skill fisik: 6 indeks unik beda bytes, fallback dasar,
     // bukan SND_SKILL generik yang sama lagi
     let mut hashes = Vec::new();

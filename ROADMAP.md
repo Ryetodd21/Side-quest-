@@ -2443,3 +2443,13 @@ Proyek: `~/workspace/your_files/pixel/` — APK hasil build: `~/workspace/your_f
   ukiran emas, aura ujung tier maks; grip/tangan tetap.
   Preview Codixel art-preview/senjata-cinematic.png
   (gen_senjata_cinematic.js).
+
+- Greatsword dua tangan (2026-12-18): pedang+tameng diganti
+  greatsword dua tangan permanen (tameng hilang, guard/parry
+  bilah, skill Tameng -> Benteng Baja angka sama), combo
+  horizontal/vertikal/berputar bergantian, model bilah
+  1,58 m gagang panjang, efek ayunan hanya angin tipis +
+  suara ayunan berat rekaman CC0; percikan besi + darah
+  hanya saat kena musuh, hitstop 45/70 ms. Suara baru
+  StarNinjas CC0 + Kenney chop CC0 (SOUNDS.md). Preview
+  art-preview/greatsword-dua-tangan-preview.png.
