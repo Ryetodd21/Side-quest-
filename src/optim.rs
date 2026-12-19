@@ -464,3 +464,16 @@ pub(crate) fn npc_slot_offset(pick: usize) -> (f32, f32) {
     let rad = 2.2 + (pick % 7) as f32 * 1.1;
     (ang.cos() * rad, ang.sin() * rad)
 }
+
+// ---- Engine/wgpu: dynamic resolution adaptif ----
+// Faktor terhadap render-scale preset Grafis. Frame EMA
+// >22 ms turun 0,05 (min 0,70 = piksel 49% dari preset),
+// <13 ms naik 0,025 sampai 1,0. Hysteresis anti osilasi.
+pub(crate) fn dyn_res_step(cur: f32, ema_ms: f32) -> f32 {
+    let cur = if cur.is_finite() { cur.clamp(0.70, 1.0) }
+        else { 1.0 };
+    if !ema_ms.is_finite() || ema_ms <= 0.0 { return cur; }
+    if ema_ms > 22.0 { (cur - 0.05).max(0.70) }
+    else if ema_ms < 13.0 { (cur + 0.025).min(1.0) }
+    else { cur }
+}

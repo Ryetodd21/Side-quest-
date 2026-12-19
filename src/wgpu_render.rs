@@ -830,6 +830,10 @@ pub(crate) struct Renderer {
     scratch_inst2: Vec<CubeInstance>,
     scratch_packed: Vec<u8>,
     cur_scale: f32,
+    dyn_factor: f32, // dynamic resolution adaptif
+    frame_ema_ms: f32,
+    last_instant: Option<std::time::Instant>,
+    blit_bind: Option<(u32, u32, wgpu::BindGroup)>,
     shadow_tex: Option<(u32, u32, wgpu::TextureView)>, // tile, cascades, view atlas
     shadow_tile: u32,
     // statistik frame terakhir (draw/tri/pass shadow) untuk
@@ -1410,7 +1414,8 @@ impl Renderer {
                    scratch_uniforms: Vec::new(),
                    scratch_prepared: Vec::new(),
                    scratch_inst2: Vec::new(),
-                   scratch_packed: Vec::new(), cur_scale: 1.0,
+                   scratch_packed: Vec::new(), cur_scale: 1.0, dyn_factor: 1.0,
+            frame_ema_ms: 16.0, last_instant: None, blit_bind: None,
                    shadow_tex: Some((512, 1, shadow_view0)),
                    shadow_tile: 512,
                    last_stats: (0, 0, 0, 0, 0, 0, 0), layout,
@@ -1699,7 +1704,23 @@ impl Renderer {
         // Render-scale preset: gambar ke target kecil lalu
         // upscale nearest. Koordinat logis (HUD/sentuh)
         // tetap w x h; hanya piksel GPU yang menyusut.
-        let scale = platform_render_scale();
+        // dynamic resolution: EMA frame nyata, faktor
+        // disesuaikan tiap 30 frame (optim::dyn_res_step)
+        let now = std::time::Instant::now();
+        if let Some(prev) = self.last_instant {
+            let ms = now.duration_since(prev).as_secs_f32()
+                * 1000.0;
+            if ms > 0.0 && ms < 250.0 {
+                self.frame_ema_ms = self.frame_ema_ms * 0.92
+                    + ms * 0.08;
+            }
+        }
+        self.last_instant = Some(now);
+        if self.frame % 30 == 0 {
+            self.dyn_factor = crate::optim::dyn_res_step(
+                self.dyn_factor, self.frame_ema_ms);
+        }
+        let scale = platform_render_scale() * self.dyn_factor;
         // HUD/UI sesudah mesh terakhir = pass native smooth;
         // dunia + langit sebelum mesh tetap render-scale pixel.
         let split = draws.iter().rposition(|d|
@@ -1707,7 +1728,7 @@ impl Renderer {
                         | DrawCmd::Instanced { .. }))
             .map_or(0, |i| i + 1);
         let mut draws = draws;
-        let hud_draws: Vec<DrawCmd> = draws.drain(split..).collect();
+        let hud_draws: Vec<DrawCmd> = draws.split_off(split);
         if scale < 0.999 {
             let (sw, sh) = (((w as f32 * scale) as u32).max(1),
                             ((h as f32 * scale) as u32).max(1));
@@ -1734,9 +1755,18 @@ impl Renderer {
             // blit: uniform slot 0 ditulis ulang (srgb flag)
             let ub = self.uniform_bytes(w, h, 0.0, None);
             self.queue.write_buffer(&self.uniform, 0, &ub);
-            let bind = make_bind_group(&self.device, &self.layout,
-                &self.uniform, &oview, &self.sampler_nearest,
-                &self.shadow_tex.as_ref().unwrap().2, &self.local_view);
+            // bind group blit di-cache per ukuran offscreen
+            // (dulu dibuat ulang tiap frame)
+            if self.blit_bind.as_ref().map(|b| (b.0, b.1))
+                != Some((sw, sh)) {
+                self.blit_bind = Some((sw, sh,
+                    make_bind_group(&self.device, &self.layout,
+                        &self.uniform, &oview,
+                        &self.sampler_nearest,
+                        &self.shadow_tex.as_ref().unwrap().2,
+                        &self.local_view)));
+            }
+            let bind = &self.blit_bind.as_ref().unwrap().2;
             let mut enc = self.device
                 .create_command_encoder(&Default::default());
             {
@@ -1756,7 +1786,7 @@ impl Renderer {
                         occlusion_query_set: None,
                         multiview_mask: None });
                 pass.set_pipeline(&self.pipe_blit);
-                pass.set_bind_group(0, &bind, &[0]);
+                pass.set_bind_group(0, bind, &[0]);
                 pass.draw(0..3, 0..1);
             }
             self.queue.submit([enc.finish()]);
@@ -1779,7 +1809,12 @@ impl Renderer {
                     clear: Color, draws: Vec<DrawCmd>,
                     overlay: bool) {
         self.cur_scale = scale;
-        self.tex_cache.retain(|id, _| platform_texture(*id).is_some());
+        // retain cache tekstur cukup tiap 60 frame
+        // (dulu 2x/frame dunia+HUD dengan lookup per entri)
+        if self.frame % 60 == 0 {
+            self.tex_cache.retain(|id, _|
+                platform_texture(*id).is_some());
+        }
         // upload glyph baru (wilayah kotor saja)
         if let Some((x, y, gw, gh, rgba)) = font_atlas_dirty() {
             self.queue.write_texture(

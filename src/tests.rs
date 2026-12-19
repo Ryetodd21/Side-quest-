@@ -5052,3 +5052,17 @@ fn npc_ps2_label_hash_cap_sebar() {
     println!("npc ps2 sebar min {min_d:.2} m label 6/10 cap 24");
     assert!(min_d > 0.8, "slot masih menumpuk {min_d}");
 }
+
+#[test]
+fn engine_wgpu_dyn_res_adaptif() {
+    let mut f = 1.0f32;
+    for _ in 0..10 { f = dyn_res_step(f, 30.0); }
+    assert!((f - 0.70).abs() < 0.001);
+    // piksel GPU pada faktor min = 49% preset
+    println!("dyn res min {f:.2} piksel {:.0}% preset",
+        f * f * 100.0);
+    for _ in 0..20 { f = dyn_res_step(f, 10.0); }
+    assert!((f - 1.0).abs() < 0.001);
+    assert_eq!(dyn_res_step(0.9, 16.0), 0.9); // hysteresis
+    assert_eq!(dyn_res_step(f32::NAN, 30.0), 0.95);
+}
