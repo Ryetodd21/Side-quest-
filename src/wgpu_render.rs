@@ -31,6 +31,11 @@ struct U {
     time: f32, pad_t: vec3<f32>,
     local_mvp: array<mat4x4<f32>, 7>,
     local_params: vec4<f32>,
+    // floating origin: vertex dunia dikurangi origin
+    // (snap 256 m dekat kamera) sebelum MVP; cam_pos/
+    // shadow/point/spot/cascade semua relatif origin.
+    // Save/sim tetap koordinat dunia penuh.
+    origin: vec3<f32>, origin_pad: f32,
 }
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var tex: texture_2d<f32>;
@@ -79,12 +84,12 @@ fn greedy_uv(uv: vec2<f32>, flag: f32) -> vec2<f32> {
               @location(3) normal: vec4<f32>) -> Vs {
     var o: Vs;
     o.uv = uv; o.col = col; o.fog_f = 0.0;
-    o.world = pos; o.normal = normal;
+    o.world = pos - u.origin; o.normal = normal;
     // daun/semak/bunga (flag 5) bergoyang angin; fase dari
     // posisi dunia supaya kanopi bergerak bersama, amplitudo
     // kecil agar siluet pixel tetap terbaca. Pass shadow
     // memakai waktu yang sama: shadow ikut bergoyang.
-    var wpos = pos;
+    var wpos = pos - u.origin;
     let mflag = mat_flag(normal.w);
     var veg_collapse = false;
     if (u.mode > 0.5 && mflag > 7.5 && mflag < 8.5) {
@@ -93,7 +98,7 @@ fn greedy_uv(uv: vec2<f32>, flag: f32) -> vec2<f32> {
         // di vertex shader: nol raster/overdraw (dither
         // piksel lama tetap meraster semua quad). Keep =
         // scatter_lod_keep: dekat penuh patokan, jauh turun.
-        let d = distance(pos, u.cam_pos);
+        let d = distance(pos - u.origin, u.cam_pos);
         var keep = 1.0;
         if (d > 7.0) {
             keep = 7.0 / d;
@@ -107,7 +112,7 @@ fn greedy_uv(uv: vec2<f32>, flag: f32) -> vec2<f32> {
         // menyumbang piksel: collapse bidang itu saja,
         // bidang menghadap kamera tetap (card tunggal jauh)
         if (d > 14.0) {
-            let view = normalize(u.cam_pos - pos);
+            let view = normalize(u.cam_pos - (pos - u.origin));
             let plane_n = select(vec3<f32>(0.0, 0.0, 1.0),
                                  vec3<f32>(1.0, 0.0, 0.0),
                                  col.a >= 0.5);
@@ -156,7 +161,7 @@ fn greedy_uv(uv: vec2<f32>, flag: f32) -> vec2<f32> {
               @location(6) i_uv: vec4<f32>,
               @location(7) i_col: vec4<f32>) -> Vs {
     var o: Vs;
-    let wpos0 = i_center.xyz + pos * i_scale.xyz;
+    let wpos0 = i_center.xyz + pos * i_scale.xyz - u.origin;
     o.uv = vec2<f32>(mix(i_uv.x, i_uv.z, uv.x),
                      mix(i_uv.y, i_uv.w, uv.y));
     o.col = col * i_col;
@@ -169,7 +174,8 @@ fn greedy_uv(uv: vec2<f32>, flag: f32) -> vec2<f32> {
         // berakar: pos.y lokal -0,5..0,5 -> bobot kuadrat
         let hfrac = clamp(pos.y + 0.5, 0.0, 1.0);
         let wgt = hfrac * hfrac;
-        let ph = u.time * 1.7 + wpos0.x * 0.35 + wpos0.z * 0.27;
+        let ph = u.time * 1.7 + (wpos0.x + u.origin.x) * 0.35
+            + (wpos0.z + u.origin.z) * 0.27;
         wpos.x += sin(ph) * 0.030 * wgt;
         wpos.z += cos(ph * 0.83) * 0.020 * wgt;
         o.world = wpos;
@@ -367,9 +373,9 @@ fn range_attenuation(d2: f32, range: f32) -> f32 {
             // padanan orisinal, tanpa tekstur tambahan)
             if (flag > 3.5 && flag < 4.5 && u.shadow_pcf > 2.5) {
                 n = normalize(n + vec3<f32>(
-                    sin(v.world.x * 2.1 + u.time * 1.3) * 0.08,
+                    sin((v.world.x + u.origin.x) * 2.1 + u.time * 1.3) * 0.08,
                     0.0,
-                    cos(v.world.z * 1.7 - u.time * 1.1) * 0.08));
+                    cos((v.world.z + u.origin.z) * 1.7 - u.time * 1.1) * 0.08));
             }
             let hemi = mix(u.ambient_ground, u.ambient_sky,
                            n.y * 0.5 + 0.5);
@@ -992,6 +998,15 @@ fn mesh_bounds(mesh: &Mesh) -> (Vec3, Vec3) {
     }
     if lo.x > hi.x { return (Vec3::ZERO, Vec3::ZERO); }
     (lo, hi)
+}
+// Floating origin render: snap 256 m (grid sector) dekat
+// kamera. Map 12x9 km: koordinat render meter maks
+// |6894| f32 eps ~0,5 mm dan MVP membatalkan ~1e4;
+// relatif origin nilai maks ~256+far, eps <0,03 mm.
+// Sim/save/fast-travel tetap koordinat dunia.
+pub(crate) fn render_origin(cam: Vec3) -> Vec3 {
+    vec3((cam.x / 256.0).floor() * 256.0, 0.0,
+         (cam.z / 256.0).floor() * 256.0)
 }
 pub(crate) fn camera_mvp(cam: &Camera3D, aspect: f32) -> [f32; 16] {
     let fwd = (cam.target - cam.position).normalize_or_zero();
@@ -1744,10 +1759,16 @@ impl Renderer {
         let mut vals = [0.0f32; UNIFORM_SIZE / 4];
         match cam {
             Some((c, mat)) => {
-                vals[..16].copy_from_slice(
-                    &camera_mvp(c, w as f32 / h.max(1) as f32));
-                vals[16] = c.position.x; vals[17] = c.position.y;
-                vals[18] = c.position.z;
+                let origin = render_origin(c.position);
+                vals[284] = origin.x; vals[286] = origin.z;
+                let rel_cam = Camera3D {
+                    position: c.position - origin,
+                    target: c.target - origin, ..*c };
+                vals[..16].copy_from_slice(&camera_mvp(
+                    &rel_cam, w as f32 / h.max(1) as f32));
+                vals[16] = rel_cam.position.x;
+                vals[17] = rel_cam.position.y;
+                vals[18] = rel_cam.position.z;
                 let (fog_color, fog_range) = match mat {
                     Some(m) => (m.fog_color, m.fog_range),
                     None => ([0.0; 3], [1.0e9, 1.0e9 + 1.0]),
@@ -1757,6 +1778,20 @@ impl Renderer {
                 vals[22] = fog_color[2];
                 vals[23] = fog_range[1];
                 if let Some(m) = mat {
+                    // salinan relatif origin untuk cascade/
+                    // shadow_center/point/spot di bawah
+                    let mut m_rel = *m;
+                    m_rel.shadow_center[0] -= origin.x;
+                    m_rel.shadow_center[2] -= origin.z;
+                    if let Some(rig) = &mut m_rel.light {
+                        for pt in rig.points.iter_mut() {
+                            pt.position[0] -= origin.x;
+                            pt.position[2] -= origin.z;
+                        }
+                        rig.spot.position[0] -= origin.x;
+                        rig.spot.position[2] -= origin.z;
+                    }
+                    let m = &m_rel;
                     let tile = self.shadow_tile;
                     vals[31] = m.shadow_params[1];
                     // shadow Mati (res/strength 0): shader
@@ -2906,6 +2941,51 @@ pub(crate) fn render_headless_ppm(renderer: &mut Renderer, w: u32, h: u32,
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn floating_origin_tepi_map_stabil() {
+        // empat tepi map 12x9 km (tile -6894..5106,
+        // -4326..4674): origin snap 256 dekat kamera,
+        // MVP relatif == MVP dunia (toleransi mm), dan
+        // koordinat relatif kecil (presisi f32 naik)
+        for cam_pos in [vec3(-6890.0, 2.0, 0.0),
+                        vec3(5100.0, 2.0, 0.0),
+                        vec3(0.0, 2.0, -4320.0),
+                        vec3(0.0, 2.0, 4670.0)] {
+            let origin = render_origin(cam_pos);
+            assert_eq!(origin.y, 0.0);
+            assert!((cam_pos.x - origin.x) >= 0.0
+                && (cam_pos.x - origin.x) < 256.0);
+            assert!((cam_pos.z - origin.z) >= 0.0
+                && (cam_pos.z - origin.z) < 256.0);
+            let cam = Camera3D { position: cam_pos,
+                target: cam_pos + vec3(0.3, -0.2, 1.0),
+                up: Vec3::Y, fovy: 1.1, z_near: 0.08,
+                z_far: 900.0, ..Default::default() };
+            let rel = Camera3D {
+                position: cam.position - origin,
+                target: cam.target - origin, ..cam };
+            let (mw, mr) = (camera_mvp(&cam, 1.8),
+                            camera_mvp(&rel, 1.8));
+            let pt = cam_pos + vec3(1.25, 0.5, 6.0);
+            let apply = |m: [f32; 16], p: Vec3| {
+                let v = [p.x, p.y, p.z, 1.0];
+                let mut o = [0.0f32; 4];
+                for r in 0..4 { o[r] = (0..4)
+                    .map(|c| m[c * 4 + r] * v[c]).sum(); }
+                [o[0] / o[3], o[1] / o[3], o[2] / o[3]]
+            };
+            let (a, b) = (apply(mw, pt), apply(mr, pt - origin));
+            for i in 0..3 {
+                assert!((a[i] - b[i]).abs() < 0.002,
+                    "tepi {cam_pos:?} sumbu {i}: {a:?} {b:?}");
+            }
+        }
+        // shader benar-benar mengurangi origin + uniform
+        // layout memuatnya (binding tidak berubah)
+        assert!(SHADER.contains("origin: vec3<f32>"));
+        assert!(SHADER.contains("pos - u.origin"));
+        assert_eq!(UNIFORM_SIZE, 1152);
+    }
     #[test]
     fn mvp_near_far_dan_tengah() {
         let cam = Camera3D { position: vec3(0.0, 0.0, 0.0),
