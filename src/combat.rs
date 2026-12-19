@@ -368,7 +368,7 @@ pub(crate) fn turn_capped(dir: Vec2, want: Vec2, max_rad_s: f32, dt: f32) -> Vec
 // ~1/3 dari basis: monster normal setara level tetap mati 2-4
 // hit di semua tier (bonus level/upgrade yang menutup HP zona),
 // boss tetap puluhan hit. Jeda lama / ganti senjata = reset.
-pub(crate) const COMBO_WINDOW: f32 = 1.05; // Souls: jendela ikut komitmen panjang
+pub(crate) const COMBO_WINDOW: f32 = 1.50; // greatsword diperlambat (perintah user): jendela ikut panjang agar chain tetap bisa
 pub(crate) const COMBO_STEPS_MAX: u8 = 9;
 // bentuk busur slash per langkah (render3d): 0 busur, 1 busur
 // balik, 2 busur lebar rendah, 3 silang X, 4 putaran penuh,
@@ -389,33 +389,33 @@ pub(crate) struct ComboStep {
     pub(crate) snd_vol: f32,       // volume ayun (pitch lewat varian)
 }
 pub(crate) const COMBO: [ComboStep; 9] = [
-    ComboStep { name: "Sapuan Kanan", unlock: 1, dmg: 3, cd: 0.48,
+    ComboStep { name: "Sapuan Kanan", unlock: 1, dmg: 3, cd: 0.68,
         reach: 64.0, sweep: 2.6, sign: 1.0, shape: 2,
-        col: (0.72, 0.78, 0.86), step_in: 85.0, slash_dur: 0.44, snd_vol: 0.70 },
-    ComboStep { name: "Tebasan Vertikal", unlock: 1, dmg: 3, cd: 0.44,
+        col: (0.72, 0.78, 0.86), step_in: 85.0, slash_dur: 0.64, snd_vol: 0.70 },
+    ComboStep { name: "Tebasan Vertikal", unlock: 1, dmg: 3, cd: 0.64,
         reach: 68.0, sweep: 2.6, sign: -1.0, shape: 5,
-        col: (0.76, 0.74, 0.68), step_in: 95.0, slash_dur: 0.42, snd_vol: 0.74 },
-    ComboStep { name: "Putaran Baja", unlock: 1, dmg: 4, cd: 0.52,
+        col: (0.76, 0.74, 0.68), step_in: 95.0, slash_dur: 0.62, snd_vol: 0.74 },
+    ComboStep { name: "Putaran Baja", unlock: 1, dmg: 4, cd: 0.74,
         reach: 78.0, sweep: 3.4, sign: 1.0, shape: 4,
-        col: (0.64, 0.72, 0.78), step_in: 110.0, slash_dur: 0.48, snd_vol: 0.82 },
-    ComboStep { name: "Hantaman Puncak", unlock: 1, dmg: 5, cd: 0.72,
+        col: (0.64, 0.72, 0.78), step_in: 110.0, slash_dur: 0.68, snd_vol: 0.82 },
+    ComboStep { name: "Hantaman Puncak", unlock: 1, dmg: 5, cd: 1.00,
         reach: 84.0, sweep: 2.0, sign: 1.0, shape: 5,
-        col: (0.86, 0.84, 0.78), step_in: 145.0, slash_dur: 0.60, snd_vol: 0.92 },
-    ComboStep { name: "Sapuan Balik", unlock: 5, dmg: 4, cd: 0.52,
+        col: (0.86, 0.84, 0.78), step_in: 145.0, slash_dur: 0.86, snd_vol: 0.92 },
+    ComboStep { name: "Sapuan Balik", unlock: 5, dmg: 4, cd: 0.72,
         reach: 88.0, sweep: 2.9, sign: 1.0, shape: 2,
-        col: (0.86, 0.80, 0.64), step_in: 105.0, slash_dur: 0.44, snd_vol: 0.84 },
-    ComboStep { name: "Putaran Daun", unlock: 10, dmg: 5, cd: 0.64,
+        col: (0.86, 0.80, 0.64), step_in: 105.0, slash_dur: 0.64, snd_vol: 0.84 },
+    ComboStep { name: "Putaran Daun", unlock: 10, dmg: 5, cd: 0.92,
         reach: 92.0, sweep: 6.28, sign: 1.0, shape: 4,
-        col: (0.68, 0.74, 0.76), step_in: 80.0, slash_dur: 0.56, snd_vol: 0.88 },
-    ComboStep { name: "Jatuh Bintang", unlock: 15, dmg: 5, cd: 0.58,
+        col: (0.68, 0.74, 0.76), step_in: 80.0, slash_dur: 0.80, snd_vol: 0.88 },
+    ComboStep { name: "Jatuh Bintang", unlock: 15, dmg: 5, cd: 0.82,
         reach: 96.0, sweep: 1.8, sign: 1.0, shape: 5,
-        col: (0.62, 0.70, 0.82), step_in: 120.0, slash_dur: 0.48, snd_vol: 0.90 },
-    ComboStep { name: "Sayap Fajar", unlock: 20, dmg: 6, cd: 0.56,
+        col: (0.62, 0.70, 0.82), step_in: 120.0, slash_dur: 0.68, snd_vol: 0.90 },
+    ComboStep { name: "Sayap Fajar", unlock: 20, dmg: 6, cd: 0.78,
         reach: 100.0, sweep: 4.1, sign: 1.0, shape: 2,
-        col: (0.82, 0.76, 0.66), step_in: 150.0, slash_dur: 0.52, snd_vol: 0.94 },
-    ComboStep { name: "Mahkota Putar", unlock: 25, dmg: 7, cd: 0.78,
+        col: (0.82, 0.76, 0.66), step_in: 150.0, slash_dur: 0.72, snd_vol: 0.94 },
+    ComboStep { name: "Mahkota Putar", unlock: 25, dmg: 7, cd: 1.08,
         reach: 108.0, sweep: 4.4, sign: 1.0, shape: 4,
-        col: (0.88, 0.74, 0.54), step_in: 165.0, slash_dur: 0.64, snd_vol: 1.0 },
+        col: (0.88, 0.74, 0.54), step_in: 165.0, slash_dur: 0.90, snd_vol: 1.0 },
 ];
 // tier combo dari level: 0 basis .. 5 (Lv25+ = 9 langkah penuh).
 pub(crate) fn combo_tier(level: i32) -> u8 {
@@ -468,6 +468,9 @@ pub(crate) fn combo_hits(step: u8, dir: Vec2, to: Vec2) -> bool {
         && (dist < 30.0
             || to.normalize_or_zero().dot(dir) > combo_hit_dot(step))
 }
+// Timing greatsword diperlambat atas perintah user (damage tetap):
+// cd 0,48/0,44/0,52/0,72 -> 0,68/0,64/0,74/1,00 basis H/V/spin/V,
+// slash 0,44/0,42/0,48/0,60 -> 0,64/0,62/0,68/0,86, window 1,05->1,50.
 // ---- role pedang Souls: dua tangan + tusuk koridor ----
 // transisi ganti pegangan (angka agent): 0,28 dtk terkunci
 // aksi (tameng ke punggung / kembali ke tangan), damage

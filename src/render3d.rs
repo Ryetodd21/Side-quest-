@@ -3508,8 +3508,9 @@ pub(crate) fn hand_anchors_ex(weapon: usize, atk: f32,
                 let (lat, fwd, lift) = match sword_swing_kind(combo) {
                     SWING_HORIZONTAL => (a.sin() * 0.52 + 0.12, a.cos() * 0.52 + sp.step * 0.35, -0.10 + 0.10 * sp.sweep),
                     SWING_SPIN => {
-                        let th = st.sign * (-2.6 + 5.2 * sp.sweep);
-                        (th.sin() * 0.46, th.cos() * 0.46 + sp.step * 0.20, 0.02)
+                        // badan yang memutar (body_yaw rig):
+                        // grip tetap di depan dada, bukan orbit
+                        (0.10, 0.48 + sp.step * 0.20, 0.04)
                     }
                     _ => if atk < 0.34 {
                         let k = smooth01(atk / 0.34);
@@ -3745,8 +3746,15 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
                            scale: f32, alpha: f32) {
     // kaki di elevasi tanah tile (interior rata 0)
     bt.y_off = ground_y(pos) + pose.ground_off;
-    let d = dir.normalize_or_zero();
-    let d = if d == Vec2::ZERO { vec2(0.0, 1.0) } else { d };
+    let d0 = dir.normalize_or_zero();
+    let d0 = if d0 == Vec2::ZERO { vec2(0.0, 1.0) } else { d0 };
+    // skeleton: badan mengikuti senjata; spin memutar
+    // karakter penuh (dir ikut), bukan hanya bilah
+    let motion = weapon_motion(pose.weapon, pose.atk,
+        if pose.weapon == 0 { sword_swing_kind(pose.combo) }
+        else { 3 },
+        combo_step_data(pose.combo).sign, pose.guard);
+    let d = rot2(d0, motion.body_yaw);
     let side = vec2(-d.y, d.x);
     let (x, z) = (pos.x / T, pos.y / T);
     let s = scale;
@@ -3847,7 +3855,7 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
     let roll = if pose.dash_p >= 0.0 {
         (pose.dash_p.clamp(0.0, 1.0) * std::f32::consts::PI).sin()
     } else if pose.dash { 0.7 } else { 0.0 };
-    let crouch = souls.crouch + loco.crouch
+    let crouch = souls.crouch + loco.crouch + motion.crouch
         + pose.recoil.clamp(0.0, 1.0) * 0.06 + roll * 0.16;
     // pelvis rig: bob gait + crouch combat/duduk/tumbang;
     // loco.bob lama dipertahankan sebagian agar rasa lama
@@ -3863,7 +3871,7 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
             0.04 * pose.speed.clamp(0.0, 1.0)
                 * pose.move_dot.clamp(-1.0, 1.0)
         } else { 0.0 }
-        + pose.dead.clamp(0.0, 1.0) * 0.8 + souls.lean - pose.recoil.clamp(0.0, 1.0) * 0.38
+        + pose.dead.clamp(0.0, 1.0) * 0.8 + souls.lean + motion.chest_pitch * 0.55 - pose.recoil.clamp(0.0, 1.0) * 0.38
         - bow_class_data(pose.bow_class).lean * bow_curve;
     // base ikut sway pinggul menyamping + lean_side belokan
     let base = vec3(x + (d.x * (lean * 0.18 + souls.step * 0.30)
@@ -4030,7 +4038,7 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
          1.30 * s + (bob + pose.jump) * s, 1.42 * s + (bob + pose.jump) * s,
          TX_SKIN, a(style.skin));
     let chest_off = loco.chest_yaw + souls.twist * 0.6
-        + rig.chest_yaw * 0.25
+        + rig.chest_yaw * 0.25 + motion.chest_yaw
         + bow_curve * (0.35
             - pose.move_side.clamp(-1.0, 1.0) * 0.18);
     let chest = base + vec3(
@@ -4211,14 +4219,19 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
     for (sgn, ang) in [(-1.0f32, arm_l), (1.0, arm_r)] {
         let sh = chest + vec3(side.x * sgn * 0.34 * s
                                  + d.x * (souls.twist
-                                          + loco.chest_yaw)
+                                          + loco.chest_yaw
+                                          + motion.chest_yaw
+                                          + motion.chest_pitch * 0.35)
                                      * sgn * 0.22 * s,
                              (1.30 + bob + pose.jump
                               + rig.shoulder_lift
-                                  [if sgn > 0.0 { 1 } else { 0 }]) * s,
+                                  [if sgn > 0.0 { 1 } else { 0 }]
+                              - motion.chest_pitch.abs() * 0.06) * s,
                              side.y * sgn * 0.34 * s
                                  + d.y * (souls.twist
-                                          + loco.chest_yaw)
+                                          + loco.chest_yaw
+                                          + motion.chest_yaw
+                                          + motion.chest_pitch * 0.35)
                                      * sgn * 0.22 * s);
         let hand = if let Some((hr, hl)) = anchors {
             let h = if sgn > 0.0 { hr } else { hl };
@@ -4358,10 +4371,10 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
     // counter-rotation dada + pitch hurt/tumbang.
     let head_c = chest + vec3(
         (d.x * (lean * 0.12 + rig.head_pitch * 0.10)
-         + side.x * (loco.head_yaw + rig.head_yaw) * 0.18) * s,
+         + side.x * (loco.head_yaw + rig.head_yaw + motion.head_yaw) * 0.18) * s,
         0.0,
         (d.y * (lean * 0.12 + rig.head_pitch * 0.10)
-         + side.y * (loco.head_yaw + rig.head_yaw) * 0.18) * s);
+         + side.y * (loco.head_yaw + rig.head_yaw + motion.head_yaw) * 0.18) * s);
     obox(bt, head_c, side, d, 0.23 * s, 0.21 * s,
          1.46 * s + (bob + pose.jump) * s, 1.74 * s + (bob + pose.jump) * s,
          TX_SKIN, a(style.skin));
@@ -6095,8 +6108,13 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
             mage_cast: f32, mage_kind: u8, tier: i32,
             variant: u8, sword_buff: [f32; 2], rage_t: f32) {
     bt.y_off = ground_y(pos);
-    let d = dir.normalize_or_zero();
-    let d = if d == Vec2::ZERO { vec2(0.0, 1.0) } else { d };
+    let d0 = dir.normalize_or_zero();
+    let d0 = if d0 == Vec2::ZERO { vec2(0.0, 1.0) } else { d0 };
+    // spin: badan+senjata memutar bersama (body_yaw rig)
+    let motion = weapon_motion(weapon as i8, atk,
+        if weapon == 0 { sword_swing_kind(combo) } else { 3 },
+        combo_step_data(combo).sign, guard);
+    let d = rot2(d0, motion.body_yaw);
     let side = vec2(-d.y, d.x);
     // grip = titik tangan yang sama dengan lengan badan
     let (hr, hl) = if weapon == 3 {
@@ -6136,7 +6154,8 @@ fn weapon3d(bt: &mut B, pos: Vec2, dir: Vec2, weapon: usize,
                     + (twohand_sweep(st.sweep) - st.sweep) * tw)
                     * variant_mods(variant).sweep;
                 if sword_swing_kind(combo) == SWING_SPIN {
-                    st.sign * (-2.6 + 5.2 * swp.sweep)
+                    // bilah relatif badan kecil; putaran dari badan
+                    st.sign * 0.35
                 } else {
                     st.sign * (-sweep / 2.0 + sweep * swp.sweep)
                 }
