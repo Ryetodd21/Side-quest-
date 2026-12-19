@@ -8,7 +8,7 @@ fn save_progres_roundtrip_korup_dan_versi_baru() {
     // roundtrip penuh: semua field kembali persis
     let d = SaveData {
         seed: 777, level: 14, xp: 321, hp: 9, kills: 456,
-        koin: 890, bahan: 12, ikan: 3, inti: 5, weapon: 2,
+        koin: 890, bahan: 12, ikan: 3, daging_mentah: 6, inti: 5, weapon: 3,
         weapon_up: [3, 1, 0, 2], mage_element: 3, bow_class: 2,
         mage_switch_cd: 4.0, mage_heal_cd: 20.0,
         mage_skill_cd: [1.0, 2.0, 3.0, 4.0, 5.0],
@@ -30,7 +30,7 @@ fn save_progres_roundtrip_korup_dan_versi_baru() {
             reward_koin: 20, reward_bahan: 2 }),
         quest_cds: vec![((10, 20), 123.0), ((-5, 7), 9.0)],
         social: vec![(3, 3), (-1, 2), (0, -1)],
-        loot: vec![(120, -45), (-300, 210)],
+        loot: vec![(120, -45), (-300, 210)], world_mode: 1, map_data_version: 1,
     };
     let back = save_parse(&save_serialize(&d)).unwrap();
     assert_eq!(back, d);
@@ -90,7 +90,7 @@ fn save_progres_roundtrip_korup_dan_versi_baru() {
     assert_eq!(back.social, vec![(3, 3)]);
     // token rusak menolak entri utuh, bukan menggeser field
     let d5 = save_parse(
-        "version=1\nseed=5\nlevel=3\nquest=3,1,10,20,10,20,3,x,20,2\n         social=3,x,5;1,2\nquest_cds=1,2,NaN;3,4,50\n").unwrap();
+        "version=2\nseed=5\nlevel=3\nquest=3,1,10,20,10,20,3,x,20,2\n         social=3,x,5;1,2\nquest_cds=1,2,NaN;3,4,50\n").unwrap();
     assert!(d5.quest.is_none());
     assert_eq!(d5.social, vec![(1, 2)]);
     assert_eq!(d5.quest_cds, vec![((3, 4), 50.0)]);
@@ -139,7 +139,7 @@ fn balance_pacing_dan_boss_ponggo() {
     assert!(monster_dmg(MON_PONGGO, 12, false) >= 4);
     assert_eq!(monster_drop(MON_PONGGO, 12, false, 7).2, 5);
     assert!(monster_drop(MON_PONGGO, 12, false, 7).0 >= 90);
-    assert!(windup_range(MON_PONGGO) > windup_range(MON_SLIME));
+    assert!(windup_range(MON_SLIME) > WINDUP_R); // lompatan jauh
     for biome in 0..BIOME_COUNT {
         for roll in 0..16 {
             assert_ne!(monster_for_biome(biome, roll), MON_PONGGO);
@@ -167,7 +167,7 @@ fn regresi_review_petir_dinding_dan_dash_keluar() {
     assert_eq!(lightning_target(&all, from, 560.0, blocked),
                visible);
     // dash dari tile terhalang: bebas = tabrakan berlaku lagi
-    pcg_init(DEFAULT_SEED);
+    pcg_init_legacy(DEFAULT_SEED);
     let start = spawn_pos();
     let end = dash_step(start, vec2(1.0, 0.0), DASH_TIME, 0.22, false);
     assert!(end.x > start.x, "dash di tanah bebas tetap jalan");
@@ -231,7 +231,7 @@ fn indeks_14_ke_koleksi_5_tidak_panic() {
     let e = w.spawn_monster(vec2(0.0, 0.0), 10, 0.0, 14, 1, false);
     assert_eq!(w.monster.get_or_default(e).kind, 12);
     // seed screenshot user tetap menggenerate dunia valid
-    pcg_init(20261213);
+    pcg_init_legacy(20261213);
     assert!(with_world(|w| w.nodes.len()) >= 5);
 }
 
@@ -717,14 +717,14 @@ fn loot_poi_sekali_ambil_cap_ekonomi_dan_deterministik() {
     }
     // save: loot rusak di-clamp/dibuang per entri, cap 512
     let d = save_parse(
-        "version=1\nseed=5\nlevel=3\nloot=10,20;rusak;9999,-9999;1\n")
+        "version=2\nseed=5\nlevel=3\nloot=10,20;rusak;9999,-9999;1\n")
         .unwrap();
-    assert_eq!(d.loot, vec![(10, 20), (500, -500)]);
+    assert_eq!(d.loot, vec![(10, 20), (MAP1_X_MAX, MAP1_Y_MIN)]);
     // duplikat sampah tidak memakan cap: 600 duplikat + 1 asli
     // -> asli tetap tersimpan (batas 512 unik, bukan 512 entri)
     let junk = vec!["1,1"; 600].join(";");
     let d = save_parse(&format!(
-        "version=1\nseed=5\nlevel=3\nloot={junk};7,8\n")).unwrap();
+        "version=2\nseed=5\nlevel=3\nloot={junk};7,8\n")).unwrap();
     assert_eq!(d.loot, vec![(1, 1), (7, 8)]);
     // keputusan klaim batas cap: pas muat diberi utuh, lewat
     // 1 koin ditolak tanpa konsumsi, sudah diambil no-op
@@ -740,7 +740,7 @@ fn loot_poi_sekali_ambil_cap_ekonomi_dan_deterministik() {
     let many = (0..513).map(|i| format!("{},{}", i - 256, 7))
         .collect::<Vec<_>>().join(";");
     let d = save_parse(&format!(
-        "version=1\nseed=5\nlevel=3\nloot={many}\n")).unwrap();
+        "version=2\nseed=5\nlevel=3\nloot={many}\n")).unwrap();
     assert_eq!(d.loot.len(), 512);
     for seed in [1u64, 777, DEFAULT_SEED, 20261213] {
         let w = generate(seed);
@@ -750,7 +750,7 @@ fn loot_poi_sekali_ambil_cap_ekonomi_dan_deterministik() {
     }
     // fingerprint chunk berubah saat peti di chunk itu dibuka,
     // chunk lain tidak; mesh terbuka beda dari tertutup
-    pcg_init(DEFAULT_SEED);
+    pcg_init_legacy(DEFAULT_SEED);
     let (ix, iy) = with_world(|w| w.interest.iter().copied()
         .find(|&(_, _, k)| poi_has_loot(k))
         .map(|(x, y, _)| (x, y))).expect("ada cache POI");
@@ -3035,39 +3035,57 @@ fn audio_immersive_combo_skill_hewan_permukaan_spasial() {
     // tertunda + fallback dasar + bus efek + bytes berbeda
     // tiap langkah (timbre, bukan cuma volume)
     assert_eq!(SND_COMBO_VAR, 136);
-    assert_eq!(SND_COUNT, 190);
+    assert_eq!(SND_COUNT, 196);
     let mut seen = Vec::new();
     for weapon in 0..4 {
         let mut last_pitch = 0.0f32;
         let mut hashes = Vec::new();
         for step in 0..9u8 {
             let i = combo_sound(weapon, step);
-            assert!((SND_COMBO_VAR..SND_SKILL_VAR).contains(&i));
-            assert!(!seen.contains(&i), "indeks combo unik {i}");
-            seen.push(i);
+            if weapon == 0 {
+                // ayunan berat rekaman CC0 3 take bergiliran
+                assert!((SND_SWORD_SWING..SND_SWORD_FLESH)
+                    .contains(&i));
+            } else {
+                assert!((SND_COMBO_VAR..SND_SKILL_VAR).contains(&i));
+                assert!(!seen.contains(&i), "indeks combo unik {i}");
+                seen.push(i);
+            }
             assert!(combo_pitch(weapon, step) > last_pitch,
                     "ladder naik senjata {weapon} langkah {step}");
             last_pitch = combo_pitch(weapon, step);
-            assert!(sfx_deferred().contains(&i));
-            assert_eq!(pitch_fallback(i), Some(combo_base(weapon)));
             assert_eq!(sfx_bus(i), BUS_SFX);
-            assert!(real_sfx(i).is_none(), "varian sintesis jujur");
-            let w = sfx_bytes(i);
+            let w = if weapon == 0 {
+                assert!(!sfx_deferred().contains(&i));
+                assert!(real_sfx(i).is_some(), "rekaman asli");
+                load_bytes(i)
+            } else {
+                assert!(sfx_deferred().contains(&i));
+                assert_eq!(pitch_fallback(i),
+                           Some(combo_base(weapon)));
+                assert!(real_sfx(i).is_none(),
+                        "varian sintesis jujur");
+                sfx_bytes(i)
+            };
             hashes.push(w.iter().fold(0u64, |h, &v| h
                 .wrapping_mul(1099511628211) ^ v as u64));
         }
         hashes.sort_unstable(); hashes.dedup();
-        assert_eq!(hashes.len(), 9,
-                   "9 langkah senjata {weapon} beda timbre");
+        assert_eq!(hashes.len(), if weapon == 0 { 3 } else { 9 },
+                   "take/timbre senjata {weapon}");
     }
     assert!(combo_pitch(1, 0) < combo_pitch(0, 0));
     assert!(combo_pitch(1, 0) < combo_pitch(2, 0));
     assert!(combo_pitch(0, 8) > 1.15 && combo_pitch(2, 8) > 1.13);
     assert_eq!(combo_sound(99, 99), combo_sound(3, 8));
     assert_eq!(combo_pitch(99, 99), combo_pitch(3, 8));
-    // durasi menyusut ikut pitch naik (bukti pitch, bukan label)
-    assert!(sfx_bytes(combo_sound(0, 0)).len()
-            > sfx_bytes(combo_sound(0, 8)).len());
+    // pedang: 3 take rekaman beda + daging/besi/parry asli
+    for i in SND_SWORD_SWING..SND_COUNT {
+        assert!(real_sfx(i).is_some(), "rekaman {i}");
+        assert_eq!(sfx_bus(i), BUS_SFX);
+    }
+    assert_ne!(load_bytes(SND_SWORD_SWING),
+               load_bytes(SND_SWORD_SWING + 1));
     // skill fisik: 6 indeks unik beda bytes, fallback dasar,
     // bukan SND_SKILL generik yang sama lagi
     let mut hashes = Vec::new();
@@ -3158,7 +3176,7 @@ fn audio_immersive_combo_skill_hewan_permukaan_spasial() {
     slots.sort_unstable(); slots.dedup();
     assert_eq!(slots.len(), 10, "10 slot anti-repeat unik");
     assert_eq!(pitch_base_slot(SND_COIN), None);
-    // langkah batu/lumpur belum tergenerasi: fallback bunyi
+    // langkah batu/lumpur belum tergen: fallback bunyi
     // lama permukaan itu, bukan senyap (termasuk varian pitch)
     assert_eq!(pitch_fallback(SND_STEP_ROCK), Some(SND_STEP_GRASS));
     assert_eq!(pitch_fallback(SND_STEP_MUD), Some(SND_STEP_WATER));
@@ -3849,7 +3867,7 @@ fn npc_kejar_stuck_pagar_air_dan_strafe_bandit() {
 }
 #[test]
 fn review_ai_round4_aggro_cd_dan_lunge_dinding() {
-    pcg_init(DEFAULT_SEED);
+    pcg_init_legacy(DEFAULT_SEED);
     // 1) aggro_cd: init 0 semua warga+bandit
     let mut villagers = make_villagers(DEFAULT_SEED, &[],
                                        &[], CLOCK_START, &[]);
@@ -4003,4 +4021,317 @@ fn greedy_meshing_tanah_dan_sisi_tebing() {
     assert!(packed(TX_WATER), "air flag 4 terkemas");
     assert!(packed(TX_GRASS) || packed(TX_GRASS_DARK),
             "rumput flag 1 terkemas");
+}
+#[test]
+fn ai_hana_fsm_utility_ancaman_callout_catchup() {
+    use SlimeState::*;
+    // FSM + hysteresis Mundur/Dukung
+    assert_eq!(companion_mode(0, 9.0, false, 0, 40.0, false), 0);
+    assert_eq!(companion_mode(0, 9.0, false, 0, 40.0, true), 1);
+    assert_eq!(companion_mode(1, 9.0, true, 0, 40.0, true), 2);
+    assert_eq!(companion_mode(2, 0.1, false, 0, 40.0, false), 2);
+    assert_eq!(companion_mode(2, 9.0, true, 2, 40.0, true), 3);
+    assert_eq!(companion_mode(3, 0.2, true, 1, 40.0, true), 3);
+    assert_eq!(companion_mode(0, 9.0, false, 0, 200.0, false), 4);
+    // utility v2: windup mengancam pemimpin mengalahkan
+    // chase dekat Hana; lock menambah; Wander veto engaged
+    let mk = |id, x, st, dl, w, l| CompCand { id,
+        pos: vec2(x, 0.0), state: st, hp: 5, max_hp: 5,
+        dist_leader: dl, windup_at_leader: w, locked: l,
+        penting: false };
+    let cands = [mk(1, 60.0, Chase, 300.0, false, false),
+                 mk(2, 200.0, Windup, 60.0, true, false)];
+    assert_eq!(companion_pick2(&cands, vec2(0.0, 0.0), 350.0,
+        true, u64::MAX, false), Some(1));
+    let cands = [mk(1, 100.0, Chase, 200.0, false, false),
+                 mk(2, 110.0, Chase, 200.0, false, true)];
+    assert_eq!(companion_pick2(&cands, vec2(0.0, 0.0), 350.0,
+        true, u64::MAX, false), Some(1));
+    let cands = [mk(1, 50.0, Wander, 50.0, false, false)];
+    assert_eq!(companion_pick2(&cands, vec2(0.0, 0.0), 350.0,
+        true, u64::MAX, false), None);
+    // garis lock dibersihkan, titik aman tidak digeser
+    let p = companion_clear_lock(vec2(100.0, 0.0),
+        vec2(0.0, 0.0), vec2(200.0, 0.0), 1.0);
+    assert!(segment_distance(vec2(0.0, 0.0),
+        vec2(200.0, 0.0), p) >= 46.0);
+    assert_eq!(companion_clear_lock(vec2(100.0, 80.0),
+        vec2(0.0, 0.0), vec2(200.0, 0.0), 1.0),
+        vec2(100.0, 80.0));
+    // catch-up: terlihat = boost, tak terlihat/jauh = teleport
+    assert_eq!(companion_catchup(100.0, true), 0);
+    assert_eq!(companion_catchup(200.0, true), 1);
+    assert_eq!(companion_catchup(400.0, true), 1);
+    assert_eq!(companion_catchup(400.0, false), 2);
+    assert_eq!(companion_catchup(600.0, true), 2);
+    // callout prioritas + anti-spam
+    assert_eq!(companion_callout(true, 3, 0.0).unwrap().0,
+        "Di belakangmu, awas!");
+    assert!(companion_callout(false, 2, 0.0).is_some());
+    assert_eq!(companion_callout(true, 3, 1.0), None);
+    assert_eq!(companion_callout(false, 1, 0.0), None);
+}
+
+#[test]
+fn tombak_panah_terkunci_pedang_mage_bebas() {
+    assert!(!weapon_locked(0) && weapon_locked(1)
+        && weapon_locked(2) && !weapon_locked(3));
+    // save lama memakai tombak/panah migrasi ke pedang
+    assert_eq!(weapon_allowed(1), 0);
+    assert_eq!(weapon_allowed(2), 0);
+    assert_eq!(weapon_allowed(0), 0);
+    assert_eq!(weapon_allowed(3), 3);
+    assert_eq!(weapon_allowed(99), 0);
+    // spek/kode lama tidak dihapus, mudah dibuka lagi
+    assert_eq!(WEAPONS[1].0, "Tombak");
+    assert_eq!(WEAPONS[2].0, "Panah");
+}
+
+#[test]
+fn slime_raja_pecah_sekali_rage_dan_kerajaan() {
+    // Raja Slime = indeks Brute lama, nama baru, HP 2x slime
+    assert_eq!(MON_BRUTE, 1);
+    assert_eq!(monster_spec(MON_BRUTE).name, "Raja Slime");
+    for lvl in [1, 3, 8, 15] {
+        assert_eq!(monster_hp(MON_BRUTE, lvl, false),
+                   monster_hp(MON_SLIME, lvl, false) * 2);
+    }
+    // Rage HP<=50%, damage x1,5 bulat ke atas
+    assert!(!raja_rage_ready(MON_BRUTE, 7, 12));
+    assert!(raja_rage_ready(MON_BRUTE, 6, 12));
+    assert_eq!(slime_damage(MON_BRUTE, 1, false, 0, false), 2);
+    assert_eq!(slime_damage(MON_BRUTE, 1, false, 0, true), 3);
+    assert_eq!(slime_damage(MON_BRUTE, 7, false, 0, true), 5);
+    // pecah sekali: slime 50%, Raja 30% (Rage terasa dulu),
+    // anak generasi 1 tidak pecah, cap gerombolan 4
+    assert!(slime_split_ready(MON_SLIME, 0, false, 3, 6, 2));
+    assert!(!slime_split_ready(MON_SLIME, 1, true, 1, 3, 2));
+    assert!(!slime_split_ready(MON_SLIME, 0, false, 3, 6,
+                               SLIME_GROUP_CAP));
+    assert!(!slime_split_ready(MON_BRUTE, 0, false, 6, 12, 2));
+    assert!(slime_split_ready(MON_BRUTE, 0, false, 3, 12, 2));
+    assert_eq!(SLIME_SPAWN_CAP, 2);
+    // revisi: mendarat tepat cincin, split bertelegraph
+    for (kind, dist) in [(MON_SLIME, 72.0), (MON_SLIME, 216.0),
+                         (MON_BRUTE, 82.0), (MON_BRUTE, 328.0)] {
+        let landed = slime_jump_speed(kind, dist)
+            * slime_jump_time(kind);
+        assert!((landed - dist).abs() < 0.01, "{kind} {dist} {landed}");
+    }
+    assert_eq!(SLIME_SPLIT_TELEGRAPH, 0.45);
+    assert!(slime_child_hp(3, 3) >= 2);
+    assert_eq!(slime_damage(MON_SLIME, 15, false, 1, false), 1);
+    // Kerajaan Slime deterministik, label POI, peti, gerbang
+    // terbuka dan pusat/tahta terjangkau flood-fill
+    for seed in [1u64, 42, 12345, 999] {
+        let w = generate(seed);
+        let w2 = generate(seed);
+        let k = slime_kingdom(&w).expect("kerajaan ada");
+        assert_eq!(Some(k), slime_kingdom(&w2));
+        assert!(pois(&w, &[]).iter().any(|p|
+            p.kind == POI_SLIME_KINGDOM
+            && p.name == "Kerajaan Slime" && p.tile == k));
+        assert!(poi_has_loot(IP_SLIME_KINGDOM));
+        assert_eq!(poi_loot(seed, k.0, k.1, IP_SLIME_KINGDOM),
+                   Some((80, 6)));
+        assert!(w.is_reachable(k.0, k.1 + 11), "gerbang seed {seed}");
+        assert!(w.is_reachable(k.0, k.1), "pusat seed {seed}");
+        assert!(w.is_reachable(k.0 + 5, k.1 - 5), "peti seed {seed}");
+        assert_eq!(w.tile(k.0, k.1 + 11), TK_PATH);
+        assert_eq!(w.tile(k.0 - 9, k.1 + 4), TK_WATER);
+    }
+}
+
+#[test]
+fn babi_hutan_gerombolan_seruduk_dan_daging() {
+    // satu gerombolan 3..=6 termasuk anak, cap keras 6
+    for roll in 0..100 {
+        let n = babi_hutan::herd_size(roll);
+        assert!((3..=6).contains(&n));
+        assert!(babi_hutan::young_count(n) < n);
+    }
+    assert_eq!(monster_pack(MON_BOAR), 6);
+    // token gelombang: maks 2 seruduk bersamaan
+    assert!(babi_hutan::charge_available(0));
+    assert!(babi_hutan::charge_available(1));
+    assert!(!babi_hutan::charge_available(2));
+    assert!(!babi_hutan::charge_available(6));
+    // telegraph adil: windup cukup lama, target tidak diprediksi
+    assert!(monster_spec(MON_BOAR).windup >= 0.60);
+    assert_eq!(babi_hutan::BRAIN.0, 0.0);
+    assert!(babi_hutan::BRAIN.4);
+    // tabrak rintangan = stun; geseran tepi bukan stun
+    assert!(babi_hutan::crash_stun(360.0, 6.0, 0.0, true));
+    assert!(!babi_hutan::crash_stun(360.0, 6.0, 4.0, true));
+    assert!(!babi_hutan::crash_stun(120.0, 2.0, 0.0, true));
+    assert!(!babi_hutan::crash_stun(360.0, 6.0, 0.0, false));
+    // drop daging mengganti bahan generik; elite 2
+    assert_eq!(monster_drop(MON_BOAR, 3, false, 7).1, 0);
+    assert_eq!(monster_drop(MON_BOAR, 3, false, 7).3, 1);
+    assert_eq!(monster_drop(MON_BOAR, 3, true, 7).3, 2);
+    // masak 2 -> +5, tidak masak saat HP penuh/kurang bahan
+    assert_eq!(cook_meat(4, 10, 2), Some((9, 0)));
+    assert_eq!(cook_meat(9, 10, 3), Some((10, 1)));
+    assert_eq!(cook_meat(10, 10, 2), None);
+    assert_eq!(cook_meat(4, 10, 1), None);
+    // jual warung +4, tanpa daging ditolak
+    let st = ShopStock { nasi: 3, ikan_bakar: 2, bahan: 6, ikan: 4 };
+    let w = Wallet { koin: 10, bahan: 0, ikan: 0, daging: 2,
+                     hp: 5, max_hp: 10 };
+    let (w2, _) = shop_trade_rep(w, st, ShopAction::JualDaging, 0)
+        .unwrap();
+    assert_eq!((w2.koin, w2.daging), (10 + HARGA_JUAL_DAGING, 1));
+    assert!(shop_trade_rep(Wallet { daging: 0, ..w }, st,
+        ShopAction::JualDaging, 0).is_err());
+    assert_eq!(ShopAction::ALL.len(), 13);
+    // save baru roundtrip; save lama tanpa field = 0;
+    // nilai korup di-clamp
+    let mut d = SaveData::default();
+    d.daging_mentah = 7;
+    assert_eq!(save_parse(&save_serialize(&d)).unwrap()
+        .daging_mentah, 7);
+    let old = save_serialize(&SaveData::default())
+        .lines().filter(|l| !l.starts_with("daging_mentah="))
+        .collect::<Vec<_>>().join("\n");
+    assert_eq!(save_parse(&old).unwrap().daging_mentah, 0);
+    let corrupt = save_serialize(&d)
+        .replace("daging_mentah=7", "daging_mentah=-99");
+    assert_eq!(save_parse(&corrupt).unwrap().daging_mentah, 0);
+}
+
+#[test]
+fn peta1_fase1_streaming_dan_migrasi() {
+    let w = generate_map1(DEFAULT_SEED);
+    assert_eq!((MAP1_W, MAP1_H), (12000, 9000));
+    assert_eq!(w.nodes[0], (-2626, -1072, 340)); // Limboto
+    assert_eq!(w.tile(SPAWN_TILE.0, SPAWN_TILE.1), TK_PLAZA);
+    assert_eq!(w.tile(8, 185), TK_WATER); // perahu dermaga
+    assert_eq!(w.tile(-2626, -1072), TK_ROAD);
+    assert!(w.buildings.len() < 2000, "bangunan awal {} bukan 37992", w.buildings.len());
+    // empat sudut + tengah: sector dibuat malas, cache terbatas
+    for (x,y) in [(MAP1_X_MIN+10,MAP1_Y_MIN+10),(MAP1_X_MAX-10,MAP1_Y_MIN+10),
+                  (MAP1_X_MIN+10,MAP1_Y_MAX-10),(MAP1_X_MAX-10,MAP1_Y_MAX-10),(0,0)] {
+        let _ = w.tile(x,y); let _ = w.height_at(x,y);
+    }
+    assert!(w.sector_cache_len() <= 36);
+    let (lat,lon) = map1_lat_lon(0,0);
+    assert!((lat-0.6175).abs()<1e-9 && (lon-123.0).abs()<1e-9);
+    // save v1: progres terbawa, posisi pindah dermaga
+    let old = "version=1\nseed=42\nlevel=9\nxp=10\nhp=5\nkoin=777\npos=1000,1000\nboat=1000,1000,1\n";
+    let d = save_parse(old).unwrap();
+    assert_eq!((d.level,d.koin,d.world_mode,d.map_data_version),(9,777,1,1));
+    assert_eq!(d.pos,(16.0,11.0*T-2.0));
+    assert!(!d.boat.2);
+    let back = save_parse(&save_serialize(&d)).unwrap();
+    assert_eq!(back.pos,d.pos);
+}
+
+#[test]
+fn skala_nyata_fase1_manusia_rumah_pohon_jalan() {
+    // patokan user: Muse tepat 182 cm, dewasa 165-190 cm
+    assert_eq!(MUSE_H, 1.82);
+    assert_eq!(HANA_H, 1.68);
+    assert!((PERSON_GEOMETRY_H * hero_scale(0) - 1.82).abs() < 1e-6);
+    assert!((PERSON_GEOMETRY_H * hero_scale(1) - 1.68).abs() < 1e-6);
+    for seed in 0..10000u32 {
+        assert!((1.65..=1.90).contains(&adult_height(seed)));
+        assert!((1.10..=1.34).contains(&child_height(seed)));
+        assert!((1.65..=1.74).contains(&elder_height(seed)));
+        assert!((1.65..=1.90).contains(
+            &(PERSON_GEOMETRY_H * age_scale_seed(2, seed))));
+    }
+    assert_eq!((DOOR_W, DOOR_H, WINDOW_W, WINDOW_H, WINDOW_SILL),
+               (0.90, 2.10, 0.90, 1.20, 0.90));
+    assert_eq!((ROAD_MAIN_W, ROAD_SECONDARY_W, ROAD_LOCAL_W, ALLEY_W),
+               (7.0, 5.0, 3.0, 2.0));
+    assert_eq!((PARCEL_W, PARCEL_D), (16, 22));
+    assert!((GREAT_SWORD_BLADE + GREAT_SWORD_GRIP - 1.72).abs() < 1e-6);
+    assert_eq!(SPEAR_TOTAL, 2.45);
+    // pohon dewasa kelas umur 1,0 (hash h%5=0, skala 1,0)
+    for (sp, lo, hi, rlo) in [
+        (SP_BAMBOO, 11.0, 13.0, 2.0), (SP_TEAK, 13.5, 16.0, 3.0),
+        (SP_PINE, 11.5, 13.5, 2.4), (SP_MANGO, 7.0, 8.0, 4.0),
+        (SP_BANYAN, 10.5, 11.5, 5.8), (SP_RAIN, 9.0, 10.0, 5.3),
+        (SP_COCONUT, 10.5, 12.5, 3.0)] {
+        let top = tree_top(sp, 0);
+        assert!((lo..=hi).contains(&top), "pohon {sp} {top}");
+        assert!(tree_canopy_r(sp, 0) >= rlo, "kanopi {sp}");
+    }
+    // hewan/monster relatif Muse: babi/hyena/serigala nyata,
+    // golem/raja tetap fantasi tetapi terukur
+    assert_eq!(monster_spec(MON_BOAR).scale, 0.92);
+    assert!(monster_spec(MON_HYENA).scale < 0.9);
+    assert!(monster_spec(MON_WOLF).scale < 0.95);
+    assert!(monster_spec(MON_BAT).scale < 0.6);
+    // layout Fase 1: rumah 7-9x6-8, klaster awal terbatas
+    let w = generate_map1(DEFAULT_SEED);
+    assert!(w.buildings.len() < 2000, "bangunan {}", w.buildings.len());
+    assert!(w.buildings.iter().filter(|b| b.kind == TK_HOUSE)
+        .all(|b| (7..=9).contains(&b.w) && (6..=8).contains(&b.h)));
+    assert_eq!(w.tile(SPAWN_TILE.0, SPAWN_TILE.1), TK_PLAZA);
+    assert_eq!(w.tile(8, 185), TK_WATER);
+    // kamera: Muse ~30% tinggi layar luar
+    let f = cam_hero_screen_frac(TPS_DIST);
+    assert!((0.28..=0.32).contains(&f), "fraksi Muse {f}");
+}
+
+#[test]
+fn streaming_cell_ring_prioritas_hysteresis_dan_12km() {
+    let grid = (47, 36); // 12.000x9.000 m / cell 256 m
+    // Prioritas: arah kamera+kecepatan timur mendahulukan
+    // cell timur dibanding barat pada ring yang sama.
+    let mut s = CellStream::new();
+    let (jobs, _) = s.tick((23, 18), grid, (1.0, 0.0),
+                           (3.5, 0.0), CELL_JOBS_PER_FRAME);
+    assert_eq!(jobs.len(), CELL_JOBS_PER_FRAME);
+    assert!(jobs.iter().all(|k| k.0 >= 23), "job {jobs:?}");
+    assert!(s.stats().queued + s.stats().loading >= 23);
+    // Lintasan 12 km barat->timur: job selesai tertunda
+    // 3 tick, budget 2/tick; ring aktif selalu siap sebelum
+    // masuk sector berikutnya, cache tidak lewat budget.
+    let mut s = CellStream::new();
+    let mut pending: Vec<((i32, i32), u32)> = Vec::new();
+    for cx in 0..47 {
+        for _ in 0..24 {
+            let (jobs, evict) = s.tick((cx, 18), grid,
+                (1.0, 0.0), (3.5, 0.0), CELL_JOBS_PER_FRAME);
+            for k in evict { pending.retain(|(p, _)| *p != k); }
+            for k in jobs { pending.push((k, 3)); }
+            let mut done = Vec::new();
+            for (k, t) in pending.iter_mut() {
+                *t -= 1; if *t == 0 { done.push(*k); }
+            }
+            pending.retain(|(_, t)| *t > 0);
+            for k in done { s.mark_ready(k, false); }
+            let st = s.stats();
+            assert!(st.bytes <= CELL_BUDGET_BYTES);
+            assert!(st.ready <= CELL_MAX);
+        }
+        for dy in -1..=1 { for dx in -1..=1 {
+            let k = (cx + dx, 18 + dy);
+            if (0..47).contains(&k.0) {
+                assert!(s.is_ready(k), "lubang aktif {k:?} cx={cx}");
+            }
+        }}
+    }
+    assert!(s.stats().evicted > 0);
+    // Hysteresis: bolak-balik batas sector, cell ring
+    // retain tidak dibuang/dimuat ulang.
+    for _ in 0..30 { let _ = s.tick((23, 18), grid, (1.0, 0.0), (0.0, 0.0), 2); }
+    let before = s.stats().evicted;
+    for i in 0..40 {
+        let c = if i % 2 == 0 { (23, 18) } else { (24, 18) };
+        let _ = s.tick(c, grid, (1.0, 0.0), (0.0, 0.0), 2);
+    }
+    assert_eq!(s.stats().evicted, before);
+    // Integrasi dunia nyata: preload fast travel ring aktif.
+    let w = generate_map1(DEFAULT_SEED);
+    w.stream_preload((-2626, -1072)); // Limboto
+    let st = w.stream_stats();
+    assert!(st.active >= 9 && st.preloaded >= 1, "{st:?}");
+    assert!(st.bytes <= CELL_BUDGET_BYTES);
+    w.stream_tick((-2626, -1072), (1.0, 0.0), (3.5, 0.0));
+    let st = w.stream_stats();
+    assert!(st.queued + st.loading + st.ready >= 9, "{st:?}");
+    assert!(w.sector_cache_len() <= CELL_MAX);
 }

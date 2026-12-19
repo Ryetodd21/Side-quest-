@@ -23,7 +23,7 @@ pub(crate) fn key_help(b: &Bindings)
         (k(ACT_ATTACK), "Serang (tahan: tarik panah)"),
         (k(ACT_SKILL), "Skill (mage: skill elemen)"),
         (k(ACT_SKILL2), "Skill 2 (pedang: tusuk; mage: elemen)"),
-        (k(ACT_TWOHAND), "Dua tangan pedang/tombak (tameng ke punggung)"),
+        (k(ACT_TWOHAND), "Dua tangan tombak/catalyst (pedang selalu dua tangan)"),
         (k(ACT_JUMP), "Lompat (lewati pagar rendah)"),
         (format!("{} / {}", key_name(b.0[ACT_PARRY]),
                  key_name(b.0[ACT_DASH])), "Parry/block / Dash"),
@@ -61,12 +61,12 @@ pub(crate) fn desktop_hint_for(weapon: usize, b: &Bindings,
         return if weapon == 1 {
             "Stik kiri gerak (mentok sprint) - X serang - RB skill - RT skill 2 - LB parry - B dash - A lompat - Y konteks - Back tas - Dpad kanan peta - Dpad atas 2T (1x dua tangan) - tahan LB+X shield-poke - Start pengaturan - stik kanan kamera".into()
         } else {
-            "Stik kiri gerak (mentok sprint) - X serang - RB skill - RT skill 2 - LB parry - B dash - A lompat - Y konteks - Back tas - Dpad kanan peta - Dpad atas Anti/2T (2x dua tangan) - Start pengaturan - stik kanan kamera".into()
+            "Stik kiri gerak (mentok sprint) - X serang - RB skill - RT skill 2 - LB parry - B dash - A lompat - Y konteks - Back tas - Dpad kanan peta - Dpad atas Anti-Sihir - Start pengaturan - stik kanan kamera".into()
         };
     }
     let k = |a: usize| key_name_short(b.0[a]);
     let (skill, skill2) = match weapon {
-        0 => ("Tameng", "Tusuk"), 1 => ("Terjang", "Rage"),
+        0 => ("Benteng", "Tusuk"), 1 => ("Terjang", "Rage"),
         2 => ("Api", "Rage"), _ => ("skill elemen", "ganti elemen"),
     };
     let heal = if weapon == 3 {
@@ -75,8 +75,8 @@ pub(crate) fn desktop_hint_for(weapon: usize, b: &Bindings,
         format!(" - {} dua tangan - tahan parry+serang shield-poke",
                 k(ACT_TWOHAND))
     } else if weapon == 0 {
-        format!(" - {} Anti-Sihir - {} dua tangan",
-                k(ACT_HEAL), k(ACT_TWOHAND))
+        format!(" - {} Anti-Sihir (pedang selalu dua tangan)",
+                k(ACT_HEAL))
     } else { String::new() };
     format!("{}/{}/{}/{} gerak - {}{} serang - {}{} {} - {} {}{} - {} parry - {} dash - {} lock-on - {} tas - {} peta - seret: kamera - {} utara - F1",
         k(ACT_UP), k(ACT_LEFT), k(ACT_DOWN), k(ACT_RIGHT),
@@ -94,20 +94,37 @@ pub(crate) fn shadow(cx: f32, gy: f32, rx: f32, s: f32, a: f32) {
 // Panel HUD remake Codixel: band datar (bukan gradien halus),
 // bingkai pixel ganda putih-emas, stud sudut, bayangan bawah.
 // Kontras teks >= 4.5:1 di atas biru tua (game-ui-ux).
+pub(crate) const UI_GOLD: Color = Color::new(0.78, 0.64, 0.36, 1.0);
+pub(crate) const UI_GOLD_HI: Color = Color::new(0.95, 0.82, 0.52, 1.0);
+pub(crate) const UI_INK: Color = Color::new(0.05, 0.045, 0.04, 0.92);
+// Ornamen sudut Codixel: cluster pixel belah ketupat emas
+// (palet terbatas, bukan gradien) di empat sudut panel.
+pub(crate) fn ui_corner_ornaments(x: f32, y: f32, w: f32, h: f32, s: f32) {
+    for (cx, cy) in [(x, y), (x + w, y), (x, y + h), (x + w, y + h)] {
+        for (dx, dy, c) in [(0.0, -3.0, UI_GOLD_HI), (-3.0, 0.0, UI_GOLD),
+                            (3.0, 0.0, UI_GOLD), (0.0, 3.0, UI_GOLD),
+                            (0.0, 0.0, UI_GOLD_HI)] {
+            draw_rectangle(cx + (dx - 1.5) * s, cy + (dy - 1.5) * s,
+                3.0 * s, 3.0 * s, c);
+        }
+    }
+}
+// Panel ala Elden Ring (bahasa visual orisinal): gelap
+// transparan, garis emas tipis ganda, sudut hampir siku.
+// Kontras teks >= 4.5:1 di atas hitam hangat.
 pub(crate) fn ff_panel(x: f32, y: f32, w: f32, h: f32, s: f32) {
-    // Panel HUD smooth modern: rounded gradient + glow tipis,
-    // bukan pixel. Kontras teks >= 4.5:1 di biru tua.
-    let r = 18.0 * s;
+    let r = 4.0 * s;
     draw_rounded_rectangle(x + 3.0 * s, y + 5.0 * s, w, h, r,
-        Color::new(0.01, 0.02, 0.08, 0.42));
+        Color::new(0.0, 0.0, 0.0, 0.45));
     draw_rounded_gradient(x, y, w, h, r,
-        Color::new(0.09, 0.14, 0.34, 0.99),
-        Color::new(0.05, 0.08, 0.24, 0.99));
-    draw_rounded_lines(x, y, w, h, r, 2.0 * s,
-        Color::new(1.0, 1.0, 1.0, 0.78));
-    draw_rounded_lines(x + 1.5 * s, y + 1.5 * s,
-        w - 3.0 * s, h - 3.0 * s, (r - 1.5 * s).max(4.0 * s),
-        1.0 * s, Color::new(1.0, 1.0, 1.0, 0.16));
+        Color::new(0.10, 0.09, 0.08, 0.94),
+        Color::new(0.03, 0.03, 0.03, 0.96));
+    draw_rounded_lines(x, y, w, h, r, 1.6 * s,
+        Color::new(0.78, 0.64, 0.36, 0.95));
+    draw_rounded_lines(x + 3.0 * s, y + 3.0 * s,
+        w - 6.0 * s, h - 6.0 * s, 3.0 * s,
+        1.0 * s, Color::new(0.78, 0.64, 0.36, 0.35));
+    ui_corner_ornaments(x, y, w, h, s);
 }
 // penanda peta belah ketupat pixel (cluster rect, bukan
 // lingkaran halus): outline gelap + isi + titik terang
@@ -214,12 +231,12 @@ pub(crate) fn pixel_icon(kind: usize, cx: f32, cy: f32, s: f32,
                                 r(6.0 - i as f32 * 3.0,
                                  2.0 - i as f32 * 3.0, 3.6, 3.6, col); }
                 r(-11.0, 10.0, 22.0, 3.0, gold); } // lompat: chevron naik
-        13 => { // tameng: perisai baja + salib emas
-                r(-9.0, -12.0, 18.0, 14.0, col);
-                r(-6.0, 2.0, 12.0, 5.0, col);
-                r(-3.0, 7.0, 6.0, 5.0, col);
-                r(-2.0, -10.0, 4.0, 18.0, gold);
-                r(-7.0, -5.0, 14.0, 4.0, gold); }
+        13 => { // Benteng Baja: bilah tegak dua tangan + busur baja
+                r(-2.5, -14.0, 5.0, 19.0, WHITE);
+                r(-8.0, 4.0, 16.0, 3.6, gold);
+                r(-2.0, 7.6, 4.0, 6.0, col);
+                r(-11.0, -10.0, 3.4, 16.0, col);
+                r(7.6, -10.0, 3.4, 16.0, col); }
         14 => { // anti-sihir: orb ungu dicoret garis putih
                 r(-8.0, -10.0, 16.0, 16.0,
                   Color::new(0.62, 0.40, 0.98, 1.0));
@@ -589,7 +606,7 @@ pub(crate) fn draw_hero(atlas: &SpriteAtlas, kind: usize, cx: f32, feet_y: f32, 
     lean2 += hside * he * 7.0 + reel * (time * 9.0).sin() * 3.0; // recoil / goyah
     twist -= hloc * he * 2.6;
     match (skilling, weapon) {
-        (true, 0) => { // cast Tameng/Anti-Sihir: angkat bilah, brace
+        (true, 0) => { // cast Benteng Baja/Anti-Sihir: angkat bilah, brace
             twist += 1.8 * senv;
             flare += (q * std::f32::consts::PI).sin() * 2.2;
             bob -= ease_out(q / 0.2) * (1.0 - q) * 1.8;
@@ -696,11 +713,76 @@ pub(crate) fn draw_hero(atlas: &SpriteAtlas, kind: usize, cx: f32, feet_y: f32, 
             dcx, dfy, spr_w, spr_h, flip < 0.0, WHITE,
             lean2 * 0.004 + twist * 0.002);
     }
+    if kind == 0 { // overlay zirah splash/homescreen: helm terbuka,
+        // pauldrons, cuirass baja, tabard biru Karawo (wajah tetap)
+        let st = Color::new(0.58, 0.64, 0.74, 1.0);
+        let st_d = Color::new(0.34, 0.38, 0.48, 1.0);
+        let st_l = Color::new(0.84, 0.88, 0.94, 1.0);
+        let by = bob;
+        // cuirass + tabard
+        quad((-8.5, 24.0 + by), (8.5, 24.0 + by), (7.0, 38.0 + by),
+             (-7.0, 38.0 + by), ink);
+        quad((-7.5, 24.8 + by), (7.5, 24.8 + by), (6.2, 37.2 + by),
+             (-6.2, 37.2 + by), st);
+        quad((-2.6, 18.0 + by), (2.6, 18.0 + by), (2.6, 37.2 + by),
+             (-2.6, 37.2 + by), top);
+        ln(0.0, 18.0 + by, 0.0, 37.2 + by, 1.6, gold);
+        ln(-6.5, 33.0 + by, 6.5, 33.0 + by, 1.4, st_l);
+        // pauldrons berlapis
+        for sgn in [-1.0f32, 1.0] {
+            circ(sgn * 10.5, 36.5 + by, 5.2, ink);
+            circ(sgn * 10.5, 36.8 + by, 4.4, st);
+            circ(sgn * 11.5, 33.8 + by, 3.6, st_d);
+            circ(sgn * 10.5, 39.5 + by, 1.3, gold);
+        }
+        // helm: kubah + visor brow + nasal + crest Paluwala emas
+        quad((-7.0, 47.0 + by), (7.0, 47.0 + by), (5.5, 54.5 + by),
+             (-5.5, 54.5 + by), ink);
+        quad((-6.2, 47.6 + by), (6.2, 47.6 + by), (4.8, 53.8 + by),
+             (-4.8, 53.8 + by), st);
+        r(0.0, 47.8 + by, 13.0, 2.2, st_d);
+        r(0.0, 44.5 + by, 2.0, 5.0, st);
+        // wajah Muse splash: alis tegas + mata + mulut
+        // (selaras TX_FACE voxel, di bawah visor helm)
+        ln(-4.6, 46.4 + by, -1.6, 46.0 + by, 1.1, ink);
+        ln(4.6, 46.4 + by, 1.6, 46.0 + by, 1.1, ink);
+        circ(-3.1, 44.9 + by, 0.85, ink);
+        circ(3.1, 44.9 + by, 0.85, ink);
+        ln(-1.8, 41.6 + by, 1.8, 41.6 + by, 1.0,
+           Color::new(0.55, 0.25, 0.22, 1.0));
+        quad((-1.2, 53.5 + by), (1.2, 53.5 + by), (0.8, 57.5 + by),
+             (-0.8, 57.5 + by), gold);
+        // greaves
+        for sgn in [-1.0f32, 1.0] {
+            r(sgn * 4.5, 6.0, 5.0, 11.0, ink);
+            r(sgn * 4.5, 6.0, 4.0, 10.0, st_d);
+            ln(sgn * 4.5, 1.5, sgn * 4.5, 10.5, 1.2, st_l);
+        }
+    }
+    if kind == 1 { // wajah + pita Hana splash/homescreen:
+        // alis melengkung, mata violet besar, bibir kecil
+        // (selaras TX_FACE_F voxel), ekor pita merah
+        let by = bob;
+        ln(-4.8, 46.8 + by, -1.8, 47.2 + by, 0.9, ink);
+        ln(4.8, 46.8 + by, 1.8, 47.2 + by, 0.9, ink);
+        circ(-3.2, 45.2 + by, 1.05, Color::new(0.42, 0.16, 0.48, 1.0));
+        circ(3.2, 45.2 + by, 1.05, Color::new(0.42, 0.16, 0.48, 1.0));
+        circ(-2.8, 45.6 + by, 0.35, white);
+        circ(3.6, 45.6 + by, 0.35, white);
+        ln(-1.2, 41.8 + by, 1.2, 41.8 + by, 0.9,
+           Color::new(0.66, 0.29, 0.27, 1.0));
+        for sgn in [-1.0f32, 1.0] { // ekor pita merah
+            quad((sgn * 6.5, 50.0 + by), (sgn * 9.5, 48.5 + by),
+                 (sgn * 10.5, 40.0 + by), (sgn * 7.5, 41.5 + by),
+                 red);
+            circ(sgn * 7.0, 50.5 + by, 1.6, red_l);
+        }
+    }
     // jangkar tangan/bahu untuk overlay senjata + tameng prosedural
     let sh_tilt = walk.sin() * 1.8 * sp * (1.0 - env);
     let sh_r = (7.0 + twist, 27.0 + bob - sh_tilt);
-    let (lhx, lhy) = if shield && kind == 0 && weapon == 0 {
-        (7.0, 19.0 + bob)
+    let (lhx, lhy) = if kind == 0 && weapon == 0 {
+        (8.0, 18.0 + bob) // tangan kiri di gagang greatsword
     } else {
         (-11.0 + idle_sway + swing * 4.2, 15.0 + bob + swing.abs() * 1.6)
     };
@@ -967,19 +1049,10 @@ pub(crate) fn draw_hero(atlas: &SpriteAtlas, kind: usize, cx: f32, feet_y: f32, 
             23.0 * pulse * s, 0.0, 1.6 * s, Color::new(1.0, 1.0, 1.0, 0.55));
     }
     if shield && kind == 0 && weapon == 0 && !skilling {
-        // Weathered Kite Shield Dark Souls 2D
-        let (shx, shy) = (12.5, 21.0 + bob);
-        quad((shx - 8.5, shy + 10.0), (shx + 8.5, shy + 10.0),
-             (shx + 7.5, shy - 4.0), (shx - 7.5, shy - 4.0), ink);
-        tri((shx - 7.5, shy - 4.0), (shx + 7.5, shy - 4.0), (shx, shy - 16.0), ink);
-        let sc = Color::new(0.24, 0.28, 0.42, 1.0);
-        quad((shx - 7.2, shy + 8.8), (shx + 7.2, shy + 8.8),
-             (shx + 6.2, shy - 3.6), (shx - 6.2, shy - 3.6), sc);
-        tri((shx - 6.2, shy - 3.6), (shx + 6.2, shy - 3.6), (shx, shy - 14.2), sc);
-        ln(shx - 7.0, shy + 8.6, shx + 7.0, shy + 8.6, 1.8, gold);
-        ln(shx, shy + 8.0, shx, shy - 12.5, 2.0, gold);
-        ln(shx - 5.8, shy + 1.5, shx + 5.8, shy + 1.5, 1.8, gold);
-        circ(shx, shy + 1.5, 2.2, steel);
+        // Benteng Baja: busur baja di depan bilah, bukan tameng
+        draw_ellipse_lines(px(6.0, 22.0 + bob), y(22.0 + bob),
+            15.0 * s, 21.0 * s, 0.0, 2.4 * s,
+            Color::new(0.62, 0.78, 0.92, 0.80));
         circ(lhx, lhy, 2.4, skin);
     }
     // lengan kanan dua segmen di atas gagang (siku menekuk alami)
@@ -1018,7 +1091,7 @@ pub(crate) fn button_layout(view_w: f32, s: f32, oy: f32, btn_scale: f32,
     // Konteks hanya tampil saat ada konteks, di atas skill
     // kedua; Anti/2T (slot Heal mage) persis di atas Dash.
     // Indeks tetap: 0 Tas 1 Konteks/Gali 2 Serang 3 Karakter
-    // 4 Bantu 5 Parry 6 Skill/Tameng 7 Dash 8 Lompat
+    // 4 Bantu 5 Parry 6 Skill/Benteng Baja 7 Dash 8 Lompat
     // 9 skill kedua 10 Heal/Anti 11 Lock-on.
     // Jarak kolom/baris ikut btn_scale: ukuran Besar tetap
     // tidak bersinggungan dan Serang tetap di safe-edge
@@ -1292,20 +1365,20 @@ pub(crate) fn ui_text_fit(text: &str, x: f32, y: f32, size: f32,
 // 3 bahaya (hapus). Aktif juga berlabel teks, bukan warna saja.
 pub(crate) fn ui_card(r: (f32, f32, f32, f32), s: f32, state: u8) {
     let (top, bottom, line) = match state {
-        1 => (Color::new(0.13, 0.42, 0.26, 0.99),
-              Color::new(0.09, 0.32, 0.20, 0.99),
-              Color::new(0.55, 1.0, 0.65, 1.0)),
-        2 => (Color::new(0.13, 0.18, 0.34, 0.97),
-              Color::new(0.09, 0.12, 0.26, 0.97),
-              Color::new(0.65, 0.72, 0.88, 0.55)),
-        3 => (Color::new(0.46, 0.16, 0.19, 0.99),
-              Color::new(0.34, 0.12, 0.15, 0.99),
-              Color::new(1.0, 0.62, 0.55, 1.0)),
-        _ => (Color::new(0.11, 0.22, 0.48, 0.99),
-              Color::new(0.08, 0.15, 0.36, 0.99),
-              Color::new(1.0, 0.92, 0.55, 0.90)),
+        1 => (Color::new(0.16, 0.14, 0.10, 0.97),
+              Color::new(0.07, 0.06, 0.05, 0.97),
+              UI_GOLD_HI),
+        2 => (Color::new(0.08, 0.08, 0.08, 0.95),
+              Color::new(0.04, 0.04, 0.04, 0.95),
+              Color::new(0.55, 0.50, 0.42, 0.55)),
+        3 => (Color::new(0.28, 0.08, 0.08, 0.97),
+              Color::new(0.16, 0.04, 0.04, 0.97),
+              Color::new(0.85, 0.45, 0.38, 1.0)),
+        _ => (Color::new(0.11, 0.10, 0.09, 0.97),
+              Color::new(0.05, 0.045, 0.04, 0.97),
+              Color::new(0.78, 0.64, 0.36, 0.75)),
     };
-    let rad = 12.0 * s;
+    let rad = 4.0 * s;
     draw_rounded_rectangle(r.0 + 2.0 * s, r.1 + 3.0 * s, r.2, r.3,
         rad, Color::new(0.02, 0.03, 0.10, 0.38));
     draw_rounded_gradient(r.0, r.1, r.2, r.3, rad, top, bottom);
@@ -1319,32 +1392,32 @@ pub(crate) fn ui_badge(x_right: f32, cy: f32, text: &str,
     let tw = measure_text(text, None, fs as u16, 1.0).width;
     let w = tw + 16.0 * s;
     let (fill, fg) = match kind {
-        1 => (Color::new(0.11, 0.44, 0.23, 1.0), WHITE),
-        2 => (Color::new(0.22, 0.28, 0.44, 1.0),
-              Color::new(0.82, 0.88, 1.0, 1.0)),
-        3 => (Color::new(0.62, 0.20, 0.20, 1.0), WHITE),
+        1 => (Color::new(0.78, 0.64, 0.36, 1.0),
+              Color::new(0.10, 0.08, 0.04, 1.0)),
+        2 => (Color::new(0.16, 0.15, 0.14, 1.0),
+              Color::new(0.72, 0.68, 0.60, 1.0)),
+        3 => (Color::new(0.45, 0.12, 0.12, 1.0), WHITE),
         _ => (Color::new(0.91, 0.71, 0.30, 1.0),
               Color::new(0.16, 0.10, 0.02, 1.0)),
     };
     draw_rounded_rectangle(x_right - w, cy - 11.0 * s, w, 22.0 * s,
-        11.0 * s, fill);
+        3.0 * s, fill);
     draw_rounded_lines(x_right - w, cy - 11.0 * s, w, 22.0 * s,
-        11.0 * s, 1.2 * s, Color::new(1.0, 1.0, 1.0, 0.55));
+        3.0 * s, 1.2 * s, Color::new(0.78, 0.64, 0.36, 0.8));
     draw_text(text, x_right - w + 8.0 * s, cy + 4.5 * s, fs, fg);
     w
 }
 pub(crate) fn ui_section(x: f32, y: f32, text: &str, s: f32) {
-    draw_circle(x + 4.0 * s, y - 5.0 * s, 4.5 * s,
-        Color::new(0.95, 0.78, 0.38, 1.0));
+    pixel_marker(x + 4.0 * s, y - 5.0 * s, 5.0 * s, UI_GOLD);
     draw_text(text, x + 14.0 * s, y, 15.0 * s,
         Color::new(1.0, 0.92, 0.65, 1.0));
 }
 pub(crate) fn ui_close(r: (f32, f32, f32, f32), s: f32) {
-    draw_rounded_gradient(r.0, r.1, r.2, r.3, 12.0 * s,
-        Color::new(0.58, 0.20, 0.22, 0.96),
-        Color::new(0.38, 0.13, 0.16, 0.96));
-    draw_rounded_lines(r.0, r.1, r.2, r.3, 12.0 * s, 1.8 * s,
-        Color::new(1.0, 0.75, 0.65, 0.95));
+    draw_rounded_gradient(r.0, r.1, r.2, r.3, 4.0 * s,
+        Color::new(0.22, 0.07, 0.07, 0.96),
+        Color::new(0.10, 0.04, 0.04, 0.96));
+    draw_rounded_lines(r.0, r.1, r.2, r.3, 4.0 * s, 1.6 * s,
+        Color::new(0.78, 0.64, 0.36, 0.9));
     let label = "Tutup X";
     let tw = measure_text(label, None, (15.0 * s) as u16, 1.0).width;
     draw_text(label, r.0 + (r.2 - tw) / 2.0,
@@ -1530,9 +1603,9 @@ pub(crate) fn bag_layout(view_w: f32, s: f32, oy: f32) -> BagLayout {
 // Kidal mencerminkan ke sisi kanan mengikuti joystick-nya.
 pub(crate) fn perf_rect(view_w: f32, s: f32, oy: f32, mirror: bool)
     -> (f32, f32, f32, f32) {
-    // tinggi 68: baris subsystem Fase 2 tetap di atas
+    // tinggi 86 (baris cell streaming): baris subsystem Fase 2 tetap di atas
     // lingkaran joystick terbesar (dites semua aspek)
-    let (w, h) = (150.0 * s, 68.0 * s);
+    let (w, h) = (150.0 * s, 86.0 * s);
     let x = if mirror { view_w * s - SAFE_MARGIN * s - w } else { SAFE_MARGIN * s };
     // di bawah Heal/Anti (pusat oy+154, r21): tidak
     // menabrak switch/panel HP/joystick di tombol terbesar
@@ -1615,17 +1688,18 @@ pub(crate) fn rect_hit(r: (f32, f32, f32, f32), p: Vec2) -> bool {
 }
 fn draw_ui_btn(r: (f32, f32, f32, f32), label: &str, s: f32, primary: bool) {
     // Tombol homescreen smooth konsisten UI baru (scene pixel).
-    let rad = 14.0 * s;
+    let rad = 4.0 * s;
     draw_rounded_rectangle(r.0 + 2.0 * s, r.1 + 4.0 * s, r.2, r.3,
         rad, Color::new(0.01, 0.02, 0.08, 0.45));
     draw_rounded_gradient(r.0, r.1, r.2, r.3, rad,
-        if primary { Color::new(0.14, 0.48, 0.27, 0.98) }
-        else { Color::new(0.11, 0.20, 0.46, 0.97) },
-        if primary { Color::new(0.09, 0.34, 0.20, 0.98) }
-        else { Color::new(0.07, 0.13, 0.34, 0.97) });
-    draw_rounded_lines(r.0, r.1, r.2, r.3, rad, 1.8 * s,
-        if primary { Color::new(0.65, 1.0, 0.72, 0.95) }
-        else { Color::new(0.95, 0.80, 0.40, 0.90) });
+        if primary { Color::new(0.20, 0.17, 0.12, 0.97) }
+        else { Color::new(0.10, 0.09, 0.08, 0.94) },
+        Color::new(0.04, 0.035, 0.03, 0.97));
+    draw_rounded_lines(r.0, r.1, r.2, r.3, rad, 1.6 * s,
+        if primary { UI_GOLD_HI }
+        else { Color::new(0.78, 0.64, 0.36, 0.65) });
+    if primary { pixel_marker(r.0 + 14.0 * s,
+        r.1 + r.3 / 2.0, 6.0 * s, UI_GOLD_HI); }
     let fs = if r.3 >= 52.0 * s { 24.0 * s } else { 20.0 * s };
     let fs = fs * text_fit_scale(
         measure_text(label, None, fs as u16, 1.0).width,
@@ -1649,7 +1723,7 @@ pub(crate) fn draw_title(atlas: &SpriteAtlas, s: f32, scene_t: f32,
     let dev = "TDS / Rust";
     let dw = measure_text(dev, None, (19.0 * s) as u16, 1.0).width;
     draw_rounded_rectangle(14.0 * s, screen_height() - 40.0 * s, dw + 20.0 * s, 28.0 * s,
-        14.0 * s, Color::new(0.04, 0.06, 0.18, 0.88));
+        14.0 * s, Color::new(0.05, 0.045, 0.04, 0.90));
     draw_rounded_lines(14.0 * s, screen_height() - 40.0 * s, dw + 20.0 * s, 28.0 * s,
         14.0 * s, 1.2 * s, Color::new(0.92, 0.72, 0.32, 0.65));
     draw_text(dev, 24.0 * s, screen_height() - 19.0 * s, 19.0 * s,
@@ -1658,7 +1732,7 @@ pub(crate) fn draw_title(atlas: &SpriteAtlas, s: f32, scene_t: f32,
     let vw = measure_text(ver, None, (20.0 * s) as u16, 1.0).width;
     draw_rounded_rectangle(screen_width() - vw - 36.0 * s,
         screen_height() - 40.0 * s, vw + 20.0 * s, 28.0 * s,
-        14.0 * s, Color::new(0.04, 0.06, 0.18, 0.88));
+        14.0 * s, Color::new(0.05, 0.045, 0.04, 0.90));
     draw_rounded_lines(screen_width() - vw - 36.0 * s,
         screen_height() - 40.0 * s, vw + 20.0 * s, 28.0 * s,
         14.0 * s, 1.2 * s, Color::new(0.92, 0.72, 0.32, 0.65));
@@ -1769,7 +1843,7 @@ pub(crate) const KEYPAD_LABELS: [&str; 12] = [
 pub(crate) fn draw_keypad(buf: &str, current_seed: u64, s: f32) {
     let lay = keypad_layout(screen_width(), screen_height(), s);
     draw_rectangle(0.0, 0.0, screen_width(), screen_height(),
-        Color::new(0.02, 0.03, 0.12, 0.84));
+        Color::new(0.02, 0.02, 0.02, 0.86));
     let (px, py, pw, ph) = lay.panel;
     ff_panel(px, py, pw, ph, s);
     let title = "Ketik Seed Dunia";

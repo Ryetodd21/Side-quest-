@@ -2,7 +2,7 @@
 use crate::*;
 #[test]
 fn peta_hub_kampus_masuk_akal() {
-    pcg_init(DEFAULT_SEED);
+    pcg_init_legacy(DEFAULT_SEED);
     assert!(!blocked(spawn_pos())); // spawn pemimpin bebas
     assert!(!blocked(spawn_pos() - vec2(42.0, 0.0))); // pengikut bebas
     assert!(solid(-5, -29) && solid(5, -29)); // gedung kampus 28x16 m
@@ -59,7 +59,7 @@ fn fsm_monster_transisi_dan_hysteresis() {
     assert_eq!(slime_transition(Chase, 1.0, WINDUP_R + 50.0, true, windup_time(MON_SLIME), WINDUP_R, 0.35), Chase);
     // siklus serangan penuh
     assert_eq!(slime_transition(Windup, 0.2, 80.0, false, windup_time(MON_SLIME), WINDUP_R, 0.35), Windup);
-    assert_eq!(slime_transition(Windup, 0.4, 80.0, false, windup_time(MON_SLIME), WINDUP_R, 0.35), Lunge);
+    assert_eq!(slime_transition(Windup, 0.7, 80.0, false, windup_time(MON_SLIME), WINDUP_R, 0.35), Lunge);
     assert_eq!(slime_transition(Lunge, 0.2, 40.0, false, windup_time(MON_SLIME), WINDUP_R, 0.35), Lunge);
     assert_eq!(slime_transition(Lunge, 0.5, 40.0, false, windup_time(MON_SLIME), WINDUP_R, 0.35), Recover);
     assert_eq!(slime_transition(Recover, 0.3, 60.0, false, windup_time(MON_SLIME), WINDUP_R, 0.35), Recover);
@@ -127,7 +127,7 @@ fn memancing_jendela_tarik() {
 fn avoidance_mengelilingi_rumah() {
     // di barat gedung kampus utama (x -11..10 m), menghadap timur:
     // arah lurus terhalang, avoidance harus membelok dan bebas probe
-    pcg_init(DEFAULT_SEED);
+    pcg_init_legacy(DEFAULT_SEED);
     let pos = vec2(-15.5 * T, -29.0 * T);
     let dir = steer_avoid(pos, vec2(1.0, 0.0));
     assert!(dir.y.abs() > 0.3, "harus membelok, dapat {:?}", dir);
@@ -140,10 +140,10 @@ fn avoidance_mengelilingi_rumah() {
 fn brute_windup_lebih_lama_dan_wav_valid() {
     use SlimeState::*;
     assert!(windup_time(MON_BRUTE) > windup_time(MON_SLIME));
-    // di 0,45 dtk slime biasa sudah menerjang, brute masih ancang-ancang
-    assert_eq!(slime_transition(Windup, 0.45, 80.0, false, windup_time(MON_SLIME), WINDUP_R, 0.35), Lunge);
+    // di 0,70 dtk slime biasa sudah melompat, Raja masih ancang-ancang
+    assert_eq!(slime_transition(Windup, 0.70, 80.0, false, windup_time(MON_SLIME), WINDUP_R, 0.35), Lunge);
     assert_eq!(slime_transition(Windup, 0.45, 80.0, false, windup_time(MON_BRUTE), WINDUP_R, 0.35), Windup);
-    assert_eq!(slime_transition(Windup, 0.6, 80.0, false, windup_time(MON_BRUTE), WINDUP_R, 0.35), Lunge);
+    assert_eq!(slime_transition(Windup, 0.85, 80.0, false, windup_time(MON_BRUTE), WINDUP_R, 0.35), Lunge);
     // SEMUA indeks suara (termasuk varian cue + ambient + thunder):
     // header WAV benar, data utuh, puncak tidak clipping dan tidak
     // senyap total -- separuh tabel dulu tidak pernah dites
@@ -253,13 +253,16 @@ fn kecepatan_lari_dua_sprint_tiga_setengah() {
     // terjangan dari WINDUP_R mendarat dalam durasi Lunge 0,42 dtk
     // dan sprint menyamping selama ancang+terbang keluar radius kontak
     for (kind, lvl) in [(MON_SLIME, 1), (MON_SLIME, 15), (MON_BRUTE, 8)] {
-        let sp = monster_lunge_speed(kind, lvl);
-        let travel = sp / 1.1 * (1.0 - (-1.1f32 * 0.42).exp());
-        assert!(travel >= WINDUP_R - 40.0, "terjangan kurang jauh {travel}");
-        let eta = parry_cue_eta(SlimeState::Lunge, 0.0, WINDUP_R, kind, sp)
-            .expect("eta terjangan");
-        assert!(SPRINT_SPEED * (windup_time(kind) + eta) > 40.0,
-            "sprint menyamping harus bisa menghindar");
+        // lompatan slime: parabola ke target terkunci,
+        // mendarat tepat slime_jump_time, AoE kecil adil
+        let eta = parry_cue_eta(SlimeState::Lunge, 0.0,
+            windup_range(kind), kind, 400.0).expect("eta lompat");
+        assert!((eta - slime_jump_time(kind)).abs() < 0.001);
+        assert!(SPRINT_SPEED * (windup_time(kind) + eta)
+            > slime_landing_r(kind),
+            "sprint menyamping harus keluar AoE mendarat");
+        assert!(slime_jump_height(kind, eta / 2.0) > 1.8);
+        let _ = lvl;
     }
     // frekuensi langkah manusiawi di kedua kecepatan
     let steps = |v: f32| walk_phase_rate(v) / std::f32::consts::PI;
@@ -383,7 +386,7 @@ fn block_semua_kombinasi_stamina_arah_dan_combo() {
     let cycle: f32 = (0..4).map(combo_cooldown).sum();
     let total: i32 = (0..4).map(combo_damage).sum();
     assert_eq!(total, 15);
-    assert!(cycle > 2.05 && cycle < 2.25, "siklus combo 4-hit Souls {cycle}");
+    assert!(cycle > 2.95 && cycle < 3.15, "siklus combo 4-hit greatsword lambat {cycle}"); // 2,16->3,06 perintah user
 }
 #[test]
 fn combo_pedang_tier_per_lima_level_dan_buff() {
@@ -414,7 +417,7 @@ fn combo_pedang_tier_per_lima_level_dan_buff() {
     }
     let mut shapes: Vec<u8> = COMBO.iter().map(|c| c.shape).collect();
     shapes.sort_unstable(); shapes.dedup();
-    assert_eq!(shapes.len(), 8, "bentuk slash beda per langkah");
+    assert_eq!(shapes.len(), 3, "bentuk H/V/putar bergantian");
     // pacing: monster normal setara tier mati 2-4 hit pedang
     // (HP normal zona = monster_hp slime di level zona pemain,
     // damage langkah + bonus level, tanpa upgrade)
@@ -690,8 +693,10 @@ fn combo_tombak_tier_terjang_dan_rage() {
             .map(|c| c.cd).sum();
         dmg as f32 / cd
     };
-    assert!(dps(&SPEAR_COMBO, 4) < dps(&COMBO, 4));
-    assert!(dps(&SPEAR_COMBO, 9) < dps(&COMBO, 9));
+    // greatsword diperlambat atas perintah user, damage tetap:
+    // DPS pedang kini di bawah tombak (berat deliberate)
+    assert!(dps(&SPEAR_COMBO, 4) > dps(&COMBO, 4));
+    assert!(dps(&SPEAR_COMBO, 9) > dps(&COMBO, 9));
     assert!(dps(&SPEAR_COMBO, 4) > 5.0, "tombak tidak lelet");
     // pacing: monster normal setara tier mati 2-4 hit tombak
     for lvl in [1, 5, 10, 15, 20, 25, 30] {
@@ -795,7 +800,7 @@ fn combo_tombak_tier_terjang_dan_rage() {
     }
     assert!(weapon_combo_chip_label(1, 4).contains("Lv5"));
     assert!(weapon_combo_chip_label(1, 30).contains("Petir"));
-    assert!(weapon_combo_chip_label(0, 30).contains("Fajar"));
+    assert!(weapon_combo_chip_label(0, 30).contains("Putar"));
 }
 #[test]
 fn cue_parry_berbunyi_tetap_sebelum_mendarat() {
@@ -805,7 +810,7 @@ fn cue_parry_berbunyi_tetap_sebelum_mendarat() {
     // sama untuk slime, brute, dan slime zona tinggi yang lebih cepat --
     // walau windup + kecepatan mereka beda, ritmenya satu.
     let simulate = |kind: u8, lvl: i32| -> (f32, f32) {
-        let (mut state, mut state_t, mut dist) = (Windup, 0.0f32, WINDUP_R);
+        let (mut state, mut state_t, mut dist) = (Windup, 0.0f32, windup_range(kind));
         let (mut vel, mut t, mut cue) = (0.0f32, 0.0f32, None);
         let dt = 1.0 / 480.0;
         loop {
@@ -815,16 +820,16 @@ fn cue_parry_berbunyi_tetap_sebelum_mendarat() {
                     .map_or(false, |eta| eta <= PARRY_CUE_LEAD) {
                 cue = Some(t);
             }
-            if dist < 40.0 { return (cue.expect("cue harus berbunyi"), t); }
+            if dist < 1.0 { return (cue.expect("cue harus berbunyi"), t); }
             match state {
                 Windup => {
                     state_t += dt;
                     if state_t >= windup_time(kind) {
                         state = Lunge; state_t = 0.0;
-                        vel = monster_lunge_speed(kind, lvl);
+                        vel = dist / slime_jump_time(kind);
                     }
                 }
-                _ => { dist -= vel * dt; vel *= (-1.1 * dt).exp(); state_t += dt; }
+                _ => { dist -= vel * dt; state_t += dt; }
             }
             t += dt;
             assert!(t < 3.0, "terjangan tidak pernah mendarat");
@@ -848,7 +853,7 @@ fn cue_parry_berbunyi_tetap_sebelum_mendarat() {
     assert!(!parry_cue_due(PARRY_CUE_LEAD + 0.01));
     // bukan fase menyerang / terjangan kehabisan tenaga: tidak ada cue
     assert_eq!(parry_cue_eta(Chase, 0.0, 100.0, MON_SLIME, 330.0), None);
-    assert_eq!(parry_cue_eta(Lunge, 0.0, 400.0, MON_SLIME, 330.0), None);
+    assert_eq!(parry_cue_eta(Lunge, 0.0, 500.0, MON_SLIME, 330.0), None);
     // pemain sudah menghindar dari titik target: cue tidak berbunyi
     assert!(lunge_will_near(vec2(0.0, 0.0), vec2(100.0, 0.0), vec2(100.0, 30.0)));
     assert!(!lunge_will_near(vec2(0.0, 0.0), vec2(100.0, 0.0), vec2(100.0, 90.0)));
@@ -883,7 +888,7 @@ fn auto_aim_panah_dan_sihir_biasa() {
     // dalam jangkauan + kerucut hadap saat dilepas, lead gerakannya,
     // lalu lurus tanpa homing. Di luar kerucut/jangkauan/tertutup
     // rumah -> arah hadap.
-    pcg_init(DEFAULT_SEED);
+    pcg_init_legacy(DEFAULT_SEED);
     let from = vec2(0.0, 10.0 * T); // pelataran spawn, garis bebas
     let facing = vec2(1.0, 0.0);
     // query join Position+Velocity: (pos, vel) per slime urut spawn
@@ -1025,7 +1030,7 @@ fn pendamping_otomatis_hanya_musuh_terlibat_volley_bebas() {
 #[test]
 fn tema_musik_loop_tanpa_klik_dan_deterministik() {
     // 7 tema RPG: loop 4-bar mulus di sambungan, deterministik
-    // (generasi dua kali identik), puncak <= -1 dB, RMS terdengar,
+    // (gen dua kali identik), puncak <= -1 dB, RMS terdengar,
     // dan tema berbeda benar-benar berbeda (bukan satu pad)
     let mut hashes = Vec::new();
     for kind in 0..MUS_THEMES {
@@ -1174,9 +1179,14 @@ fn audio_dilewati_hewan_stem_pitch_echo() {
             as f64; v * v }).sum();
     assert!(tail > 1.0e7, "energi ekor echo {tail:.0}");
     // semua suara baru tertunda: startup esensial tidak berubah
-    for i in SND_ANIMAL..SND_COUNT {
+    for i in SND_ANIMAL..SND_SWORD_SWING {
         assert!(sfx_deferred().contains(&i), "tertunda {i}");
         assert!(real_sfx(i).is_none(), "sintesis jujur {i}");
+    }
+    // greatsword: rekaman asli dimuat sejak awal
+    for i in SND_SWORD_SWING..SND_COUNT {
+        assert!(!sfx_deferred().contains(&i));
+        assert!(real_sfx(i).is_some());
     }
 }
 #[test]
@@ -1243,6 +1253,17 @@ fn hud_panel_teks_tidak_tumpang_tindih_dan_ombak_bergerak() {
     // sungai: chevron hanyut ke hilir +x
     assert!(river_crest(1.0, 40) > river_crest(0.0, 40));
     assert!((0.0..1.0).contains(&river_crest(9.9, -7)));
+}
+
+#[test]
+fn tema_hud_gelap_emas_kontras_terbaca() {
+    // remake ala Souls: teks tulang & emas di atas panel
+    // hitam hangat harus kontras >= 4.5:1 / 3:1 (game-ui-ux)
+    let lum = |c: Color| 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+    let bone = Color::new(0.95, 0.90, 0.78, 1.0);
+    assert!((lum(bone) + 0.05) / (lum(UI_INK) + 0.05) >= 4.5);
+    assert!((lum(UI_GOLD_HI) + 0.05) / (lum(UI_INK) + 0.05) >= 3.0);
+    assert!(UI_INK.r < 0.1 && UI_GOLD.r > UI_GOLD.b);
 }
 
 #[test]
@@ -1463,7 +1484,7 @@ fn dash_iframe_cooldown_arah_dan_tabrakan_dunia() {
     assert_eq!(dash_cancel_cooldown(3, DASH_TIME + 0.01),
                DASH_TIME + 0.01);
     // jarak dash berarti tapi tidak menembus gedung: berhenti di dinding
-    pcg_init(DEFAULT_SEED);
+    pcg_init_legacy(DEFAULT_SEED);
     let start = vec2(-15.5 * T, -29.0 * T);
     let mut pos = start;
     let mut t = DASH_TIME;
@@ -1798,7 +1819,7 @@ fn log_panic_persisten_sampai_dihapus_user() {
 }
 #[test]
 fn proyektil_hit_terawal_musuh_sebelum_dinding() {
-    pcg_init(DEFAULT_SEED);
+    pcg_init_legacy(DEFAULT_SEED);
     // segmen panjang satu frame (FPS rendah) melewati musuh lalu
     // gedung kampus di belakangnya: musuh yang lebih dekat harus
     // kena, bukan proyektil mati di dinding. Gedung utama tengah
@@ -1976,8 +1997,8 @@ fn monster_zona_drop_dan_pacing() {
     // drop: bahan selalu 1, inti langka normal/pasti elite/boss
     let mut inti_normal = 0;
     for roll in 0..100 {
-        let (koin, bahan, inti) = monster_drop(MON_SLIME, 3, false, roll);
-        assert!(koin >= 1 && bahan == 1 && inti <= 1);
+        let (koin, bahan, inti, daging) = monster_drop(MON_SLIME, 3, false, roll);
+        assert!(koin >= 1 && bahan == 1 && inti <= 1 && daging == 0);
         inti_normal += inti;
     }
     assert_eq!(inti_normal, 4); // 4%
@@ -2104,7 +2125,7 @@ fn pcg_deterministik_dan_statistik_masuk_akal() {
     // r1,5/konektor r1,4 (lantai p10), band utama desa 3,3/gang
     // 2,2, tanah tidak menimpa aspal/plaza, alun-alun menimpa
     // strip konektor.
-    assert_eq!(a.grid_hash(), 10254246466430539934,
+    assert_eq!(a.grid_hash(), 4435240093271007494, // +skala nyata 2026-12-18
         "grid_hash bawaan berubah");
     assert_ne!(a.grid_hash(), generate(DEFAULT_SEED + 1).grid_hash());
     assert!(a.reachable_ok, "semua node desa terjangkau dari spawn");
@@ -2125,7 +2146,7 @@ fn pcg_deterministik_dan_statistik_masuk_akal() {
     // skala 1 tile = 1 m 1:2, dunia 1x1 km: grid tile+biome 2 MB,
     // generate harus jauh di bawah anggaran muat layar judul
     assert_eq!(WORLD_TILES, 1000);
-    assert!(gen_ms < 5000, "generate {gen_ms} ms");
+    assert!(gen_ms < if cfg!(debug_assertions) { 30000 } else { 5000 }, "generate {gen_ms} ms");
     assert!((12..=17).contains(&st.nodes), "node {}", st.nodes);
     assert!(st.houses > 400, "rumah besar {}", st.houses);
     // elevasi nyata: distribusi + tebing + puncak bisa dinaiki
@@ -2155,8 +2176,8 @@ fn pcg_deterministik_dan_statistik_masuk_akal() {
             TK_CAMPUS => assert!(b.w >= 20, "gedung kampus {b:?}"),
             _ => {}
         }
-        assert!(b.wall_h >= 3.0 && b.wall_h <= 7.6
-            && b.roof_h >= 0.7 && b.roof_h <= 2.8, "tinggi {b:?}");
+        assert!(b.wall_h >= 2.8 && b.wall_h <= 7.2
+            && b.roof_h >= 0.7 && b.roof_h <= 3.2, "tinggi {b:?}");
     }
     // lebar jalan utama ~3-3,5 m: rentetan aspal vertikal di spine
     // barat (x=-200) dan lebar sungai selatan ~5 m di x=200
@@ -2266,8 +2287,8 @@ fn pcg_sweep_seed_nol_gagal_konektivitas() {
             assert!(w.is_reachable(sx, sy),
                 "seed {} pintu {:?} tak terjangkau", seed_id, b);
             // data tinggi Fase 2 siap ekstrusi mesh: rentang wajar
-            assert!(b.wall_h >= 3.0 && b.wall_h <= 7.6
-                && b.roof_h >= 0.7 && b.roof_h <= 2.8,
+            assert!(b.wall_h >= 2.8 && b.wall_h <= 7.2
+                && b.roof_h >= 0.7 && b.roof_h <= 3.2,
                 "seed {} tinggi {:?}", seed_id, b);
         }
         // invariant tile<->bangunan: setiap tile bangunan milik
@@ -2348,9 +2369,9 @@ fn seed_dipilih_kepakai_di_tombol_utama() {
     assert_eq!(title_primary(None, 222),
                TitlePrimary::StartFresh);
     // seed terpilih benar-benar menghasilkan dunia seed itu
-    assert_eq!(pcg_init(424242), 424242);
+    assert_eq!(pcg_init_legacy(424242), 424242);
     assert_eq!(current_seed(), 424242);
-    pcg_init(DEFAULT_SEED);
+    pcg_init_legacy(DEFAULT_SEED);
 }
 #[test]
 fn seed_ui_stepper_ketik_acak() {
@@ -2402,14 +2423,14 @@ fn discovery_dan_fast_travel_rules() {
     let (_, f) = visited_mark(1, &dekat, (-200, -150));
     assert_eq!(f, Some(0));
     // tiba di node: tile terjangkau; hub: pelataran spawn
-    pcg_init(DEFAULT_SEED);
+    pcg_init_legacy(DEFAULT_SEED);
     assert_eq!(with_world(|w| arrival_tile(w, 0)), SPAWN_TILE);
     let at = with_world(|w| arrival_tile(w, 1));
     assert!(!solid(at.0, at.1), "tiba fast travel di tile bebas {at:?}");
 }
 #[test]
 fn interior_masuk_keluar_tidak_terjebak() {
-    pcg_init(DEFAULT_SEED);
+    pcg_init_legacy(DEFAULT_SEED);
     let buildings = with_world(|w| w.buildings.clone());
     assert!(buildings.iter().any(|b| b.kind == TK_HOUSE));
     assert!(buildings.iter().any(|b| b.kind == TK_CAMPUS));
@@ -2546,7 +2567,7 @@ fn toko_ekonomi_tanpa_arbitrase_dan_cap() {
     assert!(HARGA_IKAN_BAKAR > 2 * HARGA_JUAL_IKAN);
     // putaran beli->jual selalu rugi koin + stok berkurang/bertambah
     let st0 = ShopStock { nasi: 3, ikan_bakar: 2, bahan: 6, ikan: 4 };
-    let w0 = Wallet { koin: 100, bahan: 0, ikan: 0, hp: 5, max_hp: 10 };
+    let w0 = Wallet { koin: 100, bahan: 0, ikan: 0, daging: 0, hp: 5, max_hp: 10 };
     let (w1, st1) = shop_trade_rep(w0, st0, ShopAction::BeliBahan, 0).unwrap();
     assert_eq!(st1.bahan, st0.bahan - 1);
     let (w2, st2) = shop_trade_rep(w1, st1, ShopAction::JualBahan, 0).unwrap();
@@ -2556,23 +2577,23 @@ fn toko_ekonomi_tanpa_arbitrase_dan_cap() {
     let (w2, _) = shop_trade_rep(w1, st1, ShopAction::JualIkan, 0).unwrap();
     assert!(w2.koin < w0.koin && w2.ikan == 0);
     // jual surplus -> koin; beli makanan menyembuhkan + cap HP 10
-    let (w, _) = shop_trade_rep(Wallet { koin: 0, bahan: 3, ikan: 0, hp: 4, max_hp: 10 },
+    let (w, _) = shop_trade_rep(Wallet { koin: 0, bahan: 3, ikan: 0, daging: 0, hp: 4, max_hp: 10 },
         st0, ShopAction::JualBahan, 0).unwrap();
     assert_eq!((w.koin, w.bahan), (HARGA_JUAL_BAHAN, 2));
-    let (w, st) = shop_trade_rep(Wallet { koin: 50, bahan: 0, ikan: 0, hp: 9, max_hp: 10 },
+    let (w, st) = shop_trade_rep(Wallet { koin: 50, bahan: 0, ikan: 0, daging: 0, hp: 9, max_hp: 10 },
         st0, ShopAction::BeliNasi, 0).unwrap();
     assert_eq!((w.hp, w.koin), (10, 50 - HARGA_NASI));
     assert_eq!(st.nasi, st0.nasi - 1);
     // penolakan: HP penuh, koin kurang, stok pemain kosong, cap
-    assert!(shop_trade_rep(Wallet { koin: 99, bahan: 0, ikan: 0, hp: 10, max_hp: 10 },
+    assert!(shop_trade_rep(Wallet { koin: 99, bahan: 0, ikan: 0, daging: 0, hp: 10, max_hp: 10 },
         st0, ShopAction::BeliNasi, 0).is_err());
-    assert!(shop_trade_rep(Wallet { koin: 1, bahan: 0, ikan: 0, hp: 5, max_hp: 10 },
+    assert!(shop_trade_rep(Wallet { koin: 1, bahan: 0, ikan: 0, daging: 0, hp: 5, max_hp: 10 },
         st0, ShopAction::BeliIkanBakar, 0).is_err());
-    assert!(shop_trade_rep(Wallet { koin: 0, bahan: 0, ikan: 0, hp: 5, max_hp: 10 },
+    assert!(shop_trade_rep(Wallet { koin: 0, bahan: 0, ikan: 0, daging: 0, hp: 5, max_hp: 10 },
         st0, ShopAction::JualIkan, 0).is_err());
-    assert!(shop_trade_rep(Wallet { koin: 99, bahan: STOK_MAKS, ikan: 0, hp: 5, max_hp: 10 },
+    assert!(shop_trade_rep(Wallet { koin: 99, bahan: STOK_MAKS, ikan: 0, daging: 0, hp: 5, max_hp: 10 },
         st0, ShopAction::BeliBahan, 0).is_err());
-    assert!(shop_trade_rep(Wallet { koin: KOIN_MAKS, bahan: 1, ikan: 0, hp: 5, max_hp: 10 },
+    assert!(shop_trade_rep(Wallet { koin: KOIN_MAKS, bahan: 1, ikan: 0, daging: 0, hp: 5, max_hp: 10 },
         st0, ShopAction::JualBahan, 0).is_err());
     // stok warung habis ditolak; stok awal deterministik + restock cap
     let kosong = ShopStock { nasi: 0, ikan_bakar: 0, bahan: 0, ikan: 0 };
@@ -2591,12 +2612,12 @@ fn toko_ekonomi_tanpa_arbitrase_dan_cap() {
     assert_eq!((sesudah.bahan, sesudah.ikan), (STOCK_CAP, 20));
     // jual ke rak penuh ditolak (stok benar-benar terbatas)
     let penuh = ShopStock { bahan: STOCK_CAP, ..st0 };
-    assert!(shop_trade_rep(Wallet { koin: 0, bahan: 1, ikan: 0, hp: 5, max_hp: 10 },
+    assert!(shop_trade_rep(Wallet { koin: 0, bahan: 1, ikan: 0, daging: 0, hp: 5, max_hp: 10 },
         penuh, ShopAction::JualBahan, 0).is_err());
     // upgrade senjata bukan transaksi dompet: ditolak di sini,
     // ditangani apply_shop dengan inti (tanpa arbitrase inti)
     assert!(shop_trade_rep(w0, st0, ShopAction::UpgradeSenjata, 0).is_err());
-    assert_eq!(ShopAction::ALL.len(), 12);
+    assert_eq!(ShopAction::ALL.len(), 13);
 }
 #[test]
 fn penghuni_dan_toko_deterministik_per_klaster() {
@@ -2714,7 +2735,7 @@ fn keypad_seed_entri_validasi() {
 
 #[test]
 fn quest_sampingan_transisi_hadiah_dan_escort() {
-    let wallet = Wallet { koin: 10, bahan: 3, ikan: 2, hp: 5, max_hp: 10 };
+    let wallet = Wallet { koin: 10, bahan: 3, ikan: 2, daging: 0, hp: 5, max_hp: 10 };
     // antar bahan: siap hanya bila inventaris cukup, konsumsi+hadiah
     let q = SideQuest { kind: QUEST_BAHAN, stage: QUEST_ACTIVE,
         giver: (-100, 40), target: (-100, 40), need: 3, progress: 0,
@@ -2749,7 +2770,7 @@ fn quest_sampingan_transisi_hadiah_dan_escort() {
     let q = SideQuest { kind: QUEST_SLAY, stage: QUEST_READY,
         reward_koin: 20, reward_bahan: 2, ..q };
     let w = quest_complete(&q,
-        Wallet { koin: 0, bahan: 500, ikan: 0, hp: 5, max_hp: 10 }).unwrap();
+        Wallet { koin: 0, bahan: 500, ikan: 0, daging: 0, hp: 5, max_hp: 10 }).unwrap();
     assert_eq!(w.bahan, 502);
     // cooldown per rumah pemberi: daftar, bukan satu slot -- dua
     // rumah bergantian tidak boleh mengakali istirahat (loop
@@ -2850,18 +2871,18 @@ fn fase2_tinggi_varian_bangunan_dan_atlas() {
             let (v, wall, roof) = a;
             match kind {
                 TK_LANDMARK => {
-                    assert!(v < 3 && (4.19..=4.81).contains(&wall)
-                        && roof == 2.8, "{a:?}");
+                    assert!(v < 3 && (4.99..=6.01).contains(&wall)
+                        && roof == 3.2, "{a:?}");
                 }
                 TK_CAMPUS => {
-                    assert!(v < 3 && (4.59..=7.61).contains(&wall)
+                    assert!(v < 3 && (3.59..=7.21).contains(&wall)
                         && roof == 0.7, "{a:?}");
                 }
                 _ if v >= 10 => assert!(v < 12
-                    && (3.19..=3.61).contains(&wall)
-                    && (0.99..=1.31).contains(&roof), "gudang {a:?}"),
-                _ => assert!(v < 10 && (2.99..=3.49).contains(&wall)
-                    && (1.79..=2.41).contains(&roof), "rumah {a:?}"),
+                    && (3.39..=4.01).contains(&wall)
+                    && (1.19..=1.61).contains(&roof), "gudang {a:?}"),
+                _ => assert!(v < 10 && (2.79..=3.21).contains(&wall)
+                    && (1.59..=2.21).contains(&roof), "rumah {a:?}"),
             }
             assert!(wall > 2.0, "dinding di atas pintu 2 m: {a:?}");
         }
@@ -3008,7 +3029,7 @@ fn chunk_mesh_voxel_fase3() {
 
 #[test]
 fn interior_lantai_dua_bangunan_besar() {
-    pcg_init(DEFAULT_SEED);
+    pcg_init_legacy(DEFAULT_SEED);
     let mk = |w, h, kind| Building { x: 0, y: 0, w, h, kind,
         variant: 0, wall_h: 5.0, roof_h: 0.7 };
     // batas ambang tepat di bawah/di atas (ponytail-review):
@@ -3222,8 +3243,8 @@ fn efek_senjata_interior_3d_fase45() {
     assert!(shop.vertices.len() > 400 && plain.vertices.len() > 400);
     let max_y = plain.vertices.iter().map(|v| v.position.y)
         .fold(0.0f32, f32::max);
-    assert!((2.5..=2.75).contains(&max_y),
-            "dinding utara 2,6 m: {max_y}");
+    assert!((2.8..=3.0).contains(&max_y),
+            "dinding utara 2,9 m: {max_y}");
     let south_max = plain.vertices.iter()
         .filter(|v| v.position.z > interior.h as f32 - 0.5)
         .map(|v| v.position.y).fold(0.0f32, f32::max);
@@ -3460,6 +3481,17 @@ fn sosial_reputasi_dan_pakaian() {
     for hero in 0..2 {
         for o in &OUTFITS[hero] { assert!(!o.name.is_empty()); }
     }
+    // hat 5 (Bili'u/agile) khusus Hana, NPC tidak pernah
+    for role in 0..12 { for v in 0..8 { for node in 0..8 {
+        assert_ne!(npc_style_v(v, role, node).hat, 5);
+    } } }
+    // Muse berzirah semua outfit, Hana tidak berubah
+    for o in 0..OUTFIT_COUNT {
+        assert!(hero_style(0, o).armor && hero_style(0, o).hat == 8);
+        assert!(!hero_style(1, o).armor);
+        assert_eq!(hero_style(1, o).hat, 5); // agile Hana
+        assert!(OUTFITS[0][o].name.starts_with("Zirah"));
+    }
 }
 
 #[test]
@@ -3472,7 +3504,7 @@ fn karakter_voxel_terbaca() {
         .fold(0.0f32, f32::max);
     let min_y = m.vertices.iter().map(|v| v.position.y)
         .fold(0.0f32, f32::min);
-    assert!((1.75..=1.95).contains(&max_y) && min_y > -0.50, // kaki IK lereng
+    assert!((1.75..=2.05).contains(&max_y) && min_y > -0.50, // kaki IK lereng
             "tinggi orang voxel {max_y:.2} min {min_y:.2} m");
     let width = m.vertices.iter().map(|v| v.position.x)
         .fold(0.0f32, f32::max)
@@ -3486,7 +3518,7 @@ fn audio_hd_stereo_harga_reputasi_identitas_dan_overlay() {
     // semua suara: WAV stereo, efek 44,1 kHz dan musik/ambient/
     // warga 22,05 kHz, puncak <= -1 dB, RMS terdengar (loudness
     // konsisten), durasi masuk akal; total memori + waktu
-    // generasi terukur untuk laporan startup
+    // gen terukur untuk laporan startup
     let t0 = std::time::Instant::now();
     let mut total = 0usize;
     let (mut ess_bytes, mut ess_time) = (0usize, std::time::Duration::ZERO);
@@ -3522,8 +3554,8 @@ fn audio_hd_stereo_harga_reputasi_identitas_dan_overlay() {
         assert!(!same, "suara {i} harus stereo, bukan mono ganda");
     }
     eprintln!("audio HD: {SND_COUNT} suara, total {:.2} MB WAV, \
-               generasi {:?} host; startup esensial {} suara \
-               {:.2} MB generasi {:?}",
+               gen {:?} host; startup esensial {} suara \
+               {:.2} MB gen {:?}",
               total as f64 / 1_048_576.0, t0.elapsed(),
               SND_COUNT - deferred.len(),
               ess_bytes as f64 / 1_048_576.0, ess_time);
@@ -3557,7 +3589,7 @@ fn audio_hd_stereo_harga_reputasi_identitas_dan_overlay() {
         assert!(rep_price(HARGA_BELI_IKAN, rep) > HARGA_JUAL_IKAN,
                 "arbitrase ikan rep {rep}");
         // beli lalu jual selalu rugi koin
-        let w = Wallet { koin: 100, bahan: 0, ikan: 0, hp: 5, max_hp: 10 };
+        let w = Wallet { koin: 100, bahan: 0, ikan: 0, daging: 0, hp: 5, max_hp: 10 };
         let st = ShopStock { nasi: 3, ikan_bakar: 3, bahan: 6, ikan: 6 };
         let (w2, st2) = shop_trade_rep(w, st, ShopAction::BeliBahan, rep)
             .unwrap();
@@ -3608,7 +3640,7 @@ fn review_hd_overlay_sosial_dan_warga_lokal() {
     assert_eq!(clock_day(DAY_SECS * 3.0), 3);
     // warga desa tanpa kolam/kampus tetap lokal (pasar desa),
     // tidak teleport ke POI hub tiap pagi
-    pcg_init(DEFAULT_SEED);
+    pcg_init_legacy(DEFAULT_SEED);
     let pois = vec![
         Poi { name: "Kolam".into(), tile: (48, 26),
               kind: POI_POND, node: 0 },
@@ -3837,7 +3869,7 @@ fn pixel_art_spesies_gunung_air_dan_kepadatan() {
         assert_eq!(sfx_bus(i), BUS_MUSIC);
         assert_eq!(sound_rate(i), AMBIENT_RATE);
         assert!(sfx_deferred().contains(&i),
-            "lapisan alam {i} digenerasi tertunda");
+            "lapisan alam {i} digen tertunda");
     }
     assert_eq!(AMB_LAYERS, SND_AMB_FALLS - SND_AMB_DAY + 1);
 }
@@ -4153,7 +4185,7 @@ fn suara_rekaman_asli_terembed_valid() {
                                "fallback sintesis {i} WAV"),
         }
     }
-    assert_eq!(count, 39, "39 kategori suara rekaman asli");
+    assert_eq!(count, 45, "45 kategori suara rekaman asli");
     assert!(total < 1024 * 1024, "total aset suara {total}");
     // yang sengaja tetap sintesis: musik, cue parry, warga, masjid
     for i in [SND_MUS_TITLE, SND_MUS_BOSS, SND_LEVELUP, SND_CUE,
@@ -4194,7 +4226,7 @@ fn tas_alat_gali_dan_batasan_ganti_senjata() {
     assert!(!can_open_bag(0.0, 0.0, false, 0.5, 0.0), "guard break");
     assert!(!can_open_bag(0.0, 0.0, false, 0.0, 0.01), "pose skill");
     // warung menjual kedua alat + upgrade (11 baris), label terbaca
-    assert_eq!(ShopAction::ALL.len(), 12);
+    assert_eq!(ShopAction::ALL.len(), 13);
     assert!(ShopAction::BeliPacul.label().contains("Pacul"));
     assert!(ShopAction::BeliSekop.label().contains("Sekop"));
 }
@@ -4525,7 +4557,7 @@ fn desa_hidup_identitas_warga_hewan_prop() {
 
 #[test]
 fn perahu_air_saja_meluncur_dan_darat() {
-    pcg_init(DEFAULT_SEED);
+    pcg_init_legacy(DEFAULT_SEED);
     let mut b = boat_spawn(DEFAULT_SEED);
     // tambatan di air, bisa dinaiki dari plaza ujung dermaga,
     // dan bisa turun lagi di situ (tidak soft-lock)
@@ -4610,7 +4642,7 @@ fn biome_world_titik_minal() {
     // titik minat bisa dicapai jalan kaki (jalur setapak) dan
     // tidak menimpa bangunan/air laut
     for &(ix, iy, kind) in &w.interest {
-        assert!(kind <= IP_PONGGO);
+        assert!(kind <= IP_SLIME_KINGDOM);
         assert!(!matches!(w.tile(ix, iy),
             TK_HOUSE | TK_LANDMARK | TK_CAMPUS));
         let near = (-4..=4).any(|dy| (-4..=4).any(|dx| {
@@ -4696,7 +4728,7 @@ fn hewan_terlihat_konsisten_dalam_radius() {
 
 #[test]
 fn elevasi_slope_tebing_dan_jalur_puncak() {
-    pcg_init(DEFAULT_SEED);
+    pcg_init_legacy(DEFAULT_SEED);
     let w = generate(DEFAULT_SEED);
     // rute authored tidak pernah lebih curam 1 level/tile
     let mut worst = 0;
@@ -4746,6 +4778,60 @@ fn elevasi_slope_tebing_dan_jalur_puncak() {
 }
 
 
+
+#[test]
+fn lod_hlod_hierarki_hysteresis_sector() {
+    // tier per Grafis: LOD0 ambang lama, LOD1, HLOD
+    assert_eq!(lod_tier(30.0, 1), 0);
+    assert_eq!(lod_tier(60.0, 1), 1);
+    assert_eq!(lod_tier(200.0, 1), 2);
+    assert_eq!(lod_tier(40.0, 0), 1);
+    assert_eq!(lod_tier(40.0, 2), 0);
+    assert_eq!(lod_tier(f32::NAN, 1), 0);
+    // hysteresis: bolak-balik di ambang 44 tidak berkedip
+    let mut t = 0u8;
+    for d in [43.0, 45.0, 43.0, 45.0, 49.0, 45.0, 43.0, 37.0] {
+        t = lod_tier_hyst(t, d, 1);
+    }
+    assert_eq!(t, 0, "turun hanya di bawah ambang-6");
+    assert_eq!(lod_tier_hyst(0, 49.0, 1), 0);
+    assert_eq!(lod_tier_hyst(0, 51.0, 1), 1);
+    assert_eq!(lod_tier_hyst(2, 118.0, 1), 2);
+    assert_eq!(lod_tier_hyst(2, 110.0, 1), 1);
+    // shadow: HLOD tidak cast
+    assert!(lod_casts_shadow(0) && lod_casts_shadow(1));
+    assert!(!lod_casts_shadow(2));
+    assert!(hlod_view_m(0) < hlod_view_m(1)
+        && hlod_view_m(1) < hlod_view_m(2));
+    // HLOD sector: satu mesh gabungan, jauh lebih ringan
+    // dari 64 chunk detail sector yang sama (adegan sama)
+    let w = generate(DEFAULT_SEED);
+    let shops: Vec<Building> = Vec::new();
+    let (sx, sy) = (20, 14); // sekitar Limboto
+    let hlod = build_hlod_sector(w.seed, &w.buildings, sx, sy);
+    assert!(!hlod.vertices.is_empty());
+    assert!(hlod.vertices.len() < 20_000,
+            "HLOD sector {} vertex", hlod.vertices.len());
+    assert_eq!(hlod.dropped_quads, 0);
+    // sampel analitik tidak memicu streaming sector jauh
+    let before = w.sector_cache_len();
+    let (h, k) = hlod_sample(w.seed, -2626, -1072);
+    assert!(h.is_finite() && k <= 5);
+    assert_eq!(w.sector_cache_len(), before,
+               "hlod_sample tidak generate sector");
+    // statistik adegan sama: 9 chunk terlihat LOD1 vs LOD0
+    let mut v0 = 0usize; let mut v1 = 0usize;
+    for cy in -1..=1 { for cx in -1..=1 {
+        let m = build_chunk(&w, &HashSet::new(), &shops, &[], cx, cy);
+        let mesh = Mesh::with_tiers(m.vertices, m.indices,
+                                    m.tri_tier, None);
+        v0 += mesh.drawn_verts(false);
+        v1 += mesh.drawn_verts(true);
+    } }
+    assert!(v1 < v0, "LOD1 {v1} < LOD0 {v0}");
+    println!("LODSTAT 9chunk lod0={v0} lod1={v1} hlod_sector={}",
+             hlod.vertices.len());
+}
 
 #[test]
 fn lod_jauh_tier_scatter_pohon_rumah() {

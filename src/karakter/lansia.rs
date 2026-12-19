@@ -1,7 +1,7 @@
 // Lansia warga (age=2): duduk masjid/plaza pagi-petang.
 use crate::*;
 pub(crate) const AGE: u8 = 2;
-pub(crate) const SCALE: f32 = 0.90;
+pub(crate) const SCALE: f32 = 0.94; // ~169 cm, tetap rentang dewasa
 pub(crate) const REACT: (f32, f32, f32) = (300.0, 240.0, 58.0);
 // rambut abu, wajah tua, Upia Karanji bila pria (hat 0)
 pub(crate) fn apply_style(st: &mut PersonStyle) {

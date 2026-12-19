@@ -226,6 +226,49 @@ pub(crate) fn chunk_lod_far(nearest_m: f32, grafis: u8) -> bool {
         _ => 44.0 };
     nearest_m.is_finite() && nearest_m > t
 }
+/// Hierarki LOD/HLOD cell (sebelum pipeline): 0 detail
+/// dekat (chunk penuh), 1 sederhana (chunk tier jauh),
+/// 2 HLOD sector 256 m gabungan (terrain+bangunan+pohon
+/// impostor, 1 draw/sector, tanpa shadow). Ambang LOD0 =
+/// ambang lama chunk_lod_far (density dekat patokan tidak
+/// berubah); LOD1 sampai fog chunk; HLOD sesudahnya.
+pub(crate) fn lod_thresholds(grafis: u8) -> (f32, f32) {
+    match quality_clamp(grafis) {
+        QUALITY_RENDAH => (36.0, 90.0),
+        QUALITY_TINGGI => (52.0, 150.0),
+        _ => (44.0, 120.0),
+    }
+}
+pub(crate) fn lod_tier(nearest_m: f32, grafis: u8) -> u8 {
+    if !nearest_m.is_finite() { return 0; }
+    let (t0, t1) = lod_thresholds(grafis);
+    if nearest_m <= t0 { 0 } else if nearest_m <= t1 { 1 } else { 2 }
+}
+/// Hysteresis anti-pop: naik tier di ambang+6 m, turun di
+/// ambang-6 m; bolak-balik di batas tidak berkedip.
+pub(crate) fn lod_tier_hyst(prev: u8, nearest_m: f32,
+                             grafis: u8) -> u8 {
+    if !nearest_m.is_finite() { return 0; }
+    let (t0, t1) = lod_thresholds(grafis);
+    let h = 6.0;
+    match prev {
+        0 if nearest_m <= t0 + h => 0,
+        1 if nearest_m > t0 - h && nearest_m <= t1 + h => 1,
+        2 if nearest_m > t1 - h => 2,
+        _ => lod_tier(nearest_m, grafis),
+    }
+}
+/// Shadow per tier: LOD0 cast detail, LOD1 cast geometri
+/// sederhana saja, HLOD tidak cast sama sekali.
+pub(crate) fn lod_casts_shadow(tier: u8) -> bool { tier < 2 }
+/// Jarak pandang HLOD horizon per Grafis (fog material);
+/// cull chunk detail tetap fog chunk lama.
+pub(crate) fn hlod_view_m(grafis: u8) -> f32 {
+    match quality_clamp(grafis) {
+        QUALITY_RENDAH => 320.0, QUALITY_TINGGI => 560.0,
+        _ => 440.0,
+    }
+}
 pub(crate) fn person_lod_grafis(d_m: f32, fog_far: f32,
                                 grafis: u8) -> u8 {
     let full = match quality_clamp(grafis) {

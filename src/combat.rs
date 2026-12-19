@@ -368,7 +368,7 @@ pub(crate) fn turn_capped(dir: Vec2, want: Vec2, max_rad_s: f32, dt: f32) -> Vec
 // ~1/3 dari basis: monster normal setara level tetap mati 2-4
 // hit di semua tier (bonus level/upgrade yang menutup HP zona),
 // boss tetap puluhan hit. Jeda lama / ganti senjata = reset.
-pub(crate) const COMBO_WINDOW: f32 = 1.05; // Souls: jendela ikut komitmen panjang
+pub(crate) const COMBO_WINDOW: f32 = 1.50; // greatsword diperlambat (perintah user): jendela ikut panjang agar chain tetap bisa
 pub(crate) const COMBO_STEPS_MAX: u8 = 9;
 // bentuk busur slash per langkah (render3d): 0 busur, 1 busur
 // balik, 2 busur lebar rendah, 3 silang X, 4 putaran penuh,
@@ -389,33 +389,33 @@ pub(crate) struct ComboStep {
     pub(crate) snd_vol: f32,       // volume ayun (pitch lewat varian)
 }
 pub(crate) const COMBO: [ComboStep; 9] = [
-    ComboStep { name: "Tebasan Naik", unlock: 1, dmg: 3, cd: 0.48,
-        reach: 64.0, sweep: 2.6, sign: 1.0, shape: 0,
-        col: (0.72, 0.78, 0.86), step_in: 85.0, slash_dur: 0.44, snd_vol: 0.70 },
-    ComboStep { name: "Silang Diagonal", unlock: 1, dmg: 3, cd: 0.44,
-        reach: 68.0, sweep: 2.6, sign: -1.0, shape: 1,
-        col: (0.76, 0.74, 0.68), step_in: 95.0, slash_dur: 0.42, snd_vol: 0.74 },
-    ComboStep { name: "Sapuan Pinggang", unlock: 1, dmg: 4, cd: 0.52,
-        reach: 78.0, sweep: 3.4, sign: 1.0, shape: 2,
-        col: (0.64, 0.72, 0.78), step_in: 110.0, slash_dur: 0.48, snd_vol: 0.82 },
-    ComboStep { name: "Hantaman Puncak", unlock: 1, dmg: 5, cd: 0.72,
+    ComboStep { name: "Sapuan Kanan", unlock: 1, dmg: 3, cd: 0.68,
+        reach: 64.0, sweep: 2.6, sign: 1.0, shape: 2,
+        col: (0.72, 0.78, 0.86), step_in: 85.0, slash_dur: 0.64, snd_vol: 0.70 },
+    ComboStep { name: "Tebasan Vertikal", unlock: 1, dmg: 3, cd: 0.64,
+        reach: 68.0, sweep: 2.6, sign: -1.0, shape: 5,
+        col: (0.76, 0.74, 0.68), step_in: 95.0, slash_dur: 0.62, snd_vol: 0.74 },
+    ComboStep { name: "Putaran Baja", unlock: 1, dmg: 4, cd: 0.74,
+        reach: 78.0, sweep: 3.4, sign: 1.0, shape: 4,
+        col: (0.64, 0.72, 0.78), step_in: 110.0, slash_dur: 0.68, snd_vol: 0.82 },
+    ComboStep { name: "Hantaman Puncak", unlock: 1, dmg: 5, cd: 1.00,
         reach: 84.0, sweep: 2.0, sign: 1.0, shape: 5,
-        col: (0.86, 0.84, 0.78), step_in: 145.0, slash_dur: 0.60, snd_vol: 0.92 },
-    ComboStep { name: "Silang Cahaya", unlock: 5, dmg: 4, cd: 0.52,
-        reach: 88.0, sweep: 2.9, sign: 1.0, shape: 3,
-        col: (0.86, 0.80, 0.64), step_in: 105.0, slash_dur: 0.44, snd_vol: 0.84 },
-    ComboStep { name: "Putaran Daun", unlock: 10, dmg: 5, cd: 0.64,
+        col: (0.86, 0.84, 0.78), step_in: 145.0, slash_dur: 0.86, snd_vol: 0.92 },
+    ComboStep { name: "Sapuan Balik", unlock: 5, dmg: 4, cd: 0.72,
+        reach: 88.0, sweep: 2.9, sign: 1.0, shape: 2,
+        col: (0.86, 0.80, 0.64), step_in: 105.0, slash_dur: 0.64, snd_vol: 0.84 },
+    ComboStep { name: "Putaran Daun", unlock: 10, dmg: 5, cd: 0.92,
         reach: 92.0, sweep: 6.28, sign: 1.0, shape: 4,
-        col: (0.68, 0.74, 0.76), step_in: 80.0, slash_dur: 0.56, snd_vol: 0.88 },
-    ComboStep { name: "Jatuh Bintang", unlock: 15, dmg: 5, cd: 0.58,
-        reach: 96.0, sweep: 1.8, sign: 1.0, shape: 6,
-        col: (0.62, 0.70, 0.82), step_in: 120.0, slash_dur: 0.48, snd_vol: 0.90 },
-    ComboStep { name: "Sayap Fajar", unlock: 20, dmg: 6, cd: 0.56,
-        reach: 100.0, sweep: 4.1, sign: 1.0, shape: 7,
-        col: (0.82, 0.76, 0.66), step_in: 150.0, slash_dur: 0.52, snd_vol: 0.94 },
-    ComboStep { name: "Mahkota Fajar", unlock: 25, dmg: 7, cd: 0.78,
-        reach: 108.0, sweep: 4.4, sign: 1.0, shape: 0,
-        col: (0.88, 0.74, 0.54), step_in: 165.0, slash_dur: 0.64, snd_vol: 1.0 },
+        col: (0.68, 0.74, 0.76), step_in: 80.0, slash_dur: 0.80, snd_vol: 0.88 },
+    ComboStep { name: "Jatuh Bintang", unlock: 15, dmg: 5, cd: 0.82,
+        reach: 96.0, sweep: 1.8, sign: 1.0, shape: 5,
+        col: (0.62, 0.70, 0.82), step_in: 120.0, slash_dur: 0.68, snd_vol: 0.90 },
+    ComboStep { name: "Sayap Fajar", unlock: 20, dmg: 6, cd: 0.78,
+        reach: 100.0, sweep: 4.1, sign: 1.0, shape: 2,
+        col: (0.82, 0.76, 0.66), step_in: 150.0, slash_dur: 0.72, snd_vol: 0.94 },
+    ComboStep { name: "Mahkota Putar", unlock: 25, dmg: 7, cd: 1.08,
+        reach: 108.0, sweep: 4.4, sign: 1.0, shape: 4,
+        col: (0.88, 0.74, 0.54), step_in: 165.0, slash_dur: 0.90, snd_vol: 1.0 },
 ];
 // tier combo dari level: 0 basis .. 5 (Lv25+ = 9 langkah penuh).
 pub(crate) fn combo_tier(level: i32) -> u8 {
@@ -430,6 +430,19 @@ pub(crate) fn combo_step_for(next: u8, combo_t: f32, level: i32) -> u8 {
     if combo_t > 0.0 { next.min(combo_steps(level) - 1) } else { 0 }
 }
 pub(crate) fn combo_damage(step: u8) -> i32 { combo_step_data(step).dmg }
+// jenis ayunan greatsword dua tangan (remake 2026-12-18):
+// 0 horizontal, 1 vertikal, 2 berputar; bergantian supaya
+// combo tidak hanya horizontal. Satu sumber untuk pose
+// tangan (render3d), lift bilah, dan busur angin tipis.
+pub(crate) const SWING_HORIZONTAL: u8 = 0;
+pub(crate) const SWING_VERTICAL: u8 = 1;
+pub(crate) const SWING_SPIN: u8 = 2;
+pub(crate) fn sword_swing_kind(step: u8) -> u8 {
+    [SWING_HORIZONTAL, SWING_VERTICAL, SWING_SPIN,
+     SWING_VERTICAL, SWING_HORIZONTAL, SWING_SPIN,
+     SWING_VERTICAL, SWING_HORIZONTAL, SWING_SPIN]
+        [(step.min(COMBO_STEPS_MAX - 1)) as usize]
+}
 pub(crate) fn combo_cooldown(step: u8) -> f32 { combo_step_data(step).cd }
 pub(crate) fn combo_reach(step: u8) -> f32 { combo_step_data(step).reach }
 // finisher = langkah terakhir yang terbuka di level ini
@@ -455,6 +468,9 @@ pub(crate) fn combo_hits(step: u8, dir: Vec2, to: Vec2) -> bool {
         && (dist < 30.0
             || to.normalize_or_zero().dot(dir) > combo_hit_dot(step))
 }
+// Timing greatsword diperlambat atas perintah user (damage tetap):
+// cd 0,48/0,44/0,52/0,72 -> 0,68/0,64/0,74/1,00 basis H/V/spin/V,
+// slash 0,44/0,42/0,48/0,60 -> 0,64/0,62/0,68/0,86, window 1,05->1,50.
 // ---- role pedang Souls: dua tangan + tusuk koridor ----
 // transisi ganti pegangan (angka agent): 0,28 dtk terkunci
 // aksi (tameng ke punggung / kembali ke tangan), damage
@@ -1088,14 +1104,15 @@ pub(crate) fn spear_skill_fx_plan(skill_idx: usize, center: Vec2, dir: Vec2,
     }
     out
 }
-// hitstop 2-5 frame @60fps: block biasa 2, block brute 3,
-// pedang kena 3, finisher/counter 5. (Parry 0,14 lama =
-// slow-mo tier besar, di luar tabel ini.)
+// hitstop jeda sepersekian detik realistis (perintah user
+// 2026-12-18, angka agent): pedang kena 45 ms, finisher/
+// counter 70 ms; block tetap 2-3 frame @60fps. Tidak
+// freeze lama: di bawah 1/12 detik selalu.
 pub(crate) fn souls_hitstop(kind: u8, brute: bool) -> f32 {
     match kind {
         0 => if brute { 3.0 / 60.0 } else { 2.0 / 60.0 }, // block
-        1 => 3.0 / 60.0, // pedang kena
-        _ => 5.0 / 60.0, // finisher/counter
+        1 => 0.045, // pedang kena musuh
+        _ => 0.070, // finisher/counter kena musuh
     }
 }
 // ---- partikel pedang cinematic (game-feel + Codixel) ----
@@ -1166,196 +1183,104 @@ pub(crate) fn sword_fx_plan(phase: u8, center: Vec2, dir: Vec2,
         step: u8, finisher: bool, twohand: bool, thrust: bool,
         quality: u8, anticipation_dur: f32)
     -> Vec<SwordFxParticle> {
-    if phase > SWORD_FX_IMPACT { return Vec::new(); }
+    // Remake dua tangan (perintah user 2026-12-18): efek
+    // bawaan ayunan HANYA sedikit angin tipis membelah
+    // udara; percikan besi + darah HANYA fase impact
+    // (caller memanggilnya sesudah hit terkonfirmasi).
+    // Anticipation kosong: berat terasa dari pose+suara.
+    let _ = (twohand, anticipation_dur);
+    if phase > SWORD_FX_IMPACT || phase == SWORD_FX_ANTICIPATION {
+        return Vec::new();
+    }
     let step = step.min(COMBO_STEPS_MAX - 1);
     let st = combo_step_data(step);
     let dir = if dir.length_squared() > 0.001 {
         dir.normalize() } else { vec2(0.0, 1.0) };
     let side = vec2(-dir.y, dir.x);
-    // warna combo Souls: finisher membara emas-bara Cinder, dua tangan
-    // aksen abyssal-emas, tusuk kilau gletser-biru.
-    let base = if thrust { (0.68, 0.94, 1.0) }
-        else if finisher {
-            (st.col.0 * 0.25 + 0.98, st.col.1 * 0.38 + 0.44,
-             st.col.2 * 0.20 + 0.08)
-        } else if twohand {
-            (st.col.0 * 0.55 + 0.45, st.col.1 * 0.48 + 0.38,
-             st.col.2 * 0.50 + 0.28)
-        } else { st.col };
-    let mut out = Vec::with_capacity(64);
-    let push = |out: &mut Vec<SwordFxParticle>, pos, vel, life,
-                alpha, fx| out.push(SwordFxParticle {
-        pos, vel, life, color: (base.0, base.1, base.2, alpha), fx });
-    match phase {
-        SWORD_FX_ANTICIPATION => {
-            // gather: cincin luar menyempit ke titik bilah depan,
-            // bukan ke wajah/target; daun/debu kaki ikut tersedot.
-            let n = sword_fx_count(if finisher || twohand { 18 }
-                                   else { 13 }, quality);
-            let blade = center + dir * if thrust { 70.0 }
-                else { st.reach * 0.42 };
-            for i in 0..n {
-                let f = i as f32 / n as f32;
-                let sweep = if thrust { 0.55 }
-                    else { st.sweep.min(3.4) };
-                let a = dir.y.atan2(dir.x) + st.sign
-                    * (f - 0.5) * sweep;
-                let reach = if thrust { 112.0 } else { st.reach };
-                let r = reach * (0.62 + 0.28 * ((i * 37 % 10)
-                    as f32 / 9.0));
-                let pos = center + vec2(a.cos(), a.sin()) * r;
-                let dur = if anticipation_dur.is_finite() {
-                    anticipation_dur.clamp(0.08, 0.40)
-                } else { 0.20 };
-                push(&mut out, pos, (blade - pos) * (0.96 / dur)
-                     + vec2(0.0, -26.0), dur, 0.62, FX_GATHER);
+    let mut out = Vec::with_capacity(40);
+    if phase == SWORD_FX_ACTION {
+        // angin tipis pucat mengikuti jenis ayunan: busur
+        // horizontal, garis jatuh vertikal, cincin putaran.
+        let wind = (0.92, 0.95, 0.98, 0.34);
+        if thrust {
+            for i in 0..sword_fx_count(7, quality) {
+                let f = i as f32 / 6.0;
+                out.push(SwordFxParticle {
+                    pos: center + dir * (24.0 + f * 66.0)
+                        + side * (f - 0.5) * 10.0,
+                    vel: dir * 150.0 + vec2(0.0, -14.0),
+                    life: 0.16, color: wind, fx: FX_TRAIL });
             }
-            let m = sword_fx_count(7, quality);
-            for i in 0..m {
-                let f = if m > 1 { i as f32 / (m - 1) as f32 }
-                        else { 0.5 };
-                let pos = center + side * (f - 0.5) * 54.0
-                    + dir * (8.0 + f * 18.0) + vec2(0.0, 12.0);
-                push(&mut out, pos, -side * (f - 0.5) * 55.0
-                     + dir * 24.0 + vec2(0.0, -34.0),
-                     0.30, 0.42, FX_LEAF_DUST);
-            }
+            return out;
         }
-        SWORD_FX_ACTION if thrust => {
-            // tusuk: garis inti sempit + dua sayap angin V,
-            // koridor tengah tidak dipenuhi kubus besar.
-            let n = sword_fx_count(if twohand { 20 } else { 16 },
-                                   quality);
-            for i in 0..n {
-                let f = i as f32 / (n - 1).max(1) as f32;
-                let lane = if i % 3 == 0 { 0.0 }
-                    else if i % 3 == 1 { 7.0 } else { -7.0 };
-                let pos = center + dir * (20.0 + f * 58.0)
-                    + side * lane * f;
-                push(&mut out, pos, dir * (105.0 + f * 45.0)
-                     + side * lane * 2.2 + vec2(0.0, -18.0),
-                     0.18, if lane == 0.0 { 0.72 } else { 0.42 },
-                     FX_TRAIL);
-            }
-            for i in 0..sword_fx_count(6, quality) {
-                let sgn = if i % 2 == 0 { 1.0 } else { -1.0 };
-                push(&mut out, center + dir * 34.0 + side * sgn * 10.0,
-                     dir * 120.0 + side * sgn * 85.0
-                     + vec2(0.0, -42.0), 0.30, 0.55, FX_SPARK);
-            }
-            let ring_n = sword_fx_count(8, quality);
-            for i in 0..ring_n {
-                let a = i as f32 * std::f32::consts::TAU / ring_n as f32;
-                let r = vec2(a.cos(), a.sin());
-                push(&mut out, center + dir * 86.0 + r * 9.0,
-                     r * 135.0 + dir * 40.0 + vec2(0.0, -24.0),
-                     0.26, 0.78, FX_SPARK);
-            }
-        }
-        SWORD_FX_ACTION => {
-            // trail busur dua lapis (dua tangan/finisher): titik
-            // mengikuti sweep/sign tabel, vel tangensial arah ayun.
-            let layers = if twohand || finisher { 2 } else { 1 };
-            let n = sword_fx_count(18 + step as usize * 2
-                + if finisher { 8 } else { 0 }, quality);
-            for layer in 0..layers {
-                for i in 0..n {
-                    let f = i as f32 / (n - 1).max(1) as f32;
+        let n = sword_fx_count(if finisher { 14 } else { 10 },
+                               quality);
+        for i in 0..n {
+            let f = if n > 1 { i as f32 / (n - 1) as f32 }
+                    else { 0.5 };
+            let (pos, vel) = match sword_swing_kind(step) {
+                SWING_VERTICAL => (
+                    center + dir * (34.0 + f * 52.0)
+                        + vec2(0.0, -46.0 + f * 30.0),
+                    dir * 60.0 + vec2(0.0, 190.0)),
+                SWING_SPIN => {
+                    let a = f * std::f32::consts::TAU;
+                    let r = vec2(a.cos(), a.sin());
+                    (center + r * st.reach * 0.72,
+                     vec2(-r.y, r.x) * 210.0
+                         + vec2(0.0, -20.0))
+                }
+                _ => {
                     let a = dir.y.atan2(dir.x) + st.sign
-                        * (f - 0.5) * st.sweep;
+                        * (f - 0.5) * st.sweep.min(3.2);
                     let radial = vec2(a.cos(), a.sin());
-                    let tangent = vec2(-radial.y, radial.x) * st.sign;
-                    let r = st.reach * (0.66 + 0.26 * f
-                        - layer as f32 * 0.13);
-                    push(&mut out, center + radial * r,
-                         tangent * (190.0 + f * 130.0)
-                         + radial * 34.0 + vec2(0.0, -22.0),
-                         0.30 - layer as f32 * 0.05,
-                         if layer == 0 { 0.72 } else { 0.42 },
-                         FX_TRAIL);
+                    (center + radial * st.reach * 0.78,
+                     vec2(-radial.y, radial.x) * st.sign * 230.0
+                         + vec2(0.0, -18.0))
                 }
-            }
-            for i in 0..sword_fx_count(8, quality) {
-                let f = i as f32 / 7.0;
-                let a = dir.y.atan2(dir.x) + st.sign
-                    * (f - 0.5) * st.sweep;
-                let radial = vec2(a.cos(), a.sin());
-                push(&mut out, center + radial * st.reach * 0.82,
-                     radial * 105.0 + vec2(0.0, -88.0),
-                     0.34, 0.82, FX_SPARK);
-            }
-            // angin menyapu daun/debu di tanah sepanjang busur.
-            for i in 0..sword_fx_count(10, quality) {
-                let f = i as f32 / 9.0;
-                let a = dir.y.atan2(dir.x) + st.sign
-                    * (f - 0.5) * st.sweep.min(3.6);
-                let radial = vec2(a.cos(), a.sin());
-                let tangent = vec2(-radial.y, radial.x) * st.sign;
-                push(&mut out, center + radial * st.reach * 0.58
-                     + vec2(0.0, 13.0),
-                     tangent * 125.0 + radial * 28.0
-                     + vec2(0.0, -46.0), 0.42, 0.40, FX_LEAF_DUST);
-            }
-            if finisher || twohand {
-                let en = sword_fx_count(6, quality);
-                for i in 0..en {
-                    let f = i as f32 / (en - 1).max(1) as f32;
-                    let a = dir.y.atan2(dir.x) + st.sign
-                        * (f - 0.5) * st.sweep;
-                    let radial = vec2(a.cos(), a.sin());
-                    let ec = if finisher { (1.0, 0.58, 0.18, 0.85) }
-                        else { (base.0, base.1, base.2, 0.78) };
-                    out.push(SwordFxParticle {
-                        pos: center + radial * st.reach * 0.74,
-                        vel: radial * 55.0 + vec2(0.0, -135.0),
-                        life: 0.48, color: ec, fx: FX_SPARK,
-                    });
-                }
-            }
+            };
+            out.push(SwordFxParticle { pos, vel, life: 0.18,
+                color: wind, fx: FX_TRAIL });
         }
-        _ => { // impact di titik kena
-            let n = sword_fx_count(if finisher { 24 }
-                else if twohand || thrust { 18 } else { 14 }, quality);
-            for i in 0..n {
-                let f = i as f32 / n as f32;
-                let a = f * std::f32::consts::TAU
-                    + (i % 5) as f32 * 0.11;
-                let radial = vec2(a.cos(), a.sin());
-                let speed = 95.0 + (i * 29 % 7) as f32 * 18.0;
-                push(&mut out, center + radial * 7.0,
-                     radial * speed + dir * 42.0
-                     + vec2(0.0, -105.0), 0.36, 0.68, FX_IMPACT);
-            }
-            for i in 0..sword_fx_count(8, quality) {
-                let f = i as f32 / 7.0;
-                let pos = center + side * (f - 0.5) * 46.0
-                    + vec2(0.0, 13.0);
-                push(&mut out, pos, side * (f - 0.5) * 120.0
-                     + dir * 36.0 + vec2(0.0, -38.0),
-                     0.44, 0.42, FX_LEAF_DUST);
-            }
-            if finisher || twohand {
-                let sn = sword_fx_count(if finisher { 8 } else { 5 }, quality);
-                for i in 0..sn {
-                    let a = i as f32 * std::f32::consts::TAU / sn as f32;
-                    let radial = vec2(a.cos(), a.sin());
-                    out.push(SwordFxParticle {
-                        pos: center + radial * 9.0,
-                        vel: radial * 145.0 + vec2(0.0, -145.0),
-                        life: 0.45,
-                        color: if finisher { (1.0, 0.56, 0.18, 0.86) }
-                            else { (base.0, base.1, base.2, 0.78) },
-                        fx: FX_SPARK,
-                    });
-                }
-            }
-        }
+        return out;
+    }
+    // IMPACT: hanya dipanggil saat mengenai musuh.
+    // Darah merah menyembur searah tebasan + percikan besi
+    // oranye-putih memantul; tanpa daun/debu/ember.
+    let blood = sword_fx_count(if finisher { 16 } else { 11 },
+                               quality);
+    for i in 0..blood {
+        let f = i as f32 / blood.max(1) as f32;
+        let a = dir.y.atan2(dir.x) + (f - 0.5) * 1.7
+            + (i % 3) as f32 * 0.13;
+        let radial = vec2(a.cos(), a.sin());
+        out.push(SwordFxParticle {
+            pos: center + radial * 6.0,
+            vel: radial * (105.0 + (i * 29 % 7) as f32 * 17.0)
+                + vec2(0.0, -95.0),
+            life: 0.38,
+            color: (0.62, 0.07, 0.09, 0.88), fx: FX_IMPACT });
+    }
+    let iron = sword_fx_count(if finisher { 10 } else { 7 },
+                              quality);
+    for i in 0..iron {
+        let a = i as f32 * std::f32::consts::TAU
+            / iron.max(1) as f32 + 0.4;
+        let radial = vec2(a.cos(), a.sin());
+        out.push(SwordFxParticle {
+            pos: center + radial * 8.0,
+            vel: radial * 175.0 + dir * 35.0
+                + vec2(0.0, -150.0),
+            life: 0.30,
+            color: if i % 2 == 0 { (1.0, 0.62, 0.20, 0.92) }
+                   else { (1.0, 0.92, 0.72, 0.92) },
+            fx: FX_SPARK });
     }
     out
 }
 
 /// Rencana partikel FX skill pedang Souls:
-/// 0 = Tameng (Perseverance), 1 = Anti-Sihir (Darkmoon Vow), 2 = Parry Riposte Burst.
+/// 0 = Benteng Baja (dulu Tameng), 1 = Anti-Sihir, 2 = Parry Riposte Burst.
 pub(crate) fn sword_skill_fx_plan(skill_idx: usize, center: Vec2, quality: u8)
     -> Vec<SwordFxParticle> {
     if !center.is_finite() || skill_idx > 2 { return Vec::new(); }
@@ -1553,10 +1478,10 @@ pub(crate) fn variant_fx_plan(weapon: usize, v: u8, center: Vec2,
         dir.normalize() } else { vec2(0.0, 1.0) };
     let side = vec2(-dir.y, dir.x);
     let base = match weapon.min(3) {
-        0 => (0.65, 0.90, 1.0), 1 => (1.0, 0.72, 0.38),
+        0 => (0.92, 0.95, 0.98), // pedang: angin tipis saja 1 => (1.0, 0.72, 0.38),
         2 => (0.55, 0.95, 0.75), _ => (0.78, 0.62, 1.0),
     };
-    let n = sword_fx_count(22, quality);
+    let n = sword_fx_count(if weapon == 0 { 9 } else { 22 }, quality);
     let mut out = Vec::with_capacity(n + 8);
     for i in 0..n {
         let f = i as f32 / (n - 1).max(1) as f32;
@@ -1586,18 +1511,20 @@ pub(crate) fn variant_fx_plan(weapon: usize, v: u8, center: Vec2,
                 let r = vec2(a.cos(), a.sin());
                 (center + r * (30.0 + f * 42.0),
                  vec2(-r.y, r.x) * 240.0 + dir * 70.0
-                     + vec2(0.0, -30.0), FX_SPARK)
+                     + vec2(0.0, -30.0),
+                 if weapon == 0 { FX_TRAIL } else { FX_SPARK })
             }
             _ => (center + dir * (18.0 + f * 76.0)
                 + side * ((i % 7) as f32 - 3.0) * 13.0
                 + vec2(0.0, -46.0 - f * 30.0),
-                dir * 90.0 + vec2(0.0, 150.0), FX_SPARK),
+                dir * 90.0 + vec2(0.0, 150.0),
+                if weapon == 0 { FX_TRAIL } else { FX_SPARK }),
         };
         out.push(SwordFxParticle { pos, vel, life: 0.34,
             color: (base.0, base.1, base.2,
                     if i % 3 == 0 { 0.72 } else { 0.46 }), fx });
     }
-    for i in 0..sword_fx_count(8, quality) {
+    for i in 0..if weapon == 0 { 0 } else { sword_fx_count(8, quality) } {
         let f = i as f32 / 7.0;
         out.push(SwordFxParticle {
             pos: center + side * (f - 0.5) * 64.0

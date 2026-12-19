@@ -65,6 +65,7 @@ pub(crate) struct PersonStyle {
     pub(crate) beard: bool, pub(crate) apron: bool,
     pub(crate) face: u8, // 0 pria, 1 perempuan, 2 tua
     pub(crate) basket: bool,
+    pub(crate) armor: bool, // zirah ksatria Muse (Souls orisinal)
 }
 pub(crate) fn col(c: [f32; 3]) -> Color { Color::new(c[0], c[1], c[2], 1.0) }
 pub(crate) fn hero_style(hero: usize, outfit: usize) -> PersonStyle {
@@ -110,7 +111,7 @@ pub(crate) fn npc_style_v(variant: usize, role: usize, node: usize)
         },
         long_hair: female,
         beard: false, apron: role % 6 == 5, basket: false,
-        face: if female { 1 } else { 0 },
+        face: if female { 1 } else { 0 }, armor: false,
     }
 }
 pub(crate) fn hub_style(i: usize) -> PersonStyle {
@@ -131,6 +132,14 @@ pub(crate) fn activity_age(role: usize, age: u8, phase: Phase,
     }
 }
 pub(crate) fn age_scale(age: u8) -> f32 {
-    match age { anak::AGE => anak::SCALE,
-                lansia::AGE => lansia::SCALE, _ => 0.96 }
+    age_scale_seed(age, 0)
+}
+pub(crate) fn age_scale_seed(age: u8, seed: u32) -> f32 {
+    // Dewasa selalu 165-190 cm; lansia tetap dewasa, anak
+    // 110-134 cm. Seed stabil per warga, bukan acak per frame.
+    person_scale(match age {
+        anak::AGE => child_height(seed),
+        lansia::AGE => elder_height(seed),
+        _ => adult_height(seed),
+    })
 }

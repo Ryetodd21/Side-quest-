@@ -78,6 +78,12 @@ pub(crate) fn monster_spec(kind: u8) -> MonsterSpec {
     MONSTERS[(kind as usize).min(MONSTER_COUNT - 1)]
 }
 pub(crate) fn monster_hp(kind: u8, lvl: i32, elite: bool) -> i32 {
+    // Raja Slime (indeks Brute lama): HP tepat 2x Slime
+    // biasa setara level; elite tetap pengali elite umum.
+    if kind == MON_BRUTE {
+        let hp = monster_hp(MON_SLIME, lvl, false) * 2;
+        return if elite { hp * 4 } else { hp };
+    }
     let s = monster_spec(kind);
     let bonus = if matches!(kind, MON_BOSS | MON_PONGGO) {
         (lvl.max(1) - 1) * 3
@@ -93,10 +99,53 @@ pub(crate) fn monster_xp(kind: u8, lvl: i32, elite: bool) -> i32 {
 pub(crate) fn monster_dmg(kind: u8, lvl: i32, elite: bool) -> i32 {
     monster_spec(kind).dmg + (lvl.max(1) - 1) / 6 + elite as i32
 }
-// drop deterministik: (koin, bahan, inti); inti golem 3,
-// Ponggo 5, elite 1, normal 4% (angka lama persis)
+pub(crate) fn slime_family(kind: u8) -> bool {
+    matches!(kind, MON_SLIME | MON_BRUTE)
+}
+pub(crate) const SLIME_GROUP_CAP: usize = 4;
+pub(crate) const SLIME_SPAWN_CAP: usize = 2;
+pub(crate) fn slime_jump_time(kind: u8) -> f32 {
+    if kind == MON_BRUTE { 0.82 } else { 0.72 }
+}
+pub(crate) fn slime_jump_height(kind: u8, state_t: f32) -> f32 {
+    let p = (state_t / slime_jump_time(kind)).clamp(0.0, 1.0);
+    4.0 * p * (1.0 - p) * if kind == MON_BRUTE { 2.6 } else { 2.1 }
+}
+pub(crate) fn slime_jump_speed(kind: u8, dist: f32) -> f32 {
+    // mendarat tepat di cincin telegraph, termasuk jarak dekat
+    (dist.max(0.0) / slime_jump_time(kind)).clamp(90.0, 520.0)
+}
+pub(crate) const SLIME_SPLIT_TELEGRAPH: f32 = 0.45;
+pub(crate) fn slime_landing_r(kind: u8) -> f32 {
+    if kind == MON_BRUTE { 82.0 } else { 62.0 }
+}
+pub(crate) fn slime_split_ready(kind: u8, generasi: u8, split_done: bool,
+        hp: i32, max_hp: i32, family_count: usize) -> bool {
+    slime_family(kind) && generasi == 0 && !split_done && hp > 0
+        && family_count < SLIME_GROUP_CAP
+        && hp * 100 <= max_hp.max(1)
+            * if kind == MON_BRUTE { 30 } else { 50 }
+}
+pub(crate) fn slime_child_hp(hp: i32, max_hp: i32) -> i32 {
+    ((hp.max(1) + 1) / 2).max(2).min(max_hp.max(2))
+}
+pub(crate) fn raja_rage_ready(kind: u8, hp: i32, max_hp: i32) -> bool {
+    kind == MON_BRUTE && hp > 0 && hp * 2 <= max_hp.max(1)
+}
+pub(crate) fn slime_damage(kind: u8, lvl: i32, elite: bool,
+        generasi: u8, rage: bool) -> i32 {
+    let base = monster_dmg(kind, lvl, elite);
+    if generasi == 1 { return 1; } // anak slime/babi
+    if kind == MON_BRUTE && rage {
+        // x1,5 dibulatkan ke atas: 2->3, 3->5.
+        (base * 3 + 1) / 2
+    } else { base }
+}
+// drop deterministik: (koin, bahan, inti, daging mentah).
+// Babi hutan memberi daging, bukan bahan generik, supaya
+// gerombolan tidak menggandakan dua mata uang sekaligus.
 pub(crate) fn monster_drop(kind: u8, lvl: i32, elite: bool,
-        roll: u32) -> (i32, i32, i32) {
+        roll: u32) -> (i32, i32, i32, i32) {
     let koin = 1 + (roll % 4) as i32 + lvl.max(1) / 3
         + if elite { 15 } else { 0 }
         + if kind == MON_BOSS { 60 } else { 0 }
@@ -105,7 +154,9 @@ pub(crate) fn monster_drop(kind: u8, lvl: i32, elite: bool,
         else if kind == MON_BOSS { 3 }
         else if elite { 1 }
         else if roll % 100 < 4 { 1 } else { 0 };
-    (koin, 1, inti)
+    if kind == MON_BOAR {
+        (koin, 0, inti, babi_hutan::meat_drop(elite))
+    } else { (koin, 1, inti, 0) }
 }
 // monster khas biome; roll memilih varian kedua sesekali
 pub(crate) fn monster_for_biome(biome: usize, roll: u32) -> u8 {
@@ -323,6 +374,11 @@ pub(crate) struct MonsterDraw {
     pub(crate) r: Vec2,
     pub(crate) f: Vec2,
     pub(crate) tint: Color,
+    pub(crate) y0: f32,
+    pub(crate) generasi: u8,
+    pub(crate) rage: bool,
+    pub(crate) split_t: f32,
+    pub(crate) state_t: f32,
     pub(crate) flash: f32,
     pub(crate) slow_t: f32,
 }
@@ -331,7 +387,7 @@ impl MonsterDraw {
             sx: f32, sy: f32, sz: f32, cell: usize, c: Color) {
         let at = vec3(
             self.x + (self.r.x * lx + self.f.x * lz) * self.sc,
-            y * self.sc,
+            self.y0 + y * self.sc,
             self.z + (self.r.y * lx + self.f.y * lz) * self.sc);
         mbox(b, at, vec3(sx * self.sc, sy * self.sc, sz * self.sc),
              cell, c);
@@ -398,7 +454,17 @@ pub(crate) fn animal(b: &mut B, kind: u8, x: f32, z: f32, t: f32,
     let dir = if flee.0.abs() > 0.05 { flee.0.signum() }
         else if (nx - wx).abs() > 0.01 { (nx - wx).signum() }
         else { 1.0 };
-    let sc = 1.28 * fade.max(0.05);
+    // skala nyata per spesies (geometri dasar ~1 m):
+    // ayam/bebek 0,45, kambing 0,95, kucing 0,48,
+    // anjing 0,72, katak 0,35. Fade hanya LOD.
+    let base = match kind {
+        AN_CHICKEN | AN_DUCK => 0.45,
+        AN_GOAT => 0.95,
+        AN_CAT => 0.48,
+        AN_DOG => 0.72,
+        _ => 0.35,
+    };
+    let sc = base * fade.max(0.05);
     let shw = match kind {
         AN_CHICKEN => ayam::SHADOW_W,
         AN_DUCK => bebek::SHADOW_W,

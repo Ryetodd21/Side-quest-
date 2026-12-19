@@ -4,7 +4,7 @@
 use crate::*;
 pub(crate) const MON_WOLF: u8 = 8;
 pub(crate) const SPEC: MonsterSpec = MonsterSpec {
-    name: "Serigala Pinus", hp: 7, dmg: 2, xp: 13, chase: 1.35, windup: 0.32, lunge: 1.35, ranged: false, scale: 1.05, heavy: false };
+    name: "Serigala Pinus", hp: 7, dmg: 2, xp: 13, chase: 1.35, windup: 0.32, lunge: 1.35, ranged: false, scale: 0.88, heavy: false };
 // (predict, strafe, kite, retreat_hp, pack) otak per spesies
 pub(crate) const BRAIN: (f32, f32, f32, f32, bool) = (0.45, 0.85, 0.0, 0.25, true);
 // (lemah, tahan) elemen mage: Api0 Air1 Petir2 Tanah3 Cahaya4

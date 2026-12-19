@@ -224,11 +224,11 @@ fn kamera_orbit_review_r1_pull_in_pohon_chip_cull_langit() {
 
     // 3) tinggi pohon per spesies = geometri tree(), kanopi
     // tetangga menjorok terdeteksi, di luar radius bebas
-    assert!((tree_top(SP_TEAK, 4) - 10.508).abs() < 0.01);
-    assert!(tree_top(SP_TEAK, 0) > 9.0
-        && tree_top(SP_BAMBOO, 4) > 9.0
-        && tree_top(SP_PINE, 4) > 8.0
-        && tree_top(SP_MANGO, 0) < 5.0);
+    assert!((tree_top(SP_TEAK, 4) - 15.408).abs() < 0.01);
+    assert!(tree_top(SP_TEAK, 0) > 13.0
+        && tree_top(SP_BAMBOO, 4) > 11.0
+        && tree_top(SP_PINE, 4) > 12.0
+        && tree_top(SP_MANGO, 0) < 8.0);
     let mut w = PcgWorld::test_blank();
     let mut teak = None;
     'cari: for ty in 0..200 {
@@ -248,7 +248,7 @@ fn kamera_orbit_review_r1_pull_in_pohon_chip_cull_langit() {
     // titik di tile tetangga timur, di dalam radius kanopi
     let (top, _) = cam_obstacle_top(&w, &[], &[], None, cx + 1.2, cz, &mut cache);
     assert!(top > 10.0, "kanopi jati menjorok {top}");
-    let (top, _) = cam_obstacle_top(&w, &[], &[], None, cx + 1.7, cz, &mut cache);
+    let (top, _) = cam_obstacle_top(&w, &[], &[], None, cx + 3.4, cz, &mut cache);
     assert!(top < 0.01, "di luar radius kanopi bebas {top}");
 
     // 4) chip jam/quest teks terpanjang tidak menimpa kompas
@@ -389,7 +389,7 @@ fn kamera_orbit_review_r2_kanopi_sinar_masjid_layar() {
     let (top, _) = cam_obstacle_top(&w, &[], &[], None, cx + 2.0, cz + 2.0,
                                &mut cache);
     assert!(top > 5.9, "sudut kotak beringin kena: {top}");
-    let (top, _) = cam_obstacle_top(&w, &[], &[], None, cx + 2.4, cz, &mut cache);
+    let (top, _) = cam_obstacle_top(&w, &[], &[], None, cx + 6.4, cz, &mut cache);
     assert!(top < 0.01, "di luar r beringin bebas: {top}");
     // sudut kotak jati r1,55: (1,4,1,4) di dalam persegi tapi
     // di luar lingkaran lama (jarak 1,98); x1,6 di luar persegi
@@ -412,7 +412,7 @@ fn kamera_orbit_review_r2_kanopi_sinar_masjid_layar() {
     let (top, _) = cam_obstacle_top(&w, &[], &[], None, cx + 1.4, cz + 1.4,
                                &mut cache);
     assert!(top > 10.0, "sudut kotak jati kena: {top}");
-    let (top, _) = cam_obstacle_top(&w, &[], &[], None, cx + 1.6, cz + 1.4,
+    let (top, _) = cam_obstacle_top(&w, &[], &[], None, cx + 3.4, cz + 1.4,
                                &mut cache);
     assert!(top < 0.01, "di luar persegi jati bebas: {top}");
 
@@ -506,9 +506,9 @@ fn kamera_orbit_review_r2_kanopi_sinar_masjid_layar() {
     assert!(cam_on_screen(ahead, leader, 0.0, TPS_PITCH_MAX,
                            TPS_DIST, 853.0),
         "440 depan pitch maks TPS di layar");
-    assert!(!cam_on_screen(vec2(0.0, -460.0), leader, 0.0,
+    assert!(!cam_on_screen(vec2(0.0, -490.0), leader, 0.0,
                            TPS_PITCH_MAX, TPS_DIST, 853.0),
-        "460 depan pitch maks TPS di luar layar");
+        "490 depan pitch maks TPS di luar layar");
     assert!(cam_on_screen(ahead, leader, 0.0,
                           TPS_PITCH_DEFAULT, TPS_DIST, 853.0),
         "440 depan pitch bawaan di layar");
@@ -624,9 +624,9 @@ fn kamera_orbit_review_r3_overhang_layar_shake_konstanta() {
     w.test_set(60, 10, TK_WELL, 0, BI_PADANG);
     w.test_set(62, 10, TK_FENCE, 0, BI_PADANG);
     let t = top(&w, 60.5, 10.5);
-    assert!((t - 1.9).abs() < 0.01, "atap sumur: {t}");
+    assert!((t - 2.32).abs() < 0.01, "atap sumur: {t}");
     let t = top(&w, 59.97, 10.5);
-    assert!((t - 1.9).abs() < 0.01, "jorokan atap sumur: {t}");
+    assert!((t - 2.32).abs() < 0.01, "jorokan atap sumur: {t}");
     let t = top(&w, 62.5, 10.5);
     assert!((t - 1.2).abs() < 0.01, "pagar tetap 1,2: {t}");
 
@@ -646,9 +646,9 @@ fn kamera_orbit_review_r3_overhang_layar_shake_konstanta() {
                           TPS_PITCH_MAX, TPS_DIST, 853.0),
         "belakang 50 TPS di layar");
     // batas TPS pitch bawaan: samping ~246, belakang ~-108
-    assert!(cam_on_screen(vec2(240.0, 0.0), leader, 0.0,
+    assert!(cam_on_screen(vec2(215.0, 0.0), leader, 0.0,
                           TPS_PITCH_DEFAULT, TPS_DIST, 853.0));
-    assert!(!cam_on_screen(vec2(260.0, 0.0), leader, 0.0,
+    assert!(!cam_on_screen(vec2(235.0, 0.0), leader, 0.0,
                            TPS_PITCH_DEFAULT, TPS_DIST, 853.0));
     assert!(!cam_on_screen(vec2(0.0, 170.0), leader, 0.0,
                            TPS_PITCH_DEFAULT, TPS_DIST, 853.0));
@@ -690,7 +690,7 @@ fn kamera_orbit_review_r3_overhang_layar_shake_konstanta() {
     }
     assert_eq!((IN_WALL_NORTH_H, IN_WALL_SOUTH_H,
                 IN_WALL_SIDE_H, IN_PROP_LOW_H, IN_PROP_HIGH_H),
-               (2.6, 0.85, 1.7, 0.85, 1.55));
+               (2.9, 0.85, 1.7, 0.9, 1.8));
 }
 
 #[test]
@@ -708,22 +708,22 @@ fn kamera_orbit_review_r4_prop_chunk_teras_fokus_pan_interior() {
     let (t, _) = top(&w, lx as f32, lz as f32);
     assert!((t - LIGHTHOUSE_TOP).abs() < 0.01,
         "pusat mercusuar: {t}");
-    assert_eq!(LIGHTHOUSE_TOP, 8.95);
-    let (t, _) = top(&w, lx as f32 + 0.8, lz as f32);
+    assert_eq!(LIGHTHOUSE_TOP, 14.0);
+    let (t, _) = top(&w, lx as f32 + 1.4, lz as f32);
     assert!((t - 0.3).abs() < 0.01, "alas mercusuar: {t}");
-    let (t, _) = top(&w, lx as f32 + 1.2, lz as f32);
+    let (t, _) = top(&w, lx as f32 + 1.7, lz as f32);
     assert!(t < 0.01, "di luar mercusuar bebas: {t}");
     // gerbang desa di arrival_tile node: tiang 3,62,
     // spanduk band melayang 2,45..3,3 (bukan top)
     w.nodes.push((20, 20, 10));
     w.test_reachable_all();
     assert_eq!(arrival_tile(&w, 1), (20, 20));
-    let (t, _) = top(&w, 18.5, 20.5);
+    let (t, _) = top(&w, 18.0, 20.5);
     assert!((t - GATE_TOP).abs() < 0.01, "tiang gerbang: {t}");
-    assert_eq!(GATE_TOP, 3.62);
+    assert_eq!(GATE_TOP, 4.4);
     let (t, band) = top(&w, 20.5, 20.51);
     assert!(t < 0.01, "bawah spanduk bukan top: {t}");
-    assert_eq!(band, Some((2.45, 3.3)), "band spanduk");
+    assert_eq!(band, Some((3.05, 4.0)), "band spanduk");
     // rumpun landmark: kanopi atas 4,3, bawah 3,4, luar bebas
     w.interest.push((30, 30, IP_RUMPUN));
     let (t, _) = top(&w, 30.5, 30.5);
@@ -745,14 +745,14 @@ fn kamera_orbit_review_r4_prop_chunk_teras_fokus_pan_interior() {
     let (px, pz) = lamp_pos(&w, tx, ty).expect("lampu plaza ada");
     let (t, _) = top(&w, px + 0.07, pz + 0.07);
     assert!((t - LAMP_TOP).abs() < 0.01, "lampu plaza: {t}");
-    assert_eq!(LAMP_TOP, 3.16);
+    assert_eq!(LAMP_TOP, 5.16);
     let (tx, ty) = find_plaza(0);
     w.test_set(tx, ty, TK_PLAZA, 0, BI_PADANG);
     let (sx, sz) = plaza_stall_base(&w, tx, ty, true)
         .expect("lapak pasar ada");
     let (t, _) = top(&w, sx + 0.5, sz + 0.55);
     assert!((t - STALL_TOP).abs() < 0.01, "lapak pasar: {t}");
-    assert_eq!(STALL_TOP, 2.42);
+    assert_eq!(STALL_TOP, 2.65);
 
     // 2) chunk cull: AABB diperluas +-14x/+-8z (kampus
     // 28x16 digambar di chunk pusatnya). Terukur: kampus
@@ -793,12 +793,12 @@ fn kamera_orbit_review_r4_prop_chunk_teras_fokus_pan_interior() {
     }
     let mut cache = Vec::new();
     let (t, _) = cam_obstacle_top(&w, &[], &[], None,
-        porch.x as f32 + 4.0, (porch.y + porch.h) as f32 + 1.10,
+        porch.x as f32 + 4.0, (porch.y + porch.h) as f32 + 1.75,
         &mut cache);
     assert!((t - HOUSE_PORCH_TOP).abs() < 0.01,
         "teras tile selatan kedua z1+1,10: {t}");
     let (t, _) = cam_obstacle_top(&w, &[], &[], None,
-        porch.x as f32 + 4.0, (porch.y + porch.h) as f32 + 1.20,
+        porch.x as f32 + 4.0, (porch.y + porch.h) as f32 + 1.90,
         &mut cache);
     assert!(t < 0.01, "di luar kedalaman teras bebas: {t}");
     let (t, _) = cam_obstacle_top(&w, &[shop_house], &[], None,
@@ -831,7 +831,7 @@ fn kamera_orbit_review_r4_prop_chunk_teras_fokus_pan_interior() {
     // band 2,05..2,22, tangga 1,12; konstanta bersama mesh
     assert_eq!((IN_WARDROBE_H, IN_DOOR_POST_H,
                 IN_DOOR_HEADER_H, IN_STAIR_TOP_H),
-               (2.05, 2.05, 2.22, 1.12));
+               (2.1, 2.1, 2.24, 1.12));
     let (iw, ih) = (10, 8);
     let mut tiles = vec![IN_FLOOR; (iw * ih) as usize];
     for ty in 0..ih {
@@ -855,8 +855,8 @@ fn kamera_orbit_review_r4_prop_chunk_teras_fokus_pan_interior() {
     // lanjut ke dinding timur d3,8
     let hit = cam_first_hit_interior(&room, vec3(6.0, 0.0, 6.45),
         FRAC_PI_2, 0.5236f32, 10.9343f32, false);
-    assert!(hit.map_or(false, |d| (d - 2.6).abs() < 0.01),
-        "lemari 2,05 kena: {hit:?}");
+    assert!(hit.map_or(false, |d| (d - 2.2).abs() < 0.01),
+        "lemari 2,10 kena: {hit:?}");
     let hit = cam_first_hit_interior(&room, vec3(6.0, 0.0, 6.45),
         FRAC_PI_2, 0.5236f32, 10.9343f32, true);
     assert!(hit.map_or(false, |d| (d - 3.8).abs() < 0.01),
@@ -948,7 +948,7 @@ fn kamera_orbit_review_r5_prefilter_banner_perahu_chunk_aspect() {
                            0.5, 0.0).is_none(),
         "samping layar bebas");
     assert!(boat_sail_band(vec2(0.0, 0.0), vec2(0.0, 1.0),
-                           0.0, 2.0).is_none(),
+                           0.0, 2.6).is_none(),
         "depan haluan bebas layar");
     // arah haluan timur: layar ikut berputar
     assert!(boat_sail_band(vec2(0.0, 0.0), vec2(1.0, 0.0),
@@ -958,18 +958,18 @@ fn kamera_orbit_review_r5_prefilter_banner_perahu_chunk_aspect() {
     // bendera puncak yard along -0,99..=-0,45: hi menutup
     // puncak kubus bendera 3,44 (+margin band 0,05 = 3,49),
     // tepat di luar rentang itu hi turun ke yard/layar
-    for along in [-0.99f32, -0.7, -0.45] {
+    for along in [-1.29f32, -1.0, -0.75] {
         let (_, hi) = boat_sail_band(vec2(0.0, 0.0),
             vec2(0.0, 1.0), 0.0, along)
             .expect("band bendera yard");
-        assert!(hi >= 3.44 && (hi - 3.49).abs() < 0.01,
+        assert!(hi >= 4.62 && (hi - 4.67).abs() < 0.01,
             "hi bendera along {along}: {hi}");
     }
-    for along in [-1.0f32, -0.44] {
+    for along in [-1.3f32, -0.74] {
         let (_, hi) = boat_sail_band(vec2(0.0, 0.0),
             vec2(0.0, 1.0), 0.0, along)
             .expect("band di luar bendera");
-        assert!(hi < 3.44,
+        assert!(hi < 4.62,
             "di luar bendera along {along} hi {hi}");
     }
     let hit = cam_first_hit_outdoor(&w, vec3(0.0, 0.0, 0.0),
@@ -984,7 +984,7 @@ fn kamera_orbit_review_r5_prefilter_banner_perahu_chunk_aspect() {
     // dunia nyata (spawn kampus, 8 yaw x 3 pitch): daftar
     // kecil tidak membuang penghalang mana pun, dan ukurannya
     // jauh di bawah total bangunan/interest/POI dunia
-    pcg_init(DEFAULT_SEED);
+    pcg_init_legacy(DEFAULT_SEED);
     with_world(|w| {
         let shops = shop_buildings(w);
         let pois = pois(w, &shops);
@@ -1156,7 +1156,7 @@ fn kamera_orbit_review_r7_tiang_tipis_prop_rendah_help_kompas() {
     w.test_reachable_all();
     let (_, band) = cam_obstacle_top(&w, &[], &[], None,
                                      20.5, 20.75, &mut cache);
-    assert_eq!(band, Some((2.45, 3.3)),
+    assert_eq!(band, Some((3.05, 4.0)),
         "kain gerbang pelebaran z20,75");
     let (_, band) = cam_obstacle_top(&w, &[], &[], None,
                                      20.5, 20.85, &mut cache);
@@ -1246,7 +1246,7 @@ fn kamera_orbit_review_r7_tiang_tipis_prop_rendah_help_kompas() {
     // village_drying_base), di luar persegi bebas
     assert_eq!((SIGN_TOP, DRYING_RACK_TOP, SHRINE_STONE_TOP,
                 ROCK_FORM_TOP, CAMP_TENT_TOP),
-               (1.5, 1.38, 2.1, 1.5, 1.5));
+               (1.65, 1.65, 2.1, 1.5, 1.75));
     let mut w = PcgWorld::test_blank();
     let (tx, ty) = (40..200).flat_map(|ty| (40..200)
         .map(move |tx| (tx, ty)))
@@ -1294,7 +1294,7 @@ fn kamera_orbit_review_r7_tiang_tipis_prop_rendah_help_kompas() {
         (40.5, 40.5, ROCK_FORM_TOP),    // batu tengah formasi
         (42.5, 41.5, 0.9),              // batu samping formasi
         (49.7, 48.3, CAMP_TENT_TOP),    // puncak tenda
-        (49.2, 48.3, 0.75),             // lereng tenda
+        (49.2, 48.3, 0.9545),             // lereng tenda
         (49.7, 48.49, CAMP_TENT_TOP),   // pelebaran bidang
     ] {
         let (t, _) = cam_obstacle_top(&w, &[], &[], None,
@@ -1303,7 +1303,7 @@ fn kamera_orbit_review_r7_tiang_tipis_prop_rendah_help_kompas() {
             "prop titik minat ({px},{pz}): {t} != {want}");
     }
     for (px, pz) in [(30.5, 29.5), (40.5, 42.5),
-                     (49.7, 48.56), (48.7, 48.3)] {
+                     (49.7, 50.65), (48.5, 48.3)] {
         let (t, _) = cam_obstacle_top(&w, &[], &[], None,
                                       px, pz, &mut cache);
         assert!(t < 0.01,
@@ -1643,15 +1643,15 @@ fn kamera_orbit_review_r10_lemari_lift_panel_hp_488() {
     let (rx, rz) = room.wardrobe_pos();
     let in_wardrobe = vec3(rx, 0.3, rz);
     let lifted = interior_cam_lift(&room, in_wardrobe, false);
-    assert!((lifted.y - 2.10).abs() < 0.001
+    assert!((lifted.y - 2.15).abs() < 0.001
             && (lifted.x, lifted.z) == (rx, rz),
         "di dalam lemari diangkat 2,10: {lifted:?}");
     // tepi persegi inklusif sama mesh/sinar pull-in
-    let edge = vec3(rx + 0.45, IN_WARDROBE_H - 0.01, rz - 0.35);
-    assert!((interior_cam_lift(&room, edge, false).y - 2.10)
+    let edge = vec3(rx + 0.6, IN_WARDROBE_H - 0.01, rz - 0.3);
+    assert!((interior_cam_lift(&room, edge, false).y - 2.15)
             .abs() < 0.001, "tepi lemari diangkat");
-    for p in [vec3(rx + 0.46, 0.3, rz), // luar persegi x
-              vec3(rx, 0.3, rz + 0.36), // luar persegi z
+    for p in [vec3(rx - 0.61, 0.3, rz), // luar persegi x
+              vec3(rx, 0.3, rz + 0.31), // luar persegi z
               vec3(rx, IN_WARDROBE_H, rz)] { // tepat puncak
         assert_eq!(interior_cam_lift(&room, p, false), p,
             "di luar/di atas lemari utuh: {p:?}");
@@ -2429,7 +2429,7 @@ fn fase2_preset_kualitas_dan_budget() {
     // ukur host (bukan HP): bangun semua chunk preset di
     // hub, vertex + ms total; budget bangun 4 ms/frame
     // menyebar isinya, angka ini biaya isi penuhnya
-    pcg_init(DEFAULT_SEED);
+    pcg_init_legacy(DEFAULT_SEED);
     let shops = with_world(|w| shop_buildings(w));
     for q in 0..=2u8 {
         let rad = quality_preset(q).chunk_radius;
@@ -2717,9 +2717,9 @@ fn tps_mode_bahu_aim_save_bindings_layout() {
                cam_effective(PI, TPS_PITCH_DEFAULT, true));
     assert_eq!(cam_fovy(), 58.0);
     assert_eq!(cam_fovy(), 58.0);
-    assert_eq!(cam_focus_h(), 1.5);
-    assert_eq!(cam_focus_h(), 1.5);
-    assert_eq!(cam_focus_h(), 1.5);
+    assert_eq!(cam_focus_h(), 1.55);
+    assert_eq!(cam_focus_h(), 1.55);
+    assert_eq!(cam_focus_h(), 1.55);
     assert_eq!(cam_min_dist(false), 0.55);
     assert_eq!(cam_min_dist(true), 0.55);
     assert_eq!(cam_pitch_default(), TPS_PITCH_DEFAULT);
@@ -2754,9 +2754,9 @@ fn tps_mode_bahu_aim_save_bindings_layout() {
     assert_eq!(TPS_AIM_DOT, 0.5);
     // fraksi hero TPS luar/interior dalam pita terbaca
     let f = cam_hero_screen_frac(TPS_DIST);
-    assert!((0.24..=0.30).contains(&f), "TPS frac {f}");
+    assert!((0.28..=0.32).contains(&f), "TPS frac {f}");
     let fi = cam_hero_screen_frac(TPS_INT_DIST);
-    assert!((0.46..=0.54).contains(&fi), "TPS int {fi}");
+    assert!((0.52..=0.58).contains(&fi), "TPS int {fi}");
     // crosshair: 4 segmen simetris celah di pusat
     let seg = crosshair_segments(400.0, 240.0, 7.0, 11.0);
     assert_eq!(seg[0], (vec2(382.0, 240.0), vec2(393.0, 240.0)));
@@ -2889,7 +2889,7 @@ fn tps_review_crosshair_pullin_settings_perahu_pendamping_strafe() {
     // 3) aim ikut hadap karakter semua mode: terdekat di
     // kerucut depan menang, belakang/samping >69 derajat
     // ditolak (bukan snap kamera/crosshair)
-    pcg_init(DEFAULT_SEED);
+    pcg_init_legacy(DEFAULT_SEED);
     let from = vec2(0.0, 10.0 * T);
     let facing = vec2(1.0, 0.0);
     let near = (from + vec2(100.0, 10.0), vec2(0.0, 0.0), 1.0);
@@ -3030,7 +3030,7 @@ fn tps_review_crosshair_pullin_settings_perahu_pendamping_strafe() {
 fn soulslike_lock_on_framing_crosshair_ranged() {
     // angka rig soulslike agent
     assert_eq!((TPS_DIST, TPS_FOVY, TPS_SHOULDER),
-               (6.0, 58.0, 0.45));
+               (5.4, 58.0, 0.42));
     let from = vec2(0.0, 0.0);
     let facing = vec2(0.0, -1.0); // utara
     // acquire: depan terdekat/sudut terbaik, belakang dan
@@ -3149,10 +3149,22 @@ fn animasi_souls_fase_stance_hitstop_ik_dan_dps() {
         assert!((q.twist - p0.twist).abs() < 0.01, "twist {a}");
         assert!(q.step.abs() < 0.01 && q.shield_back.abs() < 0.01);
     }
-    // hitstop 2-5 frame
-    for (k, b, f) in [(0, false, 2.0), (0, true, 3.0),
-                      (1, false, 3.0), (2, false, 5.0)] {
-        assert!((souls_hitstop(k, b) * 60.0 - f).abs() < 0.01);
+    // hitstop: block 2-3 frame, kena 45 ms, finisher 70 ms
+    assert!((souls_hitstop(0, false) * 60.0 - 2.0).abs() < 0.01);
+    assert!((souls_hitstop(0, true) * 60.0 - 3.0).abs() < 0.01);
+    assert_eq!(souls_hitstop(1, false), 0.045);
+    assert_eq!(souls_hitstop(2, false), 0.070);
+    assert!(souls_hitstop(2, false) < 1.0 / 12.0);
+    // jenis ayunan bergantian H/V/putar, basis Lv1 semua ada
+    let kinds: Vec<u8> = (0..9).map(sword_swing_kind).collect();
+    assert_eq!(kinds, vec![0, 1, 2, 1, 0, 2, 1, 0, 2]);
+    // grip dua tangan: tangan kiri dekat kanan saat ayun/guard
+    for (atk, guard) in [(0.5, false), (-1.0, true), (-1.0, false)] {
+        let (r, l) = hand_anchors_ex(0, atk, -1.0, guard, 0.0,
+            0.0, 0.0, 0.0, false, false, 1, 1.0, 1.0, false, 0.0, 0);
+        let d = ((r.0 - l.0).powi(2) + (r.1 - l.1).powi(2)
+            + (r.2 - l.2).powi(2)).sqrt();
+        assert!(d < 0.30, "grip dua tangan {atk} {guard}: {d}");
     }
     assert!(souls_recoil(0.22, true) > souls_recoil(0.22, false));
     assert_eq!(souls_recoil(0.0, true), 0.0);
@@ -3183,16 +3195,18 @@ fn animasi_souls_fase_stance_hitstop_ik_dan_dps() {
         t[..n].iter().map(|c| c.dmg).sum::<i32>() as f32
             / t[..n].iter().map(|c| c.cd).sum::<f32>()
     };
-    assert!((5.8..7.6).contains(&dps(&COMBO, 3)),
+    // greatsword diperlambat perintah user, damage tetap:
+    // DPS basis turun 6,9 -> 4,85, di bawah tombak
+    assert!((4.5..5.2).contains(&dps(&COMBO, 3)),
             "DPS pedang basis {}", dps(&COMBO, 3));
-    assert!(dps(&SPEAR_COMBO, 3) < dps(&COMBO, 3));
-    // tangan tameng: block depan, ayun tertarik belakang
-    let (_, l_guard) = hand_anchors(0, -1.0, -1.0, true,
-                                    0.0, 0.0, 0.0, 0.0, false, false, 0);
-    let (_, l_swing) = hand_anchors(0, 0.5, -1.0, false,
-                                    0.0, 0.0, 0.0, 0.0, false, false, 0);
-    assert!(l_guard.1 > l_swing.1 + 0.2,
-            "tameng {l_guard:?} vs {l_swing:?}");
+    assert!(dps(&SPEAR_COMBO, 3) > dps(&COMBO, 3));
+    // tangan kiri selalu di gagang (dua tangan permanen)
+    let (r_guard, l_guard) = hand_anchors_ex(0, -1.0, -1.0,
+        true, 0.0, 0.0, 0.0, 0.0, false, false, 0, 1.0, 1.0,
+        false, 0.0, 0);
+    assert!((r_guard.0 - l_guard.0).abs() < 0.30
+        && (r_guard.1 - l_guard.1).abs() < 0.30,
+        "grip guard {r_guard:?} vs {l_guard:?}");
 }
 
 #[test]
@@ -3474,44 +3488,36 @@ fn review_role_pedang_16_temuan() {
 fn partikel_pedang_cinematic_fase_cap_warna_fov() {
     let c = vec2(320.0, 240.0);
     let dir = vec2(1.0, 0.0);
-    // anticipation: gather + daun/debu, alpha terbatas, semua
-    // bergerak menyempit (dot vel ke titik bilah positif).
-    let anc = sword_fx_plan(SWORD_FX_ANTICIPATION, c, dir,
-        0, false, false, false, 1, 0.20);
-    assert!(anc.iter().any(|p| p.fx == FX_GATHER));
-    assert!(anc.iter().any(|p| p.fx == FX_LEAF_DUST));
-    assert!(anc.iter().all(|p| p.color.3 <= 0.62
-        && p.life > 0.0 && p.pos.is_finite()));
-    let blade = c + dir * combo_step_data(0).reach * 0.42;
-    assert!(anc.iter().filter(|p| p.fx == FX_GATHER)
-        .all(|p| p.vel.dot(blade - p.pos) > 0.0));
-    // action: trail busur di luar pusat (tidak menutup lock),
-    // spark + daun/debu; finisher/dua tangan lebih banyak.
+    // anticipation kosong: berat dari pose+suara saja
+    assert!(sword_fx_plan(SWORD_FX_ANTICIPATION, c, dir,
+        0, false, true, false, 1, 0.20).is_empty());
+    // action HANYA angin tipis: tanpa spark/darah/daun
+    for step in 0..9u8 {
+        let act = sword_fx_plan(SWORD_FX_ACTION, c, dir,
+            step, step == 8, true, false, 2, 0.20);
+        assert!(!act.is_empty());
+        assert!(act.iter().all(|p| p.fx == FX_TRAIL
+            && p.color.3 <= 0.34 && p.life <= 0.18), "step {step}");
+    }
     let act = sword_fx_plan(SWORD_FX_ACTION, c, dir,
-        0, false, false, false, 1, 0.20);
+        0, false, true, false, 1, 0.20);
     let fin = sword_fx_plan(SWORD_FX_ACTION, c, dir,
         8, true, true, false, 1, 0.20);
     assert!(fin.len() > act.len());
-    assert!(act.iter().filter(|p| p.fx == FX_TRAIL)
-        .all(|p| (p.pos - c).length()
-            >= combo_step_data(0).reach * 0.60
-            && p.color.3 <= 0.72));
-    assert!(act.iter().any(|p| p.fx == FX_SPARK));
-    assert!(act.iter().any(|p| p.fx == FX_LEAF_DUST));
-    // warna per combo berbeda; finisher lebih emas (r naik).
-    let step8 = sword_fx_plan(SWORD_FX_ACTION, c, dir,
-        8, false, false, false, 1, 0.20);
-    assert_ne!(act[0].color, step8[0].color);
-    assert!(fin[0].color.0 > step8[0].color.0);
-    // tusuk sempit: semua trail dalam koridor |side| kecil
-    // relatif panjang garis, bukan busur lebar.
+    // tusuk: angin garis koridor sempit saja
     let thr = sword_fx_plan(SWORD_FX_ACTION, c, dir,
-        0, false, false, true, 1, 0.20);
-    assert!(thr.iter().filter(|p| p.fx == FX_TRAIL)
-        .all(|p| (p.pos.y - c.y).abs() <= 8.0
-            && p.pos.x > c.x));
-    // impact burst + debu; preset Rendah < Sedang < Tinggi
-    // dan cap budget tidak pernah lewat.
+        0, false, true, true, 1, 0.20);
+    assert!(thr.iter().all(|p| p.fx == FX_TRAIL
+        && (p.pos.y - c.y).abs() <= 8.0 && p.pos.x > c.x));
+    // impact (hanya saat kena): darah merah + percikan besi
+    let imp = sword_fx_plan(SWORD_FX_IMPACT, c, dir,
+        0, false, true, false, 2, 0.0);
+    assert!(imp.iter().any(|p| p.fx == FX_IMPACT
+        && p.color.0 > 0.5 && p.color.1 < 0.2));
+    assert!(imp.iter().any(|p| p.fx == FX_SPARK
+        && p.color.0 > 0.9 && p.color.1 > 0.5));
+    assert!(imp.iter().all(|p| p.fx == FX_IMPACT
+        || p.fx == FX_SPARK));
     let counts: Vec<usize> = (0..=2).map(|q|
         sword_fx_plan(SWORD_FX_IMPACT, c, dir,
             8, true, true, false, q, 0.0).len()).collect();
@@ -3531,8 +3537,8 @@ fn partikel_pedang_cinematic_fase_cap_warna_fov() {
     assert_eq!(sword_fov_offset(f32::NAN, 3.0), 0.0);
     // stride cap: awal+akhir busur tetap, jenis campuran;
     // step/phase/quality di luar batas aman.
-    let stride = sword_fx_stride(fin.len(), 12);
-    assert_eq!(stride.len(), 12);
+    let stride = sword_fx_stride(fin.len(), 8);
+    assert_eq!(stride.len(), 8);
     assert_eq!(stride[0], 0);
     assert!(*stride.last().unwrap() > fin.len() * 3 / 4);
     assert!(sword_fx_plan(99, c, dir, 255, true, true,
@@ -3553,10 +3559,8 @@ fn partikel_pedang_cinematic_fase_cap_warna_fov() {
     }
     // gather tusuk hidup sampai action + koridor sempit;
     // trail tusuk spawn+travel tidak lewat reach 112.
-    let anc_t = sword_fx_plan(SWORD_FX_ANTICIPATION, c, dir,
-        0, false, false, true, 1, 0.276);
-    assert!(anc_t.iter().filter(|p| p.fx == FX_GATHER)
-        .all(|p| (p.life - 0.276).abs() < 0.001));
+    assert!(sword_fx_plan(SWORD_FX_ANTICIPATION, c, dir,
+        0, false, true, true, 1, 0.276).is_empty());
     assert!(thr.iter().filter(|p| p.fx == FX_TRAIL)
         .all(|p| p.pos.x - c.x + p.vel.x * p.life <= 113.0));
     // gravitasi per fx lewat particle_system: gather tidak
@@ -4149,7 +4153,7 @@ fn ui_friendly_kartu_kategori_legenda_bahasa_sederhana() {
                    "Mode kidal", "Grafis",
                    "Kamu di ", "Ketuk desa atau titik",
                    "Tugas: kembali",
-                   "Tameng", "Satu tangan"] {
+                   "Benteng", "selalu dua tangan"] {
         assert!(main_src.contains(needle), "UI friendly: {needle}");
     }
     let map_src = main_src.split("fn draw_map")
@@ -4218,7 +4222,8 @@ fn karakter_gorontalo_atlas_style_dan_identitas() {
                 "sel Gorontalo {cell} warna {}", uniq.len());
     }
     assert!(HEROES[0].contains("Hulontalo") && HEROES[1].contains("Bili'u"));
-    assert_eq!(hero_style(0, 0).hat, 4, "Muse pakai Paluwala");
+    assert_eq!(hero_style(0, 0).hat, 8, "Muse helm zirah crest Paluwala");
+    assert!(hero_style(0, 0).armor && !hero_style(1, 0).armor);
     assert_eq!(hero_style(1, 0).hat, 5, "Hana pakai Bili'u");
     assert_eq!(hub_style(0).hat, 7, "Kakek Gen pakai Upia Karanji");
     assert!(!hub_style(0).long_hair, "Kakek Gen berambut pendek");

@@ -50,9 +50,9 @@ muncul di mangrove/hutan jati/bambu/dekat masjid.
 | Home / ketuk kompas HUD | Reset kamera ke utara (terhalus) |
 | Shift | Sprint |
 | F / J | Serang (tahan: tarik panah) |
-| R / U | Skill 1 (Pedang Tameng, Tombak Terjang) |
+| R / U | Skill 1 (Pedang Benteng Baja, Tombak Terjang) |
 | T | Skill 2 (Pedang Tusuk koridor, Tombak Rage) |
-| Y | Dua tangan pedang (tameng ke punggung; rebindable) |
+| Y | Dua tangan tombak/catalyst; pedang selalu dua tangan |
 | H | Anti-Sihir pedang / Heal mage |
 | Space | Lompat (lewati pagar/sumur rendah) |
 | L | Parry startup 0,06 (tahan: block/guard) |
@@ -87,20 +87,20 @@ Combo tumbuh tiap 5 level: basis 3 tebasan (3/3/5 dmg), Lv5
 Tebasan Bayu, Lv10 Silang Cahaya, Lv15 Putaran Daun, Lv20
 Jatuh Bintang, Lv25 Gelombang Danau, Lv30 Mahkota Fajar
 (total 9 tebasan, animasi/warna beda per langkah). Dua skill
-buff: **Tameng** (R/U) damage fisik -50% dan **Anti-Sihir**
+buff: **Benteng Baja** (R/U) damage fisik -50% dan **Anti-Sihir**
 (H) damage sihir -60% (ludah racun, cambuk + jeritan Ponggo),
 aktif 10 detik, cooldown 25 detik. Buff tetap jalan saat
 ganti senjata, hilang saat tumbang, tidak disimpan di save.
-Role Souls: ayunan berbiaya stamina per langkah, **Tusuk**
-(T) koridor sempit panjang 4 dmg (dua tangan 5), **dua
-tangan** (Y) damage +25% sweep lebih lebar tetapi block
-tanpa tameng jauh lebih rapuh, guard regen stamina sangat
-lambat, guard break 1,4 detik. Stance dua tangan **tidak
-disimpan di save**: mulai satu tangan saat muat save, dan
-reset ke satu tangan saat ganti senjata / tumbang. Sentuh:
-ketuk tombol Anti/2T sekali = Anti-Sihir (ditunda 0,40
-detik menunggu ketuk kedua), ketuk dua kali = dua tangan
-tanpa Anti ikut cast.
+Role Souls: pedang **selalu dua tangan** (greatsword,
+tanpa tameng; guard/parry memakai bilah), combo bergantian
+horizontal/vertikal/berputar, ayunan berbiaya stamina per
+langkah, **Tusuk** (T) koridor sempit panjang 5 dmg.
+Damage dua tangan +25% sweep lebih lebar, block bilah
+lebih rapuh, guard regen stamina sangat lambat, guard
+break 1,4 detik. Efek ayunan hanya angin tipis + suara
+ayunan berat; percikan besi/darah hanya saat kena musuh,
+hitstop 45 ms (finisher/counter 70 ms). Sentuh: tombol
+Anti-Sihir ketuk langsung.
 
 ## Tombak
 

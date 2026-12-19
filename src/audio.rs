@@ -150,8 +150,8 @@ pub(crate) const SND_COMBO_VAR: usize = 136; // 4 x 9 = 136..=171
 pub(crate) const COMBO_VAR_WEAPONS: usize = 4;
 pub(crate) const COMBO_VAR_STEPS: usize = 9;
 // suara skill fisik per senjata (sebelumnya SND_SKILL generik
-// yang sama untuk Tameng/Anti-Sihir/Rage/Api/Terjang):
-// 0 Tameng, 1 Anti-Sihir, 2 Terjang, 3 Rage tombak,
+// yang sama untuk Benteng Baja/Anti-Sihir/Rage/Api/Terjang):
+// 0 Benteng Baja, 1 Anti-Sihir, 2 Terjang, 3 Rage tombak,
 // 4 Api panah, 5 Rage panah. Mage tetap per elemen di atas.
 pub(crate) const SND_SKILL_VAR: usize = 172; // 172..=177
 pub(crate) const SKILL_VAR_COUNT: usize = 6;
@@ -171,7 +171,14 @@ pub(crate) const SND_STEP_PITCH: usize = 180; // batu/lumpur x 2
 // echo take pitch -6%/+6% untuk 3 ECHO_BASES (hit/blip/kayu):
 // indeks tempel sesudah langkah, dasar echo tetap 127..=129
 pub(crate) const SND_ECHO_PITCH: usize = 184; // 3 dasar x 2
-pub(crate) const SND_COUNT: usize = 190;
+// greatsword dua tangan: rekaman asli CC0 (SOUNDS.md)
+// 190-192 ayunan berat 3 take, 193 kena daging, 194 kena
+// besi/block, 195 parry clash. Dimuat sejak awal.
+pub(crate) const SND_SWORD_SWING: usize = 190;
+pub(crate) const SND_SWORD_FLESH: usize = 193;
+pub(crate) const SND_SWORD_CLASH: usize = 194;
+pub(crate) const SND_SWORD_PARRY: usize = 195;
+pub(crate) const SND_COUNT: usize = 196;
 pub(crate) const AMB_LAYERS: usize = 9; // SND_AMB_DAY..=SND_AMB_FALLS
 pub(crate) const SAMPLE_RATE: u32 = 44100;
 pub(crate) const AMBIENT_RATE: u32 = 22050;
@@ -227,7 +234,8 @@ pub(crate) fn sfx_bus(i: usize) -> usize {
 // rate sintesis per suara (lihat header): musik/ambient/warga
 // separuh rate, efek tetap penuh.
 pub(crate) fn sound_rate(i: usize) -> u32 {
-    if i == SND_BATTLE_STEM { 10000 } // drum/bass/metal <4 kHz
+    if (SND_SWORD_SWING..SND_COUNT).contains(&i) { SAMPLE_RATE }
+    else if i == SND_BATTLE_STEM { 10000 } // drum/bass/metal <4 kHz
     else if i == SND_LEVELUP || i == SND_JINGLE_WIN
         || (SND_MUS_TITLE..=SND_MUS_BOSS).contains(&i) { MUSIC_RATE }
     // hewan 22,05 kHz (bukan 12 kHz tema): forman sampai
@@ -254,7 +262,7 @@ pub(crate) fn sound_rate(i: usize) -> u32 {
 pub(crate) fn sfx_deferred() -> Vec<usize> {
     let mut v: Vec<usize> = (SND_AMB_WATER..=SND_AMB_FALLS).collect();
     v.push(SND_AMB_RAIN);
-    v.extend(SND_COMBO_VAR..SND_COUNT);
+    v.extend(SND_COMBO_VAR..SND_SWORD_SWING);
     v.extend(SND_ECHO..SND_AMB_RAIN);
     v.extend(SND_ELEM_PITCH..SND_COMBO_VAR);
     v.extend(SND_VOICE..SND_AMB_DAY);
@@ -663,6 +671,10 @@ pub(crate) fn combo_base(weapon: usize) -> usize {
 // clamp liar (langkah dari save/state basi tidak mengindeks
 // keluar rentang)
 pub(crate) fn combo_sound(weapon: usize, step: u8) -> usize {
+    if weapon == 0 {
+        // ayunan berat rekaman asli, 3 take bergiliran
+        return SND_SWORD_SWING + (step as usize % 3);
+    }
     SND_COMBO_VAR + weapon.min(COMBO_VAR_WEAPONS - 1)
         * COMBO_VAR_STEPS
         + (step as usize).min(COMBO_VAR_STEPS - 1)
@@ -726,7 +738,7 @@ pub(crate) fn pitch_fallback(i: usize) -> Option<usize> {
         || i == SND_STEP_PITCH + 3 {
         Some(SND_STEP_WATER)
     } else if i == SND_CAST_NOVA { Some(SND_CAST) }
-    else if (SND_ECHO_PITCH..SND_COUNT).contains(&i) {
+    else if (SND_ECHO_PITCH..SND_SWORD_SWING).contains(&i) {
         // echo take pitch belum siap: suara dasarnya
         Some(ECHO_BASES[(i - SND_ECHO_PITCH) / 2])
     } else if (SND_ELEM_PITCH..SND_ELEM_PITCH + 4).contains(&i) {
@@ -1199,6 +1211,15 @@ fn melody_st(notes: &[(f32, f32)], vol: f32, pan: f32) -> Buf {
 }
 pub(crate) fn sfx_samples(i: usize) -> (Buf, f32, f32) {
     // (buffer, puncak target, reverb)
+    if (SND_SWORD_SWING..SND_COUNT).contains(&i) {
+        // fallback sintesis saja; playback memakai rekaman
+        // asli OGG (load_bytes). Bentuk mirip sumbernya.
+        let base = [SND_SWING, SND_SWING, SND_SWING,
+                    SND_HIT, SND_BLOCK, SND_PARRY]
+            [(i - SND_SWORD_SWING).min(5)];
+        let (b, peak, rev) = sfx_samples(base);
+        return (pitch_shift(&b, 0.82), peak, rev);
+    }
     if (SND_VOICE..SND_AMB_DAY).contains(&i) {
         let k = i - SND_VOICE;
         let (kind, variant, pan_i) = (k / 6, (k % 6) / 3, k % 3);
@@ -1543,7 +1564,7 @@ fn combo_variant(weapon: usize, step: u8) -> (Buf, f32, f32) {
     (b, peak, rev)
 }
 // suara skill fisik per senjata: dasar lama digeser pitch +
-// lapisan identitas (Tameng logam rendah, Anti-Sihir shimmer
+// lapisan identitas (Benteng Baja logam rendah, Anti-Sihir shimmer
 // tinggi, Terjang dentum poros, Rage geram rendah, Api desis
 // bara, Rage panah twang rendah) -- bukan satu SND_SKILL
 // generik untuk semua buff lagi.
@@ -1614,7 +1635,7 @@ pub(crate) fn sfx_bytes(i: usize) -> Vec<u8> {
                 if k < 2 { SND_STEP_ROCK } else { SND_STEP_MUD });
             master(pitch_shift(&b, if k % 2 == 0 { 0.94 }
                                    else { 1.06 }), peak, rev)
-        } else if (SND_ECHO_PITCH..SND_COUNT).contains(&i) {
+        } else if (SND_ECHO_PITCH..SND_SWORD_SWING).contains(&i) {
             // echo per take: pitch digeser dulu, lalu ekor echo
             let k = i - SND_ECHO_PITCH;
             let (b, peak, _) = sfx_samples(ECHO_BASES[k / 2]);
