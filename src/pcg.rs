@@ -2912,6 +2912,49 @@ pub(crate) const MAP1_NODES: [(i32,i32,i32); 9] = [
     (-5200,650,220),   // barat danau
     (660,2500,120),    // Dermaga Selatan (Fase 3)
 ];
+// Fase 6 koridor Jl. Kyai Hj. Saleh Kadir: poliline titik
+// jalan bake OSM nyata Pentadio Barat -> utara -> trunk
+// timur -> Telaga (audit BFS kelas jalan bake: tersambung
+// ~3,85 km, trunk ~880 m, tanpa penyeberangan sungai di
+// rute terpendek). Ruas terakhir (1732,-2003)->pusat node
+// Telaga adalah jalan masuk plaza authored karena pusat
+// node 192 m dari jalan bake terdekat. Dipakai sawah sisi
+// jalan + zonasi monster; geometri jalan tetap bake.
+pub(crate) const FASE6_CORRIDOR: [(i32,i32); 9] = [
+    (1002,-181),(1068,-615),(1130,-1053),(1170,-1513),
+    (1218,-2215),(1388,-2393),(1636,-2141),(1732,-2003),
+    (1750,-1550),
+];
+// jarak + fraksi panjang koridor (0 Pentadio, 1 Telaga)
+pub(crate) fn fase6_corridor_pos(x:i32,y:i32)->(f32,f32){
+    let (mut best,mut frac,mut acc,mut total)=(1e9f32,0.0f32,0.0f32,0.0f32);
+    for w in FASE6_CORRIDOR.windows(2) {
+        total+=(((w[1].0-w[0].0) as f32).powi(2)
+            +((w[1].1-w[0].1) as f32).powi(2)).sqrt();
+    }
+    for w in FASE6_CORRIDOR.windows(2) {
+        let (a,b)=((w[0].0 as f32,w[0].1 as f32),
+                   (w[1].0 as f32,w[1].1 as f32));
+        let (vx,vy)=(b.0-a.0,b.1-a.1);
+        let len=(vx*vx+vy*vy).sqrt();
+        let t=(((x as f32-a.0)*vx+(y as f32-a.1)*vy)
+            /(vx*vx+vy*vy)).clamp(0.0,1.0);
+        let (dx,dy)=(x as f32-a.0-vx*t,y as f32-a.1-vy*t);
+        let d=(dx*dx+dy*dy).sqrt();
+        if d<best { best=d; frac=(acc+len*t)/total; }
+        acc+=len;
+    }
+    (best,frac)
+}
+// zona monster koridor: 0 selatan, 1 tengah sawah,
+// 2 utara Telaga; None di luar pita 90 m koridor.
+pub(crate) fn fase6_corridor_zone(x:i32,y:i32)->Option<u8>{
+    let (d,f)=fase6_corridor_pos(x,y);
+    if d>90.0 { None }
+    else if f<0.40 { Some(0) }
+    else if f<0.75 { Some(1) }
+    else { Some(2) }
+}
 fn sector_idx(tx:i32,ty:i32)->usize{
     let x=(tx-MAP1_X_MIN).rem_euclid(SECTOR) as usize;
     let y=(ty-MAP1_Y_MIN).rem_euclid(SECTOR) as usize;
@@ -3145,6 +3188,23 @@ fn make_sector(seed:u64,key:(i32,i32),buildings:&[Building])->Sector{
         if south_dock_tile(x,y).is_some()
             || pentadio_dock_tile(x,y).is_some() { h=h.min(3); }
         if let Some(l)=pentadio_ramp_level(x,y) { h=l; }
+        // Fase 6: ratakan jalan bake koridor Saleh Kadir
+        // (DEM dip bikin tebing >WALK_STEP di jalan nyata)
+        // + jalan masuk plaza Telaga authored.
+        let corr=if (900..1900).contains(&x)
+            && (-2600..0).contains(&y) {
+            fase6_corridor_pos(x,y) } else { (1e9,0.0) };
+        if cls!=4 && corr.0<12.0 {
+            h=h.clamp(10,12);
+        }
+        let telaga_path=corr.1>0.87 && corr.0<3.0;
+        if telaga_path { h=h.clamp(10,12); }
+        // petak sawah koridor diratakan (DEM sisi jalan
+        // >14 level, sawah nyata datar beririgasi)
+        if cls==0 && (9.0..64.0).contains(&corr.0)
+            && (x.div_euclid(80)+y.div_euclid(60))%2==0 {
+            h=h.min(12);
+        }
         sec.height[i]=h as i16;
         let node=MAP1_NODES.iter().any(|&(nx,ny,r)| (x-nx).pow(2)+(y-ny).pow(2)<r*r);
         // petak sawah nyata 40x30 m dengan pematang 1 m;
@@ -3153,6 +3213,13 @@ fn make_sector(seed:u64,key:(i32,i32),buildings:&[Building])->Sector{
         let field=!lake && !node && y>-2100 && h<14 && !bund
             && ((x.div_euclid(160)+y.div_euclid(120))%2==0)
             && noise2(seed^77,x,y,384)>0.38;
+        // Fase 6 sawah sisi jalan koridor: prosedural
+        // (landuse OSM kosong, audit field koridor = 0),
+        // petak blok 80x60 m berselang, pematang bund yang
+        // sama, densitas scatter dekat tidak ditambah.
+        let field=field || (!lake && !river && cls==0 && !node
+            && h<14 && !bund && (9.0..40.0).contains(&corr.0)
+            && (x.div_euclid(80)+y.div_euclid(60))%2==0);
         let hash=crate::hash2(x,y)%1000;
         let forest=h>28 || y< -2200;
         sec.biome[i]=if lake {BI_DANAU} else if river {BI_SUNGAI}
@@ -3167,8 +3234,9 @@ fn make_sector(seed:u64,key:(i32,i32),buildings:&[Building])->Sector{
         // Fase 4: plaza kota Limboto di pusat node (jalan kota
         // bake tetap; bangunan footprint menimpa sesudah ini)
         sec.tiles[i]=if cls!=4 && [(-2626,-1072),(-2295,-648),
-            (1002,-181)].iter().any(|&(cx,cy)|
+            (1002,-181),(1750,-1550)].iter().any(|&(cx,cy)|
             (x-cx).abs()<12 && (y-cy).abs()<8) {TK_PLAZA}
+            else if telaga_path && cls==0 {TK_PATH}
             else if let Some(t)=south_dock_tile(x,y) {t}
             else if let Some(t)=pentadio_dock_tile(x,y) {t}
             else if in_boat_channel(x,y) {TK_WATER}
@@ -3236,6 +3304,9 @@ pub(crate) fn generate_map1(seed:u64)->PcgWorld{
     // 16x10 m di timur masjid node, interior POI.
     add(&mut buildings,&mut doors,-2279,-682,16,10,TK_CAMPUS);
     add(&mut buildings,&mut doors,1018,-215,16,10,TK_CAMPUS);
+    // Fase 6: Balai Telaga fiksi 16x10 m di timur masjid
+    // node, interior POI.
+    add(&mut buildings,&mut doors,1766,-1584,16,10,TK_CAMPUS);
     // Fase 2: 37.795 bangunan OSM nyata (AABB footprint),
     // kecuali area dermaga authored + pusat landmark node.
     for b in baked_buildings() {
@@ -3257,6 +3328,7 @@ pub(crate) fn generate_map1(seed:u64)->PcgWorld{
         }
         if [(-2307,-656,24,16),(990,-189,24,16),
             (-2279,-682,16,10),(1018,-215,16,10),
+            (1738,-1558,24,16),(1766,-1584,16,10),
             (576,188,116,20)].iter().any(|&(rx,ry,rw,rh)|
             b.x < rx+rw && b.x+b.w > rx
             && b.y < ry+rh && b.y+b.h > ry) {
@@ -3889,13 +3961,13 @@ pub(crate) fn shop_buildings(w: &PcgWorld) -> Vec<Building> {
         // >=48 m; node lain tetap 1.
         let quota = if !w.big { 1 }
             else if ni == 0 { 3 }
-            else if ni <= 2 { 2 } else { 1 };
+            else if ni <= 2 || ni == 4 { 2 } else { 1 };
         let mut cand: Vec<Building> = w.buildings.iter().copied()
             .filter(|b| b.kind == TK_HOUSE && !out.contains(b))
             .filter(|b| (b.x - nx).pow(2) + (b.y - ny).pow(2) <= (r + 8).pow(2))
             // Fase 5: pintu warung koridor timur tidak boleh
             // tertutup footprint bangunan lain (POI/pintu mati)
-            .filter(|b| !(w.big && ni <= 2) || {
+            .filter(|b| !(w.big && (ni <= 2 || ni == 4)) || {
                 let (dx, dy) = (b.x + b.w / 2, b.y + b.h);
                 let mut blocked = false;
                 w.buildings_near_each(dx, dy, 48, |o| {
@@ -4431,9 +4503,16 @@ pub(crate) fn pois(w: &PcgWorld, shops: &[Building]) -> Vec<Poi> {
         out.push(Poi { name: "Dermaga Pentadio Barat".into(),
                        tile: PENTADIO_DOCK, kind: POI_POND,
                        node: 3 });
+        out.push(Poi { name: "Plaza Telaga".into(),
+                       tile: (1750, -1550), kind: POI_PLAZA,
+                       node: 5 });
+        out.push(Poi { name: "Balai Telaga".into(),
+                       tile: (1774, -1574), kind: POI_CAMPUS,
+                       node: 5 });
     }
     let mut limboto_shop = 0;
     let mut fase5_shop = [0usize; 2];
+    let mut fase6_shop = 0usize;
     for b in shops {
         // warung milik node terdekat (reputasi desa yang sama)
         let node = w.nodes.iter().enumerate()
@@ -4444,6 +4523,10 @@ pub(crate) fn pois(w: &PcgWorld, shops: &[Building]) -> Vec<Poi> {
             limboto_shop += 1;
             ["Warung Limboto", "Toko Limboto",
              "Warung Danau Limboto"][limboto_shop.min(3) - 1].into()
+        } else if w.big && node == 5 {
+            fase6_shop += 1;
+            ["Warung Telaga", "Toko Telaga"]
+                [fase6_shop.min(2) - 1].into()
         } else if w.big && (node == 2 || node == 3) {
             let k = &mut fase5_shop[node - 2];
             *k += 1;
@@ -4624,6 +4707,29 @@ pub(crate) fn villagers(seed: u64, w: &PcgWorld,
                     pick: (h >> 32) as usize, age: *age,
                 });
             }
+        }
+        // Fase 6: 3 warga bernama Telaga di AKHIR daftar
+        // (indeks sosial lama tetap): pedagang warung
+        // terpilih, petani sawah koridor, penjaga masjid.
+        let telaga_shops: Vec<Building> = shops.iter().copied()
+            .filter(|b| w.nodes.iter().enumerate()
+                .min_by_key(|&(_, &(nx, ny, _))|
+                    (b.x - nx).pow(2) + (b.y - ny).pow(2))
+                .map_or(0, |(i, _)| i + 1) == 5).collect();
+        let homes = [
+            telaga_shops.get(1).or_else(|| telaga_shops.first())
+                .map_or((1750, -1550), |b| door_south(b)),
+            (1750, -1550), (1750, -1571)];
+        for (k, (role, age)) in
+            [(5usize, 0u8), (0, 0), (3, 2)].iter().enumerate() {
+            let h = h0 ^ 0xF45E_6000 ^ (k as u64) * 0x9E37;
+            out.push(VillagerSeed {
+                home: homes[k], node: 5, role: *role,
+                name: (h >> 8) as usize
+                    % crate::RESIDENT_NAMES.len(),
+                variant: (h >> 20) as usize % 6,
+                pick: (h >> 32) as usize, age: *age,
+            });
         }
     }
     out

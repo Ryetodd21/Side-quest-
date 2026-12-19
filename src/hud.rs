@@ -528,7 +528,8 @@ impl Game {
                 + self.progress.daging_mentah * 1_000_000
                 + self.progress.fase3 as i32 * 100_000_000
                 + self.progress.fase4 as i32 * 10_000_000
-                + self.progress.fase5 as i32 * 1_000_000);
+                + self.progress.fase5 as i32 * 1_000_000
+                + self.progress.fase6 as i32 * 100_000);
         if self.settings.hud_cache.as_ref().map_or(true, |c| c.key != key) {
             let obj = self.progress.quest.map(|q| {
                 let o = if ready {
@@ -537,7 +538,8 @@ impl Game {
                 let ow = measure_text(&o, None, (12.5 * fr.s) as u16, 1.0).width;
                 (o, ow, ready)
             }).or_else(|| quest_objective(self.progress.fase3,
-                self.progress.fase4, self.progress.fase5)
+                self.progress.fase4, self.progress.fase5,
+                self.progress.fase6)
                 .map(|o| {
                     let o = o.to_string();
                     let ow = measure_text(&o, None,
