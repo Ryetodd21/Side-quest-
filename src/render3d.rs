@@ -2138,6 +2138,23 @@ pub(crate) fn path_insets(w: &PcgWorld, tx: i32, ty: i32)
 // sel + tint tanah per biome, cermin persis renderer 2D supaya
 // palet tidak berubah saat toggle (create-game-assets: satu
 // keluarga aset, satu palet)
+/// Light probe baked per tile tanah: 1.0 terbuka,
+/// turun terkuantisasi 4 tingkat oleh tetangga yang
+/// lebih tinggi / bangunan / pohon (bayangan kontak
+/// statis tanpa hitung cahaya dinamis per fragment).
+pub(crate) fn baked_probe_ao(w: &PcgWorld, tx: i32, ty: i32) -> f32 {
+    let h = w.height_level(tx, ty);
+    let mut occ = 0;
+    for (dx, dy) in [(1,0),(-1,0),(0,1),(0,-1)] {
+        let n = w.tile(tx + dx, ty + dy);
+        if w.height_level(tx + dx, ty + dy) > h + 1
+            || matches!(n, TK_HOUSE | TK_TREE | TK_LANDMARK
+                        | TK_CAMPUS | TK_ROCK) {
+            occ += 1;
+        }
+    }
+    [1.0, 0.97, 0.94, 0.91, 0.88][occ.min(4)]
+}
 fn ground_cell(biome: usize, tx: i32, ty: i32, level: i32)
     -> (usize, Color) {
     // Codixel: petak besar 16 m berkelompok (bukan checkerboard
@@ -4871,8 +4888,14 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
         for tx in ox..ox + CHUNK {
             let kind = w.tile(tx, ty);
             let biome = w.biome_at(tx, ty);
-            let (gcell, gtint) = ground_cell(biome, tx, ty,
+            let (gcell, gtint0) = ground_cell(biome, tx, ty,
                 w.height_level(tx, ty));
+            // Baked light probe/AO: oklusi tetangga lebih
+            // tinggi/bangunan/pohon di-bake ke tint vertex
+            // saat chunk dibangun, nol biaya per frame.
+            let ao = baked_probe_ao(w, tx, ty);
+            let gtint = Color::new(gtint0.r * ao, gtint0.g * ao,
+                                   gtint0.b * ao, gtint0.a);
             let dug = edits.contains(&(tx, ty));
             // semua geometri tile relatif elevasi tanahnya
             let hgt = w.height_at(tx, ty);

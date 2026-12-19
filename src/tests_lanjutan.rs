@@ -4464,3 +4464,12 @@ fn object_pooling_partikel_kapasitas_stabil() {
     assert_eq!(w.particle_count, 0);
 }
 
+#[test]
+fn baked_light_probe_ao_terkuantisasi() {
+    let mut w = crate::pcg::PcgWorld::test_blank();
+    assert_eq!(crate::render3d::baked_probe_ao(&w, 0, 0), 1.0);
+    w.test_set(1, 0, crate::pcg::TK_HOUSE, 0, 0);
+    w.test_set(-1, 0, crate::pcg::TK_TREE, 0, 0);
+    assert_eq!(crate::render3d::baked_probe_ao(&w, 0, 0), 0.94);
+}
+
