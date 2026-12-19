@@ -5022,3 +5022,33 @@ fn instancing_kubus_dinamis_satu_template() {
     assert_eq!(b.v.len(), 20);
     assert!(b.inst.is_empty());
 }
+
+#[test]
+fn npc_ps2_label_hash_cap_sebar() {
+    // label: 10 NPC dalam 12 m -> hanya 6 terdekat + fokus
+    let d: Vec<f32> = (0..10).map(|i| 2.0 + i as f32).collect();
+    let show = npc_label_pick(&d, Some(9));
+    assert_eq!(show.iter().filter(|&&x| x).count(), 7);
+    assert!(show[0] && show[5] && !show[6] && show[9]);
+    assert!(!npc_label_pick(&[20.0], None)[0]);
+    // spatial hash: tetangga hanya sel sekitar
+    let cells = vec![npc_hash_cell(0.5, 0.5),
+        npc_hash_cell(1.5, 0.5), npc_hash_cell(50.0, 50.0)];
+    assert_eq!(npc_hash_neighbors(&cells, 0), vec![1]);
+    // cap aktif: 30 damai -> 24 penuh, hostile selalu penuh
+    let dist: Vec<f32> = (0..31).map(|i| i as f32).collect();
+    let mut force = vec![false; 31]; force[30] = true;
+    let full = npc_active_rank(&dist, &force);
+    assert_eq!(full.iter().filter(|&&x| x).count(), 25);
+    assert!(full[30] && !full[29]);
+    // sebaran slot titik kumpul tidak menumpuk
+    let pts: Vec<(f32, f32)> = (0..12).map(|k|
+        npc_slot_offset(100 + k * 37)).collect();
+    let mut min_d = f32::INFINITY;
+    for i in 0..pts.len() { for j in i + 1..pts.len() {
+        let (dx, dy) = (pts[i].0 - pts[j].0, pts[i].1 - pts[j].1);
+        min_d = min_d.min((dx * dx + dy * dy).sqrt());
+    } }
+    println!("npc ps2 sebar min {min_d:.2} m label 6/10 cap 24");
+    assert!(min_d > 0.8, "slot masih menumpuk {min_d}");
+}

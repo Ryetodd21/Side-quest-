@@ -9411,9 +9411,15 @@ fn draw_world_overlays(g: &mut Game, fr: &Frame, wc: &WorldCam) {
                          Color::new(0.16, 0.28, 0.14, 0.82));
             }
         }
-        // nama warga aktif saat dekat + penanda bisa disapa
+        // nama warga: maks 6 terdekat <=12 m + fokus (NPC
+        // PS2 anti label bertumpuk Balai Dermaga)
+        let label_dist: Vec<f32> = g.world.villagers.iter()
+            .map(|v| (v.pos - g.player.hero_pos[leader])
+                .length() / T).collect();
+        let label_show = npc_label_pick(&label_dist,
+            fr.near_villager);
         for (vi, v) in g.world.villagers.iter().enumerate() {
-            if (v.pos - g.player.hero_pos[leader]).length() < 14.0 * T {
+            if label_show[vi] {
                 label_at(cam_pos, cam_target, cam_fovy_kick(g),
                          vec3(v.pos.x / T, ground_y(v.pos) + 2.12, v.pos.y / T),
                          RESIDENT_NAMES[v.name % RESIDENT_NAMES.len()], ls, WHITE, dark_bg);

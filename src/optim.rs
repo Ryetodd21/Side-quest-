@@ -407,3 +407,60 @@ pub(crate) fn perf_ema(prev: f32, sample_ms: f32) -> f32 {
         sample_ms.clamp(0.0, 100.0) } else { 0.0 };
     prev + (s - prev) * 0.08
 }
+
+// ---- NPC PS2: label + spatial hash + cap aktif ----
+// Label nama hanya NPC relevan: maks 6 terdekat <=12 m,
+// NPC fokus interaksi selalu tampil. Anti label bertumpuk
+// seperti screenshot Balai Dermaga.
+pub(crate) const NPC_LABEL_MAX: usize = 6;
+pub(crate) const NPC_LABEL_M: f32 = 12.0;
+pub(crate) fn npc_label_pick(dist_m: &[f32],
+        focus: Option<usize>) -> Vec<bool> {
+    let mut order: Vec<usize> = (0..dist_m.len())
+        .filter(|&i| dist_m[i].is_finite()
+            && dist_m[i] <= NPC_LABEL_M).collect();
+    order.sort_by(|&a, &b| dist_m[a].total_cmp(&dist_m[b])
+        .then(a.cmp(&b)));
+    let mut show = vec![false; dist_m.len()];
+    for &i in order.iter().take(NPC_LABEL_MAX) { show[i] = true; }
+    if let Some(f) = focus { if f < show.len() { show[f] = true; } }
+    show
+}
+/// Spatial hash sel 2 m: tetangga separasi hanya dari sel
+/// sendiri + 8 sekitar, bukan pindai semua NPC.
+pub(crate) fn npc_hash_cell(x_m: f32, y_m: f32) -> (i32, i32) {
+    ((x_m / 2.0).floor() as i32, (y_m / 2.0).floor() as i32)
+}
+pub(crate) fn npc_hash_neighbors(cells: &[(i32, i32)],
+        i: usize) -> Vec<usize> {
+    if i >= cells.len() { return Vec::new(); }
+    let (cx, cy) = cells[i];
+    cells.iter().enumerate()
+        .filter(|&(j, &(x, y))| j != i
+            && (x - cx).abs() <= 1 && (y - cy).abs() <= 1)
+        .map(|(j, _)| j).collect()
+}
+/// Cap NPC aktif penuh per frame (PS2): Near diurut jarak,
+/// selebihnya turun Mid. Hostile/fokus tidak pernah diturunkan.
+pub(crate) const NPC_ACTIVE_CAP: usize = 24;
+pub(crate) fn npc_active_rank(dist_m: &[f32],
+        force: &[bool]) -> Vec<bool> {
+    let mut order: Vec<usize> = (0..dist_m.len())
+        .filter(|&i| !force.get(i).copied().unwrap_or(false)
+            && dist_m[i].is_finite()).collect();
+    order.sort_by(|&a, &b| dist_m[a].total_cmp(&dist_m[b])
+        .then(a.cmp(&b)));
+    let mut full = vec![false; dist_m.len()];
+    for i in 0..dist_m.len() {
+        if force.get(i).copied().unwrap_or(false) { full[i] = true; }
+    }
+    for &i in order.iter().take(NPC_ACTIVE_CAP) { full[i] = true; }
+    full
+}
+/// Offset slot titik kumpul NPC (meter): golden-angle,
+/// radius 2,2..8,8 m deterministik per pick.
+pub(crate) fn npc_slot_offset(pick: usize) -> (f32, f32) {
+    let ang = pick as f32 * 2.399_963;
+    let rad = 2.2 + (pick % 7) as f32 * 1.1;
+    (ang.cos() * rad, ang.sin() * rad)
+}

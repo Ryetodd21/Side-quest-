@@ -1316,6 +1316,13 @@ impl Game {
                           px + 8.0 * fr.s, py + 41.0 * fr.s,
                           11.5 * fr.s, Color::new(0.85, 0.93, 1.0, 1.0));
                 let st=with_world(|w|w.stream_stats());
+                draw_text(&format!("npc {} {} {} {} label<=6",
+                    self.settings.npc_counts[0],
+                    self.settings.npc_counts[1],
+                    self.settings.npc_counts[2],
+                    self.settings.npc_counts[3]),
+                    px + 8.0 * fr.s, py + 54.0 * fr.s,
+                    11.0 * fr.s, Color::new(1.0, 0.85, 0.65, 1.0));
                 draw_text(&format!("lod0 {} lod1 {} hlod {} draw {}",
                                    self.settings.render3d.lod_counts[0],
                                    self.settings.render3d.lod_counts[1],
