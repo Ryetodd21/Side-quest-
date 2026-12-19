@@ -25,7 +25,7 @@ pub(crate) fn idx_clamp(i: usize, len: usize) -> usize {
 // per seed, nama mengikuti urutan node supaya bisa dibagikan pemain
 pub(crate) const VILLAGE_NAMES: [&str; 17] = [
     "Limboto", "Kayubulan", "Pentadio Barat", "Telaga Biru", "Telaga",
-    "Barat Laut", "Timur Laut", "Barat Danau", "Tunggulo", "Bongoime",
+    "Barat Laut", "Timur Laut", "Barat Danau", "Dermaga Selatan", "Bongoime",
     "Dutohe", "Suwawa", "Ulanta", "Moutong", "Tilongkabila", "Bube", "Luwoo",
 ];
 pub(crate) fn village_name(i: usize) -> &'static str {
@@ -620,4 +620,28 @@ impl Activity {
             Activity::Shop => "di warung", Activity::Plaza => "di plaza",
         }
     }
+}
+
+// ---- quest pembuka Fase 3 Danau Limboto (rpg + level-design:
+// ajarkan dulu di tempat aman, baru uji): buka peta -> naik
+// perahu -> berlayar ke Dermaga Selatan -> memancing 1 ikan.
+// Tahap tersimpan (save.rs fase3=); hadiah angka agent:
+// 30 koin + 20 XP, sekitar satu quest antar awal.
+pub(crate) const FASE3_DONE: u8 = 4;
+pub(crate) const FASE3_REWARD_KOIN: i32 = 30;
+pub(crate) const FASE3_REWARD_XP: i32 = 20;
+pub(crate) fn fase3_objective(stage: u8) -> Option<&'static str> {
+    match stage {
+        0 => Some("Quest Danau: buka Peta (tombol peta)"),
+        1 => Some("Quest Danau: naik perahu di ujung dermaga"),
+        2 => Some("Quest Danau: berlayar ke Dermaga Selatan"),
+        3 => Some("Quest Danau: memancing, dapat 1 ikan"),
+        _ => None,
+    }
+}
+// peristiwa: 0 peta dibuka, 1 naik perahu, 2 tiba dermaga
+// selatan, 3 dapat ikan. Hanya tahap yang cocok yang maju,
+// jadi urutan tidak bisa dilompati atau diulang hadiahnya.
+pub(crate) fn fase3_advance(stage: u8, event: u8) -> u8 {
+    if stage < FASE3_DONE && stage == event { stage + 1 } else { stage }
 }

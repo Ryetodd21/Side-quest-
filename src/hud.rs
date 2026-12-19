@@ -525,7 +525,8 @@ impl Game {
             self.progress.quest.map(|q| (q.kind, q.progress, q.need,
                 q.reward_koin, ready)), (fr.s * 1000.0) as i32,
             self.progress.xp + self.progress.inti * 100_000
-                + self.progress.daging_mentah * 1_000_000);
+                + self.progress.daging_mentah * 1_000_000
+                + self.progress.fase3 as i32 * 100_000_000);
         if self.settings.hud_cache.as_ref().map_or(true, |c| c.key != key) {
             let obj = self.progress.quest.map(|q| {
                 let o = if ready {
@@ -533,7 +534,13 @@ impl Game {
                 } else { format!("Tugas: {}", q.objective()) };
                 let ow = measure_text(&o, None, (12.5 * fr.s) as u16, 1.0).width;
                 (o, ow, ready)
-            });
+            }).or_else(|| fase3_objective(self.progress.fase3)
+                .map(|o| {
+                    let o = o.to_string();
+                    let ow = measure_text(&o, None,
+                        (12.5 * fr.s) as u16, 1.0).width;
+                    (o, ow, false)
+                }));
             self.settings.hud_cache = Some(HudCache {
                 key, hp: format!("HP {}/{}", self.progress.hp,
                     max_hp(self.progress.level)),

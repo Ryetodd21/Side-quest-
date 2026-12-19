@@ -53,6 +53,7 @@ pub(crate) struct SaveData {
     pub(crate) perf_on: bool,
     pub(crate) gfx: GfxSettings, // chunk/grafis/partikel/shadow/cahaya terpisah (save lama quality= dimigrasi)
     pub(crate) keys: Bindings, // rebind (save lama: bawaan)
+    pub(crate) fase3: u8, // tahap quest pembuka Danau (0..4)
     pub(crate) quest: Option<SideQuest>,
     pub(crate) quest_cds: Vec<((i32, i32), f32)>,
     pub(crate) social: Vec<(i32, i32)>, // greet/help day per warga
@@ -79,7 +80,7 @@ impl Default for SaveData {
             perf_on: false,
             gfx: GfxSettings::default_platform(!cfg!(target_os = "android")),
             keys: Bindings::default(),
-            quest: None, quest_cds: Vec::new(),
+            fase3: 0, quest: None, quest_cds: Vec::new(),
             social: Vec::new(), loot: Vec::new(), world_mode: 1, map_data_version: 1,
         }
     }
@@ -116,7 +117,7 @@ pub(crate) fn save_serialize(d: &SaveData) -> String {
          boat={:.1},{:.1},{}\nboss_cd={:.1}\nponggo_cd={:.1}\n\
          golem_kills={}\nponggo_kills={}\nclock={:.1}\n\
          mirror={}\nbtn_scale={:.3}\ncam_sens={:.3}\ncam_invert={}\ncam_mode={}\nvol={}\nmuted={}\nperf={}\nquality={}\nchunk={}\ngrafis={}\npartikel={}\nshadow={}\ncahaya={}\n\
-         quest={}\nquest_cds={}\nsocial={}\nloot={}\nkeys={}\n",
+         quest={}\nfase3={}\nquest_cds={}\nsocial={}\nloot={}\nkeys={}\n",
         SAVE_VERSION, d.world_mode, d.map_data_version, d.seed, d.level, d.xp, d.hp, d.kills,
         d.koin, d.bahan, d.ikan, d.daging_mentah, d.inti, d.weapon,
         csv_i32(&d.weapon_up), d.mage_element, d.bow_class.min(2),
@@ -140,7 +141,7 @@ pub(crate) fn save_serialize(d: &SaveData) -> String {
         quality_clamp(d.gfx.chunk), quality_clamp(d.gfx.grafis),
         quality_clamp(d.gfx.partikel), d.gfx.shadow.min(3),
         quality_clamp(d.gfx.cahaya),
-        quest, quest_cds, social, loot,
+        quest, d.fase3.min(4), quest_cds, social, loot,
         d.keys.serialize())
 }
 
@@ -257,6 +258,8 @@ pub(crate) fn save_parse(text: &str) -> Option<SaveData> {
                             .clamp(-20, 20)).collect()
                 };
             }
+            "fase3" => d.fase3 =
+                v.parse::<u8>().unwrap_or(0).min(4),
             "visited" => d.visited =
                 v.parse::<u32>().unwrap_or(1) | 1,
             "boat" => {
