@@ -37,6 +37,7 @@ mod lighting;
 mod modpack;
 mod optim;
 mod streaming;
+mod culling;
 mod panic;
 mod save;
 mod skala;

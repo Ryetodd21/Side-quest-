@@ -3312,7 +3312,7 @@ fn box8(b: &mut B, top: [Vec3; 4], bot: [Vec3; 4],
 // kotak berorientasi hadap: c = pusat bawah, hs/hf setengah lebar
 // samping/depan, y0..y1 tinggi
 #[allow(clippy::too_many_arguments)]
-fn obox(b: &mut B, c: Vec3, side: Vec2, fwd: Vec2, hs: f32,
+pub(crate) fn obox(b: &mut B, c: Vec3, side: Vec2, fwd: Vec2, hs: f32,
         hf: f32, y0: f32, y1: f32, cell: usize, tint: Color) {
     let corner = |ss: f32, ff: f32, y: f32| vec3(
         c.x + side.x * ss + fwd.x * ff, y,
@@ -5954,6 +5954,8 @@ pub(crate) struct Render3d {
     pub(crate) lod_counts: [usize; 3],
     pub(crate) lod_draws: usize,
     pub(crate) hlod_verts: usize,
+    pub(crate) cull_occluded: usize,
+    pub(crate) cull_saved_verts: usize,
 }
 
 impl Render3d {
@@ -5976,7 +5978,8 @@ impl Render3d {
                    lod_state: HashMap::new(),
                    hlod: HashMap::new(),
                    lod_counts: [0; 3], lod_draws: 0,
-                   hlod_verts: 0 }
+                   hlod_verts: 0, cull_occluded: 0,
+                   cull_saved_verts: 0 }
     }
     fn material(&mut self) -> Option<Material> {
         // fog WGSL selalu ada di renderer wgpu; Material kini
@@ -7796,6 +7799,8 @@ fn draw_world_chunks(g: &mut Game, fr: &Frame, wc: &WorldCam,
     g.settings.render3d.lod_counts = [0; 3];
     g.settings.render3d.lod_draws = 0;
     g.settings.render3d.hlod_verts = 0;
+    g.settings.render3d.cull_occluded = 0;
+    g.settings.render3d.cull_saved_verts = 0;
     let build_total_ms: f32;
     // fingerprint galian sekali per frame untuk semua chunk
     let mut fps = std::mem::take(
@@ -7982,6 +7987,7 @@ fn draw_world_chunks(g: &mut Game, fr: &Frame, wc: &WorldCam,
     // fog -- bukan 49 draw call. Aspect layar NYATA
     // (fr.aspect), bukan view_w HUD yang di-clamp 640 di
     // jendela sempit. Cache/build 7x7 yang sama di atas.
+    let occluders = occluders_near(cam_pos);
     for cy in fcy - cr..=fcy + cr {
         for cx in fcx - cr..=fcx + cr {
             let visible = chunk_visible_fov(cx, cy, cam_pos,
@@ -8008,7 +8014,27 @@ fn draw_world_chunks(g: &mut Game, fr: &Frame, wc: &WorldCam,
                     g.settings.gfx.grafis);
                 g.settings.render3d.lod_state.insert((cx, cy), tier);
                 let lod_far = tier >= 1;
-                if visible {
+                let occluded = visible && area_occluded(
+                    cam_pos, x0 - 14.0, z0 - 8.0,
+                    x0 + CHUNK as f32 + 14.0,
+                    z0 + CHUNK as f32 + 8.0, &occluders);
+                if occluded {
+                    // teroklusi gunung/bangunan: tidak ke
+                    // pass utama, shadow tetap cast-only
+                    g.settings.render3d.cull_occluded += 1;
+                    g.settings.render3d.cull_saved_verts +=
+                        mesh.drawn_verts(lod_far);
+                    let sh_rad = shadow_preset(
+                        g.settings.gfx.shadow)
+                        .map_or(0.0, |s| s.2);
+                    let ccx = (cx * CHUNK + CHUNK / 2) as f32;
+                    let ccz = (cy * CHUNK + CHUNK / 2) as f32;
+                    if sh_rad > 0.0
+                        && (ccx - focus.x).hypot(ccz - focus.z)
+                            < sh_rad + 24.0 {
+                        draw_mesh_cast_only(mesh, lod_far);
+                    }
+                } else if visible {
                     n_chunks += 1;
                     g.settings.render3d.lod_counts[tier.min(1) as usize] += 1;
                     g.settings.render3d.lod_draws += 1;
@@ -8073,6 +8099,19 @@ fn draw_world_chunks(g: &mut Game, fr: &Frame, wc: &WorldCam,
             }
         }
         for &(k, _) in &want {
+            let (hx0, hz0) = ((MAP1_X_MIN + k.0 * SECTOR) as f32,
+                              (MAP1_Y_MIN + k.1 * SECTOR) as f32);
+            if area_occluded(cam_pos, hx0, hz0,
+                             hx0 + SECTOR as f32,
+                             hz0 + SECTOR as f32, &occluders) {
+                g.settings.render3d.cull_occluded += 1;
+                if let Some(mesh) =
+                    g.settings.render3d.hlod.get(&k) {
+                    g.settings.render3d.cull_saved_verts +=
+                        mesh.vertices.len();
+                }
+                continue;
+            }
             if let Some(mesh) = g.settings.render3d.hlod.get(&k) {
                 g.settings.render3d.lod_counts[2] += 1;
                 g.settings.render3d.lod_draws += 1;
@@ -8092,6 +8131,50 @@ fn draw_world_chunks(g: &mut Game, fr: &Frame, wc: &WorldCam,
     g.settings.render3d.last_chunks = n_chunks;
     g.settings.render3d.last_verts = n_verts;
     bt
+}
+
+// Occlusion culling chunk/HLOD: AABB target vs heightfield
+// sector ter-cache + AABB bangunan dekat kamera. Ragu
+// (height belum ter-cache) = terlihat, tidak pernah
+// memicu loading sector jauh.
+fn occluders_near(cam: Vec3) -> Vec<(Vec3, Vec3)> {
+    with_world(|w| w.buildings.iter()
+        .filter(|b| {
+            let (cx, cz) = (b.x as f32 + b.w as f32 / 2.0,
+                            b.y as f32 + b.h as f32 / 2.0);
+            (cx - cam.x).hypot(cz - cam.z) < 220.0
+        })
+        .take(384)
+        .map(|b| {
+            let base = w.height_at_cached(
+                b.x + b.w / 2, b.y + b.h / 2).unwrap_or(0.0);
+            (vec3(b.x as f32, base - 1.0, b.y as f32),
+             vec3((b.x + b.w) as f32,
+                  base + b.wall_h + b.roof_h,
+                  (b.y + b.h) as f32))
+        }).collect())
+}
+fn area_occluded(cam: Vec3, x0: f32, z0: f32, x1: f32, z1: f32,
+                 occluders: &[(Vec3, Vec3)]) -> bool {
+    // puncak target: terrain tertinggi sampel + pohon/
+    // bangunan 16 m; sampel tak diketahui = tidak oklusi
+    let top = with_world(|w| {
+        let mut m: Option<f32> = None;
+        for (fx, fz) in [(0.0f32, 0.0f32), (1.0, 0.0), (0.0, 1.0),
+                         (1.0, 1.0), (0.5, 0.5)] {
+            let h = w.height_at_cached(
+                (x0 + (x1 - x0) * fx) as i32,
+                (z0 + (z1 - z0) * fz) as i32)?;
+            m = Some(m.map_or(h, |v: f32| v.max(h)));
+        }
+        m
+    });
+    let Some(top) = top else { return false };
+    with_world(|w| crate::culling::occluded(
+        cam, vec3(x0, top - 4.0, z0),
+        vec3(x1, top + 16.0, z1),
+        &|x, z| w.height_at_cached(x as i32, z as i32),
+        occluders))
 }
 
 fn draw_world_entities(g: &mut Game, fr: &Frame, wc: &WorldCam,
@@ -9284,7 +9367,10 @@ fn draw_world_combat_vfx(g: &mut Game, fr: &Frame, wc: &WorldCam,
         let mesh = Mesh::new(std::mem::take(&mut bt.v),
                           std::mem::take(&mut bt.i),
                           Some(tex.clone()));
-        draw_mesh(&mesh);
+        // backface culling entitas dinamis: rentang opak
+        // winding keluar (obox/box8/quad_both), alpha/FX
+        // ekor tetap dua sisi di renderer
+        draw_mesh_cull(&mesh);
         (bt.v, bt.i) = mesh.into_buffers();
     }
     draw_instanced_cubes(&tex, std::mem::take(&mut bt.inst));
@@ -10106,7 +10192,10 @@ pub(crate) fn draw_interior_3d(g: &mut Game, fr: &Frame) -> &'static str {
         let mesh = Mesh::new(std::mem::take(&mut bt.v),
                           std::mem::take(&mut bt.i),
                           Some(tex.clone()));
-        draw_mesh(&mesh);
+        // backface culling entitas dinamis: rentang opak
+        // winding keluar (obox/box8/quad_both), alpha/FX
+        // ekor tetap dua sisi di renderer
+        draw_mesh_cull(&mesh);
         (bt.v, bt.i) = mesh.into_buffers();
     }
     draw_instanced_cubes(&tex, std::mem::take(&mut bt.inst));

@@ -342,11 +342,22 @@ pub(crate) fn set_camera(cam: &Camera3D) {
 pub(crate) fn set_default_camera() {
     STATE.with(|s| s.borrow_mut().camera = None);
 }
+thread_local! {
+    static CULL_STATS: std::cell::Cell<crate::culling::CullStats>
+        = const { std::cell::Cell::new(crate::culling::CullStats {
+            frustum: 0, occlusion: 0, small: 0, backface_tri: 0 }) };
+}
+pub(crate) fn set_cull_stats(v: crate::culling::CullStats) {
+    CULL_STATS.with(|c| c.set(v));
+}
+pub(crate) fn cull_stats() -> crate::culling::CullStats {
+    CULL_STATS.with(|c| c.get())
+}
 pub(crate) fn draw_mesh(mesh: &Mesh) { draw_mesh_cast(mesh, true, false); }
-// Mesh statis bervolume dengan winding keluar konsisten
-// (chunk dunia + interior): rentang opak di-backface-cull
-// di pass utama + shadow. Entitas dinamis tetap dua sisi
-// (winding campuran: karakter CW, bidang tunggal, HP bar).
+// Mesh bervolume winding keluar konsisten (chunk,
+// interior, entitas dinamis obox/box8/quad_both): rentang
+// opak di-backface-cull pass utama + shadow; ekor
+// alpha/FX/bidang tunggal tetap dua sisi di renderer.
 pub(crate) fn draw_mesh_cull(mesh: &Mesh) {
     draw_mesh_cast(mesh, true, true);
 }

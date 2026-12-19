@@ -808,7 +808,10 @@ pub(crate) struct Renderer {
     // halo pijar: additive One/One, depth-test, no depth-write
     pipe3d_add: wgpu::RenderPipeline,
     pipe3d_inst: wgpu::RenderPipeline,
+    pipe3d_inst_cull: wgpu::RenderPipeline,
     pipe_shadow_inst: wgpu::RenderPipeline,
+    pipe_shadow_inst_cull: wgpu::RenderPipeline,
+    pub(crate) cull_stats: crate::culling::CullStats,
     cube_v: wgpu::Buffer,
     cube_i: wgpu::Buffer,
     dyn_inst: DynBuf,
@@ -1291,6 +1294,32 @@ impl Renderer {
                     stencil: Default::default(), bias: Default::default() }),
                 multisample: Default::default(),
                 multiview_mask: None, cache: None });
+        // varian backface-cull instancing: template kubus
+        // winding keluar (cube_template), hanya instance
+        // skala positif fase opak yang memakainya
+        let pipe3d_inst_cull = device.create_render_pipeline(
+            &wgpu::RenderPipelineDescriptor {
+                label: None, layout: Some(&pl_layout),
+                vertex: wgpu::VertexState { module: &shader,
+                    entry_point: Some("vs_inst"),
+                    compilation_options: Default::default(),
+                    buffers: &inst_buffers },
+                fragment: Some(wgpu::FragmentState { module: &shader,
+                    entry_point: Some("fs"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState { format,
+                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL })] }),
+                primitive: wgpu::PrimitiveState {
+                    cull_mode: Some(wgpu::Face::Back),
+                    ..Default::default() },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: wgpu::TextureFormat::Depth24Plus,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                    stencil: Default::default(), bias: Default::default() }),
+                multisample: Default::default(),
+                multiview_mask: None, cache: None });
         // pipeline shadow: tanpa target warna, depth saja,
         // bias hardware kecil + bias normal di shader.
         // Varian opak tanpa fragment sama sekali: tile GPU
@@ -1343,6 +1372,28 @@ impl Renderer {
                     compilation_options: Default::default(),
                     targets: &[] }),
                 primitive: Default::default(),
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: shadow_format,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                    stencil: Default::default(),
+                    bias: wgpu::DepthBiasState::default() }),
+                multisample: Default::default(),
+                multiview_mask: None, cache: None });
+        let pipe_shadow_inst_cull = device.create_render_pipeline(
+            &wgpu::RenderPipelineDescriptor {
+                label: None, layout: Some(&pl_layout_shadow),
+                vertex: wgpu::VertexState { module: &shader,
+                    entry_point: Some("vs_inst"),
+                    compilation_options: Default::default(),
+                    buffers: &inst_buffers },
+                fragment: Some(wgpu::FragmentState { module: &shader,
+                    entry_point: Some("fs_shadow"),
+                    compilation_options: Default::default(),
+                    targets: &[] }),
+                primitive: wgpu::PrimitiveState {
+                    cull_mode: Some(wgpu::Face::Back),
+                    ..Default::default() },
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: shadow_format,
                     depth_write_enabled: Some(true),
@@ -1404,7 +1455,9 @@ impl Renderer {
         Renderer { device, queue, backend, format, pipe2d, pipe3d,
                    pipe_shadow, pipe_shadow_opaque,
                    pipe_shadow_opaque_cull, pipe_shadow_clear,
-                   pipe3d_cull, pipe3d_add, pipe3d_inst, pipe_shadow_inst,
+                   pipe3d_cull, pipe3d_add, pipe3d_inst, pipe3d_inst_cull,
+                   pipe_shadow_inst, pipe_shadow_inst_cull,
+                   cull_stats: Default::default(),
                    cube_v, cube_i, dyn_inst, local_view, cascade_last: [0; 4],
                    cascade_key: [0; 4], local_last: 0, local_key: 0,
                    pipe_blit,
@@ -1808,6 +1861,7 @@ impl Renderer {
                     tw: u32, th: u32, w: u32, h: u32, scale: f32,
                     clear: Color, draws: Vec<DrawCmd>,
                     overlay: bool) {
+        if !overlay { self.cull_stats = Default::default(); }
         self.cur_scale = scale;
         // retain cache tekstur cukup tiap 60 frame
         // (dulu 2x/frame dunia+HUD dengan lookup per entri)
@@ -1906,7 +1960,18 @@ impl Renderer {
                     // fase 0 dipecah kuadran XZ kamera supaya
                     // culling cascade per kuadran tetap jalan;
                     // fase 1 alpha/FX tidak cast shadow
-                    for (phase, quad) in [(0u8,0usize),(0,1),(0,2),(0,3),(1,0)] {
+                    // frustum + small-object per instance:
+                    // kubus di luar kamera / <2 px tidak
+                    // masuk buffer GPU sama sekali (main +
+                    // shadow). Margin 2 m anti pop tepi.
+                    let frustum = crate::culling::Frustum::new(
+                        camera.position, camera.target, camera.up,
+                        camera.fovy,
+                        camera.aspect.unwrap_or(w as f32
+                            / h.max(1) as f32),
+                        camera.z_near, camera.z_far);
+                    for (phase, quad, cast_only) in [(0u8,0usize,false),(0,1,false),(0,2,false),(0,3,false),(0,4,false),(0,5,false),(0,6,false),(0,7,false),
+                        (0,0,true),(0,1,true),(0,2,true),(0,3,true),(0,4,true),(0,5,true),(0,6,true),(0,7,true),(1,0,false)] {
                         let start = inst_all.len() as u32;
                         let (mut lo, mut hi) = (
                             vec3(f32::MAX, f32::MAX, f32::MAX),
@@ -1916,11 +1981,51 @@ impl Renderer {
                                 inst.center_flag[3]) != 2;
                             if opaque != (phase == 0) { continue; }
                             if phase == 0 {
+                                // kuadran 0..4 skala positif
+                                // (backface-cull), 4..8 skala
+                                // negatif (winding terbalik,
+                                // tetap dua sisi)
+                                let neg = inst.scale[0] < 0.0
+                                    || inst.scale[1] < 0.0
+                                    || inst.scale[2] < 0.0;
                                 let q = (inst.center_flag[0]
                                         >= camera.position.x) as usize
                                     + 2 * (inst.center_flag[2]
-                                        >= camera.position.z) as usize;
+                                        >= camera.position.z) as usize
+                                    + if neg { 4 } else { 0 };
                                 if q != quad { continue; }
+                            }
+                            {
+                                let c = vec3(inst.center_flag[0],
+                                    inst.center_flag[1],
+                                    inst.center_flag[2]);
+                                let half = vec3(
+                                    inst.scale[0].abs(),
+                                    inst.scale[1].abs(),
+                                    inst.scale[2].abs()) * 0.5;
+                                let dist = (c - camera.position)
+                                    .length();
+                                // di luar frustum tapi dekat:
+                                // cast-only (shadow-nya masih
+                                // bisa masuk layar), jauh: buang
+                                let vis = frustum.aabb_visible(
+                                    c - half, c + half, 2.0);
+                                if vis == cast_only {
+                                    if !vis && dist >= 48.0 {
+                                        self.cull_stats.frustum += 1;
+                                    }
+                                    continue;
+                                }
+                                if !vis && dist >= 48.0 {
+                                    self.cull_stats.frustum += 1;
+                                    continue;
+                                }
+                                if !cast_only && crate::culling::small_object(
+                                    half.length(), dist,
+                                    camera.fovy, h as f32) {
+                                    self.cull_stats.small += 1;
+                                    continue;
+                                }
                             }
                             let c = vec3(inst.center_flag[0],
                                 inst.center_flag[1], inst.center_flag[2]);
@@ -1937,6 +2042,12 @@ impl Renderer {
                         }
                         let count = inst_all.len() as u32 - start;
                         if count == 0 { continue; }
+                        if phase == 0 && quad < 4 && !cast_only {
+                            // kubus tertutup: ~separuh tri
+                            // membelakangi kamera
+                            self.cull_stats.backface_tri +=
+                                count as usize * 5;
+                        }
                         prepared.push(Prepared { tex: key, uniform,
                             mesh: Some(u64::MAX),
                             index_start: 0, index_end: 30,
@@ -1945,8 +2056,9 @@ impl Renderer {
                             tails: [(0, 0); 16],
                             tail_bounds: [(lo, hi); 16],
                             cam_pos: camera.position, lod_far: false,
-                            cast: phase == 0, cast_only: false, additive: false,
-                            cull_back: false, bounds: (lo, hi),
+                            cast: phase == 0, cast_only, additive: false,
+                            cull_back: phase == 0 && quad < 4,
+                            bounds: (lo, hi),
                             inst: Some((start, count, phase)) });
                     }
                 }
@@ -2257,7 +2369,9 @@ impl Renderer {
                 if let Some((start, count, _)) = p.inst {
                     if cascade_caster_visible(p.bounds.0, p.bounds.1,
                             center, ldir, cbounds[ci]) {
-                        pass.set_pipeline(&self.pipe_shadow_inst);
+                        pass.set_pipeline(if p.cull_back {
+                            &self.pipe_shadow_inst_cull
+                        } else { &self.pipe_shadow_inst });
                         pass.set_vertex_buffer(0, self.cube_v.slice(..));
                         pass.set_vertex_buffer(1, self.dyn_inst.buf
                             .slice(start as u64 * 64
@@ -2356,7 +2470,9 @@ impl Renderer {
                                 }
                             }
                             if let Some((start, count, _)) = p.inst {
-                                pass.set_pipeline(&self.pipe_shadow_inst);
+                                pass.set_pipeline(if p.cull_back {
+                            &self.pipe_shadow_inst_cull
+                        } else { &self.pipe_shadow_inst });
                                 pass.set_vertex_buffer(0,
                                     self.cube_v.slice(..));
                                 pass.set_vertex_buffer(1,
@@ -2394,6 +2510,7 @@ impl Renderer {
             }
         }
         if !overlay {
+            crate::platform::set_cull_stats(self.cull_stats);
             self.last_stats = (main_draws, main_tri, sh_draws,
                            sh_tri, shadow_res, shadow_cascades,
                            (shadow_res * shadow_cascades
@@ -2438,7 +2555,9 @@ impl Renderer {
                 let is3d = p.mesh.is_some();
                 if let Some((start, count, iphase)) = p.inst {
                     if phase != iphase as usize { continue; }
-                    pass.set_pipeline(&self.pipe3d_inst);
+                    pass.set_pipeline(if p.cull_back {
+                        &self.pipe3d_inst_cull
+                    } else { &self.pipe3d_inst });
                     let bind = match p.tex {
                         TexKey::White => &self.white_bind,
                         TexKey::Font => &self.font_bind,
