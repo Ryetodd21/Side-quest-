@@ -917,7 +917,7 @@ pub(crate) struct Renderer {
     font_tex: wgpu::Texture,
     font_view: wgpu::TextureView,
     font_bind: wgpu::BindGroup,
-    tex_cache: HashMap<u32, (wgpu::TextureView, bool, wgpu::BindGroup, wgpu::BindGroup)>,
+    tex_cache: HashMap<u32, (wgpu::TextureView, bool, wgpu::BindGroup, wgpu::BindGroup, usize, u64)>,
     mesh_cache: HashMap<u64, GpuMesh>,
     seen_mesh: HashMap<u64, u64>,
     bounds_cache: HashMap<u64, (Vec3, Vec3)>,
@@ -928,6 +928,41 @@ pub(crate) struct Renderer {
     depth: Option<(u32, u32, wgpu::TextureView)>,
     depth_hud: Option<(u32, u32, wgpu::TextureView)>,
     frame: u64,
+}
+pub(crate) const TEX_CACHE_BUDGET: usize = 24 * 1024 * 1024;
+/// Level mip aman atlas: berhenti saat sisi terkecil
+/// < 64 (sel 16/32px jadi >=4px, tanpa bleed), maks 4.
+pub(crate) fn mip_levels(w: u32, h: u32) -> u32 {
+    let mut levels = 1;
+    let (mut w, mut h) = (w, h);
+    while levels < 4 && w.min(h) > 64 {
+        w /= 2; h /= 2; levels += 1;
+    }
+    levels
+}
+pub(crate) fn downsample_rgba(src: &[u8], w: u32, h: u32)
+    -> (u32, u32, Vec<u8>) {
+    let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
+    let mut out = vec![0u8; (nw * nh * 4) as usize];
+    for y in 0..nh {
+        for x in 0..nw {
+            let mut acc = [0u32; 4];
+            for dy in 0..2 {
+                for dx in 0..2 {
+                    let sx = (x * 2 + dx).min(w - 1);
+                    let sy = (y * 2 + dy).min(h - 1);
+                    let i = ((sy * w + sx) * 4) as usize;
+                    for c in 0..4 {
+                        acc[c] += src.get(i + c).copied()
+                            .unwrap_or(0) as u32;
+                    }
+                }
+            }
+            let o = ((y * nw + x) * 4) as usize;
+            for c in 0..4 { out[o + c] = (acc[c] / 4) as u8; }
+        }
+    }
+    (nw, nh, out)
 }
 fn make_buffer(device: &wgpu::Device, queue: &wgpu::Queue, data: &[u8],
                usage: wgpu::BufferUsages) -> wgpu::Buffer {
@@ -1194,10 +1229,14 @@ impl Renderer {
         let sampler_nearest = device.create_sampler(&wgpu::SamplerDescriptor {
             mag_filter: wgpu::FilterMode::Nearest,
             min_filter: wgpu::FilterMode::Nearest,
+            mipmap_filter: wgpu::MipmapFilterMode::Nearest,
+            lod_max_clamp: 3.0,
             ..Default::default() });
         let sampler_linear = device.create_sampler(&wgpu::SamplerDescriptor {
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            lod_max_clamp: 3.0,
             ..Default::default() });
         let mk_tex = |w: u32, h: u32| device.create_texture(
             &wgpu::TextureDescriptor { label: None,
@@ -1565,7 +1604,7 @@ impl Renderer {
         self.font_shadow_bind = make_bind_group_shadow(
             &self.device, &self.layout_shadow, &self.uniform,
             &self.font_view, &self.sampler_linear);
-        for (_, (view, linear, bind, sbind)) in &mut self.tex_cache {
+        for (_, (view, linear, bind, sbind, _, _)) in &mut self.tex_cache {
             let samp = if *linear { &self.sampler_linear }
                        else { &self.sampler_nearest };
             *bind = make_bind_group(
@@ -1617,13 +1656,33 @@ impl Renderer {
     }
     fn ensure_texture(&mut self, tex: &Texture2D) -> TexKey {
         let id = tex.id;
-        if self.tex_cache.contains_key(&id) { return TexKey::Id(id); }
+        if let Some(e) = self.tex_cache.get_mut(&id) {
+            e.5 = self.frame; return TexKey::Id(id);
+        }
         let data = tex.data.lock().unwrap();
+        // Texture streaming: budget VRAM cache 24 MiB,
+        // evict LRU yang tidak dipakai frame ini.
+        let need = (data.width * data.height * 4) as usize * 4 / 3;
+        let mut total: usize = self.tex_cache.values()
+            .map(|e| e.4).sum();
+        if total + need > TEX_CACHE_BUDGET {
+            let mut lru: Vec<(u64, u32)> = self.tex_cache.iter()
+                .filter(|(_, e)| e.5 < self.frame)
+                .map(|(k, e)| (e.5, *k)).collect();
+            lru.sort_unstable();
+            for (_, k) in lru {
+                if total + need <= TEX_CACHE_BUDGET { break; }
+                if let Some(e) = self.tex_cache.remove(&k) {
+                    total -= e.4;
+                }
+            }
+        }
+        let mips = mip_levels(data.width, data.height);
         let tex = self.device.create_texture(&wgpu::TextureDescriptor {
             label: None,
             size: wgpu::Extent3d { width: data.width, height: data.height,
                                    depth_or_array_layers: 1 },
-            mip_level_count: 1, sample_count: 1,
+            mip_level_count: mips, sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba8Unorm,
             usage: wgpu::TextureUsages::TEXTURE_BINDING
@@ -1638,6 +1697,25 @@ impl Renderer {
                 rows_per_image: Some(data.height) },
             wgpu::Extent3d { width: data.width, height: data.height,
                              depth_or_array_layers: 1 });
+        // Mipmap CPU box-downsample (atlas sel >=4px di
+        // level terakhir: tidak bleed antar sel), jauh
+        // sample level kecil = bandwidth/shimmer turun.
+        let (mut mw, mut mh, mut mdata) =
+            (data.width, data.height, data.rgba.clone());
+        for level in 1..mips {
+            let (nw, nh, nd) = downsample_rgba(&mdata, mw, mh);
+            self.queue.write_texture(
+                wgpu::TexelCopyTextureInfo { texture: &tex,
+                    mip_level: level, origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All },
+                &nd,
+                wgpu::TexelCopyBufferLayout { offset: 0,
+                    bytes_per_row: Some(nw * 4),
+                    rows_per_image: Some(nh) },
+                wgpu::Extent3d { width: nw, height: nh,
+                                 depth_or_array_layers: 1 });
+            mw = nw; mh = nh; mdata = nd;
+        }
         let linear = data.filter == FilterMode::Linear;
         let sampler = if linear {
             &self.sampler_linear
@@ -1649,7 +1727,7 @@ impl Renderer {
         let sbind = make_bind_group_shadow(
             &self.device, &self.layout_shadow, &self.uniform,
             &view, sampler);
-        self.tex_cache.insert(id, (view, linear, bind, sbind));
+        self.tex_cache.insert(id, (view, linear, bind, sbind, need, self.frame));
         TexKey::Id(id)
     }
     fn uniform_bytes(&self, w: u32, h: u32, mode: f32,

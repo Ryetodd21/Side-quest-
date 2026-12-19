@@ -4429,3 +4429,18 @@ fn fase2_bake_osm_dem_validator() {
     println!("BAKESTAT buildings={} sector_limboto={}",
              w.buildings.len(), slice.len());
 }
+
+#[test]
+fn mipmap_atlas_tanpa_bleed_dan_downsample_benar() {
+    // atlas Rendah 256x352 (sel 16) -> 3 level, sel akhir 4px
+    assert_eq!(crate::wgpu_render::mip_levels(256, 352), 3);
+    // atlas Sedang/Tinggi 512x704 (sel 32) -> 4 level
+    assert_eq!(crate::wgpu_render::mip_levels(512, 704), 4);
+    assert_eq!(crate::wgpu_render::mip_levels(32, 32), 1);
+    let src = vec![255,0,0,255, 0,255,0,255,
+                   0,0,255,255, 255,255,255,255];
+    let (w, h, out) = crate::wgpu_render::downsample_rgba(&src, 2, 2);
+    assert_eq!((w, h), (1, 1));
+    assert_eq!(out, vec![127, 127, 127, 255]);
+    assert_eq!(crate::wgpu_render::TEX_CACHE_BUDGET, 24*1024*1024);
+}
