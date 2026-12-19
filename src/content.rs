@@ -630,6 +630,25 @@ impl Activity {
 pub(crate) const FASE3_DONE: u8 = 4;
 pub(crate) const FASE3_REWARD_KOIN: i32 = 30;
 pub(crate) const FASE3_REWARD_XP: i32 = 20;
+
+// Quest kota pertama Fase 4 Limboto: tiba kota -> sapa warga
+// -> masuk warung/toko terpilih -> transaksi. Urut, hadiah
+// sekali, reputasi Limboto +2 (angka pilihan agent).
+pub(crate) const FASE4_DONE: u8 = 4;
+pub(crate) const FASE4_REWARD_KOIN: i32 = 40;
+pub(crate) const FASE4_REWARD_XP: i32 = 30;
+pub(crate) fn fase4_objective(stage: u8) -> Option<&'static str> {
+    match stage {
+        0 => Some("Quest Kota: pergi ke Limboto (peta / perjalanan cepat)"),
+        1 => Some("Quest Kota: sapa warga Limboto"),
+        2 => Some("Quest Kota: masuk warung/toko Limboto"),
+        3 => Some("Quest Kota: beli atau jual di warung Limboto"),
+        _ => None,
+    }
+}
+pub(crate) fn fase4_advance(stage: u8, event: u8) -> u8 {
+    if stage < FASE4_DONE && event == stage { stage + 1 } else { stage }
+}
 pub(crate) fn fase3_objective(stage: u8) -> Option<&'static str> {
     match stage {
         0 => Some("Quest Danau: buka Peta (tombol peta)"),

@@ -3118,7 +3118,11 @@ fn make_sector(seed:u64,key:(i32,i32),buildings:&[Building])->Sector{
             else if forest {BI_JATI}
             else {BI_PADANG};
         // dermaga lebar 4 m; plaza layanan di pangkalnya saja.
-        sec.tiles[i]=if let Some(t)=south_dock_tile(x,y) {t}
+        // Fase 4: plaza kota Limboto di pusat node (jalan kota
+        // bake tetap; bangunan footprint menimpa sesudah ini)
+        sec.tiles[i]=if (-2638..-2614).contains(&x)
+            && (-1080..-1064).contains(&y) && cls!=4 {TK_PLAZA}
+            else if let Some(t)=south_dock_tile(x,y) {t}
             else if in_boat_channel(x,y) {TK_WATER}
             else if (-7..=7).contains(&x) && (-10..14).contains(&y) {TK_PLAZA}
             else if (-2..=8).contains(&x) && (0..175).contains(&y) {TK_PLAZA}
@@ -3176,6 +3180,9 @@ pub(crate) fn generate_map1(seed:u64)->PcgWorld{
     for &(nx,ny,_r) in &MAP1_NODES {
         add(&mut buildings,&mut doors,nx-9,ny-36,18,14,TK_LANDMARK);
     }
+    // Fase 4 landmark publik Limboto: Balai Kota fiksi 20x12 m
+    // di timur Masjid Agung authored, interior POI.
+    add(&mut buildings,&mut doors,-2596,-1108,20,12,TK_CAMPUS);
     // Fase 2: 37.795 bangunan OSM nyata (AABB footprint),
     // kecuali area dermaga authored + pusat landmark node.
     for b in baked_buildings() {
@@ -3184,6 +3191,9 @@ pub(crate) fn generate_map1(seed:u64)->PcgWorld{
         if MAP1_NODES.iter().any(|&(nx,ny,_)| {
             (b.x+b.w/2-nx).abs()<24 && (b.y+b.h/2-ny+29).abs()<24
         }) { continue; }
+        if (b.x+b.w/2+2586).abs()<18 && (b.y+b.h/2+1102).abs()<14 {
+            continue; // area Balai Kota Limboto authored
+        }
         buildings.push(b);
     }
     buildings.sort_by_key(|b| (building_sector_id(b.x,b.y),b.y,b.x));
@@ -3200,9 +3210,15 @@ pub(crate) fn generate_map1(seed:u64)->PcgWorld{
     let mut stats=PcgStats::default();
     stats.houses=buildings.len(); stats.nodes=MAP1_NODES.len(); stats.interest=interest.len();
     stats.summits=summits.len(); stats.summit_reachable=summits.len();
-    PcgWorld{seed,tiles:Vec::new(),biome:Vec::new(),height:Vec::new(),water_dist:Vec::new(),
+    let mut world=PcgWorld{seed,tiles:Vec::new(),biome:Vec::new(),height:Vec::new(),water_dist:Vec::new(),
         summits,buildings,doors,nodes:MAP1_NODES.to_vec(),interest,stats,
-        reachable_ok:true,reachable:Vec::new(),big:true,sectors:Default::default()}
+        reachable_ok:true,reachable:Vec::new(),big:true,sectors:Default::default()};
+    // Fase 4: interior POI saja. Warung/toko terpilih (footprint
+    // OSM) pintunya terdaftar; rumah OSM non-POI tetap tertutup.
+    for b in shop_buildings(&world) {
+        world.doors.insert((b.x+b.w/2,b.y+b.h-1));
+    }
+    world
 }
 pub(crate) fn map1_lat_lon(tx:i32,ty:i32)->(f64,f64){
     (0.6175-ty as f64/110574.0,123.0+tx as f64/111195.0)
@@ -3798,13 +3814,25 @@ pub(crate) fn stair_height(y_tiles: f32) -> f32 {
 // marker di minimap desa yang sudah ditemukan.
 pub(crate) fn shop_buildings(w: &PcgWorld) -> Vec<Building> {
     let mut out = Vec::new();
-    for &(nx, ny, r) in &w.nodes {
+    for (ni, &(nx, ny, r)) in w.nodes.iter().enumerate() {
         if r < 68 { continue; }
-        let best = w.buildings.iter().copied()
+        // Fase 4: Limboto kota = 3 warung/toko fiksi bangunan
+        // terpilih tersebar >=48 m; node lain tetap 1.
+        let quota = if w.big && ni == 0 { 3 } else { 1 };
+        let mut cand: Vec<Building> = w.buildings.iter().copied()
             .filter(|b| b.kind == TK_HOUSE && !out.contains(b))
             .filter(|b| (b.x - nx).pow(2) + (b.y - ny).pow(2) <= (r + 8).pow(2))
-            .min_by_key(|b| (b.x - nx).pow(2) + (b.y - ny).pow(2));
-        if let Some(b) = best { out.push(b); }
+            .collect();
+        cand.sort_by_key(|b| (b.x - nx).pow(2) + (b.y - ny).pow(2));
+        let mut picked = 0;
+        for b in cand {
+            if picked >= quota { break; }
+            if out.iter().any(|o: &Building|
+                (o.x - b.x).pow(2) + (o.y - b.y).pow(2) < 48 * 48) {
+                continue;
+            }
+            out.push(b); picked += 1;
+        }
     }
     out
 }
@@ -4236,7 +4264,9 @@ pub(crate) fn pois(w: &PcgWorld, shops: &[Building]) -> Vec<Poi> {
         let has_shop = shops.iter().any(|b|
             (b.x - nx).pow(2) + (b.y - ny).pow(2) <= (r + 10).pow(2));
         out.push(Poi {
-            name: if has_shop {
+            name: if w.big && i == 0 {
+                "Pasar Limboto".into()
+            } else if has_shop {
                 format!("Pasar {vname} ({})",
                         village_kind_label(village_kind(w, i, shops)))
             } else {
@@ -4249,7 +4279,9 @@ pub(crate) fn pois(w: &PcgWorld, shops: &[Building]) -> Vec<Poi> {
             .filter(|b| (b.x - nx).pow(2) + (b.y - ny).pow(2)
                         <= (r + 24).pow(2))
             .min_by_key(|b| (b.x - nx).pow(2) + (b.y - ny).pow(2)) {
-            out.push(Poi { name: format!("Halaman Masjid {vname}"),
+            out.push(Poi { name: if w.big && i == 0 {
+                    "Masjid Agung Limboto".into()
+                } else { format!("Halaman Masjid {vname}") },
                            tile: door_south(&m), kind: POI_MOSQUE,
                            node: i + 1 });
         }
@@ -4284,15 +4316,27 @@ pub(crate) fn pois(w: &PcgWorld, shops: &[Building]) -> Vec<Poi> {
                        tile: (kx, ky), kind: POI_SLIME_KINGDOM,
                        node: 0 });
     }
+    if w.big {
+        out.push(Poi { name: "Balai Kota Limboto".into(),
+                       tile: (-2586, -1096), kind: POI_CAMPUS,
+                       node: 1 });
+    }
+    let mut limboto_shop = 0;
     for b in shops {
         // warung milik node terdekat (reputasi desa yang sama)
         let node = w.nodes.iter().enumerate()
             .min_by_key(|&(_, &(nx, ny, _))|
                 (b.x - nx).pow(2) + (b.y - ny).pow(2))
             .map_or(0, |(i, _)| i + 1);
-        out.push(Poi {
-            name: format!("Warung {}", crate::village_name(node - 1)),
-            tile: door_south(b), kind: POI_SHOP, node });
+        let name = if w.big && node == 1 {
+            limboto_shop += 1;
+            ["Warung Limboto", "Toko Limboto",
+             "Warung Danau Limboto"][limboto_shop.min(3) - 1].into()
+        } else {
+            format!("Warung {}", crate::village_name(node - 1))
+        };
+        out.push(Poi { name, tile: door_south(b),
+                       kind: POI_SHOP, node });
     }
     out
 }
@@ -4404,6 +4448,32 @@ pub(crate) fn villagers(seed: u64, w: &PcgWorld,
             variant: (h >> 20) as usize % 6,
             pick: (h >> 32) as usize, age: *age,
         });
+    }
+    // Fase 4: 4 warga bernama kota Limboto di AKHIR daftar
+    // (indeks sosial lama tidak bergeser): 2 pedagang toko
+    // terpilih, guru Balai Kota, penjaga Masjid Agung.
+    if w.big {
+        let limboto_shops: Vec<Building> = shops.iter().copied()
+            .filter(|b| (b.x + 2626).pow(2) + (b.y + 1072).pow(2)
+                        <= 348 * 348).collect();
+        let homes = [
+            limboto_shops.get(1).map_or((-2626, -1072),
+                |b| door_south(b)),
+            limboto_shops.get(2).map_or((-2626, -1072),
+                |b| door_south(b)),
+            (-2586, -1096), (-2626, -1096)];
+        for (k, (role, age)) in
+            [(5usize, 0u8), (5, 0), (2, 0), (3, 2)]
+                .iter().enumerate() {
+            let h = h0 ^ 0xF45E_4000 ^ (k as u64) * 0x9E37;
+            out.push(VillagerSeed {
+                home: homes[k], node: 1, role: *role,
+                name: (h >> 8) as usize
+                    % crate::RESIDENT_NAMES.len(),
+                variant: (h >> 20) as usize % 6,
+                pick: (h >> 32) as usize, age: *age,
+            });
+        }
     }
     out
 }
