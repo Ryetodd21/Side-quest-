@@ -12,8 +12,18 @@
 use std::cell::RefCell;
 use std::sync::Arc;
 
-pub(crate) const WORLD_TILES: i32 = 1000; // 1 km game = 2 km asli (1:2)
-pub(crate) const WORLD_HALF: i32 = WORLD_TILES / 2; // tile -500..500
+pub(crate) const WORLD_TILES: i32 = 1000; // dunia PCG lama (tes/legacy)
+pub(crate) const WORLD_HALF: i32 = WORLD_TILES / 2;
+// Peta aktif 1:1 Telaga Biru-Danau Limboto, bbox Fase 0
+// S0.5750 N0.6564 W122.9380 E123.0460. Origin = dermaga
+// (0.6175,123.0000), 1 tile=1 m, utara = -y.
+pub(crate) const MAP1_W: i32 = 12000;
+pub(crate) const MAP1_H: i32 = 9000;
+pub(crate) const MAP1_X_MIN: i32 = -6894;
+pub(crate) const MAP1_Y_MIN: i32 = -4326;
+pub(crate) const MAP1_X_MAX: i32 = MAP1_X_MIN + MAP1_W;
+pub(crate) const MAP1_Y_MAX: i32 = MAP1_Y_MIN + MAP1_H;
+pub(crate) const SECTOR: i32 = 256;
 pub(crate) const DEFAULT_SEED: u64 = 20261212;
 
 // jenis tile (byte grid)
@@ -72,7 +82,7 @@ pub(crate) const BIOME_COUNT: usize = 16;
 pub(crate) const BIOME_NAMES: [&str; BIOME_COUNT] = [
     "Padang", "Hutan Jati", "Sawah", "Puncak", "Gunung", "Bambu",
     "Pinus", "Padang Bunga", "Savana", "Tepi Sungai", "Tepi Danau",
-    "Pesisir", "Laut", "Mangrove", "Desa", "Kampus",
+    "Pesisir", "Danau", "Mangrove", "Permukiman", "Dermaga",
 ];
 // jenis titik minat pengisi tempat luas sepi (grid jitter ~64 m)
 pub(crate) const IP_BUNGA: u8 = 0;  // clearing bunga
@@ -187,7 +197,10 @@ pub(crate) struct PcgWorld {
     // spawn, bukan cuma bisa diinjak (kantong tertutup rumah/pohon
     // membuat pemain tiba di tempat yang tidak bisa ditinggalkan)
     reachable: Vec<u64>,
+    big: bool,
+    sectors: std::sync::Mutex<std::collections::HashMap<(i32,i32), Arc<Sector>>>,
 }
+struct Sector { tiles: Vec<u8>, biome: Vec<u8>, height: Vec<i16>, water_dist: Vec<u8> }
 
 // PRNG yang urutannya kita miliki (skill procedural-gen pola 2):
 // seed yang sama -> dunia yang sama di semua versi/platform.
@@ -228,20 +241,35 @@ fn idx(tx: i32, ty: i32) -> Option<usize> {
 
 impl PcgWorld {
     pub(crate) fn tile(&self, tx: i32, ty: i32) -> u8 {
-        // luar dunia = batu perbatasan: solid, tidak bisa keluar peta
+        if self.big { return self.sector_at(tx,ty).map_or(TK_ROCK,|s| s.tiles[sector_idx(tx,ty)]); }
         idx(tx, ty).map_or(TK_ROCK, |i| self.tiles[i])
     }
+    fn sector_at(&self, tx:i32, ty:i32) -> Option<Arc<Sector>> {
+        if !(MAP1_X_MIN..MAP1_X_MAX).contains(&tx) || !(MAP1_Y_MIN..MAP1_Y_MAX).contains(&ty) { return None; }
+        let key=((tx-MAP1_X_MIN).div_euclid(SECTOR),(ty-MAP1_Y_MIN).div_euclid(SECTOR));
+        if let Ok(cache)=self.sectors.lock() { if let Some(s)=cache.get(&key) { return Some(s.clone()); } }
+        let sec=Arc::new(make_sector(self.seed,key,&self.buildings));
+        if let Ok(mut cache)=self.sectors.lock() {
+            if cache.len()>=36 { cache.clear(); } // ring aktif; shortcut: clear kasar, HLOD Fase 11
+            cache.insert(key,sec.clone());
+        }
+        Some(sec)
+    }
+    pub(crate) fn sector_cache_len(&self)->usize{ self.sectors.lock().map_or(0,|c|c.len()) }
     pub(crate) fn is_reachable(&self, tx: i32, ty: i32) -> bool {
+        if self.big { return !matches!(self.tile(tx,ty), TK_WATER|TK_TREE|TK_HOUSE|TK_LANDMARK|TK_CAMPUS|TK_ROCK|TK_FENCE|TK_WELL); }
         idx(tx, ty).map_or(false, |i| {
             self.reachable.get(i / 64)
                 .map_or(false, |bits| bits >> (i % 64) & 1 == 1)
         })
     }
     pub(crate) fn biome_at(&self, tx: i32, ty: i32) -> usize {
+        if self.big { return self.sector_at(tx,ty).map_or(4,|s| s.biome[sector_idx(tx,ty)] as usize); }
         idx(tx, ty).map_or(4, |i| self.biome[i] as usize)
     }
     pub(crate) fn height_level(&self, tx: i32, ty: i32) -> i32 {
         // luar dunia = dinding perbatasan tinggi: tidak bisa dilompati
+        if self.big { return self.sector_at(tx,ty).map_or(64,|s| s.height[sector_idx(tx,ty)] as i32); }
         idx(tx, ty).map_or(32, |i| self.height[i] as i32)
     }
     pub(crate) fn height_at(&self, tx: i32, ty: i32) -> f32 {
@@ -250,6 +278,7 @@ impl PcgWorld {
     // jarak ke darat alami (0 = darat, 1 = air menempel darat,
     // 55 = cap laut dalam); luar dunia = dalam
     pub(crate) fn water_dist(&self, tx: i32, ty: i32) -> i32 {
+        if self.big { return self.sector_at(tx,ty).map_or(55,|s| s.water_dist[sector_idx(tx,ty)] as i32); }
         idx(tx, ty).map_or(55, |i| self.water_dist[i] as i32)
     }
     // dunia sintetis kosong untuk tes mesh/batas (tanpa PCG):
@@ -264,7 +293,7 @@ impl PcgWorld {
             buildings: Vec::new(), doors: Default::default(),
             nodes: Vec::new(), interest: Vec::new(),
             stats: PcgStats::default(), reachable_ok: true,
-            reachable: vec![0; n.div_ceil(64)],
+            reachable: vec![0; n.div_ceil(64)], big: false, sectors: Default::default(),
         }
     }
     #[cfg(test)]
@@ -283,7 +312,7 @@ impl PcgWorld {
     // permukaan air tile: laut tetap 0 (perahu/pantai), air darat
     // mengikuti dasar saluran +0,32 (sungai turun mengikuti lembah)
     pub(crate) fn water_y(&self, tx: i32, ty: i32) -> f32 {
-        if self.biome_at(tx, ty) == BI_LAUT as usize { 0.0 }
+        if matches!(self.biome_at(tx, ty), x if x==BI_LAUT as usize || x==BI_DANAU as usize) { 0.0 }
         else { self.height_at(tx, ty) + 0.32 }
     }
     pub(crate) fn surf_y(&self, tx: i32, ty: i32) -> f32 {
@@ -514,7 +543,7 @@ pub(crate) fn generate(seed: u64) -> PcgWorld {
         buildings: Vec::new(), doors: Default::default(), nodes: Vec::new(),
         interest: Vec::new(),
         stats: PcgStats::default(), reachable_ok: false,
-        reachable: vec![0; n.div_ceil(64)],
+        reachable: vec![0; n.div_ceil(64)], big: false, sectors: Default::default(),
     };
 
     // ---- node desa: 14 titik cincin mengelilingi hub seperti
@@ -2549,6 +2578,183 @@ thread_local! {
     static WORLD: RefCell<Option<Arc<PcgWorld>>> = const { RefCell::new(None) };
 }
 
+
+// ---- Fase 1 peta 1:1: sector streaming analitik ----
+// shortcut: geometri awal dari penanda/bbox Fase 0 + jalan utama
+// aproksimasi; bake OSM/DEM per sector adalah Fase 2.
+pub(crate) const MAP1_NODES: [(i32,i32,i32); 8] = [
+    (-2626,-1072,340), // Limboto
+    (-2295,-648,240),  // Kayubulan
+    (1002,-181,300),   // Pentadio Barat
+    (3240,1252,300),   // Telaga Biru (kantor camat)
+    (1750,-1550,240),  // koridor Telaga utara
+    (-3600,-2350,220), // barat laut
+    (3600,-2400,220),  // timur laut
+    (-5200,650,220),   // barat danau
+];
+fn sector_idx(tx:i32,ty:i32)->usize{
+    let x=(tx-MAP1_X_MIN).rem_euclid(SECTOR) as usize;
+    let y=(ty-MAP1_Y_MIN).rem_euclid(SECTOR) as usize;
+    y*SECTOR as usize+x
+}
+fn seg_dist(px:f32,py:f32,a:(f32,f32),b:(f32,f32))->f32{
+    let (vx,vy)=(b.0-a.0,b.1-a.1);
+    let t=(((px-a.0)*vx+(py-a.1)*vy)/(vx*vx+vy*vy)).clamp(0.0,1.0);
+    let (dx,dy)=(px-a.0-vx*t,py-a.1-vy*t); (dx*dx+dy*dy).sqrt()
+}
+const MAP1_ROADS: &[((f32,f32),(f32,f32),f32)] = &[
+    ((-6894.0,-900.0),(-2626.0,-1072.0),4.0),((-2626.0,-1072.0),(-2295.0,-648.0),4.0),
+    ((-2295.0,-648.0),(-700.0,-260.0),4.0),((-700.0,-260.0),(1002.0,-181.0),4.0),
+    ((1002.0,-181.0),(2200.0,420.0),4.0),((2200.0,420.0),(3240.0,1252.0),4.0),
+    ((3240.0,1252.0),(5106.0,2100.0),4.0),
+    ((-2626.0,-1072.0),(-3000.0,-2600.0),3.0),((-3000.0,-2600.0),(-3600.0,-4326.0),3.0),
+    ((-2295.0,-648.0),(-900.0,-1900.0),3.0),((-900.0,-1900.0),(1750.0,-1550.0),3.0),
+    ((1750.0,-1550.0),(3600.0,-2400.0),3.0),((3600.0,-2400.0),(4700.0,-4326.0),3.0),
+    ((1002.0,-181.0),(1750.0,-1550.0),3.0),((0.0,10.0),(1002.0,-181.0),3.0),
+    ((-5200.0,650.0),(-2626.0,-1072.0),3.0),((-6894.0,650.0),(-5200.0,650.0),3.0),
+    ((-3600.0,-2350.0),(-2626.0,-1072.0),3.0),
+];
+const MAP1_RIVERS: &[((f32,f32),(f32,f32))] = &[
+    ((-4200.0,-4326.0),(-3300.0,-1800.0)),((-3300.0,-1800.0),(-2500.0,500.0)),
+    ((2600.0,-4326.0),(2100.0,-1500.0)),((2100.0,-1500.0),(1500.0,300.0)),
+    ((4300.0,-3000.0),(3600.0,600.0)),((-6000.0,-2500.0),(-4300.0,200.0)),
+];
+fn road_dist(x:i32,y:i32)->(f32,f32){
+    let (mut d,mut w)=(1e9f32,0.0f32);
+    for &(a,b,r) in MAP1_ROADS {
+        if (x as f32) < a.0.min(b.0)-80.0 || (x as f32)>a.0.max(b.0)+80.0
+            || (y as f32)<a.1.min(b.1)-80.0 || (y as f32)>a.1.max(b.1)+80.0 { continue; }
+        let dd=seg_dist(x as f32,y as f32,a,b); if dd<d { d=dd; w=r; }
+    }
+    // jalan lingkungan grid di node (Fase 4-7 memperdetail)
+    for &(nx,ny,r) in &MAP1_NODES {
+        if (x-nx).abs()<r && (y-ny).abs()<r {
+            let gx=((x-nx).rem_euclid(48)).min(48-(x-nx).rem_euclid(48)) as f32;
+            let gy=((y-ny).rem_euclid(48)).min(48-(y-ny).rem_euclid(48)) as f32;
+            let dd=gx.min(gy); if dd<d { d=dd; w=2.0; }
+        }
+    }
+    (d,w)
+}
+fn lake_shore_y(x:i32)->f32{ 90.0+650.0*((x as f32+200.0)/2600.0).powi(2) }
+fn in_lake(x:i32,y:i32)->bool{
+    (-3750..1480).contains(&x) && (y as f32)>lake_shore_y(x)
+        && ((x as f32+1150.0)/2700.0).powi(2)+((y as f32-2900.0)/2900.0).powi(2)<1.15
+}
+fn noise2(seed:u64,x:i32,y:i32,cell:i32)->f32{
+    let (gx,gy)=(x.div_euclid(cell),y.div_euclid(cell));
+    let (fx,fy)=((x.rem_euclid(cell)) as f32/cell as f32,(y.rem_euclid(cell)) as f32/cell as f32);
+    let h=|a:i32,b:i32| { let mut r=SplitMix64::new(seed^((a as u64)<<32)^(b as u32 as u64)); r.f32() };
+    let (a,b,c,d)=(h(gx,gy),h(gx+1,gy),h(gx,gy+1),h(gx+1,gy+1));
+    let (sx,sy)=(fx*fx*(3.0-2.0*fx),fy*fy*(3.0-2.0*fy));
+    a+(b-a)*sx+(c-a)*sy+(a-b-c+d)*sx*sy
+}
+fn map1_height(seed:u64,x:i32,y:i32,rd:f32)->i32{
+    let north=((-y-1800).max(0) as f32/2500.0).clamp(0.0,1.0);
+    let west=((-x-4200).max(0) as f32/2600.0).clamp(0.0,1.0);
+    let east=((x-3300).max(0) as f32/1800.0).clamp(0.0,1.0);
+    let hill=(north*1.0+west*0.55+east*0.65).clamp(0.0,1.25);
+    let mut h=2.0+hill*hill*150.0+noise2(seed,x,y,192)*18.0*hill+noise2(seed^9,x,y,48)*3.0;
+    if in_lake(x,y) { h=-2.0; }
+    let node_flat=MAP1_NODES.iter().any(|&(nx,ny,r)| (x-nx).pow(2)+(y-ny).pow(2)<r*r);
+    if rd<24.0 || node_flat || (x.abs()<180 && (-120..240).contains(&y)) { h=h.min(5.0); }
+    h.round().clamp(-2.0,190.0) as i32
+}
+fn make_sector(seed:u64,key:(i32,i32),buildings:&[Building])->Sector{
+    let n=(SECTOR*SECTOR) as usize;
+    let mut sec=Sector{tiles:vec![TK_GRASS;n],biome:vec![BI_PADANG;n],height:vec![2;n],water_dist:vec![0;n]};
+    let (ox,oy)=(MAP1_X_MIN+key.0*SECTOR,MAP1_Y_MIN+key.1*SECTOR);
+    for ly in 0..SECTOR { for lx in 0..SECTOR {
+        let (x,y)=(ox+lx,oy+ly); let i=(ly*SECTOR+lx) as usize;
+        if x>=MAP1_X_MAX || y>=MAP1_Y_MAX { sec.tiles[i]=TK_ROCK; sec.biome[i]=BI_GUNUNG; sec.height[i]=64; continue; }
+        let (rd,rw)=road_dist(x,y);
+        let lake=in_lake(x,y);
+        let river=MAP1_RIVERS.iter().any(|&(a,b)| seg_dist(x as f32,y as f32,a,b)<3.0);
+        let h=map1_height(seed,x,y,rd); sec.height[i]=h as i16;
+        let node=MAP1_NODES.iter().any(|&(nx,ny,r)| (x-nx).pow(2)+(y-ny).pow(2)<r*r);
+        let field=!lake && !node && y>-2100 && h<14
+            && ((x.div_euclid(96)+y.div_euclid(96))%2==0)
+            && noise2(seed^77,x,y,384)>0.38;
+        let hash=crate::hash2(x,y)%100;
+        let forest=h>28 || y< -2200;
+        sec.biome[i]=if lake {BI_DANAU} else if river {BI_SUNGAI}
+            else if x.abs()<150 && (-100..220).contains(&y) {BI_KAMPUS}
+            else if node {BI_DESA} else if field {BI_SAWAH}
+            else if h>120 {BI_PUNCAK} else if h>55 {BI_GUNUNG}
+            else if forest {BI_JATI} else if (y as f32-lake_shore_y(x)).abs()<35.0 && (-3750..1480).contains(&x) {BI_PESISIR}
+            else {BI_PADANG};
+        sec.tiles[i]=if (-4..=4).contains(&x) && (0..175).contains(&y) {TK_PLAZA}
+            else if rd<=rw {TK_ROAD}
+            else if lake||river {TK_WATER}
+            else if field {TK_FIELD}
+            else if hash < if forest {7} else if h>14 {3} else {1}
+                && rd>10.0 && !node && !(x.abs()<120 && (-80..220).contains(&y)) {TK_TREE}
+            else {TK_GRASS};
+        sec.water_dist[i]=if lake {(((y as f32-lake_shore_y(x))/8.0) as i32).clamp(1,55) as u8} else if river {3} else {0};
+    }}
+    for b in buildings {
+        if b.x+b.w<ox || b.x>=ox+SECTOR || b.y+b.h<oy || b.y>=oy+SECTOR { continue; }
+        for y in b.y..b.y+b.h { for x in b.x..b.x+b.w {
+            if x>=ox && x<ox+SECTOR && y>=oy && y<oy+SECTOR {
+                let i=((y-oy)*SECTOR+(x-ox)) as usize;
+                sec.tiles[i]=b.kind; sec.biome[i]=BI_DESA; sec.height[i]=sec.height[i].min(5);
+            }
+        }}
+        let (dx,dy)=(b.x+b.w/2,b.y+b.h);
+        if dx>=ox && dx<ox+SECTOR && dy>=oy && dy<oy+SECTOR {
+            sec.tiles[((dy-oy)*SECTOR+(dx-ox)) as usize]=TK_PATH;
+        }
+    }
+    sec
+}
+pub(crate) fn generate_map1(seed:u64)->PcgWorld{
+    let mut buildings=Vec::new(); let mut doors=std::collections::HashSet::new();
+    let add=|buildings:&mut Vec<Building>,doors:&mut std::collections::HashSet<(i32,i32)>,x:i32,y:i32,w:i32,h:i32,kind:u8|{
+        let (variant,wall_h,roof_h)=building_style(x,y,kind,0);
+        buildings.push(Building{x,y,w,h,kind,variant,wall_h,roof_h});
+        doors.insert((x+w/2,y+h-1));
+    };
+    // dermaga awal: beberapa bangunan layanan, bukan kota penuh
+    for (x,y) in [(-42,-28),(28,-28),(-42,28),(28,28)] { add(&mut buildings,&mut doors,x,y,9,7,TK_HOUSE); }
+    add(&mut buildings,&mut doors,-8,-62,16,10,TK_CAMPUS);
+    for &(nx,ny,r) in &MAP1_NODES {
+        add(&mut buildings,&mut doors,nx-8,ny-34,16,10,TK_LANDMARK);
+        let step=if r>300 {30} else {34};
+        let mut y=ny-r+18;
+        while y<ny+r-18 {
+            let mut x=nx-r+18;
+            while x<nx+r-18 {
+                let d2=(x-nx).pow(2)+(y-ny).pow(2);
+                let hash=crate::hash2(x^seed as i32,y)%100;
+                if d2<r*r && d2>55*55 && hash<58 && !in_lake(x,y) {
+                    add(&mut buildings,&mut doors,x+6,y+6,8+(hash%3) as i32,7,TK_HOUSE);
+                }
+                x+=step;
+            }
+            y+=step;
+        }
+    }
+    let mut interest=Vec::new();
+    for gy in 0..10 { for gx in 0..13 {
+        let x=MAP1_X_MIN+500+gx*920+(crate::hash2(gx,gy)%300) as i32;
+        let y=MAP1_Y_MIN+500+gy*820+(crate::hash2(gy,gx)%260) as i32;
+        if !in_lake(x,y) && MAP1_NODES.iter().all(|&(nx,ny,r)| (x-nx).pow(2)+(y-ny).pow(2)>(r+120).pow(2)) {
+            interest.push((x,y,((gx+gy)%6) as u8));
+        }
+    }}
+    interest.push((4200,-2750,IP_SLIME_KINGDOM));
+    let summits=vec![(-4200,-3600,150),(0,-3900,170),(4300,-3500,145),(-6100,-1800,90),(4600,900,80)];
+    let mut stats=PcgStats::default();
+    stats.houses=buildings.len(); stats.nodes=MAP1_NODES.len(); stats.interest=interest.len();
+    stats.summits=summits.len(); stats.summit_reachable=summits.len();
+    PcgWorld{seed,tiles:Vec::new(),biome:Vec::new(),height:Vec::new(),water_dist:Vec::new(),
+        summits,buildings,doors,nodes:MAP1_NODES.to_vec(),interest,stats,
+        reachable_ok:true,reachable:Vec::new(),big:true,sectors:Default::default()}
+}
+pub(crate) fn map1_lat_lon(tx:i32,ty:i32)->(f64,f64){
+    (0.6175-ty as f64/110574.0,123.0+tx as f64/111195.0)
+}
+
 // generate + fallback: reachable_ok false tidak boleh diabaikan
 // diam-diam saat game jalan (desa tak terjangkau tanpa tanda);
 // coba seed turunan deterministik sampai valid. Sweep 200 seed
@@ -2566,8 +2772,13 @@ fn generate_ok(seed: u64) -> PcgWorld {
 // kembalikan seed AKTUAL dunia (fallback generate_ok bisa
 // mengganti seed): pemanggil wajib memakai nilai ini untuk
 // perahu/warga/save, bukan seed yang diminta.
+#[cfg(test)]
+pub(crate) fn pcg_init_legacy(seed: u64) -> u64 {
+    let world = generate_ok(seed); let actual = world.seed;
+    WORLD.with(|w| *w.borrow_mut() = Some(Arc::new(world))); actual
+}
 pub(crate) fn pcg_init(seed: u64) -> u64 {
-    let world = generate_ok(seed);
+    let world = generate_map1(seed);
     let actual = world.seed;
     WORLD.with(|w| *w.borrow_mut() = Some(Arc::new(world)));
     actual
@@ -2576,12 +2787,12 @@ pub(crate) fn pcg_init(seed: u64) -> u64 {
 pub(crate) fn with_world<R>(f: impl FnOnce(&PcgWorld) -> R) -> R {
     WORLD.with(|cell| {
         if cell.borrow().is_none() {
-            *cell.borrow_mut() = Some(Arc::new(generate_ok(DEFAULT_SEED)));
+            *cell.borrow_mut() = Some(Arc::new(generate_map1(DEFAULT_SEED)));
         }
         let rc = cell.borrow().as_ref().map(Arc::clone);
         match rc {
             Some(world) => f(&world),
-            None => f(&generate_ok(DEFAULT_SEED)), // tidak tercapai
+            None => f(&generate_map1(DEFAULT_SEED)),
         }
     })
 }
@@ -2594,13 +2805,14 @@ pub(crate) fn world_arc() -> Arc<PcgWorld> {
     WORLD.with(|cell| {
         if cell.borrow().is_none() {
             *cell.borrow_mut() =
-                Some(Arc::new(generate_ok(DEFAULT_SEED)));
+                Some(Arc::new(generate_map1(DEFAULT_SEED)));
         }
         cell.borrow().as_ref().map(Arc::clone)
-            .unwrap_or_else(|| Arc::new(generate_ok(DEFAULT_SEED)))
+            .unwrap_or_else(|| Arc::new(generate_map1(DEFAULT_SEED)))
     })
 }
 
+pub(crate) fn world_is_big() -> bool { WORLD.with(|c| c.borrow().as_ref().map_or(false,|w|w.big)) }
 pub(crate) fn current_seed() -> u64 { with_world(|w| w.seed) }
 pub(crate) fn tile_at(tx: i32, ty: i32) -> u8 {
     // di dalam bangunan: query tile membaca ruangan interior
@@ -3005,6 +3217,15 @@ pub(crate) fn make_interior(seed: u64, b: Building, w: &PcgWorld) -> Interior {
 // yang sama, bukan maksimum blok: band/kontur tidak bocor dari
 // tile tetangga dalam blok 4x4.
 pub(crate) fn minimap_rgba(w: &PcgWorld) -> (u16, u16, Vec<u8>) {
+    if w.big {
+        let (mw,mh)=(480usize,360usize); let mut px=vec![0u8;mw*mh*4];
+        for py in 0..mh { for px_i in 0..mw {
+            let x=MAP1_X_MIN+(px_i as i32*25); let y=MAP1_Y_MIN+(py as i32*25);
+            let c=match w.tile(x,y){TK_WATER=>[45,120,205],TK_ROAD=>[65,65,75],TK_FIELD=>[150,195,80],TK_TREE=>[35,110,45],TK_HOUSE=>[196,120,70],TK_LANDMARK=>[90,200,170],TK_PLAZA=>[205,198,180],_=>match w.biome_at(x,y){x if x==BI_GUNUNG as usize||x==BI_PUNCAK as usize=>[150,150,160],x if x==BI_DESA as usize=>[175,185,110],x if x==BI_JATI as usize=>[70,140,70],_=>[95,175,85]}};
+            let i=(py*mw+px_i)*4; px[i..i+3].copy_from_slice(&c); px[i+3]=255;
+        }}
+        return (mw as u16,mh as u16,px);
+    }
     // downsample 4 tile/piksel (1000 m -> 250 px, 4 m per piksel):
     // satu lintasan atas grid, prioritas per piksel disimpan kecil
     let n = (WORLD_TILES / 4) as usize;
@@ -3542,15 +3763,15 @@ pub(crate) fn ponggo_villages(w: &PcgWorld) -> [usize; 2] {
 }
 pub(crate) fn pois(w: &PcgWorld, shops: &[Building]) -> Vec<Poi> {
     let mut out = vec![
-        Poi { name: "Pelataran Kampus Hikari".into(),
+        Poi { name: "Dermaga Danau Limboto".into(),
               tile: crate::SPAWN_TILE, kind: POI_PLAZA, node: 0 },
-        Poi { name: "Gedung Kampus".into(), tile: (0, -18),
+        Poi { name: "Balai Dermaga".into(), tile: (0, -18),
               kind: POI_CAMPUS, node: 0 },
-        Poi { name: "Kolam Pancing Kampus".into(), tile: (48, 26),
+        Poi { name: "Dermaga Pancing".into(), tile: (8, 160),
               kind: POI_POND, node: 0 },
-        Poi { name: "Halaman Masjid Kampus".into(), tile: (57, 26),
+        Poi { name: "Masjid Dermaga".into(), tile: (57, 26),
               kind: POI_MOSQUE, node: 0 },
-        Poi { name: "Pasar Kampus".into(), tile: (0, 33),
+        Poi { name: "Pasar Dermaga".into(), tile: (0, 33),
               kind: POI_MARKET, node: 0 },
     ];
     if let Some(t) = nearest_field(w, 0, 300, 160) {

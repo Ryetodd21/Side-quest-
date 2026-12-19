@@ -2,7 +2,7 @@
 use crate::*;
 #[test]
 fn peta_hub_kampus_masuk_akal() {
-    pcg_init(DEFAULT_SEED);
+    pcg_init_legacy(DEFAULT_SEED);
     assert!(!blocked(spawn_pos())); // spawn pemimpin bebas
     assert!(!blocked(spawn_pos() - vec2(42.0, 0.0))); // pengikut bebas
     assert!(solid(-5, -29) && solid(5, -29)); // gedung kampus 28x16 m
@@ -127,7 +127,7 @@ fn memancing_jendela_tarik() {
 fn avoidance_mengelilingi_rumah() {
     // di barat gedung kampus utama (x -11..10 m), menghadap timur:
     // arah lurus terhalang, avoidance harus membelok dan bebas probe
-    pcg_init(DEFAULT_SEED);
+    pcg_init_legacy(DEFAULT_SEED);
     let pos = vec2(-15.5 * T, -29.0 * T);
     let dir = steer_avoid(pos, vec2(1.0, 0.0));
     assert!(dir.y.abs() > 0.3, "harus membelok, dapat {:?}", dir);
@@ -888,7 +888,7 @@ fn auto_aim_panah_dan_sihir_biasa() {
     // dalam jangkauan + kerucut hadap saat dilepas, lead gerakannya,
     // lalu lurus tanpa homing. Di luar kerucut/jangkauan/tertutup
     // rumah -> arah hadap.
-    pcg_init(DEFAULT_SEED);
+    pcg_init_legacy(DEFAULT_SEED);
     let from = vec2(0.0, 10.0 * T); // pelataran spawn, garis bebas
     let facing = vec2(1.0, 0.0);
     // query join Position+Velocity: (pos, vel) per slime urut spawn
@@ -1484,7 +1484,7 @@ fn dash_iframe_cooldown_arah_dan_tabrakan_dunia() {
     assert_eq!(dash_cancel_cooldown(3, DASH_TIME + 0.01),
                DASH_TIME + 0.01);
     // jarak dash berarti tapi tidak menembus gedung: berhenti di dinding
-    pcg_init(DEFAULT_SEED);
+    pcg_init_legacy(DEFAULT_SEED);
     let start = vec2(-15.5 * T, -29.0 * T);
     let mut pos = start;
     let mut t = DASH_TIME;
@@ -1819,7 +1819,7 @@ fn log_panic_persisten_sampai_dihapus_user() {
 }
 #[test]
 fn proyektil_hit_terawal_musuh_sebelum_dinding() {
-    pcg_init(DEFAULT_SEED);
+    pcg_init_legacy(DEFAULT_SEED);
     // segmen panjang satu frame (FPS rendah) melewati musuh lalu
     // gedung kampus di belakangnya: musuh yang lebih dekat harus
     // kena, bukan proyektil mati di dinding. Gedung utama tengah
@@ -2146,7 +2146,7 @@ fn pcg_deterministik_dan_statistik_masuk_akal() {
     // skala 1 tile = 1 m 1:2, dunia 1x1 km: grid tile+biome 2 MB,
     // generate harus jauh di bawah anggaran muat layar judul
     assert_eq!(WORLD_TILES, 1000);
-    assert!(gen_ms < 5000, "generate {gen_ms} ms");
+    assert!(gen_ms < if cfg!(debug_assertions) { 30000 } else { 5000 }, "generate {gen_ms} ms");
     assert!((12..=17).contains(&st.nodes), "node {}", st.nodes);
     assert!(st.houses > 400, "rumah besar {}", st.houses);
     // elevasi nyata: distribusi + tebing + puncak bisa dinaiki
@@ -2369,9 +2369,9 @@ fn seed_dipilih_kepakai_di_tombol_utama() {
     assert_eq!(title_primary(None, 222),
                TitlePrimary::StartFresh);
     // seed terpilih benar-benar menghasilkan dunia seed itu
-    assert_eq!(pcg_init(424242), 424242);
+    assert_eq!(pcg_init_legacy(424242), 424242);
     assert_eq!(current_seed(), 424242);
-    pcg_init(DEFAULT_SEED);
+    pcg_init_legacy(DEFAULT_SEED);
 }
 #[test]
 fn seed_ui_stepper_ketik_acak() {
@@ -2423,14 +2423,14 @@ fn discovery_dan_fast_travel_rules() {
     let (_, f) = visited_mark(1, &dekat, (-200, -150));
     assert_eq!(f, Some(0));
     // tiba di node: tile terjangkau; hub: pelataran spawn
-    pcg_init(DEFAULT_SEED);
+    pcg_init_legacy(DEFAULT_SEED);
     assert_eq!(with_world(|w| arrival_tile(w, 0)), SPAWN_TILE);
     let at = with_world(|w| arrival_tile(w, 1));
     assert!(!solid(at.0, at.1), "tiba fast travel di tile bebas {at:?}");
 }
 #[test]
 fn interior_masuk_keluar_tidak_terjebak() {
-    pcg_init(DEFAULT_SEED);
+    pcg_init_legacy(DEFAULT_SEED);
     let buildings = with_world(|w| w.buildings.clone());
     assert!(buildings.iter().any(|b| b.kind == TK_HOUSE));
     assert!(buildings.iter().any(|b| b.kind == TK_CAMPUS));
@@ -3029,7 +3029,7 @@ fn chunk_mesh_voxel_fase3() {
 
 #[test]
 fn interior_lantai_dua_bangunan_besar() {
-    pcg_init(DEFAULT_SEED);
+    pcg_init_legacy(DEFAULT_SEED);
     let mk = |w, h, kind| Building { x: 0, y: 0, w, h, kind,
         variant: 0, wall_h: 5.0, roof_h: 0.7 };
     // batas ambang tepat di bawah/di atas (ponytail-review):
@@ -3640,7 +3640,7 @@ fn review_hd_overlay_sosial_dan_warga_lokal() {
     assert_eq!(clock_day(DAY_SECS * 3.0), 3);
     // warga desa tanpa kolam/kampus tetap lokal (pasar desa),
     // tidak teleport ke POI hub tiap pagi
-    pcg_init(DEFAULT_SEED);
+    pcg_init_legacy(DEFAULT_SEED);
     let pois = vec![
         Poi { name: "Kolam".into(), tile: (48, 26),
               kind: POI_POND, node: 0 },
@@ -4557,7 +4557,7 @@ fn desa_hidup_identitas_warga_hewan_prop() {
 
 #[test]
 fn perahu_air_saja_meluncur_dan_darat() {
-    pcg_init(DEFAULT_SEED);
+    pcg_init_legacy(DEFAULT_SEED);
     let mut b = boat_spawn(DEFAULT_SEED);
     // tambatan di air, bisa dinaiki dari plaza ujung dermaga,
     // dan bisa turun lagi di situ (tidak soft-lock)
@@ -4728,7 +4728,7 @@ fn hewan_terlihat_konsisten_dalam_radius() {
 
 #[test]
 fn elevasi_slope_tebing_dan_jalur_puncak() {
-    pcg_init(DEFAULT_SEED);
+    pcg_init_legacy(DEFAULT_SEED);
     let w = generate(DEFAULT_SEED);
     // rute authored tidak pernah lebih curam 1 level/tile
     let mut worst = 0;

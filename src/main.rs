@@ -1616,10 +1616,10 @@ impl Game {
         let mut cam = pos
             - vec2(self.player.last_view_w, VIEW_H) / 2.0;
         if self.world.interior.is_none() {
-            cam.x = cam.x.clamp(-WORLD_HALF as f32 * T,
-                WORLD_HALF as f32 * T - self.player.last_view_w);
-            cam.y = cam.y.clamp(-WORLD_HALF as f32 * T,
-                WORLD_HALF as f32 * T - VIEW_H);
+            cam.x = cam.x.clamp(MAP1_X_MIN as f32 * T,
+                MAP1_X_MAX as f32 * T - self.player.last_view_w);
+            cam.y = cam.y.clamp(MAP1_Y_MIN as f32 * T,
+                MAP1_Y_MAX as f32 * T - VIEW_H);
         }
         self.player.cam = cam;
     }
@@ -1838,7 +1838,7 @@ impl Game {
             clock: self.world.clock,
             quest: self.progress.quest,
             quest_cds: self.progress.quest_cds.clone(),
-            loot: self.progress.loot_claimed.clone(),
+            loot: self.progress.loot_claimed.clone(), world_mode: 1, map_data_version: 1,
             social: self.world.villagers.iter()
                 .map(|v| (v.greet_day, v.help_day)).collect(),
             mirror: self.settings.mirror,
@@ -2355,7 +2355,7 @@ impl Game {
         }
         self.progress.koin -= cost;
         let banner = if dest == 0 {
-            "Tiba di Kampus Hikari.".into()
+            "Tiba di Dermaga Danau Limboto.".into()
         } else { format!("Tiba di Desa {}.", village_name(dest - 1)) };
         self.teleport_to(tile, banner);
     }
@@ -2435,7 +2435,8 @@ impl Game {
         let bi = biome((hero.x / T) as i32, (hero.y / T) as i32);
         // judul singkat + subjudul muat panel (dulu satu baris
         // panjang meluber keluar panel, glyph pisah tofu)
-        draw_text("Peta", mx, my - 16.0 * fr.s, 26.0 * fr.s, WHITE);
+        draw_text("Peta Telaga Biru-Danau Limboto 12x9 km", mx, my - 16.0 * fr.s, 22.0 * fr.s, WHITE);
+        draw_text("(c) OpenStreetMap contributors", mx, my + size*0.75 + 18.0*fr.s, 13.0*fr.s, WHITE);
         ui_text_fit(&format!("Kamu di {} (zona Lv{}) | Koin {}",
                 BIOME_NAMES[bi.min(BIOME_COUNT - 1)],
                 zone_level(hero.length() / T, bi, ground_y(hero)),
@@ -2445,15 +2446,15 @@ impl Game {
         ui_close(close, fr.s);
         if let Some((_, tex)) = &self.settings.minimap_tex {
             draw_texture_ex(tex, mx, my, WHITE, DrawTextureParams {
-                dest_size: Some(vec2(size, size)), ..Default::default() });
+                dest_size: Some(vec2(size, size*0.75)), ..Default::default() });
         }
         let to_map = |tx: f32, ty: f32| vec2(
-            mx + (tx + WORLD_HALF as f32) / WORLD_TILES as f32 * size,
-            my + (ty + WORLD_HALF as f32) / WORLD_TILES as f32 * size);
+            mx + (tx - MAP1_X_MIN as f32) / MAP1_W as f32 * size,
+            my + (ty - MAP1_Y_MIN as f32) / MAP1_H as f32 * size * 0.75);
         // hub kampus
         let hub = to_map(SPAWN_TILE.0 as f32, SPAWN_TILE.1 as f32);
         pixel_marker(hub.x, hub.y, 10.0 * fr.s, Color::new(0.91, 0.71, 0.30, 1.0));
-        draw_text_outline("Kampus", hub.x + 11.0 * fr.s, hub.y + 5.0 * fr.s, 17.0 * fr.s,
+        draw_text_outline("Dermaga", hub.x + 11.0 * fr.s, hub.y + 5.0 * fr.s, 17.0 * fr.s,
             Color::new(1.0, 0.95, 0.75, 1.0));
         let nodes = with_world(|w| w.nodes.clone());
         let ponggo_vs = with_world(|w| ponggo_villages(w));
@@ -2599,7 +2600,7 @@ impl Game {
             || self.settings.map_confirm_tile.is_some() {
             let name = match (self.settings.map_confirm,
                               self.settings.map_confirm_tile) {
-                (Some(0), _) => "Kampus Hikari".to_string(),
+                (Some(0), _) => "Dermaga Danau Limboto".to_string(),
                 (Some(dest), _) => format!("Desa {}", village_name(dest - 1)),
                 _ => "titik pilihanmu".to_string(),
             };
@@ -2627,7 +2628,7 @@ impl Game {
             }
         } else {
             let sel = self.settings.map_sel % (nodes.len() + 1);
-            let sel_name = if sel == 0 { "Kampus Hikari".into() }
+            let sel_name = if sel == 0 { "Dermaga Danau Limboto".into() }
                 else if self.world.visited & (1u32 << sel) != 0 {
                     format!("Desa {}", village_name(sel - 1))
                 } else { "Desa belum ditemukan".into() };
@@ -3926,7 +3927,7 @@ impl Game {
                     continue;
                 }
                 // ketuk marker: hub dest 0, node i dest i+1
-                let to_map = |tx: f32, ty: f32| vec2( mx + (tx + WORLD_HALF as f32) / WORLD_TILES as f32 * size, my + (ty + WORLD_HALF as f32) / WORLD_TILES as f32 * size);
+                let to_map = |tx: f32, ty: f32| vec2( mx + (tx - MAP1_X_MIN as f32) / MAP1_W as f32 * size, my + (ty - MAP1_Y_MIN as f32) / MAP1_H as f32 * size * 0.75);
                 let mut dests = vec![(0usize, to_map(SPAWN_TILE.0 as f32, SPAWN_TILE.1 as f32))];
                 for (i, &(nx, ny, _)) in with_world(|w| w.nodes.clone()).iter().enumerate() {
                     dests.push((i + 1, to_map(nx as f32, ny as f32)));
@@ -3942,8 +3943,8 @@ impl Game {
                 else if tap.x >= mx && tap.x <= mx + size && tap.y >= my && tap.y <= my + size {
                     // titik bebas: layar -> tile dunia, snap + cek
                     // daerah dijelajahi di free_travel_dest (murni)
-                    let tx = ((tap.x - mx) / size * WORLD_TILES as f32) as i32 - WORLD_HALF;
-                    let ty = ((tap.y - my) / size * WORLD_TILES as f32) as i32 - WORLD_HALF;
+                    let tx = ((tap.x - mx) / size * MAP1_W as f32) as i32 + MAP1_X_MIN;
+                    let ty = ((tap.y - my) / (size*0.75) * MAP1_H as f32) as i32 + MAP1_Y_MIN;
                     match with_world(|w| free_travel_dest(w, tx, ty)) {
                         Ok(snap) => {
                             self.settings.map_confirm = None;
@@ -5995,8 +5996,8 @@ impl Game {
                 self.player.hero_pos[self.player.leader] + lead - vec2(fr.view_w, VIEW_H) / 2.0
             };
             if self.world.interior.is_none() {
-                target_cam.x = target_cam.x.clamp(-WORLD_HALF as f32 * T, WORLD_HALF as f32 * T - fr.view_w);
-                target_cam.y = target_cam.y.clamp(-WORLD_HALF as f32 * T, WORLD_HALF as f32 * T - VIEW_H);
+                target_cam.x = target_cam.x.clamp(MAP1_X_MIN as f32 * T, MAP1_X_MAX as f32 * T - fr.view_w);
+                target_cam.y = target_cam.y.clamp(MAP1_Y_MIN as f32 * T, MAP1_Y_MAX as f32 * T - VIEW_H);
             }
             self.player.cam += (target_cam - self.player.cam) * (1.0 - (-fr.dt * 6.0).exp());
         }
@@ -10104,7 +10105,7 @@ impl Game {
                             self.snap_cam_focus(spawn_pos());
                             self.snap_camera_dist();
                             self.death_cleanup();
-                            self.show_banner("Tumbang! Respawn di Kampus Hikari, level/XP sesi ini tetap.".into(), 3.0, BANNER_IMPORTANT);
+                            self.show_banner("Tumbang! Respawn di Dermaga Danau Limboto, level/XP sesi ini tetap.".into(), 3.0, BANNER_IMPORTANT);
                         }
                         self.progress.invuln = 0.9;
                         if blocked && !died {
@@ -11724,7 +11725,7 @@ impl Game {
                         self.player.trail.clear();
                         self.snap_cam_focus(self.player.hero_pos[self.player.leader]);
                         self.snap_camera_dist(); // respawn: yaw tetap
-                        self.show_banner("Tumbang! Respawn di Kampus Hikari, level/XP sesi ini tetap.".into(), 3.0, BANNER_IMPORTANT);
+                        self.show_banner("Tumbang! Respawn di Dermaga Danau Limboto, level/XP sesi ini tetap.".into(), 3.0, BANNER_IMPORTANT);
                     }
                 }
                 if slime_family(mon.kind)
@@ -12341,7 +12342,7 @@ impl Game {
         let (htx, hty) = ((self.player.hero_pos[self.player.leader].x / T).floor() as i32,
                           (self.player.hero_pos[self.player.leader].y / T).floor() as i32);
         let biome_name = if in_hub(htx, hty) {
-            "Kampus Hikari"
+            "Dermaga Danau Limboto"
         } else { BIOME_NAMES[biome(htx, hty).min(BIOME_COUNT - 1)] };
         draw_world_3d(self, fr);
         self.perf_render_done(t_render, true);
