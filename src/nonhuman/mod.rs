@@ -135,16 +135,17 @@ pub(crate) fn raja_rage_ready(kind: u8, hp: i32, max_hp: i32) -> bool {
 pub(crate) fn slime_damage(kind: u8, lvl: i32, elite: bool,
         generasi: u8, rage: bool) -> i32 {
     let base = monster_dmg(kind, lvl, elite);
-    if generasi > 0 { return 1; }
+    if generasi == 1 { return 1; } // anak slime/babi
     if kind == MON_BRUTE && rage {
         // x1,5 dibulatkan ke atas: 2->3, 3->5.
         (base * 3 + 1) / 2
     } else { base }
 }
-// drop deterministik: (koin, bahan, inti); inti golem 3,
-// Ponggo 5, elite 1, normal 4% (angka lama persis)
+// drop deterministik: (koin, bahan, inti, daging mentah).
+// Babi hutan memberi daging, bukan bahan generik, supaya
+// gerombolan tidak menggandakan dua mata uang sekaligus.
 pub(crate) fn monster_drop(kind: u8, lvl: i32, elite: bool,
-        roll: u32) -> (i32, i32, i32) {
+        roll: u32) -> (i32, i32, i32, i32) {
     let koin = 1 + (roll % 4) as i32 + lvl.max(1) / 3
         + if elite { 15 } else { 0 }
         + if kind == MON_BOSS { 60 } else { 0 }
@@ -153,7 +154,9 @@ pub(crate) fn monster_drop(kind: u8, lvl: i32, elite: bool,
         else if kind == MON_BOSS { 3 }
         else if elite { 1 }
         else if roll % 100 < 4 { 1 } else { 0 };
-    (koin, 1, inti)
+    if kind == MON_BOAR {
+        (koin, 0, inti, babi_hutan::meat_drop(elite))
+    } else { (koin, 1, inti, 0) }
 }
 // monster khas biome; roll memilih varian kedua sesekali
 pub(crate) fn monster_for_biome(biome: usize, roll: u32) -> u8 {

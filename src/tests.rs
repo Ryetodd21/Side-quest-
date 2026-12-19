@@ -1997,8 +1997,8 @@ fn monster_zona_drop_dan_pacing() {
     // drop: bahan selalu 1, inti langka normal/pasti elite/boss
     let mut inti_normal = 0;
     for roll in 0..100 {
-        let (koin, bahan, inti) = monster_drop(MON_SLIME, 3, false, roll);
-        assert!(koin >= 1 && bahan == 1 && inti <= 1);
+        let (koin, bahan, inti, daging) = monster_drop(MON_SLIME, 3, false, roll);
+        assert!(koin >= 1 && bahan == 1 && inti <= 1 && daging == 0);
         inti_normal += inti;
     }
     assert_eq!(inti_normal, 4); // 4%
@@ -2567,7 +2567,7 @@ fn toko_ekonomi_tanpa_arbitrase_dan_cap() {
     assert!(HARGA_IKAN_BAKAR > 2 * HARGA_JUAL_IKAN);
     // putaran beli->jual selalu rugi koin + stok berkurang/bertambah
     let st0 = ShopStock { nasi: 3, ikan_bakar: 2, bahan: 6, ikan: 4 };
-    let w0 = Wallet { koin: 100, bahan: 0, ikan: 0, hp: 5, max_hp: 10 };
+    let w0 = Wallet { koin: 100, bahan: 0, ikan: 0, daging: 0, hp: 5, max_hp: 10 };
     let (w1, st1) = shop_trade_rep(w0, st0, ShopAction::BeliBahan, 0).unwrap();
     assert_eq!(st1.bahan, st0.bahan - 1);
     let (w2, st2) = shop_trade_rep(w1, st1, ShopAction::JualBahan, 0).unwrap();
@@ -2577,23 +2577,23 @@ fn toko_ekonomi_tanpa_arbitrase_dan_cap() {
     let (w2, _) = shop_trade_rep(w1, st1, ShopAction::JualIkan, 0).unwrap();
     assert!(w2.koin < w0.koin && w2.ikan == 0);
     // jual surplus -> koin; beli makanan menyembuhkan + cap HP 10
-    let (w, _) = shop_trade_rep(Wallet { koin: 0, bahan: 3, ikan: 0, hp: 4, max_hp: 10 },
+    let (w, _) = shop_trade_rep(Wallet { koin: 0, bahan: 3, ikan: 0, daging: 0, hp: 4, max_hp: 10 },
         st0, ShopAction::JualBahan, 0).unwrap();
     assert_eq!((w.koin, w.bahan), (HARGA_JUAL_BAHAN, 2));
-    let (w, st) = shop_trade_rep(Wallet { koin: 50, bahan: 0, ikan: 0, hp: 9, max_hp: 10 },
+    let (w, st) = shop_trade_rep(Wallet { koin: 50, bahan: 0, ikan: 0, daging: 0, hp: 9, max_hp: 10 },
         st0, ShopAction::BeliNasi, 0).unwrap();
     assert_eq!((w.hp, w.koin), (10, 50 - HARGA_NASI));
     assert_eq!(st.nasi, st0.nasi - 1);
     // penolakan: HP penuh, koin kurang, stok pemain kosong, cap
-    assert!(shop_trade_rep(Wallet { koin: 99, bahan: 0, ikan: 0, hp: 10, max_hp: 10 },
+    assert!(shop_trade_rep(Wallet { koin: 99, bahan: 0, ikan: 0, daging: 0, hp: 10, max_hp: 10 },
         st0, ShopAction::BeliNasi, 0).is_err());
-    assert!(shop_trade_rep(Wallet { koin: 1, bahan: 0, ikan: 0, hp: 5, max_hp: 10 },
+    assert!(shop_trade_rep(Wallet { koin: 1, bahan: 0, ikan: 0, daging: 0, hp: 5, max_hp: 10 },
         st0, ShopAction::BeliIkanBakar, 0).is_err());
-    assert!(shop_trade_rep(Wallet { koin: 0, bahan: 0, ikan: 0, hp: 5, max_hp: 10 },
+    assert!(shop_trade_rep(Wallet { koin: 0, bahan: 0, ikan: 0, daging: 0, hp: 5, max_hp: 10 },
         st0, ShopAction::JualIkan, 0).is_err());
-    assert!(shop_trade_rep(Wallet { koin: 99, bahan: STOK_MAKS, ikan: 0, hp: 5, max_hp: 10 },
+    assert!(shop_trade_rep(Wallet { koin: 99, bahan: STOK_MAKS, ikan: 0, daging: 0, hp: 5, max_hp: 10 },
         st0, ShopAction::BeliBahan, 0).is_err());
-    assert!(shop_trade_rep(Wallet { koin: KOIN_MAKS, bahan: 1, ikan: 0, hp: 5, max_hp: 10 },
+    assert!(shop_trade_rep(Wallet { koin: KOIN_MAKS, bahan: 1, ikan: 0, daging: 0, hp: 5, max_hp: 10 },
         st0, ShopAction::JualBahan, 0).is_err());
     // stok warung habis ditolak; stok awal deterministik + restock cap
     let kosong = ShopStock { nasi: 0, ikan_bakar: 0, bahan: 0, ikan: 0 };
@@ -2612,12 +2612,12 @@ fn toko_ekonomi_tanpa_arbitrase_dan_cap() {
     assert_eq!((sesudah.bahan, sesudah.ikan), (STOCK_CAP, 20));
     // jual ke rak penuh ditolak (stok benar-benar terbatas)
     let penuh = ShopStock { bahan: STOCK_CAP, ..st0 };
-    assert!(shop_trade_rep(Wallet { koin: 0, bahan: 1, ikan: 0, hp: 5, max_hp: 10 },
+    assert!(shop_trade_rep(Wallet { koin: 0, bahan: 1, ikan: 0, daging: 0, hp: 5, max_hp: 10 },
         penuh, ShopAction::JualBahan, 0).is_err());
     // upgrade senjata bukan transaksi dompet: ditolak di sini,
     // ditangani apply_shop dengan inti (tanpa arbitrase inti)
     assert!(shop_trade_rep(w0, st0, ShopAction::UpgradeSenjata, 0).is_err());
-    assert_eq!(ShopAction::ALL.len(), 12);
+    assert_eq!(ShopAction::ALL.len(), 13);
 }
 #[test]
 fn penghuni_dan_toko_deterministik_per_klaster() {
@@ -2735,7 +2735,7 @@ fn keypad_seed_entri_validasi() {
 
 #[test]
 fn quest_sampingan_transisi_hadiah_dan_escort() {
-    let wallet = Wallet { koin: 10, bahan: 3, ikan: 2, hp: 5, max_hp: 10 };
+    let wallet = Wallet { koin: 10, bahan: 3, ikan: 2, daging: 0, hp: 5, max_hp: 10 };
     // antar bahan: siap hanya bila inventaris cukup, konsumsi+hadiah
     let q = SideQuest { kind: QUEST_BAHAN, stage: QUEST_ACTIVE,
         giver: (-100, 40), target: (-100, 40), need: 3, progress: 0,
@@ -2770,7 +2770,7 @@ fn quest_sampingan_transisi_hadiah_dan_escort() {
     let q = SideQuest { kind: QUEST_SLAY, stage: QUEST_READY,
         reward_koin: 20, reward_bahan: 2, ..q };
     let w = quest_complete(&q,
-        Wallet { koin: 0, bahan: 500, ikan: 0, hp: 5, max_hp: 10 }).unwrap();
+        Wallet { koin: 0, bahan: 500, ikan: 0, daging: 0, hp: 5, max_hp: 10 }).unwrap();
     assert_eq!(w.bahan, 502);
     // cooldown per rumah pemberi: daftar, bukan satu slot -- dua
     // rumah bergantian tidak boleh mengakali istirahat (loop
@@ -3589,7 +3589,7 @@ fn audio_hd_stereo_harga_reputasi_identitas_dan_overlay() {
         assert!(rep_price(HARGA_BELI_IKAN, rep) > HARGA_JUAL_IKAN,
                 "arbitrase ikan rep {rep}");
         // beli lalu jual selalu rugi koin
-        let w = Wallet { koin: 100, bahan: 0, ikan: 0, hp: 5, max_hp: 10 };
+        let w = Wallet { koin: 100, bahan: 0, ikan: 0, daging: 0, hp: 5, max_hp: 10 };
         let st = ShopStock { nasi: 3, ikan_bakar: 3, bahan: 6, ikan: 6 };
         let (w2, st2) = shop_trade_rep(w, st, ShopAction::BeliBahan, rep)
             .unwrap();
@@ -4226,7 +4226,7 @@ fn tas_alat_gali_dan_batasan_ganti_senjata() {
     assert!(!can_open_bag(0.0, 0.0, false, 0.5, 0.0), "guard break");
     assert!(!can_open_bag(0.0, 0.0, false, 0.0, 0.01), "pose skill");
     // warung menjual kedua alat + upgrade (11 baris), label terbaca
-    assert_eq!(ShopAction::ALL.len(), 12);
+    assert_eq!(ShopAction::ALL.len(), 13);
     assert!(ShopAction::BeliPacul.label().contains("Pacul"));
     assert!(ShopAction::BeliSekop.label().contains("Sekop"));
 }
