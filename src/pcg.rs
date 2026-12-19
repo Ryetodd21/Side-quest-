@@ -2526,8 +2526,13 @@ fn stamp_hub(w: &mut PcgWorld) {
 
 fn walkable(w: &PcgWorld, tx: i32, ty: i32) -> bool {
     // batu = terrain puncak/lereng: bisa diinjak bila slope
-    // tetangga mengizinkan (flood cek beda level), bukan solid
-    idx(tx, ty).is_some()
+    // tetangga mengizinkan (flood cek beda level), bukan solid.
+    // Dunia besar: batas bbox 1:1, bukan grid legacy +-500
+    // (fast travel/POI/exit node jauh dulu jatuh ke spawn).
+    (if w.big {
+        (MAP1_X_MIN..MAP1_X_MAX).contains(&tx)
+            && (MAP1_Y_MIN..MAP1_Y_MAX).contains(&ty)
+    } else { idx(tx, ty).is_some() })
         && !matches!(w.tile(tx, ty),
             TK_WATER | TK_TREE | TK_HOUSE | TK_LANDMARK | TK_CAMPUS
             | TK_FENCE | TK_WELL)
@@ -4317,6 +4322,9 @@ pub(crate) fn pois(w: &PcgWorld, shops: &[Building]) -> Vec<Poi> {
                        node: 0 });
     }
     if w.big {
+        out.push(Poi { name: "Plaza Limboto".into(),
+                       tile: (-2626, -1072), kind: POI_PLAZA,
+                       node: 1 });
         out.push(Poi { name: "Balai Kota Limboto".into(),
                        tile: (-2586, -1096), kind: POI_CAMPUS,
                        node: 1 });
@@ -4461,7 +4469,7 @@ pub(crate) fn villagers(seed: u64, w: &PcgWorld,
                 |b| door_south(b)),
             limboto_shops.get(2).map_or((-2626, -1072),
                 |b| door_south(b)),
-            (-2586, -1096), (-2626, -1096)];
+            (-2586, -1096), (-2626, -1094)];
         for (k, (role, age)) in
             [(5usize, 0u8), (5, 0), (2, 0), (3, 2)]
                 .iter().enumerate() {

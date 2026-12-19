@@ -536,7 +536,8 @@ impl Game {
                 let ow = measure_text(&o, None, (12.5 * fr.s) as u16, 1.0).width;
                 (o, ow, ready)
             }).or_else(|| fase3_objective(self.progress.fase3)
-                .or_else(|| if self.progress.fase3 >= FASE3_DONE {
+                .or_else(|| if self.progress.fase3 >= FASE3_DONE
+                    || self.progress.fase4 > 0 {
                     fase4_objective(self.progress.fase4)
                 } else { None })
                 .map(|o| {

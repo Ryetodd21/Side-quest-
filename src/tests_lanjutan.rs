@@ -4612,7 +4612,7 @@ fn fase4_limboto_chunk_terpadat_budget() {
     let m = build_chunk(&w, &std::collections::HashSet::new(),
                         &shops, &[], dense.0, dense.1);
     let tier_v = |want: &[u8]| m.tri_tier.iter()
-        .filter(|t| want.contains(t)).count() * 2;
+        .filter(|t| want.contains(t)).count() * 3;
     let (near, far) = (tier_v(&[0, 1, 3]), tier_v(&[0, 2]));
     eprintln!("limboto terpadat chunk {:?}: {} vertex total, \
                dekat {near}, jauh {far}, draw 1/chunk",
@@ -4626,7 +4626,7 @@ fn fase4_limboto_chunk_terpadat_budget() {
             &shops, &[], dense.0 + dx, dense.1 + dy).vertices.len();
     } }
     eprintln!("limboto 9 chunk terpadat: {total9} vertex, draw 9");
-    assert!(total9 < 9 * 40_000, "9 chunk kota {total9}");
+    assert!(total9 < 70_000, "9 chunk kota {total9}");
 }
 
 #[test]
@@ -4666,6 +4666,8 @@ fn fase4_limboto_kota_poi_quest() {
         "pintu Balai Kota terdaftar");
     // fast travel Limboto tiba di tile jalan kaki
     let a = arrival_tile(&w, 1);
+    assert!((a.0 + 2626).abs() < 30 && (a.1 + 1072).abs() < 30,
+        "tiba Limboto di kota, bukan spawn {a:?}");
     assert!(!matches!(w.tile(a.0, a.1), TK_HOUSE | TK_LANDMARK | TK_CAMPUS | TK_WATER) && w.is_reachable(a.0, a.1));
     // NPC bernama Limboto: 9 lama + 4 kota; jadwal dari peran
     let vs = villagers(DEFAULT_SEED, &w, &shops);

@@ -893,6 +893,12 @@ fn make_villagers(seed: u64, shops: &[Building], pois: &[Poi],
     // AKHIR daftar supaya indeks sosial warga tidak bergeser.
     // Hostile sejak awal (state kejar saat pemain dekat), tidak
     // bisa disapa, kalah = kabur lalu menyerah (tidak mati).
+    // warga Fase 4 (4 terakhir seed) dipindah ke sesudah bandit
+    // supaya indeks sosial save lama tidak bergeser
+    let fase4_warga: Vec<Villager> = if world_is_big()
+        && out.len() >= 4 {
+        out.drain(out.len() - 4..).collect()
+    } else { Vec::new() };
     let nodes = with_world(|w| w.nodes.clone());
     for (i, &(nx, ny, _)) in nodes.iter().enumerate() {
         let mut pos = None;
@@ -925,6 +931,7 @@ fn make_villagers(seed: u64, shops: &[Building], pois: &[Poi],
             });
         }
     }
+    out.extend(fase4_warga);
     out
 }
 
@@ -1784,6 +1791,8 @@ impl Game {
         self.world.resident = None;
         self.world.resident_up = None;
         self.progress.quest = None;
+        self.progress.fase3 = 0;
+        self.progress.fase4 = 0;
         self.progress.quest_cds.clear();
         self.progress.loot_claimed.clear();
         self.progress.talk_action = TalkAction::None;
@@ -2922,6 +2931,8 @@ impl Game {
                                 WEAPONS[self.progress.weapon].0, next,
                                 koin, inti)
                         };
+                    if self.shopkeeper().map_or(false,
+                        |r| r.node == 1) { self.fase4_event(3); }
                     self.play_sfx(SND_COIN, 0.95);
                 }
                 Err(msg) => {
@@ -2947,6 +2958,8 @@ impl Game {
                         "{} terpasang. {} Koin {}", TOOLS[tool],
                         if tool == 3 { "Obor menyala: malam lebih jauh." }
                         else { "Tombol Gali kini muncul." }, koin);
+                    if self.shopkeeper().map_or(false,
+                        |r| r.node == 1) { self.fase4_event(3); }
                     self.play_sfx(SND_COIN, 0.85);
                 }
                 Err(msg) => {
@@ -2970,6 +2983,8 @@ impl Game {
                     self.settings.shop_msg = format!(
                         "{} sekarang memakai {}. Koin {}",
                         HEROES[hero], OUTFITS[hero][next].name, koin);
+                    if self.shopkeeper().map_or(false,
+                        |r| r.node == 1) { self.fase4_event(3); }
                     self.play_sfx(SND_COIN, 0.85);
                 }
                 Err(msg) => {
@@ -4968,7 +4983,13 @@ impl Game {
         let near_door = if self.world.interior.is_some()
             || self.world.boat.aboard
             || self.progress.state != State::Play { None } else {
-            with_world(|w| w.buildings.iter().copied()
+            with_world(|w| {
+                let (px, py) = ((self.player.hero_pos[self.player.leader].x / T) as i32,
+                                (self.player.hero_pos[self.player.leader].y / T) as i32);
+                // interior POI saja: hanya pintu terdaftar;
+                // index sector, bukan scan 37 ribu bangunan/frame
+                w.buildings_near(px, py, 8).into_iter()
+                .filter(|b| w.doors.contains(&door_tile(b)))
                 .filter(|b| {
                     let d = door_tile(b);
                     (vec2(d.0 as f32 * T + 16.0, d.1 as f32 * T + 16.0)
@@ -4978,7 +4999,8 @@ impl Game {
                     let d = door_tile(b);
                     ((d.0 as f32 * T - self.player.hero_pos[self.player.leader].x).powi(2)
                         + (d.1 as f32 * T - self.player.hero_pos[self.player.leader].y).powi(2)) as i32
-                }))
+                })
+            })
         };
         let near_upper = self.world.interior.as_ref()
             .map_or(false, |i| i.floor == 1);
