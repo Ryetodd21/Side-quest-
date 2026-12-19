@@ -725,6 +725,14 @@ pub(crate) fn draw_hero(atlas: &SpriteAtlas, kind: usize, cx: f32, feet_y: f32, 
              (-4.8, 53.8 + by), st);
         r(0.0, 47.8 + by, 13.0, 2.2, st_d);
         r(0.0, 44.5 + by, 2.0, 5.0, st);
+        // wajah Muse splash: alis tegas + mata + mulut
+        // (selaras TX_FACE voxel, di bawah visor helm)
+        ln(-4.6, 46.4 + by, -1.6, 46.0 + by, 1.1, ink);
+        ln(4.6, 46.4 + by, 1.6, 46.0 + by, 1.1, ink);
+        circ(-3.1, 44.9 + by, 0.85, ink);
+        circ(3.1, 44.9 + by, 0.85, ink);
+        ln(-1.8, 41.6 + by, 1.8, 41.6 + by, 1.0,
+           Color::new(0.55, 0.25, 0.22, 1.0));
         quad((-1.2, 53.5 + by), (1.2, 53.5 + by), (0.8, 57.5 + by),
              (-0.8, 57.5 + by), gold);
         // greaves

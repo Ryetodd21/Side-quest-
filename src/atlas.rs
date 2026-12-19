@@ -201,11 +201,13 @@ fn cl_hash(cell: usize, x: usize, y: usize) -> u32 {
 // strip, kerah silang, lipatan. <=8 warna per sel (dites).
 fn char_map(cell: usize, x: usize, y: usize) -> Option<[u8;3]> {
     let rows: &[&str] = match cell {
+        // wajah Muse remake: alis tegas, mata iris+kilau,
+        // hidung bayangan, rahang menyempit, shading sisi
         TX_FACE => &[
-            "ssssssssssssssss","sSSSSSSSSSSSSSSs","SSSSSSSSSSSSSSSS",
-            "SSKKKSSSSSSKKKSS","SSKWWKSSSSKWWKSS","SSKEeKSSSSKEeKSS",
-            "SSKEeKSSSSKEeKSS","SSKKKKSSSSKKKKSS","SSSSSSssSSSSSSSS",
-            "XXSSSSSSSSSSSSXX","XXSSSSMMMMSSSSXX","SSSSSSSSSSSSSSSS",
+            "ssssssssssssssss","sSSSSSSSSSSSSSSs","SSSSSSSSSSSSSSSs",
+            "SSKKKKSSSSKKKKSS","SSKWWKSSSSKWWKSS","SSKEeKSSSSKEeKSS",
+            "SSKEeKSSSSKEeKSS","SSKKKKSSSSKKKKSS","SSSSSSsSSSSSSSSs",
+            "sXSSSSSsSSSSSSXs","sXSSSSMMMMSSSSXs","SSSSSSSSSSSSSSSs",
             "sSSSSSSSSSSSSSSs","ssSSSSSSSSSSSSss","sssSSSSSSSSSSsss",
             "ssssssssssssssss"],
         TX_FACE_F => &[

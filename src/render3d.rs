@@ -3780,7 +3780,8 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
         turn: pose.turn, accel: pose.accel,
         combat: if pose.atk >= 0.0 || pose.guard { 1.0 } else if pose.weapon >= 0 { 0.25 } else { 0.0 },
         hurt: pose.hurt, dead: pose.dead, seated: pose.seated,
-        quality: pose.quality });
+        quality: pose.quality,
+        armor: if style.armor { 1.0 } else { 0.0 } });
     // Souls pedang+tameng: stance rendah/twist/langkah/
     // recoil hanya hero pedang; senjata lain pose lama
     let souls = if pose.weapon == 1 && !pose.dash {
@@ -4051,8 +4052,9 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
                  bk(-0.27*s,1.34*s+(bob+pose.jump)*s), bk(0.27*s,1.34*s+(bob+pose.jump)*s)],
                 if style.armor { TX_BLADE } else { TX_CLOTH_BACK },
                 if style.armor { steel } else { a(style.top) });
-        if style.armor { // tabard Karawo punggung + lis emas
-            bt.quad([bk(0.13*s,0.72*s+(bob+pose.jump)*s), bk(-0.13*s,0.72*s+(bob+pose.jump)*s),
+        if style.armor { // tabard Karawo punggung + lis emas,
+            // ujung bawah berayun secondary rig (tertimbang)
+            bt.quad([bk((0.13+rig.tabard_sway)*s,0.72*s+(bob+pose.jump+rig.tabard_lift)*s), bk((-0.13+rig.tabard_sway)*s,0.72*s+(bob+pose.jump+rig.tabard_lift)*s),
                      bk(-0.13*s,1.34*s+(bob+pose.jump)*s), bk(0.13*s,1.34*s+(bob+pose.jump)*s)],
                     TX_KARAWO, a(style.top));
         }
@@ -4071,13 +4073,13 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
             let g = |ss: f32, y: f32| vec3(
                 base.x + side.x * ss + d.x * 0.205 * s, y,
                 base.z + side.y * ss + d.y * 0.205 * s);
-            bt.quad([g(-0.13*s,0.60*s+(bob+pose.jump)*s),
-                     g(0.13*s,0.60*s+(bob+pose.jump)*s),
+            bt.quad([g((-0.13+rig.tabard_sway)*s,0.60*s+(bob+pose.jump+rig.tabard_lift*0.6)*s),
+                     g((0.13+rig.tabard_sway)*s,0.60*s+(bob+pose.jump+rig.tabard_lift*0.6)*s),
                      g(0.13*s,1.34*s+(bob+pose.jump)*s),
                      g(-0.13*s,1.34*s+(bob+pose.jump)*s)],
                     TX_KARAWO, a(style.top));
-            bt.quad([g(-0.03*s,0.60*s+(bob+pose.jump)*s),
-                     g(0.03*s,0.60*s+(bob+pose.jump)*s),
+            bt.quad([g((-0.03+rig.tabard_sway)*s,0.60*s+(bob+pose.jump+rig.tabard_lift*0.6)*s),
+                     g((0.03+rig.tabard_sway)*s,0.60*s+(bob+pose.jump+rig.tabard_lift*0.6)*s),
                      g(0.03*s,1.34*s+(bob+pose.jump)*s),
                      g(-0.03*s,1.34*s+(bob+pose.jump)*s)],
                     TX_GOLDTRIM, a(style.accent));
@@ -4272,17 +4274,19 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
                     if style.armor { TX_BLADE } else { TX_KARAWO },
                     if style.armor { steel_l } else { a(style.top) })
         };
-        if style.armor { // pauldrons berlapis: siluet bahu berat Souls
+        if style.armor { // pauldrons berlapis: siluet bahu berat
+            // Souls, pelat tertinggal fase gait (secondary rig)
+            let lag = rig.pauldron_lag[if sgn > 0.0 { 1 } else { 0 }] * s;
             obox(bt, sh + vec3(side.x * sgn * 0.05 * s, 0.0,
                                side.y * sgn * 0.05 * s), side, d,
-                 0.20 * s, 0.20 * s, sh.y - 0.02 * s, sh.y + 0.20 * s,
+                 0.20 * s, 0.20 * s, sh.y - 0.02 * s + lag, sh.y + 0.20 * s + lag,
                  TX_BLADE, steel);
             obox(bt, sh + vec3(side.x * sgn * 0.08 * s, 0.0,
                                side.y * sgn * 0.08 * s), side, d,
-                 0.21 * s, 0.21 * s, sh.y - 0.16 * s, sh.y - 0.01 * s,
+                 0.21 * s, 0.21 * s, sh.y - 0.16 * s + lag * 1.6, sh.y - 0.01 * s + lag * 1.6,
                  TX_BLADE, steel_d);
             cube_at(bt, sh + vec3(side.x * sgn * 0.10 * s,
-                                  0.24 * s, side.y * sgn * 0.10 * s),
+                                  0.24 * s + lag, side.y * sgn * 0.10 * s),
                     0.10 * s, TX_GOLDTRIM, a(style.accent));
         }
         // manset emas di pergelangan + tangan kulit/gauntlet baja
@@ -4341,6 +4345,35 @@ fn voxel_person(bt: &mut B, pos: Vec2, dir: Vec2,
                  f(-0.23 * s, 1.74 * s + (bob + pose.jump) * s)],
                 [TX_FACE, TX_FACE_F, TX_FACE_OLD]
                     [style.face.min(2) as usize], a(WHITE));
+        if style.armor { // ekspresi Muse di balik helm terbuka
+            let expr = face_expr(pose.hurt, pose.broken,
+                                 pose.atk >= 0.0 || pose.guard
+                                 || pose.skill >= 0.0);
+            if expr > 0 {
+                let ink = a(Color::new(0.10, 0.09, 0.14, 1.0));
+                let fq = |bt: &mut B, ss0: f32, ss1: f32,
+                          y0: f32, y1: f32, c: Color| {
+                    let g = |ss: f32, y: f32| vec3(
+                        head_c.x + side.x * ss + d.x * 0.232 * s, y,
+                        head_c.z + side.y * ss + d.y * 0.232 * s);
+                    bt.quad([g(ss0*s,y0*s+(bob+pose.jump)*s),
+                             g(ss1*s,y0*s+(bob+pose.jump)*s),
+                             g(ss1*s,y1*s+(bob+pose.jump)*s),
+                             g(ss0*s,y1*s+(bob+pose.jump)*s)],
+                            TX_WALL_WHITE, c);
+                };
+                if expr == 1 { // combat: alis miring turun ke tengah
+                    fq(bt, -0.19, -0.05, 1.635, 1.665, ink);
+                    fq(bt, 0.05, 0.19, 1.635, 1.665, ink);
+                    fq(bt, -0.06, 0.06, 1.415, 1.445, ink); // rahang kencang
+                } else { // hurt: mata menyipit + mulut terbuka
+                    fq(bt, -0.18, -0.06, 1.545, 1.575, ink);
+                    fq(bt, 0.06, 0.18, 1.545, 1.575, ink);
+                    fq(bt, -0.05, 0.05, 1.40, 1.47,
+                       a(Color::new(0.45, 0.16, 0.14, 1.0)));
+                }
+            }
+        }
     }
     // rambut atas + belakang + jambang tipis (dilewati saat memakai kerudung Karawo hat==3)
     if style.hat != 3 {
