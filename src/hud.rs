@@ -1362,13 +1362,16 @@ impl Game {
                 for idx in 0..self.entities.world.ai.len() {
                     let e = self.entities.world.ai.entity_at(idx);
                     let mon = self.entities.world.monster.get_or_default(e);
-                    if !matches!(mon.kind, MON_BOSS | MON_PONGGO) { continue; }
+                    if !matches!(mon.kind, MON_BOSS | MON_PONGGO | MON_BRUTE) { continue; }
                     let h = self.entities.world.health.get_or_default(e);
                     if h.hp <= 0 { continue; }
                     let d = (self.entities.world.pos_of(e) - hero).length();
                     if d < 900.0 || self.combat.lock_monster == Some(e) {
                         boss = Some((if mon.kind == MON_PONGGO {
-                            "PONGGO" } else { "GOLEM PUNCAK" },
+                            "PONGGO" } else if mon.kind == MON_BRUTE {
+                            if mon.rage { "RAJA SLIME — RAGE" }
+                            else { "RAJA SLIME" }
+                        } else { "GOLEM PUNCAK" },
                             h.hp as f32 / h.max_hp.max(1) as f32));
                     }
                 }

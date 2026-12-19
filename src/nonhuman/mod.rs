@@ -78,6 +78,12 @@ pub(crate) fn monster_spec(kind: u8) -> MonsterSpec {
     MONSTERS[(kind as usize).min(MONSTER_COUNT - 1)]
 }
 pub(crate) fn monster_hp(kind: u8, lvl: i32, elite: bool) -> i32 {
+    // Raja Slime (indeks Brute lama): HP tepat 2x Slime
+    // biasa setara level; elite tetap pengali elite umum.
+    if kind == MON_BRUTE {
+        let hp = monster_hp(MON_SLIME, lvl, false) * 2;
+        return if elite { hp * 4 } else { hp };
+    }
     let s = monster_spec(kind);
     let bonus = if matches!(kind, MON_BOSS | MON_PONGGO) {
         (lvl.max(1) - 1) * 3
@@ -92,6 +98,43 @@ pub(crate) fn monster_xp(kind: u8, lvl: i32, elite: bool) -> i32 {
 }
 pub(crate) fn monster_dmg(kind: u8, lvl: i32, elite: bool) -> i32 {
     monster_spec(kind).dmg + (lvl.max(1) - 1) / 6 + elite as i32
+}
+pub(crate) fn slime_family(kind: u8) -> bool {
+    matches!(kind, MON_SLIME | MON_BRUTE)
+}
+pub(crate) const SLIME_GROUP_CAP: usize = 4;
+pub(crate) const SLIME_SPAWN_CAP: usize = 2;
+pub(crate) fn slime_jump_time(kind: u8) -> f32 {
+    if kind == MON_BRUTE { 0.82 } else { 0.72 }
+}
+pub(crate) fn slime_jump_height(kind: u8, state_t: f32) -> f32 {
+    let p = (state_t / slime_jump_time(kind)).clamp(0.0, 1.0);
+    4.0 * p * (1.0 - p) * if kind == MON_BRUTE { 2.6 } else { 2.1 }
+}
+pub(crate) fn slime_landing_r(kind: u8) -> f32 {
+    if kind == MON_BRUTE { 82.0 } else { 62.0 }
+}
+pub(crate) fn slime_split_ready(kind: u8, generasi: u8, split_done: bool,
+        hp: i32, max_hp: i32, family_count: usize) -> bool {
+    slime_family(kind) && generasi == 0 && !split_done && hp > 0
+        && family_count < SLIME_GROUP_CAP
+        && hp * 100 <= max_hp.max(1)
+            * if kind == MON_BRUTE { 30 } else { 50 }
+}
+pub(crate) fn slime_child_hp(hp: i32, max_hp: i32) -> i32 {
+    ((hp.max(1) + 1) / 2).max(2).min(max_hp.max(2))
+}
+pub(crate) fn raja_rage_ready(kind: u8, hp: i32, max_hp: i32) -> bool {
+    kind == MON_BRUTE && hp > 0 && hp * 2 <= max_hp.max(1)
+}
+pub(crate) fn slime_damage(kind: u8, lvl: i32, elite: bool,
+        generasi: u8, rage: bool) -> i32 {
+    let base = monster_dmg(kind, lvl, elite);
+    if generasi > 0 { return 1; }
+    if kind == MON_BRUTE && rage {
+        // x1,5 dibulatkan ke atas: 2->3, 3->5.
+        (base * 3 + 1) / 2
+    } else { base }
 }
 // drop deterministik: (koin, bahan, inti); inti golem 3,
 // Ponggo 5, elite 1, normal 4% (angka lama persis)
@@ -323,6 +366,10 @@ pub(crate) struct MonsterDraw {
     pub(crate) r: Vec2,
     pub(crate) f: Vec2,
     pub(crate) tint: Color,
+    pub(crate) y0: f32,
+    pub(crate) generasi: u8,
+    pub(crate) rage: bool,
+    pub(crate) state_t: f32,
     pub(crate) flash: f32,
     pub(crate) slow_t: f32,
 }
@@ -331,7 +378,7 @@ impl MonsterDraw {
             sx: f32, sy: f32, sz: f32, cell: usize, c: Color) {
         let at = vec3(
             self.x + (self.r.x * lx + self.f.x * lz) * self.sc,
-            y * self.sc,
+            self.y0 + y * self.sc,
             self.z + (self.r.y * lx + self.f.y * lz) * self.sc);
         mbox(b, at, vec3(sx * self.sc, sy * self.sc, sz * self.sc),
              cell, c);

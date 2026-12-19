@@ -82,6 +82,7 @@ pub(crate) const IP_KEMAH: u8 = 3;  // kemah api unggun
 pub(crate) const IP_RUMPUN: u8 = 4; // rumpun pohon landmark
 pub(crate) const IP_KOLAM: u8 = 5;  // kolam kecil pancing
 pub(crate) const IP_PONGGO: u8 = 6; // peti hadiah desa Ponggo
+pub(crate) const IP_SLIME_KINGDOM: u8 = 7; // Kerajaan Slime
 
 // Elevasi nyata (revisi besar 2026-12-12): heightfield per tile
 // terkuantisasi 0,45 m/level (teras voxel Codixel terbaca, bukan
@@ -1299,6 +1300,7 @@ pub(crate) fn generate(seed: u64) -> PcgWorld {
         }
     }
 
+    place_slime_kingdom(&mut w, seed);
     // ---- elevasi nyata + jalur puncak sebelum validasi:
     // flood/repair di bawah wajib menghormati slope tebing
     build_height(&mut w, seed, &coast, &node_near);
@@ -1757,6 +1759,103 @@ fn smooth_authored(w: &mut PcgWorld) {
 // ke laut + kubah pulau. Pad datar di hub/desa/bangunan/titik
 // minat; rute diratakan smooth_authored. Child-seed sendiri:
 // menambah elevasi tidak mengacak stream layout lama.
+
+// Kerajaan Slime: satu wilayah deterministik di lahan kosong
+// timur/utara, pusat sejajar chunk agar istana utuh dalam satu
+// mesh. Tidak menimpa bangunan/desa/air; jalan masuk dihubungkan
+// ke rute terdekat lalu validasi flood/repair biasa menjaga
+// tidak soft-lock. Save lama hanya melihat dunia seed yang sama
+// dengan wilayah baru; posisi tersimpan tidak diubah.
+fn place_slime_kingdom(w: &mut PcgWorld, seed: u64) {
+    let mut best: Option<(i64, i32, i32)> = None;
+    for cy in (-432..=144).step_by(32) {
+        for cx in (176..=432).step_by(32) {
+            let (x, y) = (cx + 16, cy + 16);
+            if y > sea_coast_y(seed, x) - 40 { continue; }
+            if w.nodes.iter().any(|&(nx, ny, r)|
+                (x - nx).pow(2) + (y - ny).pow(2)
+                    <= (r + 34).pow(2)) { continue; }
+            let mut bad = 0i64;
+            let mut trees = 0i64;
+            for dy in -15..=15 {
+                for dx in -19..=19 {
+                    match w.tile(x + dx, y + dy) {
+                        TK_WATER | TK_HOUSE | TK_LANDMARK
+                        | TK_CAMPUS | TK_FIELD | TK_WELL => bad += 100,
+                        TK_ROAD | TK_PATH | TK_PLAZA => bad += 12,
+                        TK_TREE => trees += 1,
+                        TK_ROCK => bad += 2,
+                        _ => {}
+                    }
+                }
+            }
+            if bad >= 100 { continue; }
+            let hash = crate::hash2(x ^ seed as i32, y) % 997;
+            let score = bad * 10 + trees * 3 + hash as i64
+                - ((x * x + y * y) as f64).sqrt() as i64 / 4;
+            if best.map_or(true, |(bs, _, _)| score < bs) {
+                best = Some((score, x, y));
+            }
+        }
+    }
+    let Some((_, x, y)) = best else { return };
+    // rute authored terdekat sebelum stempel kerajaan
+    let (mut route, mut rd) = (None, i32::MAX);
+    for sy in (y - 180..=y + 180).step_by(2) {
+        for sx in (x - 180..=x + 180).step_by(2) {
+            if matches!(w.tile(sx, sy), TK_ROAD | TK_PATH)
+                && (sx - x).abs() > 20 {
+                let d = (sx - x).pow(2) + (sy - y).pow(2);
+                if d < rd { rd = d; route = Some((sx, sy)); }
+            }
+        }
+    }
+    w.interest.retain(|&(ix, iy, _)|
+        (ix - x).abs() > 20 || (iy - y).abs() > 16);
+    for dy in -11..=11 {
+        for dx in -15..=15 {
+            w.set(x + dx, y + dy, TK_PLAZA);
+            if let Some(i) = idx(x + dx, y + dy) {
+                w.biome[i] = BI_PADANG;
+            }
+        }
+    }
+    // kolam gel kiri/kanan (air = solid, tepi plaza aman)
+    for dy in 2..=6 {
+        for dx in (-12..=-7).chain(7..=12) {
+            w.set(x + dx, y + dy, TK_WATER);
+        }
+    }
+    // alas tahta batu utara
+    for dy in -10..=-7 {
+        for dx in -3..=3 { w.set(x + dx, y + dy, TK_ROCK); }
+    }
+    // pagar keliling, gerbang selatan terbuka lebar
+    for dx in -15..=15 {
+        w.set(x + dx, y - 11, TK_FENCE);
+        if dx.abs() > 2 { w.set(x + dx, y + 11, TK_FENCE); }
+    }
+    for dy in -11..=11 {
+        w.set(x - 15, y + dy, TK_FENCE);
+        w.set(x + 15, y + dy, TK_FENCE);
+    }
+    for dy in 11..=19 {
+        for dx in -2..=2 { w.set(x + dx, y + dy, TK_PATH); }
+    }
+    if let Some((sx, sy)) = route {
+        let mut rng = SplitMix64::new(seed ^ 0x736c_696d_6521);
+        walk_road(w, &mut rng, (x as f32, y as f32 + 19.0),
+                  (sx as f32, sy as f32), 1.4, TK_PATH, 0.03);
+        // gerbang tidak boleh tertutup stempel jalan
+        for dx in -2..=2 { w.set(x + dx, y + 11, TK_PATH); }
+    }
+    w.interest.push((x, y, IP_SLIME_KINGDOM));
+}
+pub(crate) fn slime_kingdom(w: &PcgWorld) -> Option<(i32, i32)> {
+    w.interest.iter().find(|&&(_, _, k)| k == IP_SLIME_KINGDOM)
+        .map(|&(x, y, _)| (x, y))
+}
+
 fn build_height(w: &mut PcgWorld, seed: u64, coast: &[i32],
                 node_near: &[bool]) {
     let broad = Noise::new(seed ^ 0x6865_6967_6874_31, 180.0);
@@ -1871,8 +1970,11 @@ fn build_height(w: &mut PcgWorld, seed: u64, coast: &[i32],
     // pad titik minat
     for &(ix, iy, kind) in &w.interest.clone() {
         let pad = idx(ix, iy).map_or(1.8, |i| raw[i]);
-        for dy in -4..=4 {
-            for dx in -4..=4 {
+        let (rx, ry) = if kind == IP_SLIME_KINGDOM {
+            (18, 15)
+        } else { (4, 4) };
+        for dy in -ry..=ry {
+            for dx in -rx..=rx {
                 if let Some(i) = idx(ix + dx, iy + dy) {
                     raw[i] = if w.tiles[i] == TK_WATER {
                         pad - 0.85
@@ -1880,7 +1982,6 @@ fn build_height(w: &mut PcgWorld, seed: u64, coast: &[i32],
                 }
             }
         }
-        let _ = kind;
     }
     // kubah pulau laut selatan: pantai landai -> bukit tengah
     for (ix, iy, ir) in sea_islands(seed) {
@@ -3293,6 +3394,7 @@ pub(crate) const POI_SHOP: u8 = 4;
 pub(crate) const POI_FIELDS: u8 = 5;
 pub(crate) const POI_CAMPUS: u8 = 6;
 pub(crate) const POI_SUMMIT: u8 = 7; // puncak vista bisa dinaiki
+pub(crate) const POI_SLIME_KINGDOM: u8 = 8;
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Poi {
     pub(crate) name: String,
@@ -3501,6 +3603,12 @@ pub(crate) fn pois(w: &PcgWorld, shops: &[Building]) -> Vec<Poi> {
             name: format!("Puncak Vista {} ({:.0} m)", i + 1,
                           lv as f32 * HEIGHT_STEP),
             tile: (sx, sy), kind: POI_SUMMIT, node: 0 });
+    }
+    if let Some(&(kx, ky, _)) = w.interest.iter()
+        .find(|&&(_, _, k)| k == IP_SLIME_KINGDOM) {
+        out.push(Poi { name: "Kerajaan Slime".into(),
+                       tile: (kx, ky), kind: POI_SLIME_KINGDOM,
+                       node: 0 });
     }
     for b in shops {
         // warung milik node terdekat (reputasi desa yang sama)

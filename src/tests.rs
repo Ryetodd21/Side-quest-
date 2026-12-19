@@ -59,7 +59,7 @@ fn fsm_monster_transisi_dan_hysteresis() {
     assert_eq!(slime_transition(Chase, 1.0, WINDUP_R + 50.0, true, windup_time(MON_SLIME), WINDUP_R, 0.35), Chase);
     // siklus serangan penuh
     assert_eq!(slime_transition(Windup, 0.2, 80.0, false, windup_time(MON_SLIME), WINDUP_R, 0.35), Windup);
-    assert_eq!(slime_transition(Windup, 0.4, 80.0, false, windup_time(MON_SLIME), WINDUP_R, 0.35), Lunge);
+    assert_eq!(slime_transition(Windup, 0.7, 80.0, false, windup_time(MON_SLIME), WINDUP_R, 0.35), Lunge);
     assert_eq!(slime_transition(Lunge, 0.2, 40.0, false, windup_time(MON_SLIME), WINDUP_R, 0.35), Lunge);
     assert_eq!(slime_transition(Lunge, 0.5, 40.0, false, windup_time(MON_SLIME), WINDUP_R, 0.35), Recover);
     assert_eq!(slime_transition(Recover, 0.3, 60.0, false, windup_time(MON_SLIME), WINDUP_R, 0.35), Recover);
@@ -140,10 +140,10 @@ fn avoidance_mengelilingi_rumah() {
 fn brute_windup_lebih_lama_dan_wav_valid() {
     use SlimeState::*;
     assert!(windup_time(MON_BRUTE) > windup_time(MON_SLIME));
-    // di 0,45 dtk slime biasa sudah menerjang, brute masih ancang-ancang
-    assert_eq!(slime_transition(Windup, 0.45, 80.0, false, windup_time(MON_SLIME), WINDUP_R, 0.35), Lunge);
+    // di 0,70 dtk slime biasa sudah melompat, Raja masih ancang-ancang
+    assert_eq!(slime_transition(Windup, 0.70, 80.0, false, windup_time(MON_SLIME), WINDUP_R, 0.35), Lunge);
     assert_eq!(slime_transition(Windup, 0.45, 80.0, false, windup_time(MON_BRUTE), WINDUP_R, 0.35), Windup);
-    assert_eq!(slime_transition(Windup, 0.6, 80.0, false, windup_time(MON_BRUTE), WINDUP_R, 0.35), Lunge);
+    assert_eq!(slime_transition(Windup, 0.85, 80.0, false, windup_time(MON_BRUTE), WINDUP_R, 0.35), Lunge);
     // SEMUA indeks suara (termasuk varian cue + ambient + thunder):
     // header WAV benar, data utuh, puncak tidak clipping dan tidak
     // senyap total -- separuh tabel dulu tidak pernah dites
@@ -253,13 +253,16 @@ fn kecepatan_lari_dua_sprint_tiga_setengah() {
     // terjangan dari WINDUP_R mendarat dalam durasi Lunge 0,42 dtk
     // dan sprint menyamping selama ancang+terbang keluar radius kontak
     for (kind, lvl) in [(MON_SLIME, 1), (MON_SLIME, 15), (MON_BRUTE, 8)] {
-        let sp = monster_lunge_speed(kind, lvl);
-        let travel = sp / 1.1 * (1.0 - (-1.1f32 * 0.42).exp());
-        assert!(travel >= WINDUP_R - 40.0, "terjangan kurang jauh {travel}");
-        let eta = parry_cue_eta(SlimeState::Lunge, 0.0, WINDUP_R, kind, sp)
-            .expect("eta terjangan");
-        assert!(SPRINT_SPEED * (windup_time(kind) + eta) > 40.0,
-            "sprint menyamping harus bisa menghindar");
+        // lompatan slime: parabola ke target terkunci,
+        // mendarat tepat slime_jump_time, AoE kecil adil
+        let eta = parry_cue_eta(SlimeState::Lunge, 0.0,
+            windup_range(kind), kind, 400.0).expect("eta lompat");
+        assert!((eta - slime_jump_time(kind)).abs() < 0.001);
+        assert!(SPRINT_SPEED * (windup_time(kind) + eta)
+            > slime_landing_r(kind),
+            "sprint menyamping harus keluar AoE mendarat");
+        assert!(slime_jump_height(kind, eta / 2.0) > 1.8);
+        let _ = lvl;
     }
     // frekuensi langkah manusiawi di kedua kecepatan
     let steps = |v: f32| walk_phase_rate(v) / std::f32::consts::PI;
@@ -807,7 +810,7 @@ fn cue_parry_berbunyi_tetap_sebelum_mendarat() {
     // sama untuk slime, brute, dan slime zona tinggi yang lebih cepat --
     // walau windup + kecepatan mereka beda, ritmenya satu.
     let simulate = |kind: u8, lvl: i32| -> (f32, f32) {
-        let (mut state, mut state_t, mut dist) = (Windup, 0.0f32, WINDUP_R);
+        let (mut state, mut state_t, mut dist) = (Windup, 0.0f32, windup_range(kind));
         let (mut vel, mut t, mut cue) = (0.0f32, 0.0f32, None);
         let dt = 1.0 / 480.0;
         loop {
@@ -817,16 +820,16 @@ fn cue_parry_berbunyi_tetap_sebelum_mendarat() {
                     .map_or(false, |eta| eta <= PARRY_CUE_LEAD) {
                 cue = Some(t);
             }
-            if dist < 40.0 { return (cue.expect("cue harus berbunyi"), t); }
+            if dist < 1.0 { return (cue.expect("cue harus berbunyi"), t); }
             match state {
                 Windup => {
                     state_t += dt;
                     if state_t >= windup_time(kind) {
                         state = Lunge; state_t = 0.0;
-                        vel = monster_lunge_speed(kind, lvl);
+                        vel = dist / slime_jump_time(kind);
                     }
                 }
-                _ => { dist -= vel * dt; vel *= (-1.1 * dt).exp(); state_t += dt; }
+                _ => { dist -= vel * dt; state_t += dt; }
             }
             t += dt;
             assert!(t < 3.0, "terjangan tidak pernah mendarat");
@@ -850,7 +853,7 @@ fn cue_parry_berbunyi_tetap_sebelum_mendarat() {
     assert!(!parry_cue_due(PARRY_CUE_LEAD + 0.01));
     // bukan fase menyerang / terjangan kehabisan tenaga: tidak ada cue
     assert_eq!(parry_cue_eta(Chase, 0.0, 100.0, MON_SLIME, 330.0), None);
-    assert_eq!(parry_cue_eta(Lunge, 0.0, 400.0, MON_SLIME, 330.0), None);
+    assert_eq!(parry_cue_eta(Lunge, 0.0, 500.0, MON_SLIME, 330.0), None);
     // pemain sudah menghindar dari titik target: cue tidak berbunyi
     assert!(lunge_will_near(vec2(0.0, 0.0), vec2(100.0, 0.0), vec2(100.0, 30.0)));
     assert!(!lunge_will_near(vec2(0.0, 0.0), vec2(100.0, 0.0), vec2(100.0, 90.0)));
@@ -1027,7 +1030,7 @@ fn pendamping_otomatis_hanya_musuh_terlibat_volley_bebas() {
 #[test]
 fn tema_musik_loop_tanpa_klik_dan_deterministik() {
     // 7 tema RPG: loop 4-bar mulus di sambungan, deterministik
-    // (generasi dua kali identik), puncak <= -1 dB, RMS terdengar,
+    // (gen dua kali identik), puncak <= -1 dB, RMS terdengar,
     // dan tema berbeda benar-benar berbeda (bukan satu pad)
     let mut hashes = Vec::new();
     for kind in 0..MUS_THEMES {
@@ -2122,7 +2125,7 @@ fn pcg_deterministik_dan_statistik_masuk_akal() {
     // r1,5/konektor r1,4 (lantai p10), band utama desa 3,3/gang
     // 2,2, tanah tidak menimpa aspal/plaza, alun-alun menimpa
     // strip konektor.
-    assert_eq!(a.grid_hash(), 10254246466430539934,
+    assert_eq!(a.grid_hash(), 13734615493722123650, // +Kerajaan Slime 2026-12-18
         "grid_hash bawaan berubah");
     assert_ne!(a.grid_hash(), generate(DEFAULT_SEED + 1).grid_hash());
     assert!(a.reachable_ok, "semua node desa terjangkau dari spawn");
@@ -3515,7 +3518,7 @@ fn audio_hd_stereo_harga_reputasi_identitas_dan_overlay() {
     // semua suara: WAV stereo, efek 44,1 kHz dan musik/ambient/
     // warga 22,05 kHz, puncak <= -1 dB, RMS terdengar (loudness
     // konsisten), durasi masuk akal; total memori + waktu
-    // generasi terukur untuk laporan startup
+    // gen terukur untuk laporan startup
     let t0 = std::time::Instant::now();
     let mut total = 0usize;
     let (mut ess_bytes, mut ess_time) = (0usize, std::time::Duration::ZERO);
@@ -3551,8 +3554,8 @@ fn audio_hd_stereo_harga_reputasi_identitas_dan_overlay() {
         assert!(!same, "suara {i} harus stereo, bukan mono ganda");
     }
     eprintln!("audio HD: {SND_COUNT} suara, total {:.2} MB WAV, \
-               generasi {:?} host; startup esensial {} suara \
-               {:.2} MB generasi {:?}",
+               gen {:?} host; startup esensial {} suara \
+               {:.2} MB gen {:?}",
               total as f64 / 1_048_576.0, t0.elapsed(),
               SND_COUNT - deferred.len(),
               ess_bytes as f64 / 1_048_576.0, ess_time);
@@ -3866,7 +3869,7 @@ fn pixel_art_spesies_gunung_air_dan_kepadatan() {
         assert_eq!(sfx_bus(i), BUS_MUSIC);
         assert_eq!(sound_rate(i), AMBIENT_RATE);
         assert!(sfx_deferred().contains(&i),
-            "lapisan alam {i} digenerasi tertunda");
+            "lapisan alam {i} digen tertunda");
     }
     assert_eq!(AMB_LAYERS, SND_AMB_FALLS - SND_AMB_DAY + 1);
 }
@@ -4639,7 +4642,7 @@ fn biome_world_titik_minal() {
     // titik minat bisa dicapai jalan kaki (jalur setapak) dan
     // tidak menimpa bangunan/air laut
     for &(ix, iy, kind) in &w.interest {
-        assert!(kind <= IP_PONGGO);
+        assert!(kind <= IP_SLIME_KINGDOM);
         assert!(!matches!(w.tile(ix, iy),
             TK_HOUSE | TK_LANDMARK | TK_CAMPUS));
         let near = (-4..=4).any(|dy| (-4..=4).any(|dx| {
