@@ -2888,7 +2888,11 @@ impl PcgWorld {
 // ---- Fase 1 peta 1:1: sector streaming analitik ----
 // shortcut: geometri awal dari penanda/bbox Fase 0 + jalan utama
 // aproksimasi; bake OSM/DEM per sector adalah Fase 2.
-pub(crate) const MAP1_NODES: [(i32,i32,i32); 8] = [
+// Fase 3: dermaga pantai selatan (fast-travel kedua di danau).
+// Titik di darat timur garis pantai bake (air berakhir x~594
+// pada y=2500); pier authored menjorok ke barat ke air.
+pub(crate) const SOUTH_DOCK: (i32,i32) = (660,2500);
+pub(crate) const MAP1_NODES: [(i32,i32,i32); 9] = [
     (-2626,-1072,340), // Limboto
     (-2295,-648,240),  // Kayubulan
     (1002,-181,300),   // Pentadio Barat
@@ -2897,6 +2901,7 @@ pub(crate) const MAP1_NODES: [(i32,i32,i32); 8] = [
     (-3600,-2350,220), // barat laut
     (3600,-2400,220),  // timur laut
     (-5200,650,220),   // barat danau
+    (660,2500,120),    // Dermaga Selatan (Fase 3)
 ];
 fn sector_idx(tx:i32,ty:i32)->usize{
     let x=(tx-MAP1_X_MIN).rem_euclid(SECTOR) as usize;
@@ -2907,6 +2912,26 @@ fn seg_dist(px:f32,py:f32,a:(f32,f32),b:(f32,f32))->f32{
     let (vx,vy)=(b.0-a.0,b.1-a.1);
     let t=(((px-a.0)*vx+(py-a.1)*vy)/(vx*vx+vy*vy)).clamp(0.0,1.0);
     let (dx,dy)=(px-a.0-vx*t,py-a.1-vy*t); (dx*dx+dy*dy).sqrt()
+}
+// Fase 3: kanal navigasi dermaga awal -> danau. Bake OSM di
+// sekitar dermaga kelasnya rawa/kosong (bukan air), jadi perahu
+// dulu terjebak kantong 5x10 m di ujung pier. Kanal authored
+// lebar 14 m (perahu 5,6 m + cadik) menyusuri jalur air bake
+// yang mulai di (200,400); garis pantai selebihnya tetap bake.
+pub(crate) fn in_boat_channel(x:i32,y:i32)->bool{
+    seg_dist(x as f32,y as f32,(10.0,185.0),(200.0,400.0))<7.0
+        || seg_dist(x as f32,y as f32,(200.0,400.0),(320.0,620.0))<7.0
+}
+// pier + plaza dermaga selatan: dek 4 m menjorok ke air di
+// barat, plaza layanan di darat timur (skala nyata Fase 1).
+pub(crate) fn south_dock_tile(x:i32,y:i32)->Option<u8>{
+    if (560..660).contains(&x) && (2498..2502).contains(&y) {
+        return Some(TK_PLAZA);
+    }
+    if (660..692).contains(&x) && (2484..2516).contains(&y) {
+        return Some(TK_PLAZA);
+    }
+    None
 }
 const MAP1_ROADS: &[((f32,f32),(f32,f32),f32)] = &[
     ((-6894.0,-900.0),(-2626.0,-1072.0),3.5),((-2626.0,-1072.0),(-2295.0,-648.0),3.5),
@@ -3000,7 +3025,7 @@ fn make_sector(seed:u64,key:(i32,i32),buildings:&[Building])->Sector{
         if x>=MAP1_X_MAX || y>=MAP1_Y_MAX { sec.tiles[i]=TK_ROCK; sec.biome[i]=BI_GUNUNG; sec.height[i]=64; continue; }
         let (rd,rw)=road_dist(x,y);
         let cls=baked_class(x,y);
-        let lake=cls==4 && y>0;
+        let lake=(cls==4 && y>0) || in_boat_channel(x,y);
         let river=cls==4 && y<=0;
         // DEM nyata; ratakan dekat jalan/node/dermaga
         // (DSM kota) supaya bangunan/jalan tidak melayang
@@ -3010,7 +3035,8 @@ fn make_sector(seed:u64,key:(i32,i32),buildings:&[Building])->Sector{
         if cls!=0 || node_flat || (x.abs()<180 && (-120..240).contains(&y)) {
             h=h.min(12);
         }
-        if cls==4 { h=h.min(0); }
+        if cls==4 || in_boat_channel(x,y) { h=h.min(0); }
+        if south_dock_tile(x,y).is_some() { h=h.min(3); }
         sec.height[i]=h as i16;
         let node=MAP1_NODES.iter().any(|&(nx,ny,r)| (x-nx).pow(2)+(y-ny).pow(2)<r*r);
         // petak sawah nyata 40x30 m dengan pematang 1 m;
@@ -3023,12 +3049,16 @@ fn make_sector(seed:u64,key:(i32,i32),buildings:&[Building])->Sector{
         let forest=h>28 || y< -2200;
         sec.biome[i]=if lake {BI_DANAU} else if river {BI_SUNGAI}
             else if x.abs()<150 && (-100..220).contains(&y) {BI_KAMPUS}
-            else if node {BI_DESA} else if field {BI_SAWAH}
+            else if node {BI_DESA}
+            else if y>0 && [baked_class(x,y-18),baked_class(x,y+18),baked_class(x-18,y),baked_class(x+18,y)].contains(&4) {BI_PESISIR}
+            else if field {BI_SAWAH}
             else if h>120 {BI_PUNCAK} else if h>55 {BI_GUNUNG}
-            else if forest {BI_JATI} else if y>0 && baked_class(x,y-18)==4 {BI_PESISIR}
+            else if forest {BI_JATI}
             else {BI_PADANG};
         // dermaga lebar 4 m; plaza layanan di pangkalnya saja.
-        sec.tiles[i]=if (-7..=7).contains(&x) && (-10..14).contains(&y) {TK_PLAZA}
+        sec.tiles[i]=if let Some(t)=south_dock_tile(x,y) {t}
+            else if in_boat_channel(x,y) {TK_WATER}
+            else if (-7..=7).contains(&x) && (-10..14).contains(&y) {TK_PLAZA}
             else if (-2..=8).contains(&x) && (0..175).contains(&y) {TK_PLAZA}
             else if (6..=10).contains(&x) && (180..190).contains(&y) {TK_WATER}
             else if cls==1 || cls==2 {TK_ROAD}
@@ -3088,6 +3118,7 @@ pub(crate) fn generate_map1(seed:u64)->PcgWorld{
     // kecuali area dermaga authored + pusat landmark node.
     for b in baked_buildings() {
         if b.x>-90 && b.x<90 && b.y>-110 && b.y<90 { continue; }
+        if b.x>540 && b.x<720 && b.y>2460 && b.y<2540 { continue; }
         if MAP1_NODES.iter().any(|&(nx,ny,_)| {
             (b.x+b.w/2-nx).abs()<24 && (b.y+b.h/2-ny+29).abs()<24
         }) { continue; }

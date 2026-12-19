@@ -24,7 +24,7 @@ fn save_progres_roundtrip_korup_dan_versi_baru() {
         vol: [0.8, 0.6, 1.0, 0.4],
         muted: true, perf_on: true,
         gfx: GfxSettings { chunk: 2, grafis: 0, partikel: 1, shadow: 0, cahaya: 2 },
-        keys: Bindings::default(),
+        keys: Bindings::default(), fase3: 2,
         quest: Some(SideQuest { kind: QUEST_SLAY, stage: QUEST_ACTIVE,
             giver: (10, 20), target: (10, 20), need: 3, progress: 1,
             reward_koin: 20, reward_bahan: 2 }),
@@ -4485,4 +4485,49 @@ fn streaming_hanya_ring_player_yang_dimuat() {
     let _ = w.tile(MAP1_X_MAX - 10, MAP1_Y_MAX - 10);
     let _ = w.height_at(MAP1_X_MIN + 10, MAP1_Y_MIN + 10);
     assert_eq!(w.sector_cache_len(), before);
+}
+
+#[test]
+fn fase3_kanal_dermaga_selatan_quest() {
+    let w = generate_map1(DEFAULT_SEED);
+    // kanal: air tersambung dari kantong perahu dermaga awal
+    // sampai air di depan pier Dermaga Selatan (BFS tile air)
+    let (mut seen, mut q) = (std::collections::HashSet::new(),
+        std::collections::VecDeque::from([(8, 185)]));
+    seen.insert((8, 185));
+    while let Some((x, y)) = q.pop_front() {
+        for (nx, ny) in [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)] {
+            if (-60..760).contains(&nx) && (120..2620).contains(&ny)
+                && !seen.contains(&(nx, ny))
+                && w.tile(nx, ny) == TK_WATER {
+                seen.insert((nx, ny)); q.push_back((nx, ny));
+            }
+        }
+    }
+    assert!(seen.contains(&(320, 620)), "kanal sampai danau");
+    assert!(seen.contains(&(540, 2500)), "danau sampai pier selatan maxy={} n={}", seen.iter().map(|p|p.1).max().unwrap_or(0), seen.len());
+    // pier + plaza selatan bisa diinjak, node fast-travel ada
+    assert_eq!(w.tile(600, 2500), TK_PLAZA);
+    assert_eq!(w.tile(SOUTH_DOCK.0 + 8, SOUTH_DOCK.1), TK_PLAZA);
+    assert_eq!(w.nodes.len(), 9);
+    assert_eq!(village_name(8), "Dermaga Selatan");
+    let (ax, ay) = arrival_tile(&w, 9);
+    assert!(w.is_reachable(ax, ay), "tiba fast-travel selatan {ax},{ay}");
+    // pantai timur danau = biome pesisir -> monster tepi air
+    assert_eq!(w.biome_at(620, 2350), BI_PESISIR as usize);
+    assert!(matches!(monster_for_biome(BI_PESISIR as usize, 1),
+        MON_CRAB | MON_JELLY));
+    // quest: urutan tidak bisa dilompati/diualng
+    assert_eq!(fase3_advance(0, 1), 0);
+    assert_eq!(fase3_advance(0, 0), 1);
+    assert_eq!(fase3_advance(2, 2), 3);
+    assert_eq!(fase3_advance(4, 3), 4);
+    assert!(fase3_objective(2).unwrap().contains("Dermaga Selatan"));
+    assert!(fase3_objective(4).is_none());
+    // save tahap quest roundtrip + clamp korup
+    let mut d = SaveData::default(); d.fase3 = 3;
+    let back = save_parse(&save_serialize(&d)).unwrap();
+    assert_eq!(back.fase3, 3);
+    let bad = save_serialize(&d).replace("fase3=3", "fase3=99");
+    assert_eq!(save_parse(&bad).unwrap().fase3, 4);
 }
