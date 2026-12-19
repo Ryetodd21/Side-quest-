@@ -936,46 +936,32 @@ fn kamera_orbit_review_r5_prefilter_banner_perahu_chunk_aspect() {
     assert!(t < 0.01 && band.is_none(),
         "tengah pasar bebas spanduk");
 
-    // 3) tiang/layar perahu: band dari pos/dir gambarnya,
-    // sinar dari pusat perahu kena layar, tanpa perahu bebas
+    // 3) lambung kano: band rendah dari pos/dir gambarnya,
+    // tanpa tiang/layar kamera di atas 1 m bebas
     let boat = Some((vec2(0.0, 0.0), vec2(0.0, 1.0)));
     let (lo, hi) = boat_sail_band(vec2(0.0, 0.0), vec2(0.0, 1.0),
                                   0.0, 0.2)
-        .expect("layar+tiang miring di perahu");
-    assert!(lo < BOAT_SAIL_BOT && hi >= BOAT_MAST_TOP,
-        "band layar+tiang {lo}..{hi}");
+        .expect("lambung kano di perahu");
+    assert!(lo == 0.0 && hi < BOAT_HULL_TOP,
+        "band lambung rendah {lo}..{hi}");
+    let (_, hi_end) = boat_sail_band(vec2(0.0, 0.0),
+        vec2(0.0, 1.0), 0.0, 3.2).expect("ujung melengkung");
+    assert!(hi_end > hi && hi_end <= BOAT_HULL_TOP + 0.05,
+        "ujung naik {hi_end}");
     assert!(boat_sail_band(vec2(0.0, 0.0), vec2(0.0, 1.0),
-                           0.5, 0.0).is_none(),
-        "samping layar bebas");
+                           0.8, 0.0).is_none(),
+        "samping lambung bebas");
     assert!(boat_sail_band(vec2(0.0, 0.0), vec2(0.0, 1.0),
-                           0.0, 2.6).is_none(),
-        "depan haluan bebas layar");
-    // arah haluan timur: layar ikut berputar
+                           0.0, 3.6).is_none(),
+        "depan haluan bebas");
     assert!(boat_sail_band(vec2(0.0, 0.0), vec2(1.0, 0.0),
                            0.0, 0.0).is_some());
     assert!(boat_sail_band(vec2(0.0, 0.0), vec2(1.0, 0.0),
-                           0.0, 0.5).is_none());
-    // bendera puncak yard along -0,99..=-0,45: hi menutup
-    // puncak kubus bendera 3,44 (+margin band 0,05 = 3,49),
-    // tepat di luar rentang itu hi turun ke yard/layar
-    for along in [-1.29f32, -1.0, -0.75] {
-        let (_, hi) = boat_sail_band(vec2(0.0, 0.0),
-            vec2(0.0, 1.0), 0.0, along)
-            .expect("band bendera yard");
-        assert!(hi >= 4.62 && (hi - 4.67).abs() < 0.01,
-            "hi bendera along {along}: {hi}");
-    }
-    for along in [-1.3f32, -0.74] {
-        let (_, hi) = boat_sail_band(vec2(0.0, 0.0),
-            vec2(0.0, 1.0), 0.0, along)
-            .expect("band di luar bendera");
-        assert!(hi < 4.62,
-            "di luar bendera along {along} hi {hi}");
-    }
+                           0.0, 0.8).is_none());
     let hit = cam_first_hit_outdoor(&w, vec3(0.0, 0.0, 0.0),
         0.0, 0.6877f32, 21.7412f32, &[], &[], boat);
-    assert_eq!(hit, Some(0.6),
-        "sinar kena layar perahu: {hit:?}");
+    assert_eq!(hit, Some(0.2),
+        "sinar kena lambung kano: {hit:?}");
     assert_eq!(cam_first_hit_outdoor(&w, vec3(0.0, 0.0, 0.0),
         0.0, 0.6877f32, 21.7412f32, &[], &[], None),
         None, "tanpa perahu sinar bebas");
@@ -1534,11 +1520,11 @@ fn kamera_orbit_review_r9_perahu_celah_akhir_lift_interior() {
     assert_eq!(cam_first_hit_outdoor(&w, vec3(0.0, 0.0, 0.0),
         0.0, 0.6877f32, 21.7412f32, &[], &[],
         boat_cam_obstacle(true, pos, dir)), None,
-        "aboard sejajar layar bebas pull-in");
+        "aboard bebas pull-in");
     assert_eq!(cam_first_hit_outdoor(&w, vec3(0.0, 0.0, 0.0),
         0.0, 0.6877f32, 21.7412f32, &[], &[],
-        boat_cam_obstacle(false, pos, dir)), Some(0.6),
-        "di darat layar tetap penghalang");
+        boat_cam_obstacle(false, pos, dir)), Some(0.2),
+        "di darat lambung tetap penghalang");
 
     // ruangan bersama tes 2+3: dinding keliling, keset,
     // partisi IN_WALL (3,3), perabot IN_PROP (6,3)
@@ -2948,11 +2934,11 @@ fn tps_review_crosshair_pullin_settings_perahu_pendamping_strafe() {
     assert_eq!(boat_focus_u(true, vec2(100.0, 100.0),
         vec2(100.0, 100.0), vec2(0.0, -1.0)),
         vec2(100.0, 100.0 + T)); // mode 2 migrasi TPS
-    // kamera selatan menatap utara lewat layar (haluan utara)
+    // kano tanpa layar: alpha selalu opak
     let cam = vec3(0.0, 1.5, 4.0);
     let tgt = vec3(0.0, 1.5, -4.0);
     assert_eq!(boat_sail_alpha(true, cam, tgt,
-        vec2(0.0, 0.0), vec2(0.0, -1.0)), 0.55);
+        vec2(0.0, 0.0), vec2(0.0, -1.0)), 1.0);
     assert_eq!(boat_sail_alpha(false, cam, tgt,
         vec2(0.0, 0.0), vec2(0.0, -1.0)), 1.0);
     assert_eq!(boat_sail_alpha(true,

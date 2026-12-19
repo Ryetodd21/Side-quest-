@@ -538,11 +538,10 @@ pub(crate) const MARKET_BANNER_BAND: (f32, f32) = (2.75, 3.6);
 pub(crate) const MARKET_BANNER_OFF: f32 = 2.6;
 pub(crate) const MARKET_BANNER_LEN: f32 = 1.5;
 pub(crate) const MARKET_BANNER_Z: f32 = -2.15;
-// tiang+layar perahu (boat3d): puncak tiang/yard + tepi
-// bawah layar -- satu sumber mesh + obstacle kamera
-pub(crate) const BOAT_MAST_TOP: f32 = 4.2;
-pub(crate) const BOAT_YARD_TOP: f32 = 4.5;
-pub(crate) const BOAT_SAIL_BOT: f32 = 1.0;
+// kano nelayan Danau Limboto (boat3d): lambung rendah
+// tanpa tiang/layar/cadik, ujung melengkung naik 0,9 m --
+// satu sumber mesh + obstacle kamera
+pub(crate) const BOAT_HULL_TOP: f32 = 1.15;
 // alas spanduk desa di tile (x, z, ujung kain bx) atau
 // None: hash dicek dulu (murah) sebelum node_at memindai
 // node -- hasil sama dengan urutan village_prop lama,
@@ -609,14 +608,9 @@ pub(crate) fn village_drying_base(w: &PcgWorld, tx: i32,
     Some((tx as f32 + edx as f32 * 0.15,
           ty as f32 + edy as f32 * 0.15))
 }
-// band tiang+layar perahu di titik sinar (meter absolut,
-// permukaan air y~0 + bob dalam margin sinar): titik
-// ditransformasi ke koordinat perahu (along haluan, side
-// cadik) dari pos/dir yang sama dengan boat3d. Layar
-// lateen: tepi atas mengikuti yard (along 1,55 y0,95 ke
-// -0,55 y3,30) lalu tepi buritan miring turun; tiang
-// miring along 0,42..0,02 setinggi BOAT_MAST_TOP;
-// bendera puncak yard along -0,99..=-0,45 setinggi 3,44.
+// band lambung kano di titik sinar (meter absolut):
+// titik ditransformasi ke koordinat perahu (along haluan,
+// side) dari pos/dir yang sama dengan boat3d.
 pub(crate) fn boat_sail_band(pos: Vec2, dir: Vec2,
                              px: f32, pz: f32)
     -> Option<(f32, f32)> {
@@ -625,47 +619,24 @@ pub(crate) fn boat_sail_band(pos: Vec2, dir: Vec2,
     let rel = vec2(px - pos.x / T, pz - pos.y / T);
     let along = rel.dot(d);
     let sd = rel.dot(vec2(-d.y, d.x));
-    // belly layar <=0,16 + tebal/beam <=0,07 dari bidang tengah
-    if sd.abs() > 0.24 || !(-2.0..=2.45).contains(&along) {
+    // lambung kano 6,4 m lebar 1,1 m, bibir maks 0,9 m di
+    // ujung melengkung; kamera di atasnya bebas
+    if sd.abs() > 0.62 || !(-3.45..=3.45).contains(&along) {
         return None;
     }
-    let yard_y = BOAT_YARD_TOP
-        - (along + 0.85) * (3.25 / 3.20);
-    let sail_top = if along < -0.85 {
-        // tepi buritan: back -1,28..-0,43 saat y 0,78..3,06
-        BOAT_SAIL_BOT + (along + 1.95) * (3.35 / 1.25)
-    } else if along <= 2.35 {
-        yard_y
-    } else { 1.25 };
-    let mut hi = sail_top.max(BOAT_SAIL_BOT);
-    if (-0.85..=2.35).contains(&along) {
-        hi = hi.max(yard_y + 0.05); // beam yard
-    }
-    if (0.05..=0.65).contains(&along) {
-        hi = hi.max(BOAT_MAST_TOP); // tiang miring
-    }
-    if (-1.29..=-0.75).contains(&along) {
-        // bendera puncak yard: kubus teratas pusat y3,34
-        // ukuran 0,20 = puncak 3,44, menjorok ke buritan
-        // melewati ujung yard -0,55 (boat3d)
-        hi = hi.max(4.62);
-    }
-    // bawah band = tepi bawah layar/lambung sheer ~0,65:
-    // sinar di bawahnya lewat di bawah layar bebas
-    Some((0.65, hi + 0.05))
+    let hi = 0.50 + 0.65 * (along / 3.2).abs().powf(2.4);
+    Some((0.0, hi + 0.05))
 }
 // perahu penghalang kamera hanya saat pemain di darat:
-// aboard fokus di perahu sendiri, sinar sejajar layar
-// kena band sejak sampel pertama dan kamera tertarik ke
-// lantai pull-in terus; di darat layar tetap penghalang
+// aboard fokus di perahu sendiri; di darat lambung kano
+// tetap penghalang rendah
 pub(crate) fn boat_cam_obstacle(aboard: bool, pos: Vec2,
                                 dir: Vec2)
     -> Option<(Vec2, Vec2)> {
     if aboard { None } else { Some((pos, dir)) }
 }
 // fokus TPS aboard digeser ke buritan (1 m di belakang
-// pemimpin): kamera tidak menempel layar/tiang di tengah
-// perahu dan haluan+pendamping terbaca di depan.
+// pemimpin): haluan kano+pendamping terbaca di depan.
 pub(crate) fn boat_focus_u(aboard: bool, hero: Vec2,
                            boat_pos: Vec2,
                            boat_dir: Vec2) -> Vec2 {
@@ -673,29 +644,11 @@ pub(crate) fn boat_focus_u(aboard: bool, hero: Vec2,
         boat_pos - boat_dir.normalize_or_zero() * T
     } else { hero }
 }
-// alpha layar perahu: aboard + segmen kamera->target
-// menembus band layar/tiang = memudar 0,55 (di atas
-// discard 0,45) supaya pandangan tidak tertutup kain;
-// di darat layar selalu opak (penghalang kamera biasa).
-pub(crate) fn boat_sail_alpha(aboard: bool, cam: Vec3,
-                              target: Vec3, pos: Vec2,
-                              dir: Vec2) -> f32 {
-    if !aboard { return 1.0; }
-    let seg = target - cam;
-    let len = seg.length();
-    if len < 0.01 { return 1.0; }
-    let mut d = 0.2f32;
-    loop {
-        let dd = d.min(len);
-        let p = cam + seg * (dd / len);
-        if let Some((lo, hi)) =
-            boat_sail_band(pos, dir, p.x, p.z) {
-            if p.y > lo && p.y < hi { return 0.55; }
-        }
-        if d >= len { break; }
-        d += 0.2;
-    }
-    1.0
+// alpha perahu: kano tanpa layar, selalu opak.
+pub(crate) fn boat_sail_alpha(_aboard: bool, _cam: Vec3,
+                              _target: Vec3, _pos: Vec2,
+                              _dir: Vec2) -> f32 {
+    1.0 // kano tanpa layar: tidak ada kain menutup kamera
 }
 // posisi mercusuar satu-satunya: mesh chunk + obstacle
 pub(crate) fn lighthouse_pos(w: &PcgWorld) -> (i32, i32) {
@@ -4862,6 +4815,120 @@ pub(crate) fn chunk_visible_fov(cx: i32, cy: i32, cam_pos: Vec3,
     }
     true
 }
+// Dekor Danau Limboto merged ke mesh chunk (1 draw/chunk
+// tetap, tier detail untuk eceng/perahu tambat, siluet
+// tier0 untuk tiang keramba + gubuk panggung). Hanya tile
+// air biome danau di chunk yang sedang dibangun (ring
+// player); predikat lake_decor menjaga rute quest bebas.
+fn lake_decor_draw(b: &mut B, w: &PcgWorld, tx: i32, ty: i32) {
+    let kind = crate::pcg::lake_decor(tx, ty);
+    if kind == crate::pcg::LAKE_DECOR_NONE { return; }
+    // gubuk/perahu menjorok >1 m: anchor wajib air penuh
+    // 3x3 agar geometri tidak setengah di pantai
+    if kind >= crate::pcg::LAKE_DECOR_GUBUK
+        && (-1..=1).any(|dy| (-1..=1).any(|dx|
+            w.tile(tx + dx, ty + dy) != TK_WATER)) { return; }
+    let h = hash2(tx, ty);
+    let (x, z) = (tx as f32 + 0.5, ty as f32 + 0.5);
+    match kind {
+        crate::pcg::LAKE_DECOR_ECENG => {
+            b.tier = 1;
+            let g = 0.85 + (h % 40) as f32 / 100.0;
+            b.quad_rev([vec3(x - 0.46, 0.07, z - 0.46),
+                        vec3(x + 0.46, 0.07, z - 0.46),
+                        vec3(x + 0.46, 0.07, z + 0.46),
+                        vec3(x - 0.46, 0.07, z + 0.46)],
+                       TX_GRASS, Color::new(0.55 * g, 1.25 * g,
+                                            0.50 * g, 1.0));
+            if h % 7 == 0 {
+                b.cross(x, 0.05, z, 0.85, 0.38, TX_LEAF,
+                        Color::new(0.7, 1.45, 0.65, 1.0));
+            }
+            if h % 23 == 0 { // bunga eceng ungu muda
+                b.cube(x - 0.09, 0.16, z - 0.09,
+                       x + 0.09, 0.34, z + 0.09, TX_WALL_WHITE,
+                       Color::new(1.55, 1.15, 1.95, 1.0));
+            }
+        }
+        crate::pcg::LAKE_DECOR_KERAMBA => {
+            b.tier = 0;
+            let ph = 1.7 + (h % 80) as f32 / 100.0;
+            b.cube(x - 0.05, -0.3, z - 0.05,
+                   x + 0.05, ph, z + 0.05, TX_BAMBOO,
+                   Color::new(1.35, 1.18, 0.78, 1.0));
+            if h % 3 == 0 { // palang antar tiang
+                b.cube(x, ph - 0.35, z - 0.04,
+                       x + 3.0, ph - 0.25, z + 0.04, TX_BAMBOO,
+                       Color::new(1.2, 1.05, 0.7, 1.0));
+            }
+        }
+        crate::pcg::LAKE_DECOR_GUBUK => {
+            b.tier = 0;
+            // gubuk panggung nelayan: tiang bambu miring,
+            // platform, dinding papan, atap rumbia bertingkat
+            for (dx, dz) in [(-1.3, -1.0), (1.3, -1.0),
+                             (-1.3, 1.0), (1.3, 1.0),
+                             (0.0, -1.0), (0.0, 1.0)] {
+                b.cube(x + dx - 0.07, -0.4, z + dz - 0.07,
+                       x + dx + 0.07, 2.2, z + dz + 0.07,
+                       TX_BAMBOO, Color::new(1.25, 1.08, 0.72, 1.0));
+            }
+            b.cube(x - 1.7, 2.15, z - 1.35, x + 1.7, 2.32,
+                   z + 1.35, TX_WOOD, Color::new(1.25, 0.95, 0.62, 1.0));
+            b.cube(x - 1.35, 2.32, z - 1.05, x + 1.35, 4.05,
+                   z + 1.05, TX_WALL_PLANK,
+                   Color::new(1.35, 1.05, 0.72, 1.0));
+            b.cube(x - 0.45, 2.5, z + 1.05, x + 0.45, 3.9,
+                   z + 1.14, TX_DOOR, WHITE);
+            for i in 0..3 {
+                let e = 1.95 - i as f32 * 0.42;
+                b.cube(x - e, 4.05 + i as f32 * 0.42, z - e * 0.78,
+                       x + e, 4.47 + i as f32 * 0.42, z + e * 0.78,
+                       TX_STRAW, Color::new(1.45, 1.12, 0.62, 1.0));
+            }
+            // tangga bambu ke air + refleksi murah
+            for i in 0..5 {
+                b.cube(x - 0.35, 0.35 + i as f32 * 0.42, z + 1.55,
+                       x + 0.35, 0.45 + i as f32 * 0.42, z + 1.68,
+                       TX_BAMBOO, Color::new(1.3, 1.12, 0.75, 1.0));
+            }
+            b.quad_rev([vec3(x - 1.8, 0.03, z - 1.4),
+                        vec3(x + 1.8, 0.03, z - 1.4),
+                        vec3(x + 1.8, 0.03, z + 1.4),
+                        vec3(x - 1.8, 0.03, z + 1.4)],
+                       TX_WALL_WHITE,
+                       Color::new(0.35, 0.42, 0.45, 0.55));
+        }
+        _ => { // perahu tambat nelayan, variasi warna
+            b.tier = 1;
+            let a = (h % 628) as f32 / 100.0;
+            let d = vec2(a.cos(), a.sin());
+            let side = vec2(-d.y, d.x);
+            let (cell, tint) = match h % 4 {
+                0 => (TX_BOAT_HULL, WHITE),
+                1 => (TX_WALL_PLANK, Color::new(0.55, 0.85, 1.7, 1.0)),
+                2 => (TX_WALL_PLANK, Color::new(1.8, 0.62, 0.5, 1.0)),
+                _ => (TX_WALL_PLANK, Color::new(1.5, 1.35, 0.9, 1.0)),
+            };
+            for i in -3i32..=3 {
+                let f = i as f32 / 3.0;
+                let hw = 0.48 * (1.0 - f * f * 0.8).max(0.18);
+                let sheer = 0.30 + 0.38 * f.abs().powf(2.4);
+                let c = vec3(x + d.x * f * 2.6, 0.0,
+                             z + d.y * f * 2.6);
+                obox(b, c, side, d, hw, 0.42,
+                     -0.26, sheer, cell, tint);
+            }
+            b.quad_rev([vec3(x - 2.7, 0.03, z - 0.7),
+                        vec3(x + 2.7, 0.03, z - 0.7),
+                        vec3(x + 2.7, 0.03, z + 0.7),
+                        vec3(x - 2.7, 0.03, z + 0.7)],
+                       TX_WALL_WHITE,
+                       Color::new(0.30, 0.45, 0.42, 0.5));
+        }
+    }
+    b.tier = 0;
+}
 pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                           shops: &[Building], loot: &[(i32, i32)],
                           cx: i32, cy: i32) -> MeshData {
@@ -4941,6 +5008,9 @@ pub(crate) fn build_chunk(w: &PcgWorld, edits: &HashSet<(i32, i32)>,
                         b.cube(x, 0.04, z, x + 0.5, 0.10, z + 0.14,
                                TX_WALL_WHITE,
                                Color::new(1.5, 1.8, 2.1, 1.0));
+                    }
+                    if biome == BI_DANAU as usize {
+                        lake_decor_draw(&mut b, w, tx, ty);
                     }
                 }
                 TK_ROAD => {
@@ -7088,158 +7158,95 @@ pub(crate) fn interior_mesh(interior: &Interior, shop: bool) -> MeshData {
 // gambar dunia 3D + entitas dasar; HUD/dialog digambar pemanggil
 // sesudahnya sebagai overlay 2D (tidak berubah)
 fn boat3d(b: &mut B, boat: &Boat, time: f32, wi: f32,
-          sail_alpha: f32) {
+          _sail_alpha: f32) {
+    // Kano nelayan Danau Limboto (referensi foto user):
+    // lambung kayu hijau panjang ramping 6,4x1,1 m, ujung
+    // haluan/buritan melengkung naik, cat aus berplank,
+    // tanpa cadik/layar. Dayung satu sisi beranimasi ikut
+    // kecepatan, refleksi quad gelap + wake V murah.
     let d = boat.dir.normalize_or_zero();
     let d = if d == Vec2::ZERO { vec2(0.0, 1.0) } else { d };
     let side = vec2(-d.y, d.x);
     let (cx, cz) = (boat.pos.x / T, boat.pos.y / T);
     let spd = boat.vel.length();
-    // bob sinkron ombak laut: fase sama sea_crest (gelombang
-    // 6 m menuju pantai), perahu naik saat crest lewat
-    // badai: hanya amplitudo bob/miring yang menguat ikut
-    // porsi hujan; frekuensi dasar tetap (1,13 = sinkron
-    // sea_crest 0,18 siklus/dtk, miring 1,3)
     let storm_k = rain_amount(wi);
     let bob = (time * 1.13 - cz * 1.047).sin()
-        * 0.06 * (1.0 + storm_k * 2.4);
+        * 0.05 * (1.0 + storm_k * 2.4);
     let tilt = (time * 1.3).sin()
-        * 0.045 * (1.0 + storm_k * 2.0)
+        * 0.04 * (1.0 + storm_k * 2.0)
         + (boat.vel.x * side.x + boat.vel.y * side.y) / 1100.0;
-    let pitch = (spd / 160.0).min(1.0) * 0.10; // haluan naik melaju
+    let pitch = (spd / 160.0).min(1.0) * 0.07;
     let at = |along: f32, sd: f32, y: f32| vec3(
         cx + d.x * along + side.x * sd,
         y + bob + tilt * sd + pitch * along,
         cz + d.y * along + side.y * sd);
-    let white = Color::new(1.25, 1.22, 1.16, 1.0);
     let wood = Color::new(1.30, 0.95, 0.62, 1.0);
     let wood_d = Color::new(0.95, 0.66, 0.42, 1.0);
-    let red = Color::new(1.85, 0.55, 0.42, 1.0);
-    // lambung 13 segmen: sheer naik di ujung (haluan tertinggi),
-    // lebar + kedalaman menyempit ke ujung, tekstur plank teal
-    for i in -6i32..=6 {
-        let f = i as f32 / 6.0; // -1 buritan .. 1 haluan
-        let along = f * 2.8; // panjang lambung 5,6 m
-        let hw = 0.75 * (1.0 - f * f * 0.78).max(0.16);
-        let sheer = 0.34 + 0.30 * f.abs().powf(2.6)
-            + if f > 0.8 { (f - 0.8) * 0.9 } else { 0.0 };
-        let keel = -0.34 + 0.30 * f * f;
+    // refleksi murah: bayangan hijau gelap memanjang di air
+    b.quad_rev([at(-3.3, -0.75, 0.03), at(3.3, -0.75, 0.03),
+                at(3.3, 0.75, 0.03), at(-3.3, 0.75, 0.03)],
+               TX_WALL_WHITE, Color::new(0.16, 0.42, 0.30, 0.55));
+    // lambung 15 segmen: sheer naik di kedua ujung (haluan
+    // tertinggi), lebar/kedalaman menyempit, tint aus beda
+    // per segmen (cat hijau mengelupas, plank terbaca)
+    for i in -7i32..=7 {
+        let f = i as f32 / 7.0;
+        let along = f * 3.2;
+        let hw = 0.55 * (1.0 - f * f * 0.82).max(0.14);
+        let sheer = 0.36 + 0.52 * f.abs().powf(2.6)
+            + if f > 0.75 { (f - 0.75) * 0.55 } else { 0.0 };
+        let keel = -0.30 + 0.34 * f * f;
         let c = at(along, 0.0, 0.0);
-        obox(b, c, side, d, hw, 0.24, keel + bob + pitch * along,
-             sheer + bob + pitch * along, TX_BOAT_HULL, white);
-        // lis bibir krem mengikuti sheer
-        obox(b, c, side, d, hw + 0.045, 0.24,
+        let wear = 0.88 + ((i * 37).rem_euclid(5)) as f32 * 0.06;
+        obox(b, c, side, d, hw, 0.23, keel + bob + pitch * along,
+             sheer + bob + pitch * along, TX_BOAT_HULL,
+             Color::new(wear, wear, wear, 1.0));
+        // lis bibir kayu aus mengikuti sheer
+        obox(b, c, side, d, hw + 0.04, 0.23,
              sheer + bob + pitch * along,
-             sheer + 0.09 + bob + pitch * along,
-             TX_WALL_WHITE, Color::new(1.5, 1.42, 1.24, 1.0));
+             sheer + 0.07 + bob + pitch * along,
+             TX_WOOD, wood_d);
     }
-    // ujung haluan emas + papan nama buritan beraksen
-    cube_at(b, at(2.95, 0.0, 0.82), 0.20, TX_GOLDTRIM,
-            Color::new(2.2, 1.8, 0.7, 1.0));
-    let nb = at(-2.8, 0.0, 0.62);
-    obox(b, nb, side, d, 0.42, 0.07, 0.44 + bob, 0.80 + bob,
-         TX_BOAT_HULL, Color::new(0.75, 1.05, 1.0, 1.0));
-    for k in -1..=1 {
-        cube_at(b, at(-2.86, k as f32 * 0.24, 0.62), 0.13,
-                TX_GOLDTRIM, Color::new(2.0, 1.7, 0.7, 1.0));
-    }
-    // geladak plank + dua bangku + lantai tengah
+    // lantai + bangku nelayan + keranjang ikan + tali
     let deck = at(0.0, 0.0, 0.0);
-    obox(b, deck, side, d, 0.58, 2.2, 0.10 + bob, 0.22 + bob,
-         TX_WOOD, Color::new(1.6, 1.18, 0.78, 1.0));
-    for off in [-1.3f32, 1.45] {
+    obox(b, deck, side, d, 0.40, 2.4, 0.02 + bob, 0.14 + bob,
+         TX_WOOD, Color::new(1.35, 1.0, 0.68, 1.0));
+    for off in [-1.9f32, -0.2, 1.6] {
         let c = at(off, 0.0, 0.0);
-        obox(b, c, side, d, 0.62, 0.2, 0.22 + bob, 0.42 + bob,
+        obox(b, c, side, d, 0.46, 0.18, 0.14 + bob, 0.34 + bob,
              TX_WALL_PLANK, wood);
     }
-    // cadik ganda: pelampung bambu beruas runcing + palang
-    // melengkung + ikatan merah di kedua ujung palang
-    for sgn in [-1.0f32, 1.0] {
-        for i in -2i32..=2 {
-            let f = i as f32 / 2.0;
-            let c = at(f * 1.8, sgn * 1.7, 0.0);
-            let r = 0.13 * (1.0 - f.abs() * 0.45);
-            obox(b, c, side, d, r, 0.48,
-                 -0.20 + bob + tilt * sgn * 1.7,
-                 -0.20 + r * 2.0 + bob + tilt * sgn * 1.7,
-                 TX_BAMBOO, Color::new(1.55, 1.35, 0.85, 1.0));
-        }
-        for off in [-1.3f32, 1.3] {
-            let p0 = at(off, sgn * 0.55, 0.45);
-            let pm = at(off, sgn * 1.15, 0.32);
-            let p1 = at(off, sgn * 1.7, -0.02);
-            beam_cubes(b, p0, pm, 0.10, TX_WOOD, wood);
-            beam_cubes(b, pm, p1, 0.10, TX_WOOD, wood_d);
-            cube_at(b, p1, 0.17, TX_AWNING, red); // ikatan
-            cube_at(b, p0, 0.15, TX_AWNING, red);
-        }
-    }
-    // tiang miring ke buritan + yard lateen diagonal
-    let mast_base = at(0.65, 0.0, 0.22);
-    let mast_top = at(0.05, 0.0, BOAT_MAST_TOP);
-    beam_cubes(b, mast_base, mast_top, 0.13, TX_WOOD, wood_d);
-    let yard_lo = at(2.35, 0.0, 1.25);   // ujung yard haluan rendah
-    let yard_hi = at(-0.85, 0.0, BOAT_YARD_TOP);  // puncak yard buritan
-    beam_cubes(b, yard_lo, yard_hi, 0.10, TX_WOOD, wood);
-    // layar lateen: baris kain asimetris, belly ke samping,
-    // tekstur jahitan/pita/tambalan dari TX_SAIL; alpha
-    // oklusi aboard (boat_sail_alpha) hanya kain ini
-    b.alpha_mul = sail_alpha;
-    for row in 0..11 {
-        let t = row as f32 / 10.0; // 0 bawah .. 1 atas
-        let y = BOAT_SAIL_BOT + t * 3.35;
-        // tepi buritan miring, tepi haluan melengkung (leech)
-        let back = -1.95 + t * 1.25;
-        let front = 2.15 - t.powf(0.72) * 2.95
-            + (t * std::f32::consts::PI).sin() * 0.22;
-        let len = (front - back).max(0.12);
-        let belly = (t * std::f32::consts::PI).sin() * 0.16;
-        let c = at((back + front) / 2.0, belly, 0.0);
-        obox(b, c, side, d, 0.035, len / 2.0, y + bob,
-             y + 0.32 + bob, TX_SAIL, white);
-    }
-    b.alpha_mul = 1.0;
-    // bendera segitiga merah di puncak yard (berkibar)
-    let wav = (time * 6.0).sin() // frekuensi dasar; badai amplitudo saja
-        * 0.08 * (1.0 + storm_k);
-    for i in 0..3 {
-        cube_at(b, at(-0.85 - i as f32 * 0.17, wav * i as f32,
-                      4.52 - i as f32 * 0.045),
-                0.20 - i as f32 * 0.045, TX_AWNING, red);
-    }
-    // tali forestay haluan
-    beam_cubes(b, mast_top, at(2.8, 0.0, 0.78), 0.045,
-               TX_WOOD, Color::new(0.35, 0.32, 0.38, 1.0));
-    // lentera haluan: tiang + sangkar + pijar emas + atap merah
-    beam_cubes(b, at(2.45, 0.0, 0.5), at(2.45, 0.0, 1.15),
-               0.08, TX_WOOD, wood_d);
-    cube_at(b, at(2.45, 0.0, 1.3), 0.34, TX_GOLDTRIM,
-            Color::new(2.4, 1.95, 0.75, 1.0));
-    let cap = at(2.45, 0.0, 0.0);
-    obox(b, cap, side, d, 0.26, 0.26, 1.48 + bob, 1.58 + bob,
-         TX_ROOF_RED, red);
-    // keranjang ikan + ikan perak + gulungan tali + dayung
-    let basket = at(-1.9, 0.22, 0.0);
-    obox(b, basket, side, d, 0.30, 0.30, 0.22 + bob, 0.52 + bob,
+    let basket = at(-2.45, 0.0, 0.0);
+    obox(b, basket, side, d, 0.30, 0.30, 0.14 + bob, 0.44 + bob,
          TX_STRAW, Color::new(1.55, 1.25, 0.8, 1.0));
-    cube_at(b, at(-1.95, 0.12, 0.58), 0.22, TX_BLADE,
+    cube_at(b, at(-2.5, -0.1, 0.5), 0.20, TX_BLADE,
             Color::new(1.7, 1.9, 2.1, 1.0));
-    cube_at(b, at(-1.8, 0.34, 0.58), 0.18, TX_BLADE,
-            Color::new(1.5, 1.75, 2.0, 1.0));
     for k in 0..8 {
         let a = k as f32 / 8.0 * std::f32::consts::TAU;
-        cube_at(b, at(1.8 + a.cos() * 0.2, -0.35 + a.sin() * 0.2,
-                      0.34), 0.11, TX_BAMBOO,
-                Color::new(1.5, 1.3, 0.85, 1.0));
+        cube_at(b, at(2.3 + a.cos() * 0.18, a.sin() * 0.18, 0.26),
+                0.10, TX_BAMBOO, Color::new(1.5, 1.3, 0.85, 1.0));
     }
-    beam_cubes(b, at(0.8, -0.65, 0.45), at(1.9, -0.95, 0.05),
-               0.09, TX_WOOD, wood);
-    let blade = at(2.05, -1.0, 0.0);
-    obox(b, blade, side, d, 0.16, 0.30, -0.10 + bob, 0.10 + bob,
+    // dayung animasi: siklus kayuh ikut kecepatan, daun
+    // dayung mencelup-menyapu di sisi kanan; diam = tergeletak
+    let row_k = (spd / 90.0).clamp(0.0, 1.0);
+    let ph = time * (1.6 + spd / 55.0);
+    let sweep = ph.sin() * 0.85 * row_k;
+    let dip = (ph.cos() * 0.5 + 0.5) * row_k;
+    let grip = at(-0.2 + sweep * 0.35, 0.30, 0.95 - dip * 0.25);
+    let blade_p = at(-0.2 + sweep, 0.95, 0.28 - dip * 0.42);
+    beam_cubes(b, grip, blade_p, 0.07, TX_WOOD, wood);
+    let bl = at(-0.2 + sweep * 1.08, 1.02, 0.16 - dip * 0.42);
+    obox(b, bl, side, d, 0.05, 0.34,
+         -0.02 - dip * 0.42 + bob, 0.30 - dip * 0.42 + bob,
          TX_WALL_PLANK, wood);
+    if dip > 0.75 && spd > 20.0 { // cipratan akhir kayuhan
+        cube_at(b, at(-0.2 + sweep, 1.05, 0.02), 0.22,
+                TX_WALL_WHITE, Color::new(1.9, 2.0, 2.1, 0.85));
+    }
     // busa haluan + jejak V buritan saat melaju
     if spd > 30.0 {
         for sgn in [-1.0f32, 1.0] {
-            cube_at(b, at(2.9, sgn * 0.42, -0.02), 0.30,
+            cube_at(b, at(3.25, sgn * 0.30, -0.02), 0.26,
                     TX_WALL_WHITE, Color::new(1.9, 2.0, 2.1, 0.92));
         }
         let n = ((spd / 26.0) as i32).clamp(2, 7);
@@ -7247,12 +7254,12 @@ fn boat3d(b: &mut B, boat: &Boat, time: f32, wi: f32,
             for sgn in [-1.0f32, 1.0] {
                 let back = i as f32 * 0.58;
                 cube_at(b, vec3(
-                    cx - d.x * (2.0 + back)
-                        + side.x * sgn * (0.38 + back * 0.40),
+                    cx - d.x * (2.6 + back)
+                        + side.x * sgn * (0.30 + back * 0.38),
                     0.05,
-                    cz - d.y * (2.0 + back)
-                        + side.y * sgn * (0.38 + back * 0.40)),
-                    0.34 - i as f32 * 0.028, TX_WALL_WHITE,
+                    cz - d.y * (2.6 + back)
+                        + side.y * sgn * (0.30 + back * 0.38)),
+                    0.32 - i as f32 * 0.028, TX_WALL_WHITE,
                     Color::new(1.9, 2.0, 2.1, 0.9));
             }
         }

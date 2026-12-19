@@ -118,7 +118,7 @@ pub(crate) const TX_CLIFF_VEG: usize = 76;
 pub(crate) const TX_SCREE: usize = 77;
 pub(crate) const TX_PEAK: usize = 78;
 pub(crate) const TX_SIGN: usize = 79;
-// sel perahu v2 Codixel: lambung teal berplank + layar lateen
+// sel kano Danau Limboto Codixel: lambung hijau aus berplank
 pub(crate) const TX_BOAT_HULL: usize = 80;
 pub(crate) const TX_SAIL: usize = 81;
 // sel audit tekstur lain: badan hewan/monster dulu memakai
@@ -1048,15 +1048,16 @@ fn env_map(cell: usize, x: usize, y: usize) -> Option<Option<[u8; 3]>> {
                 _ => CREAM[2],
             })),
         TX_BOAT_HULL => (&[
-            "jjjjjjjjjjjjjjjj","rrrrrrrrrrrrrrrr","tttttttttttttttt",
-            "TTtTTTTtTTTTtTTT","tttttttttttttttt","kkkkkkkkkkkkkkkk",
-            "TTtTTTTtTTTTtTTT","tttttttttttttttt","kkkkkkkkkkkkkkkk",
-            "tTTTTtTTTTtTTTTt","tttttttttttttttt","kkkkkkkkkkkkkkkk",
-            "RRRRRRRRRRRRRRRR","RRrRRRRrRRRRrRRR","RRRRRRRRRRRRRRRR",
+            "jjjjjjjjjjjjjjjj","gggggggggggggggg","GGgGGGGGgGGGGGgG",
+            "gggggwwggggggggg","kkkkkkkkkkkkkkkk","GGGGgGGGGGGgGGGG",
+            "ggggggggggggwggg","kkkkkkkkkkkkkkkk","gGGGGGgGGGGGgGGG",
+            "gggggggggggggggg","kkkkkkkkkkkkkkkk","GGgGGGGGGgGGGGgG",
+            "ggggwwgggggggggg","dddddddddddddddd","dddddddddddddddd",
             "kkkkkkkkkkkkkkkk"], |ch, _| Some(match ch {
-                b'j' => CREAM[2], b'r' => RED, b'R' => ROOF[1],
-                b'T' => [58, 158, 142], b'k' => [28, 96, 88],
-                _ => [40, 128, 116],
+                b'j' => [122, 96, 58], b'G' => [74, 168, 74],
+                b'w' => [150, 128, 84], b'd' => [34, 84, 44],
+                b'k' => [24, 62, 34],
+                _ => [52, 138, 58],
             })),
         TX_SAIL => (&[
             "jjjjjjjjjjjjjjjj","jjjjqjjjjqjjjjjj","jjjjqjjjjqjjjjjj",
