@@ -4207,7 +4207,7 @@ fn peta1_fase1_streaming_dan_migrasi() {
     assert_eq!(w.tile(SPAWN_TILE.0, SPAWN_TILE.1), TK_PLAZA);
     assert_eq!(w.tile(8, 185), TK_WATER); // perahu dermaga
     assert_eq!(w.tile(-2626, -1072), TK_ROAD);
-    assert!(w.buildings.len() < 2000, "bangunan awal {} bukan 37992", w.buildings.len());
+    assert!(w.buildings.len() > 30000, "bangunan bake OSM {}", w.buildings.len());
     // empat sudut + tengah: sector dibuat malas, cache terbatas
     for (x,y) in [(MAP1_X_MIN+10,MAP1_Y_MIN+10),(MAP1_X_MAX-10,MAP1_Y_MIN+10),
                   (MAP1_X_MIN+10,MAP1_Y_MAX-10),(MAP1_X_MAX-10,MAP1_Y_MAX-10),(0,0)] {
@@ -4263,11 +4263,11 @@ fn skala_nyata_fase1_manusia_rumah_pohon_jalan() {
     assert!(monster_spec(MON_HYENA).scale < 0.9);
     assert!(monster_spec(MON_WOLF).scale < 0.95);
     assert!(monster_spec(MON_BAT).scale < 0.6);
-    // layout Fase 1: rumah 7-9x6-8, klaster awal terbatas
+    // Fase 2: bangunan AABB footprint OSM nyata
     let w = generate_map1(DEFAULT_SEED);
-    assert!(w.buildings.len() < 2000, "bangunan {}", w.buildings.len());
-    assert!(w.buildings.iter().filter(|b| b.kind == TK_HOUSE)
-        .all(|b| (7..=9).contains(&b.w) && (6..=8).contains(&b.h)));
+    assert!(w.buildings.len() > 30000, "bangunan {}", w.buildings.len());
+    assert!(w.buildings.iter().all(|b| (3..=40).contains(&b.w)
+        && (3..=40).contains(&b.h)));
     assert_eq!(w.tile(SPAWN_TILE.0, SPAWN_TILE.1), TK_PLAZA);
     assert_eq!(w.tile(8, 185), TK_WATER);
     // kamera: Muse ~30% tinggi layar luar
@@ -4397,4 +4397,35 @@ fn culling_ukur_adegan_sama_dan_winding_keluar() {
     println!("CULLSTAT instance {before}->{} tri {}->{} \
               (frustum+small, adegan grid sama)",
              after, before * 10, after * 5);
+}
+
+#[test]
+fn fase2_bake_osm_dem_validator() {
+    // data nyata: danau selatan dermaga air, jalan Limboto,
+    // tinggi DEM utara lebih tinggi dari pantai danau
+    assert_eq!(baked_class(0, 2000), 4, "danau bake");
+    assert!((1..=3).contains(&baked_class(-2626, -1072))
+            || (1..=3).contains(&baked_class(-2600, -1050)),
+            "jalan Limboto bake");
+    assert!(baked_height_level(0, -3800) > baked_height_level(0, -200),
+            "DEM perbukitan utara {} vs pantai {}",
+            baked_height_level(0, -3800), baked_height_level(0, -200));
+    let w = generate_map1(DEFAULT_SEED);
+    assert!(w.buildings.len() > 30000);
+    // index sector: slice sector Limboto berisi bangunan,
+    // jauh lebih sedikit dari total (tidak pindai semua)
+    let key = ((-2626 - MAP1_X_MIN) / SECTOR,
+               (-1072 - MAP1_Y_MIN) / SECTOR);
+    let slice = buildings_sector(&w.buildings, key);
+    assert!(!slice.is_empty() && slice.len() < w.buildings.len() / 10,
+            "sector Limboto {} bangunan", slice.len());
+    assert!(slice.iter().all(|b|
+        building_sector_id(b.x, b.y) == key.1 * 47 + key.0));
+    // HLOD sampel bake tanpa generate sector
+    let before = w.sector_cache_len();
+    let (h, k) = hlod_sample(DEFAULT_SEED, 0, 2000);
+    assert_eq!(k, 1); assert!(h <= 0.0);
+    assert_eq!(w.sector_cache_len(), before);
+    println!("BAKESTAT buildings={} sector_limboto={}",
+             w.buildings.len(), slice.len());
 }

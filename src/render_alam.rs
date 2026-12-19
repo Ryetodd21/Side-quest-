@@ -1434,7 +1434,7 @@ pub(crate) fn nature_fx(b: &mut B, hb: &mut B, g: &Game, fr: &Frame, focus: Vec3
     // cap terdekat diputuskan halo_emit di bawah.
     if night_k > 0.003 {
         with_world(|w| {
-            for bd in &w.buildings {
+            for bd in &w.buildings_near(focus.x as i32,focus.z as i32,96) {
                 let (x0, z0) = (bd.x as f32, bd.y as f32);
                 let (x1, z1) = (x0 + bd.w as f32,
                                 z0 + bd.h as f32);

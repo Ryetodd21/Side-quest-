@@ -289,7 +289,7 @@ impl PcgWorld {
         }
         // Fallback sinkron: cell aktif tidak pernah berlubang
         // walau worker prefetch belum selesai.
-        let sec=Arc::new(make_sector(self.seed,key,&self.buildings));
+        let sec=Arc::new(make_sector(self.seed,key,buildings_sector(&self.buildings,key)));
         if let Ok(mut cache)=self.sectors.lock() {
             cache.stream().set_center(key);
             cache.insert(key,sec.clone(),true);
@@ -326,7 +326,7 @@ impl PcgWorld {
             let spawned=std::thread::Builder::new()
                 .name("cell-stream".into()).spawn(move||{
                     while let Ok(k)=jrx.recv() {
-                        let sec=Arc::new(make_sector(seed,k,&buildings));
+                        let sec=Arc::new(make_sector(seed,k,buildings_sector(&buildings,k)));
                         if rtx.send((k,sec)).is_err() { break; }
                     }
                 });
@@ -344,7 +344,7 @@ impl PcgWorld {
                 // Worker mati/gagal spawn: tetap dalam budget
                 // job frame ini, dibuat sinkron di main thread.
                 cache.tx=None; cache.rx=None; cache.worker_failed=true;
-                let sec=Arc::new(make_sector(self.seed,k,&self.buildings));
+                let sec=Arc::new(make_sector(self.seed,k,buildings_sector(&self.buildings,k)));
                 cache.insert(k,sec,true);
             }
         }
@@ -363,7 +363,7 @@ impl PcgWorld {
                 let have=self.sectors.lock()
                     .map_or(false,|cache|cache.map.contains_key(&k));
                 if !have {
-                    let sec=Arc::new(make_sector(self.seed,k,&self.buildings));
+                    let sec=Arc::new(make_sector(self.seed,k,buildings_sector(&self.buildings,k)));
                     if let Ok(mut cache)=self.sectors.lock() {
                         cache.stream().set_center(c);
                         cache.insert(k,sec,true); loaded+=1;
@@ -2716,6 +2716,126 @@ thread_local! {
 }
 
 
+// ---- Fase 2 bake OSM/DEM (src/map1_data.rs) ----
+fn b64_decode(s:&str)->Vec<u8>{
+    let mut out=Vec::with_capacity(s.len()*3/4);
+    let mut acc=0u32; let mut nbits=0;
+    for c in s.bytes() {
+        let v=match c { b'A'..=b'Z'=>(c-b'A') as u32,
+            b'a'..=b'z'=>(c-b'a'+26) as u32,
+            b'0'..=b'9'=>(c-b'0'+52) as u32,
+            b'+'=>62, b'/'=>63, _=>continue };
+        acc=(acc<<6)|v; nbits+=6;
+        if nbits>=8 { nbits-=8; out.push((acc>>nbits) as u8); }
+    }
+    out
+}
+fn read_varint(data:&[u8],i:&mut usize)->u64{
+    let (mut v,mut sh)=(0u64,0);
+    loop { let b=data[*i]; *i+=1;
+        v|=((b&0x7f) as u64)<<sh; sh+=7;
+        if b<0x80 { return v; } }
+}
+fn lz_decode(data:&[u8])->Vec<u8>{
+    let mut out=Vec::new(); let mut i=0;
+    while i<data.len() {
+        let tok=read_varint(data,&mut i);
+        if tok%2==0 {
+            let len=(tok/2) as usize;
+            out.extend_from_slice(&data[i..i+len]); i+=len;
+        } else {
+            let len=(tok/2) as usize+4;
+            let off=read_varint(data,&mut i) as usize;
+            let start=out.len()-off;
+            for k in 0..len { let b=out[start+k]; out.push(b); }
+        }
+    }
+    out
+}
+fn baked_height_grid()->&'static [i16]{
+    static G:std::sync::OnceLock<Vec<i16>>=std::sync::OnceLock::new();
+    G.get_or_init(||{
+        let raw=lz_decode(&b64_decode(crate::map1_data::MAP1_HEIGHT_B64));
+        let (mut out,mut i,mut prev)=(Vec::new(),0usize,0i64);
+        while i<raw.len() {
+            let z=read_varint(&raw,&mut i) as i64;
+            let d=if z%2==0 { z/2 } else { -(z+1)/2 };
+            prev+=d; out.push(prev as i16);
+        }
+        out
+    })
+}
+fn baked_class_grid()->&'static [u8]{
+    static G:std::sync::OnceLock<Vec<u8>>=std::sync::OnceLock::new();
+    G.get_or_init(||{
+        let raw=lz_decode(&b64_decode(crate::map1_data::MAP1_CLASS_B64));
+        let mut out=vec![0u8;6000*4500]; let (mut i,mut pos)=(0usize,0usize);
+        while i<raw.len() {
+            let run=read_varint(&raw,&mut i) as usize;
+            let c=raw[i]; i+=1;
+            for v in &mut out[pos..pos+run] { *v=c; }
+            pos+=run;
+        }
+        out
+    })
+}
+/// Kelas bake 2 m: 0 kosong 1 trunk 2 jalan 3 gang 4 air.
+pub(crate) fn baked_class(x:i32,y:i32)->u8{
+    if !(MAP1_X_MIN..MAP1_X_MAX).contains(&x)
+        || !(MAP1_Y_MIN..MAP1_Y_MAX).contains(&y) { return 0; }
+    baked_class_grid()[((y-MAP1_Y_MIN)/2) as usize*6000
+        +((x-MAP1_X_MIN)/2) as usize]
+}
+/// Level tinggi DEM bilinear grid 16 m (level 0,45 m).
+pub(crate) fn baked_height_level(x:i32,y:i32)->i32{
+    let g=baked_height_grid();
+    let fx=((x-MAP1_X_MIN) as f32/16.0).clamp(0.0,749.0);
+    let fy=((y-MAP1_Y_MIN) as f32/16.0).clamp(0.0,561.0);
+    let (x0,y0)=(fx.floor() as usize,fy.floor() as usize);
+    let (tx,ty)=(fx-x0 as f32,fy-y0 as f32);
+    let at=|dx:usize,dy:usize| g[(y0+dy)*751+x0+dx] as f32;
+    let v=at(0,0)*(1.0-tx)*(1.0-ty)+at(1,0)*tx*(1.0-ty)
+        +at(0,1)*(1.0-tx)*ty+at(1,1)*tx*ty;
+    v.round() as i32
+}
+fn baked_buildings()->Vec<Building>{
+    let raw=b64_decode(crate::map1_data::MAP1_BUILDINGS_B64);
+    raw.chunks_exact(7).map(|c|{
+        let x=MAP1_X_MIN+u16::from_le_bytes([c[0],c[1]]) as i32;
+        let y=MAP1_Y_MIN+u16::from_le_bytes([c[2],c[3]]) as i32;
+        let (variant,wall_h,roof_h)=building_style(x,y,c[6],0);
+        Building{x,y,w:c[4] as i32,h:c[5] as i32,kind:c[6],
+                 variant,wall_h,roof_h}
+    }).collect()
+}
+pub(crate) fn building_sector_id(x:i32,y:i32)->i32{
+    ((y-MAP1_Y_MIN).div_euclid(SECTOR))*47
+        +(x-MAP1_X_MIN).div_euclid(SECTOR)
+}
+/// Slice bangunan satu sector (daftar big terurut sector).
+pub(crate) fn buildings_sector<'a>(all:&'a [Building],
+                                  key:(i32,i32))->&'a [Building]{
+    let id=key.1*47+key.0;
+    let lo=all.partition_point(|b| building_sector_id(b.x,b.y)<id);
+    let hi=all.partition_point(|b| building_sector_id(b.x,b.y)<=id);
+    &all[lo..hi]
+}
+impl PcgWorld {
+    /// Bangunan sekitar titik (index sector; legacy = semua).
+    pub(crate) fn buildings_near(&self,x:i32,y:i32,r:i32)
+        ->Vec<Building>{
+        if !self.big { return self.buildings.clone(); }
+        let mut out=Vec::new();
+        let (sx0,sy0)=sector_key(x-r,y-r);
+        let (sx1,sy1)=sector_key(x+r,y+r);
+        for sy in sy0..=sy1 { for sx in sx0..=sx1 {
+            out.extend_from_slice(buildings_sector(
+                &self.buildings,(sx,sy)));
+        }}
+        out
+    }
+}
+
 // ---- Fase 1 peta 1:1: sector streaming analitik ----
 // shortcut: geometri awal dari penanda/bbox Fase 0 + jalan utama
 // aproksimasi; bake OSM/DEM per sector adalah Fase 2.
@@ -2809,13 +2929,10 @@ fn map1_height(seed:u64,x:i32,y:i32,rd:f32)->i32{
 pub(crate) fn hlod_sample(seed:u64,x:i32,y:i32)->(f32,u8){
     if !(MAP1_X_MIN..MAP1_X_MAX).contains(&x)
         || !(MAP1_Y_MIN..MAP1_Y_MAX).contains(&y) { return (28.0,3); }
-    let (rd,rw)=road_dist(x,y);
-    let h=map1_height(seed,x,y,rd) as f32*HEIGHT_STEP;
-    if in_lake(x,y) { return (-0.9,1); }
-    if MAP1_RIVERS.iter().any(|&(a,b,r)| seg_dist(x as f32,y as f32,a,b)<=r) {
-        return (h.min(0.5),1);
-    }
-    if rd<=rw.abs()+2.0 { return (h,4); }
+    let cls=baked_class(x,y);
+    let h=baked_height_level(x,y) as f32*HEIGHT_STEP;
+    if cls==4 { return (h.min(0.0),1); }
+    if (1..=3).contains(&cls) { return (h,4); }
     let node=MAP1_NODES.iter().any(|&(nx,ny,r)| (x-nx).pow(2)+(y-ny).pow(2)<r*r);
     if node { return (h,5); }
     let forest=h>12.6 || y< -2200;
@@ -2833,9 +2950,19 @@ fn make_sector(seed:u64,key:(i32,i32),buildings:&[Building])->Sector{
         let (x,y)=(ox+lx,oy+ly); let i=(ly*SECTOR+lx) as usize;
         if x>=MAP1_X_MAX || y>=MAP1_Y_MAX { sec.tiles[i]=TK_ROCK; sec.biome[i]=BI_GUNUNG; sec.height[i]=64; continue; }
         let (rd,rw)=road_dist(x,y);
-        let lake=in_lake(x,y);
-        let river=MAP1_RIVERS.iter().any(|&(a,b,r)| seg_dist(x as f32,y as f32,a,b)<=r);
-        let h=map1_height(seed,x,y,rd); sec.height[i]=h as i16;
+        let cls=baked_class(x,y);
+        let lake=cls==4 && y>0;
+        let river=cls==4 && y<=0;
+        // DEM nyata; ratakan dekat jalan/node/dermaga
+        // (DSM kota) supaya bangunan/jalan tidak melayang
+        let mut h=baked_height_level(x,y);
+        let node_flat=MAP1_NODES.iter().any(|&(nx,ny,r)|
+            (x-nx).pow(2)+(y-ny).pow(2)<r*r);
+        if cls!=0 || node_flat || (x.abs()<180 && (-120..240).contains(&y)) {
+            h=h.min(12);
+        }
+        if cls==4 { h=h.min(0); }
+        sec.height[i]=h as i16;
         let node=MAP1_NODES.iter().any(|&(nx,ny,r)| (x-nx).pow(2)+(y-ny).pow(2)<r*r);
         // petak sawah nyata 40x30 m dengan pematang 1 m;
         // blok irigasi besar tetap dari noise 384 m.
@@ -2849,20 +2976,22 @@ fn make_sector(seed:u64,key:(i32,i32),buildings:&[Building])->Sector{
             else if x.abs()<150 && (-100..220).contains(&y) {BI_KAMPUS}
             else if node {BI_DESA} else if field {BI_SAWAH}
             else if h>120 {BI_PUNCAK} else if h>55 {BI_GUNUNG}
-            else if forest {BI_JATI} else if (y as f32-lake_shore_y(x)).abs()<35.0 && (-3750..1480).contains(&x) {BI_PESISIR}
+            else if forest {BI_JATI} else if y>0 && baked_class(x,y-18)==4 {BI_PESISIR}
             else {BI_PADANG};
         // dermaga lebar 4 m; plaza layanan di pangkalnya saja.
         sec.tiles[i]=if (-7..=7).contains(&x) && (-10..14).contains(&y) {TK_PLAZA}
-            else if (-2..=1).contains(&x) && (0..175).contains(&y) {TK_PLAZA}
-            else if rd<=rw.abs() {if rw<0.0 {TK_PATH} else {TK_ROAD}}
-            else if lake||river {TK_WATER}
+            else if (-2..=8).contains(&x) && (0..175).contains(&y) {TK_PLAZA}
+            else if (6..=10).contains(&x) && (180..190).contains(&y) {TK_WATER}
+            else if cls==1 || cls==2 {TK_ROAD}
+            else if cls==3 {TK_PATH}
+            else if cls==4 {TK_WATER}
             else if field {TK_FIELD}
             // tegakan nyata: hutan ~2% tile (jarak rata-rata
             // ~7 m), dataran 0,3%, pekarangan node 0,4%.
             else if hash < if forest {20} else if node {4} else if h>14 {10} else {3}
                 && rd>9.0 && !(x.abs()<120 && (-80..220).contains(&y)) {TK_TREE}
             else {TK_GRASS};
-        sec.water_dist[i]=if lake {(((y as f32-lake_shore_y(x))/8.0) as i32).clamp(1,55) as u8} else if river {3} else {0};
+        sec.water_dist[i]=if lake {18} else if river {3} else {0};
     }}
     for b in buildings {
         if b.x+b.w<ox || b.x>=ox+SECTOR || b.y+b.h<oy || b.y>=oy+SECTOR { continue; }
@@ -2903,32 +3032,19 @@ pub(crate) fn generate_map1(seed:u64)->PcgWorld{
     // dermaga awal: beberapa bangunan layanan, bukan kota penuh
     for (x,y) in [(-42,-28),(28,-28),(-42,28),(28,28)] { add(&mut buildings,&mut doors,x,y,8,7,TK_HOUSE); }
     add(&mut buildings,&mut doors,-10,-62,20,12,TK_CAMPUS);
-    for &(nx,ny,r) in &MAP1_NODES {
+    for &(nx,ny,_r) in &MAP1_NODES {
         add(&mut buildings,&mut doors,nx-9,ny-36,18,14,TK_LANDMARK);
-        // parcel nyata 16x22 m: rumah 7-9x6-8 m, halaman
-        // depan ~5 m, samping total 7-9 m, belakang 6-8 m.
-        // Fase 1 hanya klaster awal (okupansi 28%), bukan
-        // seluruh 37.992 bangunan OSM.
-        let mut y=ny-r+18;
-        while y<ny+r-18 {
-            let mut x=nx-r+18;
-            while x<nx+r-18 {
-                let d2=(x-nx).pow(2)+(y-ny).pow(2);
-                let hash=crate::hash2(x^seed as i32,y)%100;
-                let (bw,bh)=(7+(hash%3) as i32,6+(hash/3%3) as i32);
-                let (bx,by)=(x+3,y+8);
-                let clear=[(bx,by),(bx+bw,by),(bx,by+bh),(bx+bw,by+bh),
-                           (bx+bw/2,by+bh+5)].iter().all(|&(px,py)| {
-                    let (rd,rw)=road_dist(px,py); rd>rw.abs()+1.5
-                });
-                if d2<r*r && d2>55*55 && hash<28 && clear && !in_lake(bx,by) {
-                    add(&mut buildings,&mut doors,bx,by,bw,bh,TK_HOUSE);
-                }
-                x+=crate::PARCEL_W;
-            }
-            y+=crate::PARCEL_D;
-        }
     }
+    // Fase 2: 37.795 bangunan OSM nyata (AABB footprint),
+    // kecuali area dermaga authored + pusat landmark node.
+    for b in baked_buildings() {
+        if b.x>-90 && b.x<90 && b.y>-110 && b.y<90 { continue; }
+        if MAP1_NODES.iter().any(|&(nx,ny,_)| {
+            (b.x+b.w/2-nx).abs()<24 && (b.y+b.h/2-ny+29).abs()<24
+        }) { continue; }
+        buildings.push(b);
+    }
+    buildings.sort_by_key(|b| (building_sector_id(b.x,b.y),b.y,b.x));
     let mut interest=Vec::new();
     for gy in 0..10 { for gx in 0..13 {
         let x=MAP1_X_MIN+500+gx*920+(crate::hash2(gx,gy)%300) as i32;
