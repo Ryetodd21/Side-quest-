@@ -94,20 +94,37 @@ pub(crate) fn shadow(cx: f32, gy: f32, rx: f32, s: f32, a: f32) {
 // Panel HUD remake Codixel: band datar (bukan gradien halus),
 // bingkai pixel ganda putih-emas, stud sudut, bayangan bawah.
 // Kontras teks >= 4.5:1 di atas biru tua (game-ui-ux).
+pub(crate) const UI_GOLD: Color = Color::new(0.78, 0.64, 0.36, 1.0);
+pub(crate) const UI_GOLD_HI: Color = Color::new(0.95, 0.82, 0.52, 1.0);
+pub(crate) const UI_INK: Color = Color::new(0.05, 0.045, 0.04, 0.92);
+// Ornamen sudut Codixel: cluster pixel belah ketupat emas
+// (palet terbatas, bukan gradien) di empat sudut panel.
+pub(crate) fn ui_corner_ornaments(x: f32, y: f32, w: f32, h: f32, s: f32) {
+    for (cx, cy) in [(x, y), (x + w, y), (x, y + h), (x + w, y + h)] {
+        for (dx, dy, c) in [(0.0, -3.0, UI_GOLD_HI), (-3.0, 0.0, UI_GOLD),
+                            (3.0, 0.0, UI_GOLD), (0.0, 3.0, UI_GOLD),
+                            (0.0, 0.0, UI_GOLD_HI)] {
+            draw_rectangle(cx + (dx - 1.5) * s, cy + (dy - 1.5) * s,
+                3.0 * s, 3.0 * s, c);
+        }
+    }
+}
+// Panel ala Elden Ring (bahasa visual orisinal): gelap
+// transparan, garis emas tipis ganda, sudut hampir siku.
+// Kontras teks >= 4.5:1 di atas hitam hangat.
 pub(crate) fn ff_panel(x: f32, y: f32, w: f32, h: f32, s: f32) {
-    // Panel HUD smooth modern: rounded gradient + glow tipis,
-    // bukan pixel. Kontras teks >= 4.5:1 di biru tua.
-    let r = 18.0 * s;
+    let r = 4.0 * s;
     draw_rounded_rectangle(x + 3.0 * s, y + 5.0 * s, w, h, r,
-        Color::new(0.01, 0.02, 0.08, 0.42));
+        Color::new(0.0, 0.0, 0.0, 0.45));
     draw_rounded_gradient(x, y, w, h, r,
-        Color::new(0.09, 0.14, 0.34, 0.99),
-        Color::new(0.05, 0.08, 0.24, 0.99));
-    draw_rounded_lines(x, y, w, h, r, 2.0 * s,
-        Color::new(1.0, 1.0, 1.0, 0.78));
-    draw_rounded_lines(x + 1.5 * s, y + 1.5 * s,
-        w - 3.0 * s, h - 3.0 * s, (r - 1.5 * s).max(4.0 * s),
-        1.0 * s, Color::new(1.0, 1.0, 1.0, 0.16));
+        Color::new(0.10, 0.09, 0.08, 0.94),
+        Color::new(0.03, 0.03, 0.03, 0.96));
+    draw_rounded_lines(x, y, w, h, r, 1.6 * s,
+        Color::new(0.78, 0.64, 0.36, 0.95));
+    draw_rounded_lines(x + 3.0 * s, y + 3.0 * s,
+        w - 6.0 * s, h - 6.0 * s, 3.0 * s,
+        1.0 * s, Color::new(0.78, 0.64, 0.36, 0.35));
+    ui_corner_ornaments(x, y, w, h, s);
 }
 // penanda peta belah ketupat pixel (cluster rect, bukan
 // lingkaran halus): outline gelap + isi + titik terang
@@ -1348,20 +1365,20 @@ pub(crate) fn ui_text_fit(text: &str, x: f32, y: f32, size: f32,
 // 3 bahaya (hapus). Aktif juga berlabel teks, bukan warna saja.
 pub(crate) fn ui_card(r: (f32, f32, f32, f32), s: f32, state: u8) {
     let (top, bottom, line) = match state {
-        1 => (Color::new(0.13, 0.42, 0.26, 0.99),
-              Color::new(0.09, 0.32, 0.20, 0.99),
-              Color::new(0.55, 1.0, 0.65, 1.0)),
-        2 => (Color::new(0.13, 0.18, 0.34, 0.97),
-              Color::new(0.09, 0.12, 0.26, 0.97),
-              Color::new(0.65, 0.72, 0.88, 0.55)),
-        3 => (Color::new(0.46, 0.16, 0.19, 0.99),
-              Color::new(0.34, 0.12, 0.15, 0.99),
-              Color::new(1.0, 0.62, 0.55, 1.0)),
-        _ => (Color::new(0.11, 0.22, 0.48, 0.99),
-              Color::new(0.08, 0.15, 0.36, 0.99),
-              Color::new(1.0, 0.92, 0.55, 0.90)),
+        1 => (Color::new(0.16, 0.14, 0.10, 0.97),
+              Color::new(0.07, 0.06, 0.05, 0.97),
+              UI_GOLD_HI),
+        2 => (Color::new(0.08, 0.08, 0.08, 0.95),
+              Color::new(0.04, 0.04, 0.04, 0.95),
+              Color::new(0.55, 0.50, 0.42, 0.55)),
+        3 => (Color::new(0.28, 0.08, 0.08, 0.97),
+              Color::new(0.16, 0.04, 0.04, 0.97),
+              Color::new(0.85, 0.45, 0.38, 1.0)),
+        _ => (Color::new(0.11, 0.10, 0.09, 0.97),
+              Color::new(0.05, 0.045, 0.04, 0.97),
+              Color::new(0.78, 0.64, 0.36, 0.75)),
     };
-    let rad = 12.0 * s;
+    let rad = 4.0 * s;
     draw_rounded_rectangle(r.0 + 2.0 * s, r.1 + 3.0 * s, r.2, r.3,
         rad, Color::new(0.02, 0.03, 0.10, 0.38));
     draw_rounded_gradient(r.0, r.1, r.2, r.3, rad, top, bottom);
@@ -1375,32 +1392,32 @@ pub(crate) fn ui_badge(x_right: f32, cy: f32, text: &str,
     let tw = measure_text(text, None, fs as u16, 1.0).width;
     let w = tw + 16.0 * s;
     let (fill, fg) = match kind {
-        1 => (Color::new(0.11, 0.44, 0.23, 1.0), WHITE),
-        2 => (Color::new(0.22, 0.28, 0.44, 1.0),
-              Color::new(0.82, 0.88, 1.0, 1.0)),
-        3 => (Color::new(0.62, 0.20, 0.20, 1.0), WHITE),
+        1 => (Color::new(0.78, 0.64, 0.36, 1.0),
+              Color::new(0.10, 0.08, 0.04, 1.0)),
+        2 => (Color::new(0.16, 0.15, 0.14, 1.0),
+              Color::new(0.72, 0.68, 0.60, 1.0)),
+        3 => (Color::new(0.45, 0.12, 0.12, 1.0), WHITE),
         _ => (Color::new(0.91, 0.71, 0.30, 1.0),
               Color::new(0.16, 0.10, 0.02, 1.0)),
     };
     draw_rounded_rectangle(x_right - w, cy - 11.0 * s, w, 22.0 * s,
-        11.0 * s, fill);
+        3.0 * s, fill);
     draw_rounded_lines(x_right - w, cy - 11.0 * s, w, 22.0 * s,
-        11.0 * s, 1.2 * s, Color::new(1.0, 1.0, 1.0, 0.55));
+        3.0 * s, 1.2 * s, Color::new(0.78, 0.64, 0.36, 0.8));
     draw_text(text, x_right - w + 8.0 * s, cy + 4.5 * s, fs, fg);
     w
 }
 pub(crate) fn ui_section(x: f32, y: f32, text: &str, s: f32) {
-    draw_circle(x + 4.0 * s, y - 5.0 * s, 4.5 * s,
-        Color::new(0.95, 0.78, 0.38, 1.0));
+    pixel_marker(x + 4.0 * s, y - 5.0 * s, 5.0 * s, UI_GOLD);
     draw_text(text, x + 14.0 * s, y, 15.0 * s,
         Color::new(1.0, 0.92, 0.65, 1.0));
 }
 pub(crate) fn ui_close(r: (f32, f32, f32, f32), s: f32) {
-    draw_rounded_gradient(r.0, r.1, r.2, r.3, 12.0 * s,
-        Color::new(0.58, 0.20, 0.22, 0.96),
-        Color::new(0.38, 0.13, 0.16, 0.96));
-    draw_rounded_lines(r.0, r.1, r.2, r.3, 12.0 * s, 1.8 * s,
-        Color::new(1.0, 0.75, 0.65, 0.95));
+    draw_rounded_gradient(r.0, r.1, r.2, r.3, 4.0 * s,
+        Color::new(0.22, 0.07, 0.07, 0.96),
+        Color::new(0.10, 0.04, 0.04, 0.96));
+    draw_rounded_lines(r.0, r.1, r.2, r.3, 4.0 * s, 1.6 * s,
+        Color::new(0.78, 0.64, 0.36, 0.9));
     let label = "Tutup X";
     let tw = measure_text(label, None, (15.0 * s) as u16, 1.0).width;
     draw_text(label, r.0 + (r.2 - tw) / 2.0,
@@ -1671,17 +1688,18 @@ pub(crate) fn rect_hit(r: (f32, f32, f32, f32), p: Vec2) -> bool {
 }
 fn draw_ui_btn(r: (f32, f32, f32, f32), label: &str, s: f32, primary: bool) {
     // Tombol homescreen smooth konsisten UI baru (scene pixel).
-    let rad = 14.0 * s;
+    let rad = 4.0 * s;
     draw_rounded_rectangle(r.0 + 2.0 * s, r.1 + 4.0 * s, r.2, r.3,
         rad, Color::new(0.01, 0.02, 0.08, 0.45));
     draw_rounded_gradient(r.0, r.1, r.2, r.3, rad,
-        if primary { Color::new(0.14, 0.48, 0.27, 0.98) }
-        else { Color::new(0.11, 0.20, 0.46, 0.97) },
-        if primary { Color::new(0.09, 0.34, 0.20, 0.98) }
-        else { Color::new(0.07, 0.13, 0.34, 0.97) });
-    draw_rounded_lines(r.0, r.1, r.2, r.3, rad, 1.8 * s,
-        if primary { Color::new(0.65, 1.0, 0.72, 0.95) }
-        else { Color::new(0.95, 0.80, 0.40, 0.90) });
+        if primary { Color::new(0.20, 0.17, 0.12, 0.97) }
+        else { Color::new(0.10, 0.09, 0.08, 0.94) },
+        Color::new(0.04, 0.035, 0.03, 0.97));
+    draw_rounded_lines(r.0, r.1, r.2, r.3, rad, 1.6 * s,
+        if primary { UI_GOLD_HI }
+        else { Color::new(0.78, 0.64, 0.36, 0.65) });
+    if primary { pixel_marker(r.0 + 14.0 * s,
+        r.1 + r.3 / 2.0, 6.0 * s, UI_GOLD_HI); }
     let fs = if r.3 >= 52.0 * s { 24.0 * s } else { 20.0 * s };
     let fs = fs * text_fit_scale(
         measure_text(label, None, fs as u16, 1.0).width,
@@ -1705,7 +1723,7 @@ pub(crate) fn draw_title(atlas: &SpriteAtlas, s: f32, scene_t: f32,
     let dev = "TDS / Rust";
     let dw = measure_text(dev, None, (19.0 * s) as u16, 1.0).width;
     draw_rounded_rectangle(14.0 * s, screen_height() - 40.0 * s, dw + 20.0 * s, 28.0 * s,
-        14.0 * s, Color::new(0.04, 0.06, 0.18, 0.88));
+        14.0 * s, Color::new(0.05, 0.045, 0.04, 0.90));
     draw_rounded_lines(14.0 * s, screen_height() - 40.0 * s, dw + 20.0 * s, 28.0 * s,
         14.0 * s, 1.2 * s, Color::new(0.92, 0.72, 0.32, 0.65));
     draw_text(dev, 24.0 * s, screen_height() - 19.0 * s, 19.0 * s,
@@ -1714,7 +1732,7 @@ pub(crate) fn draw_title(atlas: &SpriteAtlas, s: f32, scene_t: f32,
     let vw = measure_text(ver, None, (20.0 * s) as u16, 1.0).width;
     draw_rounded_rectangle(screen_width() - vw - 36.0 * s,
         screen_height() - 40.0 * s, vw + 20.0 * s, 28.0 * s,
-        14.0 * s, Color::new(0.04, 0.06, 0.18, 0.88));
+        14.0 * s, Color::new(0.05, 0.045, 0.04, 0.90));
     draw_rounded_lines(screen_width() - vw - 36.0 * s,
         screen_height() - 40.0 * s, vw + 20.0 * s, 28.0 * s,
         14.0 * s, 1.2 * s, Color::new(0.92, 0.72, 0.32, 0.65));
@@ -1825,7 +1843,7 @@ pub(crate) const KEYPAD_LABELS: [&str; 12] = [
 pub(crate) fn draw_keypad(buf: &str, current_seed: u64, s: f32) {
     let lay = keypad_layout(screen_width(), screen_height(), s);
     draw_rectangle(0.0, 0.0, screen_width(), screen_height(),
-        Color::new(0.02, 0.03, 0.12, 0.84));
+        Color::new(0.02, 0.02, 0.02, 0.86));
     let (px, py, pw, ph) = lay.panel;
     ff_panel(px, py, pw, ph, s);
     let title = "Ketik Seed Dunia";

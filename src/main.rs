@@ -2421,7 +2421,7 @@ impl Game {
         let (mx, my, size, panel, close, ..) =
             map_layout(fr.view_w, fr.s, fr.oy);
         draw_rectangle(0.0, 0.0, screen_width(), screen_height(),
-            Color::new(0.02, 0.03, 0.12, 0.84));
+            Color::new(0.02, 0.02, 0.02, 0.86));
         ff_panel(panel.0, panel.1, panel.2, panel.3, fr.s);
         let hero = self.player.hero_pos[self.player.leader];
         let bi = biome((hero.x / T) as i32, (hero.y / T) as i32);
@@ -2889,7 +2889,7 @@ impl Game {
         let (x, y, w) = self.shop_rect(fr);
         let h = (70.0 + 12.0 * 29.0 + 52.0) * fr.s;
         draw_rectangle(0.0, 0.0, screen_width(), screen_height(),
-            Color::new(0.02, 0.03, 0.12, 0.84));
+            Color::new(0.02, 0.02, 0.02, 0.86));
         ff_panel(x, y, w, h, fr.s);
         let keeper = self.shopkeeper();
         let name = keeper.map_or("Pedagang", |r| RESIDENT_NAMES[r.name]);
@@ -3398,7 +3398,7 @@ impl Game {
         }
         let (x, y, w) = self.social_rect(fr);
         let h = (150.0 + 4.0 * 52.0 + 58.0) * fr.s;
-        draw_rectangle(0.0, 0.0, screen_width(), screen_height(), Color::new(0.02, 0.03, 0.12, 0.84));
+        draw_rectangle(0.0, 0.0, screen_width(), screen_height(), Color::new(0.02, 0.02, 0.02, 0.86));
         ff_panel(x, y, w, h, fr.s);
         let v = &self.world.villagers[idx];
         let rep = self.world.rep.get(v.node).copied().unwrap_or(0);
