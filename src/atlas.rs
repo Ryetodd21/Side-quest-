@@ -210,11 +210,14 @@ fn char_map(cell: usize, x: usize, y: usize) -> Option<[u8;3]> {
             "sXSSSSSsSSSSSSXs","sXSSSSMMMMSSSSXs","SSSSSSSSSSSSSSSs",
             "sSSSSSSSSSSSSSSs","ssSSSSSSSSSSSSss","sssSSSSSSSSSSsss",
             "ssssssssssssssss"],
+        // wajah Hana remake: alis melengkung lembut, mata
+        // besar iris violet+kilau+lash, hidung bayangan,
+        // bibir kecil, dagu runcing, shading sisi, blush
         TX_FACE_F => &[
-            "ssssssssssssssss","sSSSSSSSSSSSSSSs","SSSSSSSSSSSSSSSS",
-            "SSKKKSSSSSSKKKSS","KSSWWKSSSSKWWSSK","SSKVeKSSSSKeVKSS",
-            "SSKVeKSSSSKeVKSS","SSKKKKSSSSKKKKSS","SSSSSSssSSSSSSSS",
-            "XXXSSSSSSSSSSXXX","XXXSSSMMMMSSSXXX","SSSSSSSSSSSSSSSS",
+            "ssssssssssssssss","sSSSSSSSSSSSSSSs","SSSSSSSSSSSSSSSs",
+            "SSKKKSSSSSSKKKSS","SKWWWKSSSSKWWwKS","SSKVeKSSSSKeVKSS",
+            "SSKVeKSSSSKeVKSS","SSKKKKSSSSKKKKSS","SSSSSSsSSSSSSSSs",
+            "XXSSSSSsSSSSSSXX","XXSSSSMMMMSSSSXX","SSSSSSSSSSSSSSSs",
             "sSSSSSSSSSSSSSSs","ssSSSSSSSSSSSSss","sssSSSSSSSSSSsss",
             "ssssssssssssssss"],
         TX_FACE_OLD => &[

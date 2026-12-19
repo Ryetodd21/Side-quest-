@@ -23,6 +23,7 @@ pub(crate) struct RigInput {
     pub seated: f32,     // 0 berdiri .. 1 duduk perahu
     pub quality: u8,     // 0 Rendah (LOD) 1 Sedang 2 Tinggi
     pub armor: f32,      // 0 kain .. 1 zirah berat (Muse)
+    pub agile: f32,      // 0 biasa .. 1 miko lincah (Hana)
 }
 impl Default for RigInput {
     fn default() -> Self {
@@ -30,7 +31,7 @@ impl Default for RigInput {
                    move_side: 0.0, time: 0.0, moving: false,
                    air: 0.0, land: 0.0, turn: 0.0, accel: 0.0,
                    combat: 0.0, hurt: 0.0, dead: 0.0, seated: 0.0,
-                   quality: 1, armor: 0.0 }
+                   quality: 1, armor: 0.0, agile: 0.0 }
     }
 }
 
@@ -63,6 +64,10 @@ pub(crate) struct RigPose {
     pub pauldron_lag: [f32; 2], // secondary pelat bahu (m, tertinggal fase)
     pub tabard_sway: f32,   // ayun ujung tabard (m samping)
     pub tabard_lift: f32,   // ujung tabard terangkat ke belakang (m)
+    pub ribbon_sway: [f32; 2], // ekor pita merah Hana (m samping)
+    pub sleeve_sway: [f32; 2], // ujung lengan kimono tertinggal (m)
+    pub hakama_sway: f32,   // ayun ujung hakama/rok (m samping)
+    pub hakama_lift: f32,   // ujung hakama terangkat (m)
 }
 
 fn cl(v: f32, lo: f32, hi: f32) -> f32 {
@@ -80,6 +85,7 @@ pub(crate) fn solve_rig(i: RigInput) -> RigPose {
     let seated = sm(i.seated);
     let combat = cl(i.combat, 0.0, 1.0);
     let armor = cl(i.armor, 0.0, 1.0);
+    let agile = cl(i.agile, 0.0, 1.0);
     let hurt = cl(i.hurt, 0.0, 1.0);
     let tm = if i.time.is_finite() { i.time } else { 0.0 };
     let gait = if i.moving { sm(speed) } else { 0.0 };
@@ -91,20 +97,27 @@ pub(crate) fn solve_rig(i: RigInput) -> RigPose {
     // zirah: bob lebih dalam (massa), napas idle lebih terasa
     // di dada, stance dasar sedikit jongkok, lean start/stop
     // dari accel + kecepatan (massa tertinggal saat mulai jalan)
-    let bob = -(0.028 + 0.020 * armor) * gait * (2.0 * ph).cos().abs()
-        + (0.012 + 0.008 * armor) * (tm * 1.7).sin() * (1.0 - gait);
-    let crouch = 0.10 * land + 0.07 * combat + 0.34 * seated
-        + 0.55 * dead + 0.025 * armor * (1.0 - seated);
-    let lean = (0.10 + 0.05 * armor) * gait * dot
-        + (0.14 + 0.10 * armor) * cl(i.accel, -1.0, 1.0)
+    let bob = -(0.028 + 0.020 * armor - 0.008 * agile) * gait
+            * (2.0 * ph).cos().abs()
+        + 0.010 * agile * gait * (2.0 * ph).sin().abs()
+        + (0.012 + 0.008 * armor)
+            * (tm * (1.7 + 0.6 * agile)).sin() * (1.0 - gait);
+    let crouch = 0.10 * land + 0.07 * (1.0 - 0.30 * agile) * combat
+        + 0.34 * seated + 0.55 * dead
+        + (0.025 * armor - 0.015 * agile) * (1.0 - seated);
+    let lean = (0.10 + 0.05 * armor + 0.04 * agile) * gait * dot
+        + (0.14 + 0.10 * armor + 0.06 * agile)
+            * cl(i.accel, -1.0, 1.0)
         + 0.16 * combat - 0.30 * hurt + 0.85 * dead
         - 0.10 * seated;
     // counter-rotation: pelvis vs dada berlawanan fase gait,
     // kepala menstabilkan pandangan (neck melawan chest).
-    let pelvis_yaw = 0.16 * gait * s1 * dot + 0.10 * combat;
-    let chest_yaw = -0.20 * gait * s1 * dot - 0.22 * combat
+    let pelvis_yaw = (0.16 + 0.04 * agile) * gait * s1 * dot
+        + 0.10 * combat;
+    let chest_yaw = -(0.20 + 0.05 * agile) * gait * s1 * dot
+        - 0.22 * combat
         + 0.28 * side * gait;
-    let head_yaw = -(0.55 + 0.25 * armor) * chest_yaw
+    let head_yaw = -(0.55 + 0.25 * armor + 0.15 * agile) * chest_yaw
         + 0.10 * (tm * 0.37).sin() * (1.0 - gait)
             * (1.0 - combat);
     let leg = |sgn: f32| {
@@ -114,10 +127,13 @@ pub(crate) fn solve_rig(i: RigInput) -> RigPose {
         // lutut menekuk saat kaki ayun (fase naik) + udara +
         // mendarat + duduk; kaki tumpu hampir lurus.
         let lift = (-p.cos()).max(0.0);
-        let knee = 0.12 + (0.95 - 0.18 * armor) * lift * gait + 0.85 * air
+        let knee = 0.12 + (0.95 - 0.18 * armor + 0.25 * agile)
+            * lift * gait + 0.85 * air
             + 0.55 * land + 1.45 * seated + 0.30 * combat;
-        let ankle = -(0.35 + 0.15 * armor) * p.sin() * gait * dot
-            + 0.45 * lift * gait - 0.30 * air + 0.55 * seated;
+        let ankle = -(0.35 + 0.15 * armor + 0.10 * agile)
+                * p.sin() * gait * dot
+            + (0.45 + 0.15 * agile) * lift * gait
+            - 0.30 * air + 0.55 * seated;
         (swing, knee, ankle)
     };
     let (hl, kl, al) = leg(-1.0);
@@ -125,7 +141,8 @@ pub(crate) fn solve_rig(i: RigInput) -> RigPose {
     let arm_amp = (0.35 + 0.65 * speed) * gait;
     RigPose {
         pelvis_y: bob - crouch,
-        pelvis_roll: (0.07 + 0.035 * armor) * gait * c1 + 0.10 * cl(i.turn, -1.0, 1.0)
+        pelvis_roll: (0.07 + 0.035 * armor - 0.015 * agile)
+            * gait * c1 + 0.10 * cl(i.turn, -1.0, 1.0)
             + 0.18 * side * gait,
         pelvis_yaw,
         spine_pitch: lean * 0.45,
@@ -140,11 +157,19 @@ pub(crate) fn solve_rig(i: RigInput) -> RigPose {
             + 0.05 * (tm * 0.53).sin() * (1.0 - gait),
         head_yaw,
         shoulder_lift: [
-            0.030 * arm_amp * (ph - 0.35 * armor).sin() + 0.02 * combat,
-            -0.030 * arm_amp * (ph - 0.35 * armor).sin() + 0.02 * combat],
+            (0.030 + 0.012 * agile) * arm_amp
+                * (ph - 0.35 * armor + 0.30 * agile).sin()
+                + 0.02 * combat,
+            -(0.030 + 0.012 * agile) * arm_amp
+                * (ph - 0.35 * armor + 0.30 * agile).sin()
+                + 0.02 * combat],
         elbow_bend: [
-            0.35 + 0.12 * armor + 0.45 * arm_amp * (-s1).max(0.0) + 0.30 * combat,
-            0.35 + 0.12 * armor + 0.45 * arm_amp * s1.max(0.0) + 0.30 * combat],
+            0.35 + 0.12 * armor - 0.08 * agile
+                + (0.45 + 0.15 * agile) * arm_amp * (-s1).max(0.0)
+                + 0.30 * combat,
+            0.35 + 0.12 * armor - 0.08 * agile
+                + (0.45 + 0.15 * agile) * arm_amp * s1.max(0.0)
+                + 0.30 * combat],
         wrist_bend: [
             0.18 * (ph + 0.7).sin() * gait + 0.25 * combat,
             0.18 * (ph + std::f32::consts::PI + 0.7).sin() * gait
@@ -153,15 +178,19 @@ pub(crate) fn solve_rig(i: RigInput) -> RigPose {
         knee_bend: [kl, kr],
         ankle_pitch: [al, ar],
         stride,
-        weight_shift: (0.045 + 0.025 * armor) * gait * c1 + 0.05 * side * gait
+        weight_shift: (0.045 + 0.025 * armor - 0.015 * agile)
+            * gait * c1 + (0.05 + 0.02 * agile) * side * gait
             + 0.03 * cl(i.turn, -1.0, 1.0),
         breath: 0.5 + 0.5 * (tm * 1.7).sin(),
-        cloth: 0.10 * (ph - 0.9 - 0.5 * armor).sin() * gait
+        cloth: (0.10 + 0.05 * agile)
+                * (ph - 0.9 - 0.5 * armor - 0.4 * agile).sin() * gait
             + 0.05 * (tm * 2.3).sin() * (1.0 - gait)
-            - (0.22 + 0.12 * armor) * cl(i.accel, -1.0, 1.0),
-        hair: 0.08 * (ph - 1.3).sin() * gait
+            - (0.22 + 0.12 * armor + 0.06 * agile)
+                * cl(i.accel, -1.0, 1.0),
+        hair: (0.08 + 0.05 * agile) * (ph - 1.3 - 0.3 * agile).sin()
+                * gait
             + 0.04 * (tm * 1.9 + 1.0).sin() * (1.0 - gait)
-            - 0.18 * cl(i.accel, -1.0, 1.0),
+            - (0.18 + 0.08 * agile) * cl(i.accel, -1.0, 1.0),
         pauldron_lag: [
             armor * (0.018 * (ph - 1.1).sin() * gait
                      + 0.010 * (tm * 1.7).sin() * (1.0 - gait)),
@@ -172,11 +201,36 @@ pub(crate) fn solve_rig(i: RigInput) -> RigPose {
             + 0.015 * (tm * 2.0).sin() * (1.0 - gait)),
         tabard_lift: armor * (0.10 * gait * dot.max(0.0)
             + 0.16 * air + 0.06 * land),
+        // Hana: pita/lengan/hakama tertinggal fase lebih jauh
+        // dari badan (kain ringan), terangkat saat lari/udara.
+        ribbon_sway: [
+            agile * (0.07 * (ph - 1.7).sin() * gait
+                + 0.05 * side * gait
+                + 0.04 * cl(i.turn, -1.0, 1.0)
+                - 0.06 * cl(i.accel, -1.0, 1.0)
+                + 0.02 * (tm * 2.6).sin() * (1.0 - gait)),
+            agile * (-0.07 * (ph - 1.7).sin() * gait
+                + 0.05 * side * gait
+                + 0.04 * cl(i.turn, -1.0, 1.0)
+                - 0.06 * cl(i.accel, -1.0, 1.0)
+                + 0.02 * (tm * 2.6 + 0.8).sin() * (1.0 - gait))],
+        sleeve_sway: [
+            agile * (0.05 * (ph - 1.4).sin() * gait
+                - 0.05 * cl(i.accel, -1.0, 1.0)
+                + 0.08 * air + 0.03 * land),
+            agile * (-0.05 * (ph - 1.4).sin() * gait
+                - 0.05 * cl(i.accel, -1.0, 1.0)
+                + 0.08 * air + 0.03 * land)],
+        hakama_sway: agile * (0.06 * (ph - 1.1).sin() * gait
+            + 0.07 * side * gait + 0.05 * cl(i.turn, -1.0, 1.0)
+            + 0.02 * (tm * 2.2).sin() * (1.0 - gait)),
+        hakama_lift: agile * (0.08 * gait * dot.max(0.0)
+            + 0.14 * air + 0.05 * land),
         detail: i.quality > 0,
     }
 }
 
-/// Ekspresi wajah Muse: 0 idle, 1 combat (alis turun,
+/// Ekspresi wajah hero (Muse/Hana): 0 idle, 1 combat (alis turun,
 /// rahang kencang), 2 hurt/guard-break (mata menyipit,
 /// mulut terbuka). Hurt menang atas combat.
 pub(crate) fn face_expr(hurt: f32, broken: f32, combat: bool) -> u8 {
@@ -216,6 +270,10 @@ pub(crate) fn blend_rig(a: RigPose, b: RigPose, t: f32) -> RigPose {
         pauldron_lag: m2(a.pauldron_lag, b.pauldron_lag),
         tabard_sway: m(a.tabard_sway, b.tabard_sway),
         tabard_lift: m(a.tabard_lift, b.tabard_lift),
+        ribbon_sway: m2(a.ribbon_sway, b.ribbon_sway),
+        sleeve_sway: m2(a.sleeve_sway, b.sleeve_sway),
+        hakama_sway: m(a.hakama_sway, b.hakama_sway),
+        hakama_lift: m(a.hakama_lift, b.hakama_lift),
         detail: if t < 0.5 { a.detail } else { b.detail },
     }
 }
@@ -243,8 +301,9 @@ mod tests {
     #[test]
     fn rig_kontinu_tanpa_pop() {
         // input berubah kecil -> semua sendi berubah kecil
-        let a = solve_rig(inp());
-        let mut j = inp(); j.walk += 0.01; j.time += 0.01;
+        let mut j = inp(); j.agile = 1.0;
+        let a = solve_rig(j);
+        j.walk += 0.01; j.time += 0.01;
         j.speed += 0.01; j.accel += 0.01;
         let b = solve_rig(j);
         for (x, y) in [(a.pelvis_y, b.pelvis_y),
@@ -252,6 +311,10 @@ mod tests {
                        (a.head_yaw, b.head_yaw),
                        (a.hip_swing[0], b.hip_swing[0]),
                        (a.knee_bend[1], b.knee_bend[1]),
+                       (a.ribbon_sway[0], b.ribbon_sway[0]),
+                       (a.sleeve_sway[1], b.sleeve_sway[1]),
+                       (a.hakama_sway, b.hakama_sway),
+                       (a.hakama_lift, b.hakama_lift),
                        (a.stride, b.stride)] {
             assert!((x - y).abs() < 0.05, "{x} -> {y}");
         }
@@ -322,9 +385,40 @@ mod tests {
         assert_eq!(face_expr(0.0, 0.5, false), 2);
     }
     #[test]
+    fn rig_hana_lincah_kontras_zirah() {
+        let kain = solve_rig(inp());
+        let baja = solve_rig(RigInput { armor: 1.0, ..inp() });
+        let hana = solve_rig(RigInput { agile: 1.0, ..inp() });
+        // ringan: pelvis lebih tinggi dari zirah, lutut ayun
+        // lebih tinggi, twist lebih besar, kepala stabil
+        assert!(hana.pelvis_y > baja.pelvis_y);
+        assert!(hana.knee_bend[0] > kain.knee_bend[0]);
+        assert!(hana.chest_yaw.abs() > kain.chest_yaw.abs());
+        assert!((hana.chest_yaw + hana.head_yaw).abs()
+                < (kain.chest_yaw + kain.head_yaw).abs());
+        // secondary pita/lengan/hakama hidup, zirah mati
+        assert!(hana.ribbon_sway[0].abs() > 0.0);
+        assert!(hana.sleeve_sway[0].abs() > 0.0);
+        assert!(hana.hakama_lift > 0.0);
+        assert_eq!(hana.pauldron_lag, [0.0, 0.0]);
+        assert_eq!(baja.ribbon_sway, [0.0, 0.0]);
+        assert_eq!(kain.hakama_sway, 0.0);
+        // stride anti-skating sama untuk semua
+        assert_eq!(hana.stride, kain.stride);
+        // udara: hakama/pita terangkat lebih jauh
+        let air = solve_rig(RigInput { agile: 1.0, air: 1.0,
+                                       ..inp() });
+        assert!(air.hakama_lift > hana.hakama_lift);
+        assert!(air.sleeve_sway[0] > hana.sleeve_sway[0]);
+    }
+    #[test]
     fn rig_input_rusak_aman() {
         let p = solve_rig(RigInput { walk: f32::NAN, speed: f32::INFINITY,
-                                     move_dot: f32::NAN, ..inp() });
+                                     move_dot: f32::NAN,
+                                     agile: f32::NAN, turn: f32::NAN,
+                                     time: f32::NAN, ..inp() });
         assert!(p.pelvis_y.is_finite() && p.stride.is_finite());
+        assert!(p.ribbon_sway[0].is_finite()
+                && p.hakama_sway.is_finite());
     }
 }

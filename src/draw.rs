@@ -742,6 +742,25 @@ pub(crate) fn draw_hero(atlas: &SpriteAtlas, kind: usize, cx: f32, feet_y: f32, 
             ln(sgn * 4.5, 1.5, sgn * 4.5, 10.5, 1.2, st_l);
         }
     }
+    if kind == 1 { // wajah + pita Hana splash/homescreen:
+        // alis melengkung, mata violet besar, bibir kecil
+        // (selaras TX_FACE_F voxel), ekor pita merah
+        let by = bob;
+        ln(-4.8, 46.8 + by, -1.8, 47.2 + by, 0.9, ink);
+        ln(4.8, 46.8 + by, 1.8, 47.2 + by, 0.9, ink);
+        circ(-3.2, 45.2 + by, 1.05, Color::new(0.42, 0.16, 0.48, 1.0));
+        circ(3.2, 45.2 + by, 1.05, Color::new(0.42, 0.16, 0.48, 1.0));
+        circ(-2.8, 45.6 + by, 0.35, white);
+        circ(3.6, 45.6 + by, 0.35, white);
+        ln(-1.2, 41.8 + by, 1.2, 41.8 + by, 0.9,
+           Color::new(0.66, 0.29, 0.27, 1.0));
+        for sgn in [-1.0f32, 1.0] { // ekor pita merah
+            quad((sgn * 6.5, 50.0 + by), (sgn * 9.5, 48.5 + by),
+                 (sgn * 10.5, 40.0 + by), (sgn * 7.5, 41.5 + by),
+                 red);
+            circ(sgn * 7.0, 50.5 + by, 1.6, red_l);
+        }
+    }
     // jangkar tangan/bahu untuk overlay senjata + tameng prosedural
     let sh_tilt = walk.sin() * 1.8 * sp * (1.0 - env);
     let sh_r = (7.0 + twist, 27.0 + bob - sh_tilt);
